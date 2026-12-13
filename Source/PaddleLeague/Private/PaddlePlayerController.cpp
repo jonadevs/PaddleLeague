@@ -1,0 +1,611 @@
+#include "PaddlePlayerController.h"
+
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "PaddleGameMode.h"
+#include "GameFramework/PlayerInput.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "SPaddleControlsMenu.h"
+#include "Widgets/SViewport.h"
+
+namespace
+{
+    constexpr float NeutralThreshold = 0.25f;
+    constexpr float CaptureThreshold = 0.55f;
+
+    struct FControlDefinition
+    {
+        const TCHAR* Label;
+        FKey DefaultKey;
+    };
+
+    const FControlDefinition& GetDefinition(EPaddleControl Control)
+    {
+        static const FControlDefinition Definitions[] = {
+            {TEXT("Accelerate"), EKeys::Gamepad_RightTriggerAxis},
+            {TEXT("Reverse"), EKeys::Gamepad_LeftTriggerAxis},
+            {TEXT("Steer left"), EKeys::Gamepad_LeftStick_Left},
+            {TEXT("Steer right"), EKeys::Gamepad_LeftStick_Right},
+            {TEXT("Powerslide"), EKeys::Gamepad_FaceButton_Bottom},
+            {TEXT("Reset practice"), EKeys::Gamepad_FaceButton_Top},
+            {TEXT("Boost"), EKeys::Gamepad_FaceButton_Right},
+            {TEXT("Jump"), EKeys::Gamepad_FaceButton_Left},
+            {TEXT("Pitch up"), EKeys::Gamepad_LeftStick_Down},
+            {TEXT("Pitch down"), EKeys::Gamepad_LeftStick_Up},
+            {TEXT("Air roll"), EKeys::Gamepad_RightThumbstick},
+            {TEXT("Air roll left"), EKeys::Gamepad_LeftShoulder},
+            {TEXT("Air roll right"), EKeys::Gamepad_RightShoulder},
+            {TEXT("Ball camera"), EKeys::Gamepad_Special_Left},
+            {TEXT("Rear view (hold)"), EKeys::Gamepad_LeftThumbstick}
+        };
+        static_assert(UE_ARRAY_COUNT(Definitions) == APaddlePlayerController::ControlCount);
+        return Definitions[static_cast<int32>(Control)];
+    }
+
+    TArray<FKey> GetDefaultBindings()
+    {
+        TArray<FKey> Defaults;
+        for (int32 Index = 0; Index < APaddlePlayerController::ControlCount; ++Index)
+        {
+            Defaults.Add(GetDefinition(static_cast<EPaddleControl>(Index)).DefaultKey);
+        }
+        return Defaults;
+    }
+
+    struct FStickAxis
+    {
+        FKey Axis;
+        FKey Negative;
+        FKey Positive;
+    };
+
+    const TArray<FStickAxis>& GetStickAxes()
+    {
+        static const TArray<FStickAxis> Axes = {
+            {EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right},
+            {EKeys::Gamepad_LeftY, EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_LeftStick_Up},
+            {EKeys::Gamepad_RightX, EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Right},
+            {EKeys::Gamepad_RightY, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Up}
+        };
+        return Axes;
+    }
+
+    const FStickAxis* FindStickDirection(const FKey& Key)
+    {
+        return GetStickAxes().FindByPredicate([&Key](const FStickAxis& Stick)
+        {
+            return Key == Stick.Negative || Key == Stick.Positive;
+        });
+    }
+
+    FKey GetTriggerAxis(const FKey& Key)
+    {
+        if (Key == EKeys::Gamepad_LeftTrigger)
+        {
+            return EKeys::Gamepad_LeftTriggerAxis;
+        }
+        if (Key == EKeys::Gamepad_RightTrigger)
+        {
+            return EKeys::Gamepad_RightTriggerAxis;
+        }
+        return Key;
+    }
+
+    bool IsBindableKey(const FKey& Key)
+    {
+        return Key.IsValid() && Key.IsGamepadKey() && Key != EKeys::Gamepad_Special_Right
+            && !Key.IsAxis2D() && !Key.IsAxis3D()
+            && !GetStickAxes().ContainsByPredicate([&Key](const FStickAxis& Stick) { return Key == Stick.Axis; });
+    }
+
+    bool AreBindingsValid(const TArray<FKey>& Bindings)
+    {
+        if (Bindings.Num() != APaddlePlayerController::ControlCount)
+        {
+            return false;
+        }
+
+        TSet<FKey> Seen;
+        for (const FKey& Key : Bindings)
+        {
+            if (Key == EKeys::Invalid)
+            {
+                continue;
+            }
+            if (!IsBindableKey(Key) || Seen.Contains(Key))
+            {
+                return false;
+            }
+            Seen.Add(Key);
+        }
+        return true;
+    }
+
+    float ApplyDeadZone(float Value, float DeadZone)
+    {
+        return FMath::Clamp((Value - DeadZone) / (1.0f - DeadZone), 0.0f, 1.0f);
+    }
+}
+
+void FPaddlePreferences::Clamp()
+{
+    Distance = FMath::Clamp(Distance, 460, 810);
+    FieldOfView = FMath::Clamp(FieldOfView, 74, 110);
+    DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
+    BallCamStiffness = FMath::Clamp(BallCamStiffness, 0, 100);
+}
+
+APaddlePlayerController::APaddlePlayerController()
+    : Bindings(GetDefaultBindings())
+{
+}
+
+void APaddlePlayerController::BeginPlay()
+{
+    Super::BeginPlay();
+    if (UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0))
+    {
+        const UPaddleControllerSave* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(
+            BindingsSlot, 0));
+        if (Saved)
+        {
+            Preferences = Saved->Preferences;
+            Preferences.Clamp();
+            TArray<FKey> LoadedBindings = Saved->Bindings;
+            for (FKey& Key : LoadedBindings)
+            {
+                Key = GetTriggerAxis(Key);
+            }
+            if (LoadedBindings.Num() >= static_cast<int32>(EPaddleControl::Boost))
+            {
+                for (int32 Index = LoadedBindings.Num(); Index < ControlCount; ++Index)
+                {
+                    const FKey DefaultKey = GetDefinition(static_cast<EPaddleControl>(Index)).DefaultKey;
+                    for (const FKey& Key : {DefaultKey, EKeys::Gamepad_RightShoulder, EKeys::Gamepad_LeftShoulder,
+                        EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Down,
+                        EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
+                        EKeys::Gamepad_RightStick_Up, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Left,
+                        EKeys::Gamepad_RightStick_Right, EKeys::Gamepad_Special_Left, EKeys::Gamepad_LeftStick_Up,
+                        EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top,
+                        EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right})
+                    {
+                        if (!LoadedBindings.Contains(Key))
+                        {
+                            LoadedBindings.Add(Key);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (AreBindingsValid(LoadedBindings))
+            {
+                Bindings = MoveTemp(LoadedBindings);
+            }
+        }
+    }
+}
+
+FKey APaddlePlayerController::GetBinding(EPaddleControl Control) const
+{
+    return Bindings[static_cast<int32>(Control)];
+}
+
+FString APaddlePlayerController::GetControlLabel(EPaddleControl Control)
+{
+    return GetDefinition(Control).Label;
+}
+
+FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
+{
+    if (Key == EKeys::Invalid)
+    {
+        return TEXT("Unbound");
+    }
+
+    static const TMap<FKey, FString> ShortNames = {
+        {EKeys::Gamepad_LeftTriggerAxis, TEXT("Left trigger")},
+        {EKeys::Gamepad_RightTriggerAxis, TEXT("Right trigger")},
+        {EKeys::Gamepad_LeftStick_Left, TEXT("Left stick left")},
+        {EKeys::Gamepad_LeftStick_Right, TEXT("Left stick right")},
+        {EKeys::Gamepad_LeftStick_Up, TEXT("Left stick up")},
+        {EKeys::Gamepad_LeftStick_Down, TEXT("Left stick down")},
+        {EKeys::Gamepad_RightStick_Left, TEXT("Right stick left")},
+        {EKeys::Gamepad_RightStick_Right, TEXT("Right stick right")},
+        {EKeys::Gamepad_RightStick_Up, TEXT("Right stick up")},
+        {EKeys::Gamepad_RightStick_Down, TEXT("Right stick down")},
+        {EKeys::Gamepad_LeftShoulder, TEXT("LB / L1")},
+        {EKeys::Gamepad_RightShoulder, TEXT("RB / R1")},
+        {EKeys::Gamepad_LeftThumbstick, TEXT("LS click / L3")},
+        {EKeys::Gamepad_RightThumbstick, TEXT("RS click / R3")},
+        {EKeys::Gamepad_Special_Left, TEXT("View / Create")},
+        {EKeys::Gamepad_FaceButton_Bottom, TEXT("A / Cross")},
+        {EKeys::Gamepad_FaceButton_Right, TEXT("B / Circle")},
+        {EKeys::Gamepad_FaceButton_Left, TEXT("X / Square")},
+        {EKeys::Gamepad_FaceButton_Top, TEXT("Y / Triangle")}
+    };
+    const FString* Label = ShortNames.Find(Key);
+    return Label ? *Label : Key.GetDisplayName(false).ToString();
+}
+
+float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
+{
+    if (bControlsMenuOpen || !PlayerInput)
+    {
+        return 0.0f;
+    }
+
+    const FKey Key = GetBinding(Control);
+    if (Key == EKeys::Invalid)
+    {
+        return 0.0f;
+    }
+    if (const FStickAxis* Stick = FindStickDirection(Key))
+    {
+        const float Sign = Key == Stick->Positive ? 1.0f : -1.0f;
+        return AxesAwaitingNeutral.Contains(Stick->Axis)
+            ? 0.0f : ApplyDeadZone(Sign * PlayerInput->GetRawKeyValue(Stick->Axis), Preferences.DeadZonePercent * 0.01f);
+    }
+    if (Key.IsAxis1D())
+    {
+        return AxesAwaitingNeutral.Contains(Key)
+            ? 0.0f : ApplyDeadZone(PlayerInput->GetRawKeyValue(Key), 0.06f);
+    }
+    return IsInputKeyDown(Key) ? 1.0f : 0.0f;
+}
+
+bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
+{
+    const bool bAxisWasDeflected = DeflectedAxes.Contains(Args.Key);
+    if (Args.Event == IE_Axis && Args.Key.IsGamepadKey() && Args.Key.IsAxis1D())
+    {
+        if (FMath::Abs(Args.AmountDepressed) < NeutralThreshold)
+        {
+            DeflectedAxes.Remove(Args.Key);
+            AxesAwaitingNeutral.Remove(Args.Key);
+        }
+        else
+        {
+            DeflectedAxes.Add(Args.Key);
+        }
+    }
+
+    if (Args.Key == EKeys::F1 || Args.Key == EKeys::Gamepad_Special_Right)
+    {
+        if (Args.Event == IE_Pressed)
+        {
+            if (bCapturingBinding)
+            {
+                bCapturingBinding = false;
+                MenuFeedback = TEXT("Binding unchanged");
+            }
+            else
+            {
+                ToggleControlsMenu();
+            }
+        }
+        return true;
+    }
+
+    if (bControlsMenuOpen)
+    {
+        if (!bCapturingBinding && Args.Key == EKeys::Gamepad_Special_Left && Args.Event == IE_Pressed)
+        {
+            SwitchMode();
+            return true;
+        }
+        HandleMenuInput(Args, bAxisWasDeflected);
+        return true;
+    }
+    if (Args.Event == IE_Pressed && (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom))
+    {
+        APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (Game && (Game->GetPhase() == EDuelPhase::Finished || (!Game->IsDuel() && Args.Key == EKeys::Enter)))
+        {
+            Game->StartDuel();
+            return true;
+        }
+    }
+    return Super::InputKey(Args);
+}
+
+bool APaddlePlayerController::IsInDuel() const
+{
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && Game->IsDuel();
+}
+
+void APaddlePlayerController::SwitchMode()
+{
+    if (!bControlsMenuOpen || bCapturingBinding) return;
+    ToggleControlsMenu();
+    if (APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
+    {
+        if (Game->IsDuel()) Game->ReturnToTraining();
+        else Game->StartDuel();
+    }
+}
+
+void APaddlePlayerController::FlushPressedKeys()
+{
+    Super::FlushPressedKeys();
+    DeflectedAxes.Reset();
+    AxesAwaitingNeutral.Reset();
+}
+
+void APaddlePlayerController::ToggleControlsMenu()
+{
+    const bool bOpening = !bControlsMenuOpen;
+    if (SetPause(bOpening))
+    {
+        bControlsMenuOpen = bOpening;
+        bCapturingBinding = false;
+        MenuFeedback.Reset();
+        Super::FlushPressedKeys();
+        AxesAwaitingNeutral = DeflectedAxes;
+        SetMenuVisible(bOpening);
+    }
+}
+
+void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    SetMenuVisible(false);
+    Super::EndPlay(EndPlayReason);
+}
+
+void APaddlePlayerController::SetMenuVisible(bool bVisible)
+{
+    const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+    UGameViewportClient* Viewport = LocalPlayer ? LocalPlayer->ViewportClient : nullptr;
+    if (!Viewport)
+    {
+        return;
+    }
+
+    SetShowMouseCursor(bVisible);
+    if (bVisible)
+    {
+        ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
+        Viewport->AddViewportWidgetContent(ControlsMenu.ToSharedRef(), 100);
+        FInputModeGameAndUI InputMode;
+        InputMode.SetWidgetToFocus(ControlsMenu);
+        InputMode.SetHideCursorDuringCapture(false);
+        SetInputMode(InputMode);
+    }
+    else if (ControlsMenu.IsValid())
+    {
+        Viewport->RemoveViewportWidgetContent(ControlsMenu.ToSharedRef());
+        ControlsMenu.Reset();
+        SetInputMode(FInputModeGameOnly());
+    }
+}
+
+void APaddlePlayerController::SelectMenuRow(int32 Row)
+{
+    SelectedRow = Row;
+    if (Row < ControlCount)
+    {
+        MenuSection = Row < DrivingCount ? 0 : 1;
+    }
+    else if (Row >= FirstPreference)
+    {
+        MenuSection = 2;
+    }
+}
+
+void APaddlePlayerController::SelectMenuSection(int32 Section)
+{
+    bCapturingBinding = false;
+    MenuFeedback.Reset();
+    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : FirstPreference);
+}
+
+void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
+{
+    SelectMenuRow(Row);
+    const FPaddlePreferences Previous = Preferences;
+    if (Row == FirstPreference) Preferences.Distance += Direction * 25;
+    if (Row == FirstPreference + 1) Preferences.FieldOfView += Direction * 2;
+    if (Row == FirstPreference + 2) Preferences.DeadZonePercent += Direction * 2;
+    if (Row == FirstPreference + 3) Preferences.BallCamStiffness += Direction * 5;
+    Preferences.Clamp();
+    MenuFeedback.Reset();
+    if (!SaveBindings(Bindings)) Preferences = Previous;
+}
+
+void APaddlePlayerController::ActivateMenuRow(int32 Row)
+{
+    SelectMenuRow(Row);
+    bCapturingBinding = false;
+    if (Row < ControlCount)
+    {
+        BeginBindingCapture();
+    }
+    else if (Row >= FirstPreference)
+    {
+        AdjustPreference(Row, 1);
+    }
+    else if (Row == ControlCount && MenuSection == 2)
+    {
+        const FPaddlePreferences Previous = Preferences;
+        Preferences = {};
+        if (!SaveBindings(Bindings)) Preferences = Previous;
+    }
+    else if (Row == ControlCount)
+    {
+        if (SaveBindings(GetDefaultBindings()))
+        {
+            MenuFeedback = TEXT("Defaults restored");
+        }
+    }
+    else
+    {
+        ToggleControlsMenu();
+    }
+}
+
+void APaddlePlayerController::ClearSelectedBinding()
+{
+    if (bCapturingBinding || SelectedRow >= ControlCount)
+    {
+        return;
+    }
+
+    TArray<FKey> NewBindings = Bindings;
+    NewBindings[SelectedRow] = EKeys::Invalid;
+    if (SaveBindings(MoveTemp(NewBindings)))
+    {
+        MenuFeedback = TEXT("Binding cleared");
+    }
+}
+
+void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bool bAxisWasDeflected)
+{
+    if (bCapturingBinding)
+    {
+        if (Args.Event == IE_Pressed && (Args.Key == EKeys::Escape || Args.Key == EKeys::BackSpace))
+        {
+            bCapturingBinding = false;
+            MenuFeedback = TEXT("Binding unchanged");
+            return;
+        }
+        CaptureBinding(Args);
+        return;
+    }
+    FKey Key = Args.Key;
+    if (Args.Event == IE_Axis && !bAxisWasDeflected && FMath::Abs(Args.AmountDepressed) >= NeutralThreshold)
+    {
+        if (Key == EKeys::Gamepad_LeftX)
+        {
+            Key = Args.AmountDepressed < 0.0f ? EKeys::Left : EKeys::Right;
+        }
+        else if (Key == EKeys::Gamepad_LeftY)
+        {
+            Key = Args.AmountDepressed < 0.0f ? EKeys::Down : EKeys::Up;
+        }
+    }
+    else if (Args.Event != IE_Pressed)
+    {
+        return;
+    }
+
+    const int32 RowCount = FirstPreference;
+    const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
+    const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+    if (MenuSection == 2 && (bUp || bDown))
+    {
+        // The four settings and the two shared footer actions wrap together.
+        SelectMenuRow(ControlCount + (SelectedRow - ControlCount + (bDown ? 1 : 5)) % 6);
+    }
+    else if (bUp)
+    {
+        SelectMenuRow((SelectedRow + RowCount - 1) % RowCount);
+    }
+    else if (bDown)
+    {
+        SelectMenuRow((SelectedRow + 1) % RowCount);
+    }
+    else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
+    {
+        const int32 Direction = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1;
+        if (SelectedRow >= FirstPreference) AdjustPreference(SelectedRow, Direction);
+        else SelectMenuSection((MenuSection + Direction + 3) % 3);
+    }
+    else if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Tab)
+    {
+        SelectMenuSection((MenuSection + (Key == EKeys::Gamepad_LeftShoulder ? 2 : 1)) % 3);
+    }
+    else if (Key == EKeys::Delete || Key == EKeys::Gamepad_FaceButton_Top)
+    {
+        ClearSelectedBinding();
+    }
+    else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right)
+    {
+        ToggleControlsMenu();
+    }
+    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom)
+    {
+        ActivateMenuRow(SelectedRow);
+    }
+}
+
+void APaddlePlayerController::BeginBindingCapture()
+{
+    bCapturingBinding = true;
+    MenuFeedback.Reset();
+    AxesAwaitingNeutral = DeflectedAxes;
+}
+
+void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
+{
+    FKey Key = Args.Key;
+    if (!Key.IsGamepadKey())
+    {
+        return;
+    }
+
+    if (Args.Event == IE_Axis)
+    {
+        if (AxesAwaitingNeutral.Contains(Key) || FMath::Abs(Args.AmountDepressed) < CaptureThreshold)
+        {
+            return;
+        }
+        const FStickAxis* Stick = GetStickAxes().FindByPredicate([&Key](const FStickAxis& Axis)
+        {
+            return Key == Axis.Axis;
+        });
+        if (Stick)
+        {
+            Key = Args.AmountDepressed < 0.0f ? Stick->Negative : Stick->Positive;
+        }
+        else if (!Key.IsAxis1D() || Args.AmountDepressed < 0.0f)
+        {
+            return;
+        }
+    }
+    // Capture stick and trigger aliases via their analog events.
+    else if (Args.Event != IE_Pressed || FindStickDirection(Key) || GetTriggerAxis(Key) != Key)
+    {
+        return;
+    }
+
+    if (!IsBindableKey(Key))
+    {
+        return;
+    }
+
+    TArray<FKey> NewBindings = Bindings;
+    const int32 OtherRow = NewBindings.Find(Key);
+    const bool bSwapping = OtherRow != INDEX_NONE && OtherRow != SelectedRow;
+    if (bSwapping)
+    {
+        NewBindings.Swap(OtherRow, SelectedRow);
+    }
+    else
+    {
+        NewBindings[SelectedRow] = Key;
+    }
+
+    if (SaveBindings(MoveTemp(NewBindings)))
+    {
+        MenuFeedback = bSwapping
+            ? FString::Printf(TEXT("Swapped with %s"), *GetControlLabel(static_cast<EPaddleControl>(OtherRow)))
+            : TEXT("Binding saved");
+    }
+    bCapturingBinding = false;
+}
+
+bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
+{
+    UPaddleControllerSave* Save = NewObject<UPaddleControllerSave>(this);
+    Save->Preferences = Preferences;
+    Save->Bindings = MoveTemp(NewBindings);
+    if (!UGameplayStatics::SaveGameToSlot(Save, BindingsSlot, 0))
+    {
+        MenuFeedback = TEXT("Could not save your settings");
+        return false;
+    }
+    Bindings = MoveTemp(Save->Bindings);
+    return true;
+}

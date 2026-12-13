@@ -1,0 +1,115 @@
+#include "PaddleBot.h"
+
+#include "PaddleArena.h"
+#include "PaddleBall.h"
+#include "PaddleCar.h"
+
+void FPaddleBot::Drive(const APaddleCar& Car, const APaddleBall& Ball, bool bKickoff, double Delta)
+{
+    const FVector Position = Car.GetActorLocation();
+    const FVector Center = Ball.GetActorLocation();
+    const FVector Motion = Ball.GetVelocity();
+    const double Distance = FVector::Dist2D(Center, Position);
+    const double Speed = Car.GetVelocity().Size2D();
+    const FVector Forward = Car.GetActorForwardVector().GetSafeNormal2D();
+    PursuitTime += Delta;
+    if (Ball.GetLastCarHitTime() != LastContact)
+    {
+        LastContact = Ball.GetLastCarHitTime();
+        PursuitTime = 0;
+    }
+    ReconsiderIn -= Delta;
+    if (ReconsiderIn <= 0)
+    {
+        ReconsiderIn = 0.10;
+        const double Lead = FMath::Clamp(Distance / 3000.0, 0.0, 0.65);
+        FVector Intercept = Center + Motion * Lead;
+        Intercept.X = FMath::Clamp(Intercept.X, -APaddleArena::HalfLength + APaddleBall::Radius, APaddleArena::HalfLength - APaddleBall::Radius);
+        Intercept.Y = FMath::Clamp(Intercept.Y, -APaddleArena::HalfWidth + 370, APaddleArena::HalfWidth - 370);
+        const bool bBehindPlay = Position.X < Intercept.X - 100;
+        bDefending = bBehindPlay || (Motion.X > 600 && Intercept.X > 900);
+        if (bKickoff || PursuitTime > 5.0 || Distance < 540)
+        {
+            Target = Center + Motion * FMath::Min(0.17, Lead);
+        }
+        else if (bBehindPlay && Intercept.X < APaddleArena::HalfLength - 1200)
+        {
+            // Return on an outside lane instead of pushing the ball into our own net.
+            const double Side = Position.Y >= Center.Y ? 1.0 : -1.0;
+            Target = FVector(FMath::Min(APaddleArena::HalfLength - 600, Intercept.X + 1150),
+                FMath::Clamp(Intercept.Y + Side * 650, -APaddleArena::HalfWidth + 900, APaddleArena::HalfWidth - 900), 0);
+        }
+        else
+        {
+            const FVector Shot = (FVector(-APaddleArena::HalfLength, 0, 0) - Intercept).GetSafeNormal2D();
+            const double Approach = FMath::SmoothStep(330., 1150., Distance);
+            Target = Intercept - Shot * (520 * Approach);
+            if (bDefending)
+            {
+                // Meet an incoming shot on its path to the copper goal.
+                Target.X = FMath::Min(APaddleArena::HalfLength - 280, Intercept.X + 210.0 * Approach);
+            }
+            if (FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 540)
+            {
+                Target.Y = Center.Y;
+            }
+        }
+    }
+
+    // Measure progress on the pitch. Wheel slip and hops against a goalpost
+    // can report plenty of speed without actually moving away from it.
+    StuckTime += Delta;
+    if (FVector::DistSquared2D(Position, LastPosition) > FMath::Square(340.0))
+    {
+        LastPosition = Position;
+        StuckTime = 0;
+    }
+    if (StuckTime > 1.65 && EscapeTime <= 0)
+    {
+        EscapeTime = 1.25;
+        StuckTime = 0;
+    }
+    const FVector Aim = (Target - Position).GetSafeNormal2D();
+    const double Angle = FMath::Atan2(Forward.Cross(Aim).Z, Forward.Dot(Aim));
+    const double Turn = FMath::Abs(Angle);
+    Steering = FMath::Clamp(Angle * 1.85, -1.0, 1.0);
+    bSlide = Turn > 1.15 && Speed > 850;
+    const double ForwardSpeed = Forward.Dot(Car.GetVelocity());
+    const double CornerSpeed = Turn > 1.0 ? 530 : (Turn > 0.48 ? 990 : 2200);
+    Throttle = ForwardSpeed > CornerSpeed + 100 ? -0.75 : CornerSpeed / 2200;
+    bBoost = Turn < 0.15 && Distance > 1400 && Speed < (bDefending ? 3500 : 2490)
+        && Car.GetActorUpVector().Z > 0.94;
+    // At full lock the turning circle is wider than the ball. Back up for a
+    // fresh approach when the ball is alongside the doors for too long.
+    if (ReverseTime <= 0 && Distance < 630 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
+    {
+        ReverseTime = 0.85;
+    }
+    bJump = false;
+    Pitch = Roll = 0;
+    if (ReverseTime > 0)
+    {
+        ReverseTime -= Delta;
+        Throttle = -1;
+        Steering = -Steering * 0.55;
+        bSlide = bBoost = false;
+    }
+    if (Car.GetActorUpVector().Z < 0.75)
+    {
+        // Jump away from a bank and level the wheels before steering again.
+        bJump = Car.IsDriving();
+        if (StuckTime < 0.35) Throttle = Steering = 0;
+        bSlide = bBoost = false;
+        Pitch = -Car.GetActorForwardVector().Z;
+        Roll = Car.GetActorRightVector().Z;
+        if (Car.GetActorUpVector().Z < -0.75) Roll = 1;
+    }
+    if (EscapeTime > 0)
+    {
+        EscapeTime -= Delta;
+        bJump = EscapeTime > 0.94 && EscapeTime < 1.10;
+        bBoost = bSlide = false;
+        Throttle = -1;
+        Steering = EscapeTime > 0.6 ? 0 : -Steering;
+    }
+}

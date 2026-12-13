@@ -1,0 +1,2094 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camera/CameraTypes.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "UnrealClient.h"
+#include "Misc/Guid.h"
+#include "PaddleArena.h"
+#include "PaddleBall.h"
+#include "PaddleCar.h"
+#include "PaddleGameMode.h"
+#include "PaddlePlayerController.h"
+#include "PaddlePhysics.h"
+#include "Tests/AutomationCommon.h"
+
+namespace
+{
+    void SendKey(APlayerController& Player, const FKey& Key, EInputEvent Event)
+    {
+        Player.InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+            Key, Event, FPlatformTime::Cycles64()));
+    }
+
+    void TapKey(APlayerController& Player, const FKey& Key)
+    {
+        SendKey(Player, Key, IE_Pressed);
+        SendKey(Player, Key, IE_Released);
+    }
+
+    void SendAxis(APlayerController& Player, const FKey& Key, float Value)
+    {
+        Player.InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+            Key, Value, 1.0f / 60.0f, 1, FPlatformTime::Cycles64()));
+    }
+
+    DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FPaddlePracticeStep, TFunction<bool()>, RunStep);
+    DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FPaddleWaitForWorldTime, UWorld*, World, double, TargetTime);
+
+    // Measure physics intervals from the start of this step, even in an
+    // accelerated fixed-step run. UI waits still use real time while paused.
+    class FPaddleWaitForPlay final : public IAutomationLatentCommand
+    {
+    public:
+        FPaddleWaitForPlay(UWorld* InWorld, double Duration) : World(InWorld), Seconds(Duration) {}
+        bool Update() override
+        {
+            if (End < 0) End = World->GetTimeSeconds() + Seconds;
+            return World->GetTimeSeconds() >= End;
+        }
+    private:
+        UWorld* World;
+        double Seconds;
+        double End = -1;
+    };
+}
+
+bool FPaddlePracticeStep::Update()
+{
+    return RunStep();
+}
+
+bool FPaddleWaitForWorldTime::Update()
+{
+    return World->GetTimeSeconds() >= TargetTime;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHandlingTest, "PaddleLeague.Practice.AerialHandling",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleHandlingTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!TestNotNull(TEXT("The practice car is available"), Car)
+        || !TestNotNull(TEXT("The practice game mode is running"), Game))
+    {
+        return false;
+    }
+
+    const FTransform AirStart(FVector(-1800.0, 0.0, 700.0));
+    Car->ResetTo(AirStart);
+    SendKey(*Player, EKeys::S, IE_Pressed);
+    SendKey(*Player, EKeys::D, IE_Pressed);
+    const double StartedAt = World->GetTimeSeconds();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.27));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, AirStart]
+        {
+            const FVector Nose = Car->GetActorForwardVector();
+            TestTrue(TEXT("Pitch and yaw work together in the air"), Nose.Z > 0.23 && Nose.Y > 0.20);
+            SendKey(*Player, EKeys::S, IE_Released);
+            Car->ResetTo(AirStart);
+            SendKey(*Player, EKeys::LeftControl, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.54));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, AirStart]
+        {
+            TestTrue(TEXT("Regular air roll changes steering input from yaw to roll"),
+                Car->GetActorUpVector().Y > 0.4 && FMath::Abs(Car->GetActorForwardVector().Y) < 0.16);
+            SendKey(*Player, EKeys::LeftControl, IE_Released);
+            Car->ResetTo(AirStart);
+            SendKey(*Player, EKeys::Q, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.81));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, AirStart]
+        {
+            TestTrue(TEXT("Directional air roll left works alongside yaw"),
+                Car->GetActorUpVector().Y < -0.4 && Car->GetActorForwardVector().Y > 0.14);
+            SendKey(*Player, EKeys::Q, IE_Released);
+            SendKey(*Player, EKeys::D, IE_Released);
+            Car->ResetTo(AirStart);
+            SendKey(*Player, EKeys::C, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.08));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, Game]
+        {
+            TestTrue(TEXT("Directional air roll right rotates the opposite way"), Car->GetActorUpVector().Y > 0.4);
+            SendKey(*Player, EKeys::C, IE_Released);
+            Game->ResetPractice(*Car);
+            CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(950, 620, 0));
+            SendKey(*Player, EKeys::SpaceBar, IE_Pressed);
+            TapKey(*Player, EKeys::V);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.35));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, Game]
+        {
+            TestTrue(TEXT("Powerslide preserves lateral speed"), Car->GetVelocity().Y > 330.0);
+            TestTrue(TEXT("The camera action enables ball tracking"), Car->IsBallCameraActive());
+            FMinimalViewInfo View;
+            Car->CalcCamera(1.0f / 60.0f, View);
+            const FVector ToBall = (Game->GetBall()->GetActorLocation() - View.Location).GetSafeNormal();
+            TestTrue(TEXT("Ball camera faces toward the ball"), FVector::DotProduct(ToBall, View.Rotation.Vector()) > 0.90);
+            SendKey(*Player, EKeys::SpaceBar, IE_Released);
+            TapKey(*Player, EKeys::V);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.40));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, Game]
+        {
+            TestFalse(TEXT("The camera action returns to chase view"), Car->IsBallCameraActive());
+            APaddleBall* Ball = Game->GetBall();
+            Ball->ResetTo(Car->GetActorLocation() + FVector(-33.0, 10.0, APaddleCar::RoofHeight + APaddleBall::Radius + 2.0));
+            const FVector Velocity(720, 0, 0);
+            CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
+            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.90));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, Game]
+        {
+            const FVector RelativeBall = Game->GetBall()->GetActorLocation() - Car->GetActorLocation();
+            TestTrue(FString::Printf(TEXT("The ball balances on the moving roof (offset %s)"), *RelativeBall.ToCompactString()),
+                RelativeBall.Z > APaddleCar::RoofHeight + APaddleBall::Radius - 10.0 && RelativeBall.Size2D() < 85.0);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleArenaTest, "PaddleLeague.Practice.ArenaRampsAndGoals",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleArenaTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = World ? Cast<APaddleBall>(UGameplayStatics::GetActorOfClass(World, APaddleBall::StaticClass())) : nullptr;
+    if (!TestNotNull(TEXT("The practice car is available"), Car)
+        || !TestNotNull(TEXT("The practice game mode is running"), Game)
+        || !TestNotNull(TEXT("The practice ball is available"), Ball))
+    {
+        return false;
+    }
+
+    Game->ResetPractice(*Car);
+    Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(600.0, APaddleArena::HalfWidth - 770.0, APaddleCar::RideHeight)));
+    const double StartedAt = World->GetTimeSeconds();
+    const int32 StartingGoals = Game->GetGoalsScored();
+    SendKey(*Player, EKeys::W, IE_Pressed);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, Game, StartedAt, PeakZ = Car->GetActorLocation().Z, PeakY = 0.0]() mutable
+        {
+            const FVector Location = Car->GetActorLocation();
+            PeakZ = FMath::Max(PeakZ, Location.Z);
+            PeakY = FMath::Max(PeakY, Location.Y);
+            if (World->GetTimeSeconds() < StartedAt + 1.8)
+            {
+                return false;
+            }
+            SendKey(*Player, EKeys::W, IE_Released);
+            TestTrue(FString::Printf(TEXT("Throttle drives the car up the bank (peak height %.1f)"), PeakZ),
+                PeakZ > APaddleCar::RideHeight + 100.0);
+            TestTrue(TEXT("The bank meets the retaining wall"),
+                PeakY > APaddleArena::HalfWidth - 260.0 && PeakY < APaddleArena::HalfWidth);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+
+    const FVector CornerHeading = FVector(1.0, 1.0, 0.0).GetSafeNormal();
+    const FVector CornerCenter(APaddleArena::HalfLength - 990.0, APaddleArena::HalfWidth - 990.0, 0.0);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Ball, CornerCenter, CornerHeading]
+        {
+            Ball->ResetTo(CornerCenter + CornerHeading * 250.0 + FVector(0, 0, APaddleBall::Radius + 2.0));
+            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(CornerHeading * 3200.0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Ball, CornerCenter, CheckUntil = 0.0, PeakZ = 0.0]() mutable
+        {
+            if (CheckUntil == 0.0)
+            {
+                CheckUntil = World->GetTimeSeconds() + 0.64;
+            }
+            const FVector Location = Ball->GetActorLocation();
+            PeakZ = FMath::Max(PeakZ, Location.Z);
+            if (Location.X <= CornerCenter.X || Location.Y <= CornerCenter.Y
+                || FVector::Dist2D(CornerCenter, Location) >= 990.0)
+            {
+                AddError(TEXT("The ball leaked through the rounded corner or reset"));
+                return true;
+            }
+            if (World->GetTimeSeconds() < CheckUntil)
+            {
+                return false;
+            }
+            TestTrue(FString::Printf(TEXT("The ball rolls up the corner (peak %.1f)"), PeakZ),
+                PeakZ > APaddleBall::Radius + 165.0);
+            return true;
+        }));
+
+    for (const double Side : {1.0, -1.0})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [Ball, Side]
+            {
+                Ball->ResetTo(FVector(Side * (APaddleArena::HalfLength - 155.0), 0.0, APaddleBall::Radius + 2.0));
+                CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Side * 1500.0, 0, 0));
+                return true;
+            }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.5f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [this, Game, Ball, StartingGoals, Side]
+            {
+                TestEqual(TEXT("The entered goal scores once"), Game->GetGoalsScored(), StartingGoals + (Side > 0 ? 1 : 2));
+                TestTrue(TEXT("A goal brings the ball back to midfield"), Ball->GetActorLocation().SizeSquared2D() < 100.0);
+                return true;
+            }));
+    }
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Ball]
+        {
+            Ball->ResetTo(FVector(0, 0, APaddleArena::RoofHeight - 190.0));
+            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, 0, 1850.0));
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.35f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, Game, Ball]
+        {
+            TestTrue(TEXT("The roof keeps an upward shot inside play"), Ball->GetActorLocation().Z < APaddleArena::RoofHeight
+                && Ball->GetVelocity().Z < 0.0);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleWallTest, "PaddleLeague.Practice.WallDriveAndCamera",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleWallTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Car || !Game || !Game->GetBall())
+    {
+        AddError(TEXT("Wall test needs a practice car, arena and ball"));
+        return false;
+    }
+
+    const bool bOriginalCamera = Car->IsBallCameraActive();
+    const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("PaddleWallScreens"));
+    FCollisionObjectQueryParams Obstructions(ECC_Pawn);
+    Obstructions.AddObjectTypesToQuery(ECC_WorldStatic);
+    enum EWallRun { Right, Left, ChaseRight, ChaseLeft, BoostApproach, Corner };
+    enum class EDriveStage { Approach, Boost, Steer, Jump, Pitch, Land };
+    for (const EWallRun Run : {Right, Left, ChaseRight, ChaseLeft, BoostApproach, Corner})
+    {
+        const double Side = Run == Left || Run == ChaseLeft ? -1.0 : 1.0;
+        const bool bTrack = Run != ChaseRight && Run != ChaseLeft;
+        const FVector Outward = Run == Corner ? FVector(1, 1, 0).GetSafeNormal() : FVector(0, Side, 0);
+        const FVector Wall = Run == Corner ? FVector(APaddleArena::HalfLength - 990, APaddleArena::HalfWidth - 990, 0) + Outward * 930.0
+            : FVector(600, Side * (APaddleArena::HalfWidth - 60.0), 0);
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=]
+            {
+                Game->ResetPractice(*Car);
+                if (Run == BoostApproach)
+                {
+                    SendKey(*Player, EKeys::D, IE_Pressed);
+                }
+                else
+                {
+                    Car->ResetTo(FTransform(Outward.Rotation(), Wall - Outward * 2490.0 + FVector(0, 0, APaddleCar::RideHeight)));
+                }
+                if (Car->IsBallCameraActive() != bTrack)
+                {
+                    TapKey(*Player, EKeys::V);
+                }
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                return true;
+            }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Start = -1.0, JumpAt = -1.0, SteeringAt = -1.0, Peak = 0.0, InitialRight = FVector::ZeroVector,
+                Stage = EDriveStage::Approach, bLost = false, bJumpCaptured = false, bDescentCaptured = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Start < 0.0)
+                {
+                    Start = Now;
+                }
+                if (Run == BoostApproach && Stage == EDriveStage::Approach && Now - Start >= 0.96)
+                {
+                    SendKey(*Player, EKeys::D, IE_Released);
+                    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+                    Stage = EDriveStage::Boost;
+                }
+                const FVector Position = Car->GetActorLocation();
+                const FVector Up = Car->GetActorUpVector();
+                const double WallGap = FVector::DotProduct(Wall - Position, Outward);
+                Peak = FMath::Max(Peak, Position.Z);
+                const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
+                const FVector ToBall = Game->GetBall()->GetActorLocation() - View.Location;
+                const FVector Local = View.Rotation.UnrotateVector(ToBall);
+                const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * Local.X;
+                const bool bInFrame = FMath::Abs(Local.Y) + APaddleBall::Radius < HalfWidth
+                    && FMath::Abs(Local.Z) + APaddleBall::Radius < HalfWidth * 9.0 / 16.0;
+                const bool bBlocked = World->LineTraceTestByObjectType(View.Location, Game->GetBall()->GetActorLocation(),
+                    Obstructions);
+                if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked)) || FVector::Dist(View.Location, Position) < 225.0))
+                {
+                    bLost = true;
+                    AddError(FString::Printf(TEXT("Run %d lost view at %s, camera %s, local ball %s, blocked %d, FOV %.1f"),
+                        Run, *Position.ToString(), *View.Location.ToString(), *Local.ToString(), bBlocked, View.FOV));
+                }
+                if ((Stage == EDriveStage::Approach || Stage == EDriveStage::Boost)
+                    && Position.Z > 730.0 && WallGap < 85.0 && FVector::DotProduct(Up, Outward) < -0.93)
+                {
+                    Stage = EDriveStage::Steer;
+                    SteeringAt = Now;
+                    InitialRight = Car->GetActorRightVector();
+                    SendKey(*Player, EKeys::LeftShift, IE_Released);
+                    SendKey(*Player, EKeys::D, IE_Pressed);
+                }
+                // Measure the change from the entry heading, including the oblique boosted approach.
+                const double Turn = FVector::DotProduct(Car->GetActorForwardVector(), InitialRight);
+                if (Stage == EDriveStage::Steer
+                    && ((Position.Z > 1050.0 && Turn > 0.15) || Now - SteeringAt > 0.38))
+                {
+                    TestTrue(FString::Printf(TEXT("Run %d climbs and steers (height %.1f, gap %.1f, turn %.2f)"),
+                        Run, Position.Z, WallGap, Turn), Position.Z > 930.0 && WallGap < 85.0 && Turn > 0.09);
+                    if (bCapture)
+                    {
+                        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wall%d.png"), Run), true, false);
+                    }
+                    SendKey(*Player, EKeys::D, IE_Released);
+                    SendKey(*Player, EKeys::W, IE_Released);
+                    TapKey(*Player, EKeys::E);
+                    Stage = EDriveStage::Jump;
+                    JumpAt = Now;
+                }
+                if (Stage == EDriveStage::Jump && bCapture && !bJumpCaptured && WallGap > 165.0)
+                {
+                    bJumpCaptured = true;
+                    FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Jump%d.png"), Run), true, false);
+                    return false;
+                }
+                if (Stage == EDriveStage::Jump && (WallGap > 200.0 || Now - JumpAt > 0.65))
+                {
+                    AddInfo(FString::Printf(TEXT("Run %d peak %.0f, distance from wall %.0f"), Run, Peak, WallGap));
+                    TestTrue(TEXT("Wall jump moves toward the field"),
+                        WallGap > 160.0 && FVector::DotProduct(Car->GetVelocity(), Outward) < -240.0);
+                    if (Run != Right)
+                    {
+                        return true;
+                    }
+                    Stage = EDriveStage::Pitch;
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                }
+                if (Stage == EDriveStage::Pitch || Stage == EDriveStage::Land)
+                {
+                    if (Stage == EDriveStage::Pitch && (Up.Z > 0.92 || Now - JumpAt > 0.92))
+                    {
+                        Stage = EDriveStage::Land;
+                        SendKey(*Player, EKeys::W, IE_Released);
+                    }
+                    if (bCapture && !bDescentCaptured && Position.Z < 1500.0 && Car->GetVelocity().Z < -300.0)
+                    {
+                        FScreenshotRequest::RequestScreenshot(TEXT("Descent.png"), true, false);
+                        bDescentCaptured = true;
+                    }
+                    if (Position.Z < APaddleCar::RideHeight + 8.0 && Up.Z > 0.95)
+                    {
+                        AddInfo(TEXT("Landed wheels down after the wall jump"));
+                        return true;
+                    }
+                    if (Now - JumpAt > 5.0)
+                    {
+                        AddError(FString::Printf(TEXT("Failed to land after the wall jump at %s, up %s"),
+                            *Position.ToString(), *Up.ToString()));
+                        return true;
+                    }
+                    return false;
+                }
+                if (Now - Start > 3.5)
+                {
+                    SendKey(*Player, EKeys::LeftShift, IE_Released);
+                    SendKey(*Player, EKeys::D, IE_Released);
+                    SendKey(*Player, EKeys::W, IE_Released);
+                    AddError(FString::Printf(TEXT("Run %d failed to climb, peak %.0f"), Run, Peak));
+                    return true;
+                }
+                return false;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=]
+        {
+            if (Car->IsBallCameraActive() != bOriginalCamera)
+            {
+                TapKey(*Player, EKeys::V);
+            }
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDrivingTest, "PaddleLeague.Practice.Driving",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleDrivingTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Car || !Game)
+    {
+        AddError(TEXT("Missing practice car or game"));
+        return false;
+    }
+    const FVector Origin(-3200, 650, APaddleCar::RideHeight);
+    const auto StartDriving = [=](double Speed)
+    {
+        Car->ResetTo(FTransform(Origin));
+        CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Speed, 0, 0));
+    };
+    Game->ResetPractice(*Car);
+    StartDriving(0);
+    Car->RefillBoost(50);
+    SendKey(*Player, EKeys::W, IE_Pressed);
+    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+    const double Start = World->GetTimeSeconds();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Release = -1.0, Speed = 0.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Release < 0 && Now - Start >= 1.85)
+            {
+                Speed = Car->GetVelocity().X;
+                Release = Now;
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                if (FParse::Param(FCommandLine::Get(), TEXT("PaddleDriveScreens")))
+                {
+                    FScreenshotRequest::RequestScreenshot(TEXT("TopSpeed.png"), true, false);
+                }
+            }
+            if (Release < 0 || Now - Release < 0.60)
+            {
+                return false;
+            }
+            const double After = Car->GetVelocity().X;
+            AddInfo(FString::Printf(TEXT("Boost release %.1f to %.1f cm/s in %.3f s"), Speed, After, Now - Release));
+            TestTrue(TEXT("Boost reaches the cap and throttle retains momentum"),
+                FMath::Abs(Speed - PaddlePhysics::MaxSpeed) < 12 && After > 0.98 * Speed);
+            SendKey(*Player, EKeys::W, IE_Released);
+            StartDriving(2000);
+            SendKey(*Player, EKeys::S, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this]
+        {
+            const double Distance = Car->GetActorLocation().X - Origin.X;
+            if (Car->GetVelocity().X > 0 && Distance < 1200 && World->GetTimeSeconds() - Start < 4.0)
+            {
+                return false;
+            }
+            AddInfo(FString::Printf(TEXT("Stopping distance from 2000 cm/s: %.1f cm"), Distance));
+            TestTrue(TEXT("Counter-throttle stops the car within five meters"), Distance > 300 && Distance < 500);
+            SendKey(*Player, EKeys::S, IE_Released);
+            return true;
+        }));
+    for (const bool bDrift : {false, true})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Begin = -1.0, Released = -1.0]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Begin < 0)
+                {
+                    Begin = Now;
+                    StartDriving(1800);
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    SendKey(*Player, EKeys::D, IE_Pressed);
+                    if (bDrift)
+                    {
+                        SendKey(*Player, EKeys::SpaceBar, IE_Pressed);
+                    }
+                }
+                if (Released < 0 && Now - Begin >= 0.5)
+                {
+                    Released = Now;
+                    const double Turn = Car->GetActorRotation().Yaw;
+                    AddInfo(FString::Printf(TEXT("Turn after %.3f s, drift %d: %.1f degrees"), Now - Begin, bDrift, Turn));
+                    TestTrue(TEXT("Powerslide turns tighter than normal steering"), bDrift ? Turn > 80.0 : Turn > 35 && Turn < 70);
+                    SendKey(*Player, EKeys::SpaceBar, IE_Released);
+                    SendKey(*Player, EKeys::D, IE_Released);
+                }
+                if (Released < 0 || Now - Released < 0.55)
+                {
+                    return false;
+                }
+                const double Slip = FMath::Abs(FVector::DotProduct(Car->GetVelocity(), Car->GetActorRightVector()));
+                AddInfo(FString::Printf(TEXT("Residual lateral speed, drift %d: %.1f cm/s"), bDrift, Slip));
+                TestTrue(TEXT("Tires recover grip after the turn"), Slip < 150);
+                SendKey(*Player, EKeys::W, IE_Released);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Began = -1.0, Released = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                Began = Now;
+                StartDriving(1800);
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                SendKey(*Player, EKeys::D, IE_Pressed);
+                SendKey(*Player, EKeys::SpaceBar, IE_Pressed);
+            }
+            if (Released < 0 && (Car->GetActorForwardVector().X < -0.93 || Now - Began > 1.15))
+            {
+                SendKey(*Player, EKeys::D, IE_Released);
+                SendKey(*Player, EKeys::SpaceBar, IE_Released);
+                Released = Now;
+            }
+            if (Released < 0 || Now - Released < 0.65)
+            {
+                return false;
+            }
+            AddInfo(FString::Printf(TEXT("Drift U-turn: %.2f s steering, heading %.1f, exit speed X %.1f"),
+                Released - Began, Car->GetActorRotation().Yaw, Car->GetVelocity().X));
+            TestTrue(TEXT("Car drives away from the turn facing back down the court"),
+                Car->GetActorForwardVector().X < -0.90 && Car->GetVelocity().X < -400.0);
+            SendKey(*Player, EKeys::W, IE_Released);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRecoveryTest, "PaddleLeague.Practice.FlightAndRecovery",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Car || !Game)
+    {
+        AddError(TEXT("Missing practice car or game"));
+        return false;
+    }
+    const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("PaddleDriveScreens"));
+    UPrimitiveComponent* Body = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+
+    // Pitch back, release the stick and jump again while boosting.
+    Game->ResetPractice(*Car);
+    SendKey(*Player, EKeys::E, IE_Pressed);
+    SendKey(*Player, EKeys::S, IE_Pressed);
+    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+    const double Start = World->GetTimeSeconds();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 0.20));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        SendKey(*Player, EKeys::E, IE_Released);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 0.43));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        SendKey(*Player, EKeys::S, IE_Released);
+        TapKey(*Player, EKeys::E);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 0.86));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        SendKey(*Player, EKeys::LeftShift, IE_Released);
+        AddInfo(FString::Printf(TEXT("Launch at 0.86 s: height %.1f, climb %.1f"), Car->GetActorLocation().Z, Car->GetVelocity().Z));
+        TestTrue(TEXT("Fast aerial climbs under boost"), Car->GetActorLocation().Z > 790 && Car->GetVelocity().Z > 1250);
+        if (bCapture)
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("Aerial.png"), true, false);
+        }
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.10f));
+
+    // Deliberately jump from a high wall. The flip window must expire in flight.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Began = -1.0, Attempt = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                Car->ResetTo(FTransform(FRotationMatrix::MakeFromXZ(FVector::ForwardVector, -FVector::RightVector).ToQuat(),
+                    FVector(600, APaddleArena::HalfWidth - 60.0 - APaddleCar::RideHeight, 2000)));
+                TapKey(*Player, EKeys::E);
+                Began = Now;
+            }
+            if (Now - Began > 1.32 && Attempt < 0)
+            {
+                AddInfo(FString::Printf(TEXT("Timed attempt location %s, velocity %s, up %s"),
+                    *Car->GetActorLocation().ToString(), *Car->GetVelocity().ToString(), *Car->GetActorUpVector().ToString()));
+                TestTrue(TEXT("Wall launch is airborne"), Car->GetActorLocation().Y < APaddleArena::HalfWidth - 600 && Car->GetActorLocation().Z > 600);
+                Attempt = Now;
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                TapKey(*Player, EKeys::E);
+            }
+            if (Attempt < 0 || Now - Attempt < 0.11)
+            {
+                return false;
+            }
+            TestTrue(FString::Printf(TEXT("Late input only pitches after a deliberate jump at %s, spin %.1f"),
+                *Car->GetVelocity().ToString(), Body->GetPhysicsAngularVelocityInRadians().Size()),
+                Body->GetPhysicsAngularVelocityInRadians().Size() < 4.0 && FMath::Abs(Car->GetVelocity().X) < 100);
+            SendKey(*Player, EKeys::W, IE_Released);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+
+    // Cancel a backflip near the inverted position, then roll onto the wheels.
+    enum class EHalfFlip { Hop, Reverse, Cancel, Countersteer, Roll, Land };
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Stage = EHalfFlip::Hop, Began = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                SendKey(*Player, EKeys::E, IE_Pressed);
+                Began = Now;
+            }
+            const double Elapsed = Now - Began;
+            const FVector Nose = Car->GetActorForwardVector();
+            const FVector Up = Car->GetActorUpVector();
+            if (Stage == EHalfFlip::Hop && Elapsed >= 0.19)
+            {
+                SendKey(*Player, EKeys::E, IE_Released);
+                Stage = EHalfFlip::Reverse;
+            }
+            else if (Stage == EHalfFlip::Reverse)
+            {
+                SendKey(*Player, EKeys::S, IE_Pressed);
+                TapKey(*Player, EKeys::E);
+                Stage = EHalfFlip::Cancel;
+            }
+            else if (Stage == EHalfFlip::Cancel && Nose.X < -0.975)
+            {
+                SendKey(*Player, EKeys::S, IE_Released);
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                SendKey(*Player, EKeys::Q, IE_Pressed);
+                Stage = EHalfFlip::Countersteer;
+            }
+            else if (Stage == EHalfFlip::Countersteer)
+            {
+                SendKey(*Player, EKeys::W, IE_Released);
+                Stage = EHalfFlip::Roll;
+            }
+            else if (Stage == EHalfFlip::Roll && Up.Z > 0.78)
+            {
+                SendKey(*Player, EKeys::Q, IE_Released);
+                Stage = EHalfFlip::Land;
+            }
+            if (Elapsed < 1.75)
+            {
+                return false;
+            }
+            SendKey(*Player, EKeys::Q, IE_Released);
+            SendKey(*Player, EKeys::S, IE_Released);
+            AddInfo(FString::Printf(TEXT("Half flip at landing: nose X %.2f, up Z %.2f, velocity X %.1f, height %.1f"),
+                Nose.X, Up.Z, Car->GetVelocity().X, Car->GetActorLocation().Z));
+            TestTrue(TEXT("Half flip lands wheels down facing the new direction"),
+                Stage == EHalfFlip::Land && Nose.X < -0.88 && Up.Z > 0.93 && Car->GetVelocity().X < -100
+                && Car->GetActorLocation().Z < APaddleCar::RideHeight + 10);
+            if (bCapture)
+            {
+                FScreenshotRequest::RequestScreenshot(TEXT("HalfFlipLanding.png"), true, false);
+            }
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.10f));
+
+    // Drive the whole transition. A fall without a jump preserves one late dodge.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Began = -1.0, RoofAt = -1.0, Detached = -1.0, FlipAt = -1.0, Peak = 0.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                Game->ResetPractice(*Car);
+                Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(900, 450, APaddleCar::RideHeight)));
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                Began = Now;
+                return false;
+            }
+            const double Z = Car->GetActorLocation().Z;
+            Peak = FMath::Max(Peak, Z);
+            if (RoofAt < 0 && Z > APaddleArena::RoofHeight - 80 && Car->GetActorUpVector().Z < -0.94)
+            {
+                RoofAt = Now;
+                SendKey(*Player, EKeys::W, IE_Released);
+                if (bCapture)
+                {
+                    FScreenshotRequest::RequestScreenshot(TEXT("Ceiling.png"), true, false);
+                }
+            }
+            if (RoofAt >= 0 && Detached < 0 && Z < APaddleArena::RoofHeight - 115)
+            {
+                Detached = Now;
+            }
+            if (Detached >= 0 && FlipAt < 0 && Now - Detached > 1.33)
+            {
+                FlipAt = Now;
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                TapKey(*Player, EKeys::E);
+            }
+            if (FlipAt >= 0 && Now - FlipAt > 0.11)
+            {
+                SendKey(*Player, EKeys::W, IE_Released);
+                const double Spin = Body->GetPhysicsAngularVelocityInRadians().Size();
+                AddInfo(FString::Printf(TEXT("Ceiling peak %.1f, late flip after %.2f s at %.1f rad/s"), Peak, FlipAt - Detached, Spin));
+                TestTrue(TEXT("Free fall retains a late flip"), Spin > 8.0 && Z > 250);
+                return true;
+            }
+            if (Now - Began > 6.5)
+            {
+                AddError(FString::Printf(TEXT("Ceiling transition failed at %s, peak %.1f, up %s"),
+                    *Car->GetActorLocation().ToString(), Peak, *Car->GetActorUpVector().ToString()));
+                SendKey(*Player, EKeys::W, IE_Released);
+                return true;
+            }
+            return false;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBallPlayTest, "PaddleLeague.Practice.BallPlay",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("Ball practice requires the car and ball"));
+        return false;
+    }
+
+    auto Capture = [](const TCHAR* Name)
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("PaddleBallScreens")))
+        {
+            FScreenshotRequest::RequestScreenshot(Name, true, false);
+        }
+    };
+    Game->ResetPractice(*Car);
+    const double Start = World->GetTimeSeconds();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 0.9));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Capture]{ Capture(TEXT("Kickoff.png")); return true; }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 1.1));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]{ SendKey(*Player, EKeys::B, IE_Pressed); return true; }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 1.42));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        FMinimalViewInfo View;
+        Car->CalcCamera(0.02f, View);
+        TestTrue(TEXT("Holding B looks back"), View.Rotation.Vector().X < -0.85);
+        Capture(TEXT("Rear.png"));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 1.53));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]{ SendKey(*Player, EKeys::B, IE_Released); return true; }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, Start + 1.75));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        FMinimalViewInfo View;
+        Car->CalcCamera(0.02f, View);
+        TestTrue(TEXT("Releasing B restores forward view"), View.Rotation.Vector().X > 0.85);
+        return true;
+    }));
+
+    const int32 StartingGoals = Game->GetGoalsScored();
+    // Take the scoring shot last so the goal announcement doesn't cover the glancing shot.
+    for (int32 Run : {0, 1, 3, 2})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1.0, HitAt = -1.0, Peak = 0.0, Exit = FVector::ZeroVector, bShot = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    Game->ResetPractice(*Car);
+                    Car->ResetTo(FTransform(FVector(-420, 0, APaddleCar::RideHeight)));
+                    Ball->ResetTo(FVector(0, Run == 3 ? 140 : 0, APaddleBall::Radius + 1));
+                    const double Speed[] = {550, 1700, 3000, 1700};
+                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Speed[Run], 0, 0));
+                    return false;
+                }
+                if (Ball->GetVelocity().X > 80.0 && HitAt < 0.0)
+                {
+                    HitAt = Now;
+                    Exit = Ball->GetVelocity();
+                }
+                Peak = FMath::Max(Peak, Ball->GetActorLocation().Z);
+                if (HitAt > 0.0 && Now - HitAt > 0.27 && !bShot)
+                {
+                    bShot = true;
+                    if (Run == 2) Capture(TEXT("Strike.png"));
+                    if (Run == 3) Capture(TEXT("Corner.png"));
+                }
+                if (Now - Began < 1.75 && (HitAt < 0.0 || Now - HitAt < (Run == 2 ? 1.50 : 0.86))) return false;
+                AddInfo(FString::Printf(TEXT("Ball run %d exit %s peak %.0f end %s"), Run,
+                    *Exit.ToCompactString(), Peak, *Ball->GetActorLocation().ToCompactString()));
+                TestTrue(TEXT("Car makes contact"), HitAt > 0.0);
+                if (Run == 0) TestTrue(TEXT("A soft push stays low"), Peak < APaddleBall::Radius + 13 && Exit.X < 650);
+                if (Run == 1) TestTrue(TEXT("A medium strike lifts"), Peak > 180 && Peak < 290);
+                if (Run == 2) TestTrue(TEXT("A hard strike goes high and straight"), Peak > 310 && Exit.X > 3700 && FMath::Abs(Exit.Y) < 80);
+                if (Run == 2) TestEqual(TEXT("The straight shot scores once"), Game->GetGoalsScored(), StartingGoals + 1);
+                if (Run == 3) TestTrue(TEXT("A glancing strike deflects sideways"), Exit.Y > 700 && Peak < APaddleBall::Radius + 80);
+                return true;
+            }));
+    }
+
+    const bool bOriginalCamera = Car->IsBallCameraActive();
+    for (int32 Run = 0; Run < 2; ++Run)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1.0, Peak = 0.0, bActed = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    Game->ResetPractice(*Car);
+                    if (!bOriginalCamera) TapKey(*Player, EKeys::V);
+                    // Catch a falling pass on the move, then either steer away or jump.
+                    Ball->ResetTo(Car->GetActorLocation() + FVector(-25, 6, APaddleCar::RoofHeight + APaddleBall::Radius + 85));
+                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(1050, 0, 0));
+                    CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(875, 0, 0));
+                    return false;
+                }
+                const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
+                Peak = FMath::Max(Peak, Ball->GetActorLocation().Z);
+                if (!bActed && Now - Began > 1.10)
+                {
+                    AddInfo(FString::Printf(TEXT("Ball carry after catch at 1.10s %s"), *Relative.ToCompactString()));
+                    TestTrue(TEXT("Straight dribble stays on the roof"), FMath::Abs(Relative.Z - APaddleCar::RoofHeight - APaddleBall::Radius) < 20 && Relative.Size2D() < 100);
+                    Capture(TEXT("Dribble.png"));
+                    if (Run == 0)
+                    {
+                        SendKey(*Player, EKeys::D, IE_Pressed);
+                        SendKey(*Player, EKeys::W, IE_Pressed);
+                    }
+                    else TapKey(*Player, EKeys::E);
+                    bActed = true;
+                }
+                if (Now - Began < 1.9) return false;
+                SendKey(*Player, EKeys::D, IE_Released);
+                SendKey(*Player, EKeys::W, IE_Released);
+                if (!bOriginalCamera) TapKey(*Player, EKeys::V);
+                AddInfo(FString::Printf(TEXT("Ball roof %d peak %.0f end %s"), Run, Peak, *Relative.ToCompactString()));
+                TestTrue(TEXT("Sharp turn drops the ball or jump pops it"), Run == 0 ? Relative.Size2D() > 145 : Peak > 390);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+    for (double Approach : {1175., 1225., 1350.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1.0, Jump = -1.0, Peak = 0.0, Touch = -1.0, bPitch = false, bLevel = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 1700, APaddleCar::RideHeight)));
+                    Ball->ResetTo(FVector(0, APaddleArena::HalfWidth - 1270, APaddleBall::Radius + 1));
+                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, Approach, 0));
+                    if (!bOriginalCamera) TapKey(*Player, EKeys::V);
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    return false;
+                }
+                const FVector B = Ball->GetActorLocation();
+                const FVector C = Car->GetActorLocation();
+                Peak = FMath::Max(Peak, B.Z);
+                if (C.Z > 535 && Jump < 0.0)
+                {
+                    Jump = Now;
+                    TestTrue(TEXT("Car jumps from the wall"), Car->IsDriving() && Car->GetActorUpVector().Y < -0.90);
+                    SendKey(*Player, EKeys::W, IE_Released);
+                    SendKey(*Player, EKeys::E, IE_Pressed);
+                    Capture(TEXT("Bank.png"));
+                }
+                if (Jump > 0.0 && Touch < 0 && !Car->IsDriving() && Ball->GetLastCarHitTime() > Jump)
+                {
+                    Touch = Ball->GetLastCarHitTime() - Jump;
+                }
+                if (Jump > 0.0 && Now - Jump > 0.22 && !bPitch)
+                {
+                    bPitch = true;
+                    SendKey(*Player, EKeys::E, IE_Released);
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    Capture(TEXT("Follow.png"));
+                }
+                if (bPitch && !bLevel && (Car->GetActorUpVector().Z > 0.92 || Now - Jump > 0.95))
+                {
+                    bLevel = true;
+                    SendKey(*Player, EKeys::W, IE_Released);
+                }
+                const bool bLanded = bLevel && C.Z < 58 && Car->IsDriving() && Car->GetActorUpVector().Z > 0.95;
+                if (!bLanded && Now - Began < 6.6) return false;
+                AddInfo(FString::Printf(TEXT("Ball touch at %.0f after jump %.3f, car Z %.0f up %.2f"),
+                    Approach, Touch, C.Z, Car->GetActorUpVector().Z));
+                SendKey(*Player, EKeys::W, IE_Released);
+                if (!bOriginalCamera) TapKey(*Player, EKeys::V);
+                TestTrue(TEXT("Car follows the ball up the wall"), Peak > 600 && Jump > 0);
+                TestTrue(TEXT("Aerial follow-up connects"), Touch > 0 && Touch < 0.42);
+                TestTrue(TEXT("Landed wheels down after the follow-up"), bLanded);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("PaddleBallScreens")))
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player, Capture]
+        {
+            TapKey(*Player, EKeys::F1);
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
+            Capture(TEXT("Settings.png"));
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.25f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]
+        {
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(0);
+            TapKey(*Player, EKeys::F1);
+            return true;
+        }));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDurationTest, "PaddleLeague.MatchDuration",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleDurationTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game) return false;
+    TapKey(*Player, EKeys::Enter);
+    if (!TestNotNull(TEXT("Opponent spawned"), Game->GetBot())) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Began = World->GetTimeSeconds(), Live = 0., Last = World->GetTimeSeconds(),
+            LastHit = -1., Gap = 0., Longest = 0., Hits = 0, Next = 10., Pressed = false,
+            OldPhase = EDuelPhase::Training]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            const double Dt = Now - Last;
+            Last = Now;
+            const EDuelPhase Phase = Game->GetPhase();
+            const bool bRegulation = !Game->IsOvertime();
+            if (OldPhase == EDuelPhase::Playing && bRegulation) Live += Dt;
+            const int32 Goals = Game->GetBotGoals() + Game->GetPlayerGoals();
+            if (Phase == EDuelPhase::Kickoff && OldPhase != Phase && Goals % 2 == 1)
+            {
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+                Pressed = true;
+            }
+            if (Pressed && Phase != EDuelPhase::Kickoff)
+            {
+                SendKey(*Player, EKeys::W, IE_Released);
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                Pressed = false;
+            }
+            if (Phase == EDuelPhase::Playing)
+            {
+                Gap += Dt;
+                if (Game->GetBall()->GetLastCarHitTime() > LastHit)
+                {
+                    LastHit = Game->GetBall()->GetLastCarHitTime();
+                    ++Hits;
+                    Gap = 0;
+                }
+                Longest = FMath::Max(Longest, Gap);
+            }
+            else Gap = 0;
+            if (Live > Next)
+            {
+                AddInfo(FString::Printf(TEXT("Duel %.1fs clock %.1f %d-%d gap %.1f bot %s yaw %.0f up %.2f grounded %d ball %s"),
+                    Live, Game->GetClock(), Game->GetPlayerGoals(), Game->GetBotGoals(), Gap,
+                    *Game->GetBot()->GetActorLocation().ToCompactString(), Game->GetBot()->GetActorRotation().Yaw,
+                    Game->GetBot()->GetActorUpVector().Z, int32(Game->GetBot()->IsDriving()),
+                    *Game->GetBall()->GetActorLocation().ToCompactString()));
+                Next += 10;
+            }
+            OldPhase = Phase;
+            if (Phase != EDuelPhase::Finished && Now - Began < 850) return false;
+            AddInfo(FString::Printf(TEXT("Duel finished %.2fs elapsed %.2fs live %d-%d touches %d longest gap %.1f"),
+                Now - Began, Live, Game->GetPlayerGoals(), Game->GetBotGoals(), Hits, Longest));
+            TestTrue(TEXT("Natural final whistle"), Phase == EDuelPhase::Finished);
+            TestTrue(TEXT("Five minutes of play plus final flight"), Live >= 299.8 && Live < 305.0);
+            TestTrue(TEXT("Bot can score"), Game->GetBotGoals() > 0);
+            TestTrue(TEXT("Sustained ball play"), Hits > 15 && Longest < 40);
+            Game->ReturnToTraining();
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDuelTest, "PaddleLeague.Duel.MatchFlow",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleDuelTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || !Game->GetBall()) return false;
+    APaddleBall* Ball = Game->GetBall();
+    const auto Capture = [](const TCHAR* Name)
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
+            FScreenshotRequest::RequestScreenshot(Name, true, false);
+    };
+    const auto Launch = [](AActor* Actor, FVector Velocity)
+    {
+        CastChecked<UPrimitiveComponent>(Actor->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
+    };
+    TapKey(*Player, EKeys::Enter);
+    APaddleCar* Bot = Game->GetBot();
+    if (!TestNotNull(TEXT("Bot is present"), Bot)) return false;
+    const FVector Start = Car->GetActorLocation();
+    SendKey(*Player, EKeys::W, IE_Pressed);
+    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+
+    enum class EStep { Countdown, Go, Play, Pause, Resume, Defence, Save, Pad, Bump, Impact, Return,
+        Counter, PlayerOut, Lead, Restart,
+        NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            const double Age = Now - Since;
+            const EDuelPhase Phase = Game->GetPhase();
+            if (Age > 9.0)
+            {
+                AddError(FString::Printf(TEXT("Duel step %d stalled in phase %d"), int32(Step), int32(Phase)));
+                SendKey(*Player, EKeys::W, IE_Released);
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                Game->ReturnToTraining();
+                return true;
+            }
+            switch (Step)
+            {
+            case EStep::Countdown:
+                if (Age < 1.4) return false;
+                TestTrue(TEXT("Countdown holds both cars and boost"), Phase == EDuelPhase::Countdown
+                    && Car->GetActorLocation().Equals(Start, 3) && Car->GetBoostCharge() == 50
+                    && Bot->GetVelocity().Size() < 5);
+                Capture(TEXT("Kickoff.png"));
+                break;
+            case EStep::Go:
+                if (Phase != EDuelPhase::Kickoff) return false;
+                TestTrue(TEXT("Clock waits for first contact"), Game->GetClock() == 300 && !Ball->HasKickoffTouch());
+                TapKey(*Player, EKeys::R);
+                TestTrue(TEXT("Training reset cannot interrupt a match"), Game->GetPhase() == EDuelPhase::Kickoff
+                    && Car->GetActorLocation().Equals(Start, 8));
+                break;
+            case EStep::Play:
+                if (Phase != EDuelPhase::Playing || Game->GetClock() > 299.8) return false;
+                SendKey(*Player, EKeys::W, IE_Released);
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                TestTrue(TEXT("Both cars contest the ball and spend boost"), Bot->GetBoostCharge() < 50
+                    && Car->GetBoostCharge() < 50 && Ball->HasKickoffTouch() && Age > 0.9);
+                Capture(TEXT("Challenge.png"));
+                break;
+            case EStep::Pause:
+                if (Age < 0.15) return false;
+                SavedClock = Game->GetClock();
+                TapKey(*Player, EKeys::F1);
+                Capture(TEXT("Pause.png"));
+                break;
+            case EStep::Resume:
+                if (++PausedFrames < 15) return false;
+                TestTrue(TEXT("Settings pause the match clock"), World->IsPaused() && Game->GetClock() == SavedClock);
+                TapKey(*Player, EKeys::F1);
+                break;
+            case EStep::Defence:
+                if (Age < 0.45) return false;
+                Car->ResetTo(FTransform(FVector(-900, 0, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FRotator(0, 150, 0), FVector(3450, -490, APaddleCar::RideHeight)));
+                Ball->ResetTo(FVector(450, 0, APaddleBall::Radius + 1));
+                Launch(Ball, FVector(1670, 0, 0));
+                break;
+            case EStep::Save:
+                if (Ball->GetLastCarHitTime() < Since && Age < 2.4) return false;
+                AddInfo(FString::Printf(TEXT("Match: defence after %.2f s at %s exit %s"), Age,
+                    *Ball->GetActorLocation().ToCompactString(), *Ball->GetVelocity().ToCompactString()));
+                TestTrue(TEXT("Defender intercepts shot before the goal"), Ball->GetLastCarHitTime() >= Since
+                    && Ball->GetVelocity().X < 0 && Game->GetPlayerGoals() == 0);
+                Capture(TEXT("Save.png"));
+                break;
+            case EStep::Pad:
+                if (Age < 0.24) return false;
+                Bot->ResetTo(FTransform(FVector(1900 * APaddleArena::FieldScale, 1150 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+                break;
+            case EStep::Bump:
+                if (Age < 0.15) return false;
+                TestTrue(TEXT("Bot can collect a pad"), Bot->GetBoostCharge() > 65);
+                Ball->ResetTo(FVector(0, -1500, APaddleBall::Radius + 1));
+                Car->ResetTo(FTransform(FVector(-470, 0, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(0, 0, APaddleCar::RideHeight)));
+                Launch(Car, FVector(1400, 0, 0));
+                break;
+            case EStep::Impact:
+                if (Age < 0.26) return false;
+                TestTrue(TEXT("Normal bump displaces the bot without removing it"),
+                    !Bot->IsOut() && Bot->GetActorLocation().X > 12);
+                Car->ResetTo(FTransform(FVector(-460, 0, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(0, 0, APaddleCar::RideHeight)));
+                Launch(Car, FVector(3590, 0, 0));
+                break;
+            case EStep::Return:
+                if (Age < 0.22) return false;
+                TestTrue(TEXT("A direct top speed collision takes the bot out"), Bot->IsOut() && Bot->IsHidden());
+                Capture(TEXT("Impact.png"));
+                break;
+            case EStep::Counter:
+                if (Age < 2.55) return false;
+                TestTrue(TEXT("Bot respawns in its own half"), !Bot->IsOut() && Bot->GetActorLocation().X > 2700);
+                Car->ResetTo(FTransform(FVector(0, 0, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(460, 0, APaddleCar::RideHeight)));
+                Launch(Bot, FVector(-3590, 0, 0));
+                break;
+            case EStep::PlayerOut:
+                if (Age < 0.22) return false;
+                TestTrue(TEXT("The bot can knock the player out too"), Car->IsOut() && !Bot->IsOut());
+                Capture(TEXT("Respawn.png"));
+                break;
+            case EStep::Lead:
+                if (Age < 2.55) return false;
+                TestTrue(TEXT("Player returns wheels down in the mint half"), !Car->IsOut() && Car->GetActorLocation().X < -2700);
+                Car->ResetTo(FTransform(FVector(1080, 0, APaddleCar::RideHeight)));
+                Ball->ResetTo(FVector(1500, 0, APaddleBall::Radius + 1));
+                Launch(Car, FVector(3000, 0, 0));
+                break;
+            case EStep::Restart:
+                if (Phase != EDuelPhase::Goal) return false;
+                SavedClock = Game->GetClock();
+                TestTrue(TEXT("Copper goal gives one point to player"), Game->GetPlayerGoals() == 1 && Game->GetBotGoals() == 0);
+                Capture(TEXT("Goal.png"));
+                break;
+            case EStep::NewKickoff:
+                if (Phase != EDuelPhase::Kickoff) return false;
+                TestTrue(TEXT("Goal break and countdown freeze the clock and restore both cars"),
+                    Age >= 4.65 && Game->GetClock() == SavedClock && Game->GetPlayerGoals() == 1
+                    && Bot->GetBoostCharge() >= 48 && Car->GetBoostCharge() == 50 && !Ball->HasKickoffTouch());
+                break;
+            case EStep::LateShot:
+                if (Phase != EDuelPhase::Playing) return false;
+                Game->Clock = 0.12;
+                Ball->ResetTo(FVector(APaddleArena::HalfLength - 480, 0, 245));
+                Launch(Ball, FVector(1750, 0, 60));
+                break;
+            case EStep::Final:
+                if (Age < 0.18) return false;
+                TestTrue(TEXT("Zero on clock keeps the last airborne shot alive"),
+                    Game->GetClock() == 0 && Phase == EDuelPhase::Playing);
+                Capture(TEXT("LastBall.png"));
+                break;
+            case EStep::Rematch:
+                if (Phase != EDuelPhase::Finished) return false;
+                TestTrue(TEXT("Late goal counts exactly once"), Game->GetPlayerGoals() == 2 && Game->GetBotGoals() == 0);
+                Capture(TEXT("Win.png"));
+                break;
+            case EStep::Extra:
+                if (Age < 0.35) return false;
+                TapKey(*Player, EKeys::Enter);
+                TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
+                    && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);
+                break;
+            case EStep::Expire:
+                if (Phase != EDuelPhase::Playing) return false;
+                Game->Clock = 0.09;
+                Ball->ResetTo(FVector(0, 1600, 240));
+                break;
+            case EStep::GoldenGoal:
+                if (!Game->IsOvertime() || Phase != EDuelPhase::Playing || Game->GetClock() < 0.2) return false;
+                TestTrue(TEXT("Tie goes through another countdown and first touch"), Age > 4.0 && Age < 6.0);
+                Car->ResetTo(FTransform(FRotator(0, 180, 0), FVector(-400, 900, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(-1900, 0, APaddleCar::RideHeight)));
+                Ball->ResetTo(FVector(-2800, 0, APaddleBall::Radius + 1));
+                break;
+            case EStep::BotAttack:
+                if (Ball->GetLastCarHitTime() < Since) return false;
+                TestTrue(TEXT("Bot shoots toward mint goal"), Ball->GetVelocity().X < -1000);
+                Capture(TEXT("Overtime.png"));
+                break;
+            case EStep::Result:
+                if (Phase != EDuelPhase::Finished) return false;
+                TestTrue(TEXT("Mint goal ends overtime with a bot win"), Game->GetBotGoals() == 1 && Game->GetPlayerGoals() == 0);
+                Capture(TEXT("GoldenGoal.png"));
+                break;
+            case EStep::Training:
+                if (Age < 0.25) return false;
+                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Gamepad_Special_Left);
+                TestTrue(TEXT("Menu restores separate training"), !Game->IsDuel() && !Game->GetBot() && !World->IsPaused());
+                return true;
+            }
+            Step = static_cast<EStep>(static_cast<int32>(Step) + 1);
+            Since = Now;
+            return false;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleControlTest, "PaddleLeague.Control.BallCamAndPickup",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleControlTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || !Game->GetBall()) return false;
+    APaddleBall* Ball = Game->GetBall();
+    const bool bTracking = Car->IsBallCameraActive();
+    if (!bTracking) TapKey(*Player, EKeys::V);
+    auto Capture = [](const TCHAR* Name)
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+            FScreenshotRequest::RequestScreenshot(Name, true, false);
+    };
+    for (double Side : {-490., 490., -240., 240.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1., Drift = 0., Lost = 0., bShot = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0)
+                {
+                    Began = Now;
+                    Game->ResetPractice(*Car);
+                    Car->ResetTo(FTransform(FVector(-1450, Side, APaddleCar::RideHeight)));
+                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(2100, 0, 0));
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    return false;
+                }
+                if (Now - Began < 0.18) return false;
+                const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
+                const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
+                const FVector Target = View.Rotation.UnrotateVector(Ball->GetActorLocation() - View.Location);
+                const double Width = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5));
+                Drift = FMath::Max(Drift, FMath::Abs(Local.Y) / (2 * Width * Local.X));
+                if (FMath::Abs(Target.Y) + APaddleBall::Radius > Width * Target.X
+                    || FMath::Abs(Target.Z) + APaddleBall::Radius > Width * Target.X * 9.0 / 16.0) Lost += World->GetDeltaSeconds();
+                if (!bShot && FMath::Abs(Side) == 490 && Car->GetActorLocation().X > 390)
+                {
+                    Capture(Side > 0 ? TEXT("Right.png") : TEXT("Left.png"));
+                    bShot = true;
+                }
+                if (Now - Began < 1.48) return false;
+                SendKey(*Player, EKeys::W, IE_Released);
+                AddInfo(FString::Printf(TEXT("Control: side %.0f peak drift %.1f%% out of frame %.3f s"), Side, Drift * 100, Lost));
+                TestTrue(TEXT("Car stays close to the horizontal center"), Drift < 0.05);
+                TestEqual(TEXT("Ball stays in frame on a lateral pass"), Lost, 0.0);
+                return true;
+            }));
+    }
+    for (double Gap : {65., 130., 25.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Start = -1., Touch = -1., Peak = 0., Carry = 0., bCapture = false, bBoost = false, bCoast = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Start < 0)
+                {
+                    Start = Now;
+                    Game->ResetPractice(*Car);
+                    Car->ResetTo(FTransform(FVector(-APaddleCar::HalfLength - APaddleBall::Radius - Gap, 0, APaddleCar::RideHeight)));
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    return false;
+                }
+                if (Touch < 0 && Ball->HasKickoffTouch()) Touch = Now;
+                const double Age = Now - Touch;
+                if (Touch >= 0 && Age > 0.10 && !bBoost)
+                {
+                    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+                    bBoost = true;
+                }
+                if (bBoost && Age > 0.35 && !bCoast)
+                {
+                    SendKey(*Player, EKeys::LeftShift, IE_Released);
+                    SendKey(*Player, EKeys::W, IE_Released);
+                    bCoast = true;
+                }
+                const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
+                Peak = FMath::Max(Peak, Relative.Z);
+                if (Relative.X > -95 && Relative.X < 126 && FMath::Abs(Relative.Y) < 70
+                    && Relative.Z >= APaddleBall::Radius + 40 && Relative.Z <= APaddleBall::Radius + 90)
+                    Carry += World->GetDeltaSeconds();
+                if (Gap == 65 && Touch >= 0 && Age >= 0.75 && !bCapture)
+                {
+                    Capture(TEXT("Hood.png"));
+                    bCapture = true;
+                }
+                if (Start + 2.0 > Now && (Touch < 0 || Age < 1.25)) return false;
+                AddInfo(FString::Printf(TEXT("Control: gap %.0f peak %.0f carry %.2fs end %s"), Gap, Peak, Carry, *Relative.ToCompactString()));
+                TestTrue(TEXT("A soft touch and boost set up a dribble"), Carry > 0.4);
+                if (bBoost && !bCoast) SendKey(*Player, EKeys::LeftShift, IE_Released);
+                if (!bCoast) SendKey(*Player, EKeys::W, IE_Released);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        if (!bTracking) TapKey(*Player, EKeys::V);
+        return true;
+    }));
+    if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            TapKey(*Player, EKeys::F1);
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
+            Capture(TEXT("Stiffness.png"));
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.25f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]
+        {
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(0);
+            TapKey(*Player, EKeys::F1);
+            return true;
+        }));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleJumpTest, "PaddleLeague.Practice.DoubleJump",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleJumpTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!TestNotNull(TEXT("The practice car is available"), Car)
+        || !TestNotNull(TEXT("The practice game mode is running"), Game))
+    {
+        return false;
+    }
+
+    Game->ResetPractice(*Car);
+    const double StartedAt = World->GetTimeSeconds();
+    TapKey(*Player, EKeys::E);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.30));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car]
+        {
+            TestTrue(TEXT("A quick tap lifts the car"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 70.0);
+            TapKey(*Player, EKeys::E);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.42));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car]
+        {
+            TestTrue(FString::Printf(TEXT("A neutral second tap gives another upward impulse (Z velocity %.1f)"), Car->GetVelocity().Z),
+                Car->GetVelocity().Z > 340.0);
+            TapKey(*Player, EKeys::E);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 0.57));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestTrue(TEXT("A third press gives no extra jump"), Car->GetVelocity().Z < 365.0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.80));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car]
+        {
+            TestTrue(TEXT("The car lands under gravity"), FMath::Abs(Car->GetActorLocation().Z - APaddleCar::RideHeight) < 8.0);
+            SendKey(*Player, EKeys::E, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 2.25));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestTrue(TEXT("Holding jump lifts the car higher after landing"),
+                Car->GetActorLocation().Z > APaddleCar::RideHeight + 150.0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 3.35));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, Game]
+        {
+            TestTrue(TEXT("Holding jump through landing does not start another jump"),
+                FMath::Abs(Car->GetActorLocation().Z - APaddleCar::RideHeight) < 8.0);
+            SendKey(*Player, EKeys::E, IE_Released);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFlipTest, "PaddleLeague.Practice.DirectionalFlips",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFlipTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!TestNotNull(TEXT("The practice car is available"), Car)
+        || !TestNotNull(TEXT("The practice game mode is running"), Game))
+    {
+        return false;
+    }
+
+    struct FDirection
+    {
+        FKey Key;
+        FVector RotationAxis;
+        FVector TravelDirection;
+        bool bDiagonal = false;
+    };
+    const FDirection Directions[] = {
+        {EKeys::W, FVector::RightVector, FVector::ForwardVector},
+        {EKeys::S, -FVector::RightVector, -FVector::ForwardVector},
+        {EKeys::A, FVector::ForwardVector, -FVector::RightVector},
+        {EKeys::D, FVector(-1, 1, 0).GetSafeNormal(), FVector(1, 1, 0).GetSafeNormal(), true},
+        {EKeys::D, -FVector::ForwardVector, FVector::RightVector}
+    };
+    UPrimitiveComponent* Body = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+    for (const FDirection& Direction : Directions)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [World, Player, Car, Game, Start = 0.0]() mutable
+            {
+                if (Start == 0.0)
+                {
+                    Game->ResetPractice(*Car);
+                    TapKey(*Player, EKeys::E);
+                    Start = World->GetTimeSeconds();
+                }
+                return World->GetTimeSeconds() >= Start + 0.27;
+            }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [World, Player, Direction, Start = 0.0]() mutable
+            {
+                if (Start == 0.0)
+                {
+                    SendKey(*Player, Direction.Key, IE_Pressed);
+                    if (Direction.bDiagonal) SendKey(*Player, EKeys::W, IE_Pressed);
+                    TapKey(*Player, EKeys::E);
+                    Start = World->GetTimeSeconds();
+                }
+                return World->GetTimeSeconds() >= Start + 0.085;
+            }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [this, Player, Body, Direction]
+            {
+                TestTrue(FString::Printf(TEXT("%s starts a flip about the expected axis"), *Direction.Key.ToString()),
+                    FVector::DotProduct(Body->GetPhysicsAngularVelocityInRadians(), Direction.RotationAxis) > 8.0);
+                const FVector Velocity = Body->GetPhysicsLinearVelocity();
+                AddInfo(FString::Printf(TEXT("Dodge %s velocity %s"), *Direction.TravelDirection.ToCompactString(),
+                    *Velocity.ToCompactString()));
+                TestTrue(TEXT("The dodge pushes in the chosen direction"),
+                    Velocity.Dot(Direction.TravelDirection) > 745.0 && Velocity.GetSafeNormal2D().Dot(Direction.TravelDirection) > 0.99);
+                if (Direction.bDiagonal) SendKey(*Player, EKeys::W, IE_Released);
+                SendKey(*Player, Direction.Key, IE_Released);
+                return true;
+            }));
+        if (Direction.Key == EKeys::W)
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+                [this, World, Car, Start = 0.0]() mutable
+                {
+                    if (Start == 0.0)
+                    {
+                        Start = World->GetTimeSeconds();
+                    }
+                    if (World->GetTimeSeconds() < Start + 0.66)
+                    {
+                        return false;
+                    }
+                    AddInfo(FString::Printf(TEXT("Flip nose %s up %s height %.0f"),
+                        *Car->GetActorForwardVector().ToCompactString(), *Car->GetActorUpVector().ToCompactString(), Car->GetActorLocation().Z));
+                    TestTrue(TEXT("A front flip completes a full rotation before landing"),
+                        Car->GetActorUpVector().Z > 0.90 && Car->GetActorForwardVector().X > 0.90
+                        && Car->GetActorLocation().Z > APaddleCar::RideHeight + 50.0);
+                    return true;
+                }));
+        }
+    }
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [World, Player, Start = 0.0]() mutable
+        {
+            if (Start == 0.0)
+            {
+                SendKey(*Player, EKeys::A, IE_Pressed);
+                Start = World->GetTimeSeconds();
+            }
+            return World->GetTimeSeconds() >= Start + 0.07;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Body, Car, Game]
+        {
+            TestTrue(TEXT("Opposite stick direction cancels the rolling momentum"),
+                FMath::Abs(Body->GetPhysicsAngularVelocityInRadians().X) < 3.5);
+            SendKey(*Player, EKeys::A, IE_Released);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSpeedTest, "PaddleLeague.Practice.SpeedAndDodges",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleSpeedTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Car || !Game || !Game->GetBall()) return false;
+    Game->ResetPractice(*Car);
+    const FTransform Origin(FVector(-4200, 750, APaddleCar::RideHeight));
+    Car->ResetTo(Origin);
+    SendKey(*Player, EKeys::W, IE_Pressed);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 2.45));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const double Motor = Car->GetVelocity().X;
+        AddInfo(FString::Printf(TEXT("Speed under throttle %.1f"), Motor));
+        TestTrue(TEXT("Throttle alone levels off below supersonic"), FMath::Abs(Motor - PaddlePhysics::MotorLimit) < 15);
+        SendKey(*Player, EKeys::W, IE_Released);
+        // Move back to leave a clear lane for two consecutive dodges.
+        Car->ResetTo(Origin);
+        CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Motor, 0, 0));
+        return true;
+    }));
+    for (int32 Dodge : {1, 2})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Start = -1., Flipped = -1., bReleased = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Start < 0)
+                {
+                    Start = Now;
+                    if (Dodge == 2) SendKey(*Player, EKeys::W, IE_Pressed);
+                    TapKey(*Player, EKeys::E);
+                }
+                if (Flipped < 0 && Now - Start >= 0.19)
+                {
+                    Flipped = Now;
+                    if (Dodge == 1) SendKey(*Player, EKeys::W, IE_Pressed);
+                    TapKey(*Player, EKeys::E);
+                }
+                if (Flipped < 0 || Now - Flipped < 0.12) return false;
+                if (!bReleased)
+                {
+                    bReleased = true;
+                    if (Dodge == 1) SendKey(*Player, EKeys::W, IE_Released);
+                    const double Speed = Car->GetVelocity().X;
+                    AddInfo(FString::Printf(TEXT("Dodge %d speed %.1f"), Dodge, Speed));
+                    TestTrue(TEXT("Dodge accelerates in the heading direction"),
+                        Dodge == 1 ? Speed > 2860 && Speed < PaddlePhysics::Supersonic : Speed >= PaddlePhysics::Supersonic);
+                    TestTrue(TEXT("Dodge obeys the speed limit"), Car->GetVelocity().Size() <= PaddlePhysics::MaxSpeed + 2);
+                }
+                if (Now - Flipped < 0.7 || ((!Car->IsDriving() || FMath::Abs(Car->GetVelocity().Z) > 80) && Now - Flipped < 1.3)) return false;
+                AddInfo(FString::Printf(TEXT("Dodge %d landing %s velocity %s up %s"), Dodge, *Car->GetActorLocation().ToCompactString(),
+                    *Car->GetVelocity().ToCompactString(), *Car->GetActorUpVector().ToCompactString()));
+                TestTrue(TEXT("Returns to the wheels"), Car->IsDriving() && Car->GetActorUpVector().Z > 0.9);
+                if (Dodge == 2) SendKey(*Player, EKeys::W, IE_Released);
+                TestEqual(TEXT("No boost spent"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+                return true;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Game->ResetPractice(*Car);
+        APaddleBall* Ball = Game->GetBall();
+        CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(14000, 8000, 1000));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.08));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const double Speed = Game->GetBall()->GetVelocity().Size();
+        AddInfo(FString::Printf(TEXT("Speed of capped ball %.1f"), Speed));
+        TestTrue(TEXT("Ball has its own speed limit"), Speed <= PaddlePhysics::BallLimit + 1 && Speed > PaddlePhysics::BallLimit * 0.98);
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBoostTest, "PaddleLeague.Practice.Boost",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBoostTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!TestNotNull(TEXT("The practice car is available"), Car)
+        || !TestNotNull(TEXT("The practice game mode is running"), Game))
+    {
+        return false;
+    }
+
+    Game->ResetPractice(*Car);
+    Car->ResetTo(FTransform(FVector(-3000.0, 600.0, APaddleCar::RideHeight)));
+    TestEqual(TEXT("Practice starts with boost in the tank"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestTrue(TEXT("Boost carries the car above its normal top speed"), Car->GetVelocity().X > 2600.0);
+            TestTrue(TEXT("Holding boost spends charge"),
+                Car->GetBoostCharge() > 0.0 && Car->GetBoostCharge() < APaddleCar::StartingBoost - 15.0);
+            return true;
+        }));
+
+    const FTransform PadLocation(FVector(-1900 * APaddleArena::FieldScale, -1150 * APaddleArena::FieldScale, APaddleCar::RideHeight));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.9f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, PadLocation]
+        {
+            TestEqual(TEXT("Boost stops at zero charge"), Car->GetBoostCharge(), 0.0);
+            SendKey(*Player, EKeys::LeftShift, IE_Released);
+            Car->ResetTo(PadLocation);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, PadLocation]
+        {
+            TestEqual(TEXT("An active arena pad refills the tank"), Car->GetBoostCharge(), APaddleCar::StartingBoost + 25.0);
+            Car->ResetTo(PadLocation);
+            Car->RefillBoost(45.0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestEqual(TEXT("A cooling pad cannot be picked up twice"), Car->GetBoostCharge(), 95.0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 3.55f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, Game]
+        {
+            TestEqual(TEXT("The pad recharges and respects the tank limit"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
+            Game->ResetPractice(*Car);
+            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::FieldScale, 1930 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestEqual(TEXT("A large pad fills the entire tank"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
+            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::FieldScale, 1930 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, Game]
+        {
+            TestEqual(TEXT("A large pad also has a cooldown"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddlePracticeTest, "PaddleLeague.Practice.DriveHitAndReset",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddlePracticeTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    if (!TestNotNull(TEXT("The practice world is running"), World))
+    {
+        return false;
+    }
+
+    APlayerController* Player = World->GetFirstPlayerController();
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleBall* Ball = Cast<APaddleBall>(UGameplayStatics::GetActorOfClass(World, APaddleBall::StaticClass()));
+    AActor* Court = UGameplayStatics::GetActorOfClass(World, APaddleArena::StaticClass());
+    if (!TestNotNull(TEXT("The player is driving the car"), Car)
+        || !TestNotNull(TEXT("The ball is in the court"), Ball)
+        || !TestNotNull(TEXT("The court spawned"), Court))
+    {
+        return false;
+    }
+
+    const FVector CarStart = Car->GetActorLocation();
+    const FVector BallStart = Ball->GetActorLocation();
+    const double StartedAt = World->GetTimeSeconds();
+    SendKey(*Player, EKeys::W, IE_Pressed);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, Ball, CarStart, BallStart, StartedAt, BallMaxX = BallStart.X]() mutable
+        {
+            BallMaxX = FMath::Max(BallMaxX, Ball->GetActorLocation().X);
+            if (World->GetTimeSeconds() < StartedAt + 2.35)
+            {
+                return false;
+            }
+
+            SendKey(*Player, EKeys::W, IE_Released);
+            const FVector CarPosition = Car->GetActorLocation();
+            TestTrue(TEXT("Throttle moves the car across the court"), CarPosition.X > CarStart.X + 1000.0);
+            TestTrue(TEXT("Contact with the car moves the ball"), BallMaxX > BallStart.X + 500.0);
+            SendKey(*Player, EKeys::R, IE_Pressed);
+            return true;
+        }));
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.25f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, Ball, CarStart, BallStart]
+        {
+            SendKey(*Player, EKeys::R, IE_Released);
+            TestTrue(TEXT("Reset restores the car to its starting position"),
+                Car->GetActorLocation().Equals(CarStart, 10.0));
+            TestTrue(TEXT("Reset returns the ball to the center"),
+                Ball->GetActorLocation().Equals(BallStart, 10.0));
+            TestTrue(TEXT("Reset clears the car's momentum"), Car->GetVelocity().SizeSquared() < 100.0);
+            SendKey(*Player, EKeys::S, IE_Pressed);
+            SendKey(*Player, EKeys::D, IE_Pressed);
+            return true;
+        }));
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.8f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, CarStart]
+        {
+            TestTrue(TEXT("Reverse input backs the car up"), Car->GetActorLocation().X < CarStart.X - 100.0);
+            TestTrue(TEXT("Steering changes the car's heading"), FMath::Abs(Car->GetActorRotation().Yaw) > 10.0);
+            SendKey(*Player, EKeys::D, IE_Released);
+            SendKey(*Player, EKeys::S, IE_Released);
+            World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
+            return true;
+        }));
+
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleControllerTest, "PaddleLeague.Practice.ControllerBindings",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleControllerTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddlePlayerController* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!TestNotNull(TEXT("The controller drives the practice car"), Car))
+    {
+        return false;
+    }
+
+    const FVector CarStart = Car->GetActorLocation();
+    const FString OriginalSlot = Player->BindingsSlot;
+    const TArray<FKey> OriginalBindings = Player->Bindings;
+    const int32 OriginalRow = Player->GetSelectedRow();
+    Player->BindingsSlot = TEXT("PaddleControllerTest-") + FGuid::NewGuid().ToString();
+    Player->SelectedRow = APaddlePlayerController::ControlCount - 1;
+
+    TapKey(*Player, EKeys::Gamepad_Special_Right);
+    TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+    TestEqual(TEXT("Restore defaults assigns the right trigger"),
+        Player->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_RightTriggerAxis);
+    TestEqual(TEXT("Restore defaults assigns the boost button"),
+        Player->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Right);
+    TestEqual(TEXT("Restore defaults assigns the jump button"),
+        Player->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_FaceButton_Left);
+    TapKey(*Player, EKeys::Gamepad_RightShoulder);
+    TestEqual(TEXT("Right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
+    SendAxis(*Player, EKeys::Gamepad_LeftX, -0.85f);
+    SendAxis(*Player, EKeys::Gamepad_LeftX, 0.0f);
+    TestEqual(TEXT("The left stick opens driving bindings"), Player->GetMenuSection(), 0);
+    TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TestEqual(TEXT("D-pad right opens aerial bindings"), Player->GetMenuSection(), 1);
+    for (int32 Row = Player->GetSelectedRow(); Row < static_cast<int32>(EPaddleControl::AirRoll); ++Row)
+    {
+        TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    }
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
+    TestEqual(TEXT("Y clears the selected gamepad action"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Delete);
+    TestEqual(TEXT("Two bindings can be cleared"), Player->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_Special_Right);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Player]
+        {
+            SendAxis(*Player, EKeys::Gamepad_RightTriggerAxis, 0.8f);
+            SendAxis(*Player, EKeys::Gamepad_LeftX, 0.32f);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.35f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, CarStart]
+        {
+            const float Steering = Player->GetGamepadValue(EPaddleControl::SteerRight);
+            TestTrue(FString::Printf(TEXT("A partial stick deflection gives partial steering (%.3f)"), Steering),
+                Steering > 0.12f && Steering < 0.23f);
+            TestTrue(TEXT("The default right trigger drives the car"), Car->GetActorLocation().X > CarStart.X + 20.0);
+            TestEqual(TEXT("Rightward deflection does not steer left"),
+                Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
+
+            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Enter);
+            SendAxis(*Player, EKeys::Gamepad_RightTriggerAxis, 0.8f);
+            TapKey(*Player, EKeys::Gamepad_RightTrigger);
+            TestTrue(TEXT("Capture ignores a trigger held before opening the menu"), Player->IsCapturingBinding());
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.35f);
+            TapKey(*Player, EKeys::Gamepad_LeftTrigger);
+            TestTrue(TEXT("A small trigger movement does not finish capture"), Player->IsCapturingBinding());
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.8f);
+            TestEqual(TEXT("The newly captured input is bound"), Player->GetBinding(EPaddleControl::Accelerate),
+                EKeys::Gamepad_LeftTriggerAxis);
+            TestEqual(TEXT("Assigning an occupied input swaps bindings"), Player->GetBinding(EPaddleControl::Reverse),
+                EKeys::Gamepad_RightTriggerAxis);
+
+            TapKey(*Player, EKeys::Enter);
+            TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            SendAxis(*Player, EKeys::Gamepad_RightY, -0.75f);
+            TestEqual(TEXT("A negative stick deflection captures its direction"),
+                Player->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
+
+            for (int32 Row = Player->GetSelectedRow(); Row < static_cast<int32>(EPaddleControl::Boost); ++Row)
+            {
+                TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            }
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_DPad_Left);
+            TapKey(*Player, EKeys::Gamepad_Special_Right);
+            SendAxis(*Player, EKeys::Gamepad_RightY, -0.75f);
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.1f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car]
+        {
+            TestEqual(TEXT("The new button drives the accelerate action"),
+                Player->GetGamepadValue(EPaddleControl::Accelerate), 1.0f);
+            TestEqual(TEXT("A newly assigned axis waits for neutral before resuming"),
+                Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
+            TestTrue(TEXT("A remapped gamepad button activates boost"), Car->GetBoostCharge() < APaddleCar::StartingBoost);
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Left, IE_Released);
+
+            SendAxis(*Player, EKeys::Gamepad_RightY, 0.0f);
+            SendAxis(*Player, EKeys::Gamepad_RightY, -0.75f);
+
+            const auto SpawnController = [World](const FString& Slot)
+            {
+                const FTransform SpawnTransform = FTransform::Identity;
+                APaddlePlayerController* Controller = World->SpawnActorDeferred<APaddlePlayerController>(
+                    APaddlePlayerController::StaticClass(), SpawnTransform);
+                if (Controller)
+                {
+                    Controller->BindingsSlot = Slot;
+                    Controller->FinishSpawning(SpawnTransform);
+                }
+                return Controller;
+            };
+            const FPaddlePreferences Original = Player->Preferences;
+            const int32 Row = Player->SelectedRow;
+            const int32 Section = Player->MenuSection;
+            Player->Preferences = {};
+            Player->SelectMenuSection(2);
+            Player->AdjustPreference(APaddlePlayerController::FirstPreference, 1);
+            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 1, -1);
+            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 2, 1);
+            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 3, 1);
+            FMinimalViewInfo View;
+            Car->CalcCamera(0.1f, View);
+            TestEqual(TEXT("Camera uses the selected FOV"), View.FOV, 84.0f);
+            Player->Preferences = Original;
+            Player->SelectedRow = Row;
+            Player->MenuSection = Section;
+            APaddlePlayerController* Reloaded = SpawnController(Player->BindingsSlot);
+            if (TestNotNull(TEXT("A new player controller can load the saved bindings"), Reloaded))
+            {
+                TestEqual(TEXT("Saved controller button is loaded on startup"),
+                    Reloaded->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_LeftShoulder);
+                TestEqual(TEXT("Camera distance persists"), Reloaded->GetPreferences().Distance, 635);
+                TestEqual(TEXT("Field of view persists"), Reloaded->GetPreferences().FieldOfView, 84);
+                TestEqual(TEXT("Stick dead zone persists"), Reloaded->GetPreferences().DeadZonePercent, 20);
+                TestEqual(TEXT("Ball cam stiffness persists"), Reloaded->GetPreferences().BallCamStiffness, 85);
+                TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
+                    Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
+                TestEqual(TEXT("A remapped boost button is loaded on startup"),
+                    Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Left);
+                TestEqual(TEXT("A remapped jump button is loaded on startup"),
+                    Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_DPad_Left);
+                TestEqual(TEXT("Clearing a binding survives save and reload"),
+                    Reloaded->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
+                TestEqual(TEXT("Multiple unbound controls survive save and reload"),
+                    Reloaded->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
+                Reloaded->Destroy();
+            }
+
+            const FString LegacySlot = Player->BindingsSlot + TEXT("-legacy");
+            UPaddleControllerSave* Legacy = NewObject<UPaddleControllerSave>();
+            Legacy->Bindings = Player->Bindings;
+            Legacy->Bindings.SetNum(static_cast<int32>(EPaddleControl::Boost));
+            Legacy->Bindings[static_cast<int32>(EPaddleControl::Powerslide)] = EKeys::Gamepad_FaceButton_Right;
+            if (TestTrue(TEXT("The test can create a pre-boost save"), UGameplayStatics::SaveGameToSlot(Legacy, LegacySlot, 0)))
+            {
+                Reloaded = SpawnController(LegacySlot);
+                if (TestNotNull(TEXT("A player controller can load the pre-boost save"), Reloaded))
+                {
+                    TestEqual(TEXT("The former brake binding carries over to powerslide"),
+                        Reloaded->GetBinding(EPaddleControl::Powerslide), EKeys::Gamepad_FaceButton_Right);
+                    TestEqual(TEXT("The existing steering binding is preserved"),
+                        Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
+                    TestEqual(TEXT("Boost gets a free button when its default is taken"),
+                        Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_RightShoulder);
+                    Reloaded->Destroy();
+                }
+            }
+            Legacy->Bindings = Player->Bindings;
+            Legacy->Bindings.SetNum(static_cast<int32>(EPaddleControl::Jump));
+            if (TestTrue(TEXT("The test can create a pre-jump save"), UGameplayStatics::SaveGameToSlot(Legacy, LegacySlot, 0)))
+            {
+                Reloaded = SpawnController(LegacySlot);
+                if (TestNotNull(TEXT("A player controller can load the pre-jump save"), Reloaded))
+                {
+                    TestEqual(TEXT("The existing boost binding is preserved"),
+                        Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Left);
+                    TestEqual(TEXT("Jump gets a free button when its default is taken"),
+                        Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_RightShoulder);
+                    Reloaded->Destroy();
+                }
+            }
+            UGameplayStatics::DeleteGameInSlot(LegacySlot, 0);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.1f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player]
+        {
+            TestTrue(TEXT("The reassigned stick responds after returning to neutral"),
+                Player->GetGamepadValue(EPaddleControl::SteerLeft) > 0.5f);
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Released);
+            SendAxis(*Player, EKeys::Gamepad_RightY, 0.0f);
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, CarStart]
+        {
+            TestTrue(TEXT("The gamepad reset returns the car to its starting position"),
+                Car->GetActorLocation().Equals(CarStart, 10.0));
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Top, IE_Released);
+            SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.2f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot]
+        {
+            TestTrue(TEXT("A remapped gamepad button jumps"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 55.0);
+            SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Released);
+            World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
+            Player->FlushPressedKeys();
+            UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
+            Player->BindingsSlot = OriginalSlot;
+            Player->Bindings = OriginalBindings;
+            Player->SelectedRow = OriginalRow;
+            return true;
+        }));
+
+    return true;
+}
+
+#endif

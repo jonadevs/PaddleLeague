@@ -1,0 +1,24 @@
+# Unreal build output and caches
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/Plugins/*/Binaries/
+/Plugins/*/Intermediate/
+
+# IDE and generated project files
+/.vs/
+/.vscode/
+/.idea/
+/*.sln
+/*.slnx
+*.suo
+*.user
+*.VC.db
+*.opendb
+
+# Per-user editor content
+/Content/Developers/
+
+# Local Claude Code settings
+/.claude/settings.local.json

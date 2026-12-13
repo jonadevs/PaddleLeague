@@ -1,0 +1,960 @@
+#include "PaddleCar.h"
+
+#include "Camera/CameraTypes.h"
+#include "Components/BoxComponent.h"
+#include "Components/InputComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "PaddleBall.h"
+#include "PaddleAudio.h"
+#include "PaddleGameMode.h"
+#include "PaddlePlayerController.h"
+#include "PaddlePhysics.h"
+#include "PaddleVisuals.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+    constexpr double DriveAcceleration = 1600.0 * PaddlePhysics::SpeedScale;
+    constexpr double CounterThrottleAcceleration = 4550.0;
+    constexpr double BoostAcceleration = 1040.0 * PaddlePhysics::SpeedScale;
+    constexpr double AirBoostAcceleration = 3000.0;
+    constexpr double BoostPerSecond = 32.0;
+    constexpr double JumpSpeed = 485.0;
+    constexpr double JumpHoldAcceleration = 1050.0;
+    constexpr double JumpHoldDuration = 0.16;
+    constexpr double SecondJumpWindow = 1.25;
+    constexpr double AirJumpSpeed = 415.0;
+    constexpr double DodgeSpeed = 500.0 * PaddlePhysics::SpeedScale;
+    constexpr double DodgeDeadZone = 0.28;
+    constexpr double FlipDuration = 0.53;
+    constexpr double GroundAdhesion = 420.0;
+    constexpr double WheelBaseHalf = 78.0;
+    constexpr double WidthScale = 0.89;
+    constexpr double TrackHalf = 75.0 * WidthScale;
+    constexpr double ExhaustOffset = 42.0 * WidthScale;
+    constexpr double EmberLifetime = 0.29;
+    constexpr double EmberInterval = 0.032;
+
+    struct FBodySection
+    {
+        double X;
+        double HalfWidth;
+        double Bottom;
+        double Top;
+    };
+
+    PaddleVisuals::FMesh BuildLoft(TArrayView<const FBodySection> Sections, double Chamfer)
+    {
+        using FCrossSection = TStaticArray<FVector, 8>;
+        const auto Ring = [Chamfer](const FBodySection& Section) -> FCrossSection
+        {
+            const double W = Section.HalfWidth;
+            const double B = Section.Bottom;
+            const double T = Section.Top;
+            const double X = Section.X;
+            return { FVector(X, -W + Chamfer, B), FVector(X, W - Chamfer, B), FVector(X, W, B + Chamfer),
+                FVector(X, W, T - Chamfer), FVector(X, W - Chamfer, T), FVector(X, -W + Chamfer, T),
+                FVector(X, -W, T - Chamfer), FVector(X, -W, B + Chamfer) };
+        };
+        PaddleVisuals::FMesh Hull;
+        FCrossSection Previous = Ring(Sections[0]);
+        for (int32 Section = 1; Section < Sections.Num(); ++Section)
+        {
+            const FCrossSection Current = Ring(Sections[Section]);
+            for (int32 Side = 0; Side < 8; ++Side)
+            {
+                const int32 Next = (Side + 1) % 8;
+                Hull.AddFace(Previous[Side], Previous[Next], Current[Next], Current[Side]);
+            }
+            Previous = Current;
+        }
+        for (const int32 End : {0, Sections.Num() - 1})
+        {
+            const FCrossSection Section = Ring(Sections[End]);
+            const FVector Center = (Section[0] + Section[4]) * 0.5;
+            for (int32 Side = 0; Side < 8; ++Side)
+            {
+                const int32 Next = (Side + 1) % 8;
+                Hull.AddTriangle(Center, Section[End == 0 ? Next : Side], Section[End == 0 ? Side : Next]);
+            }
+        }
+        return Hull;
+    }
+}
+
+APaddleCar::APaddleCar()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickGroup = TG_PrePhysics;
+    bUseControllerRotationYaw = false;
+    bUseControllerRotationPitch = false;
+    bUseControllerRotationRoll = false;
+
+    Chassis = CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));
+    SetRootComponent(Chassis);
+    CourtAudio = CreateDefaultSubobject<UPaddleAudio>(TEXT("CourtAudio"));
+    CourtAudio->SetupAttachment(Chassis);
+    CourtAudio->bAutoActivate = false;
+    Chassis->InitBoxExtent(FVector(HalfLength, 83 * WidthScale, RideHeight));
+    Chassis->SetCollisionProfileName(TEXT("Pawn"));
+    Chassis->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    Chassis->SetCollisionObjectType(ECC_Pawn);
+    Chassis->SetCollisionResponseToAllChannels(ECR_Block);
+    Chassis->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+    Chassis->SetGenerateOverlapEvents(false);
+    Chassis->BodyInstance.bUseCCD = true;
+    Chassis->SetNotifyRigidBodyCollision(true);
+    Chassis->SetLinearDamping(0.01f);
+    Chassis->SetAngularDamping(0.45f);
+    Chassis->SetSimulatePhysics(true);
+
+    RoofCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("RoofCollision"));
+    RoofCollision->SetupAttachment(Chassis);
+    RoofCollision->InitBoxExtent(FVector(57, 57 * WidthScale, 10));
+    RoofCollision->SetRelativeLocation(FVector(-40, 0, RoofHeight - 10.0));
+    RoofCollision->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+    RoofCollision->SetCollisionObjectType(ECC_Pawn);
+    RoofCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+    RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+    RoofCollision->SetGenerateOverlapEvents(false);
+    RoofCollision->BodyInstance.bAutoWeld = true;
+
+    BoostLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
+    BoostLight->SetupAttachment(Chassis);
+    BoostLight->SetRelativeLocation(FVector(-175, 0, 2));
+    BoostLight->SetLightColor(FColor(68, 208, 255));
+    BoostLight->SetAttenuationRadius(400.0f);
+    BoostLight->SetIntensity(0.0f);
+    BoostLight->SetCastShadows(false);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
+    CubeMesh = Cube.Object;
+    CylinderMesh = Cylinder.Object;
+    ConeMesh = Cone.Object;
+    ColorMaterial = PaddleVisuals::FindColorMaterial();
+    GlowMaterial = PaddleVisuals::FindGlowMaterial();
+
+    BoostEmbers = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("BoostEmbers"));
+    BoostEmbers->SetupAttachment(Chassis);
+    BoostEmbers->SetAbsolute(true, true, true);
+    BoostEmbers->SetStaticMesh(CubeMesh);
+    BoostEmbers->SetCollisionProfileName(TEXT("NoCollision"));
+    BoostEmbers->SetCanEverAffectNavigation(false);
+    BoostEmbers->SetCastShadow(false);
+    BoostEmbers->SetVisibility(false);
+}
+
+void APaddleCar::BeginPlay()
+{
+    Super::BeginPlay();
+
+    UPhysicalMaterial* Surface = NewObject<UPhysicalMaterial>(this);
+    Surface->Friction = 0.02f;
+    Surface->bOverrideFrictionCombineMode = true;
+    Surface->FrictionCombineMode = EFrictionCombineMode::Min;
+    Surface->Restitution = 0.0f;
+    Surface->bOverrideRestitutionCombineMode = true;
+    Surface->RestitutionCombineMode = EFrictionCombineMode::Min;
+    Chassis->SetPhysMaterialOverride(Surface);
+    Chassis->SetMassOverrideInKg(NAME_None, 640.0f, true);
+    PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed);
+    BuildBodywork();
+    if (!bBot) CourtAudio->Start();
+}
+
+void APaddleCar::PlayContact(double Speed) const
+{
+    if (bBot)
+    {
+        const APlayerController* Local = GetWorld()->GetFirstPlayerController();
+        if (const APaddleCar* Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr)
+        {
+            if (Player != this) Player->PlayContact(Speed * 0.45);
+        }
+        return;
+    }
+    CourtAudio->Inputs->Strike.Store(FMath::Clamp(Speed / 2600.0, 0.18, 1.0));
+}
+
+void APaddleCar::PlayGoal() const
+{
+    CourtAudio->Inputs->Goal.Store(true);
+}
+
+void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+    Super::SetupPlayerInputComponent(PlayerInputComponent);
+    PlayerInputComponent->BindAxis(TEXT("Throttle"));
+    PlayerInputComponent->BindAxis(TEXT("Steer"));
+    PlayerInputComponent->BindAxis(TEXT("Powerslide"));
+    PlayerInputComponent->BindAxis(TEXT("AirPitch"));
+    PlayerInputComponent->BindAxis(TEXT("AirRoll"));
+    PlayerInputComponent->BindAxis(TEXT("DirectionalRoll"));
+    PlayerInputComponent->BindAxis(TEXT("Boost"));
+    PlayerInputComponent->BindAxis(TEXT("RearView"));
+    PlayerInputComponent->BindAxis(TEXT("JumpHold"));
+    PlayerInputComponent->BindAction(TEXT("Jump"), IE_Pressed, this, &APaddleCar::QueueJump);
+    PlayerInputComponent->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &APaddleCar::ResetPractice);
+    PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Pressed, this, &APaddleCar::ToggleBallCamera);
+}
+
+double APaddleCar::GetRespawnDelay() const
+{
+    return FMath::Max(0.0, RespawnAt - GetWorld()->GetTimeSeconds());
+}
+
+void APaddleCar::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+    bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+    Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+    APaddleCar* Victim = Cast<APaddleCar>(Other);
+    if (!Victim || Victim->IsOut() || IsOut()) return;
+    const FVector Nose = GetActorForwardVector();
+    if (SupersonicGrace <= 0 || ApproachVelocity.Dot(Nose) < 3200 || (ApproachVelocity - Victim->ApproachVelocity).Dot(Nose) < 2000
+        || Nose.Dot(-HitNormal) < 0.85 || Nose.Dot((Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal()) < 0.85)
+    {
+        return;
+    }
+    Victim->RespawnAt = GetWorld()->GetTimeSeconds() + 2.5;
+    Victim->SetActorHiddenInGame(true);
+    Victim->Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+    Victim->Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+    Victim->RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+    PlayContact(3000);
+}
+
+void APaddleCar::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+
+    APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (IsOut() || (Mode && !Mode->CanDrive()))
+    {
+        bJumpRequested = false;
+        ApproachVelocity = FVector::ZeroVector;
+        CourtAudio->Inputs->Speed.Store(0);
+        CourtAudio->Inputs->Throttle.Store(0);
+        CourtAudio->Inputs->Boost.Store(0);
+        UpdateBoostVisuals(DeltaSeconds, false);
+        return;
+    }
+    if (bBot && Mode && Mode->GetBall())
+    {
+        Driver.Drive(*this, *Mode->GetBall(), Mode->GetPhase() == EDuelPhase::Kickoff, DeltaSeconds);
+    }
+    const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
+    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
+    const auto Gamepad = [Player](EPaddleControl Control)
+    {
+        return Player ? Player->GetGamepadValue(Control) : 0.0f;
+    };
+    const double Throttle = bBot ? Driver.Throttle : FMath::Clamp(Axis(TEXT("Throttle"))
+        + Gamepad(EPaddleControl::Accelerate) - Gamepad(EPaddleControl::Reverse), -1.0f, 1.0f);
+    const double Steering = bBot ? Driver.Steering : FMath::Clamp(Axis(TEXT("Steer"))
+        + Gamepad(EPaddleControl::SteerRight) - Gamepad(EPaddleControl::SteerLeft), -1.0f, 1.0f);
+    const double Pitch = bBot ? Driver.Pitch : FMath::Clamp(Axis(TEXT("AirPitch"))
+        + Gamepad(EPaddleControl::PitchUp) - Gamepad(EPaddleControl::PitchDown), -1.0f, 1.0f);
+    const FVector2D DodgeInput(-Pitch, Steering);
+    const bool bPowerslide = Driver.bSlide || Axis(TEXT("Powerslide")) > 0.5f || Gamepad(EPaddleControl::Powerslide) > 0.5f;
+
+    const bool bCameraPressed = Gamepad(EPaddleControl::BallCam) > 0.5f;
+    const bool bLookBack = Gamepad(EPaddleControl::RearView) > 0.5f || Axis(TEXT("RearView")) > 0.5f;
+    if (bRearView != bLookBack)
+    {
+        bRearView = bLookBack;
+        bCameraInitialized = false;
+        CameraSide = 0.0;
+    }
+    if (bCameraPressed && !bGamepadCameraHeld)
+    {
+        ToggleBallCamera();
+    }
+    bGamepadCameraHeld = bCameraPressed;
+
+    const bool bResetPressed = Gamepad(EPaddleControl::ResetPractice) > 0.5f;
+    if (bResetPressed && !bGamepadResetHeld)
+    {
+        ResetPractice();
+    }
+    bGamepadResetHeld = bResetPressed;
+
+    const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
+    ApproachVelocity = Velocity;
+    const double TotalSpeed = Velocity.Size();
+    if (TotalSpeed >= PaddlePhysics::Supersonic) SupersonicGrace = 1.0;
+    else if (TotalSpeed < PaddlePhysics::Supersonic - 100 * PaddlePhysics::SpeedScale) SupersonicGrace = 0;
+    else SupersonicGrace = FMath::Max(0.0, SupersonicGrace - DeltaSeconds);
+    bool bTouchingGround = false;
+    FVector SurfaceTurnRate;
+    const FVector GroundNormal = FindGroundNormal(bTouchingGround, SurfaceTurnRate);
+    const double NormalSpeed = FVector::DotProduct(Velocity, GroundNormal);
+    if (JumpState == EJumpState::Launching && !bTouchingGround)
+    {
+        JumpState = EJumpState::Timed;
+    }
+    if (JumpState == EJumpState::Timed || JumpState == EJumpState::Launching)
+    {
+        SecondJumpRemaining -= DeltaSeconds;
+        if (SecondJumpRemaining <= 0.0)
+        {
+            JumpState = EJumpState::Spent;
+        }
+    }
+    // Keep traction over small seams, but only renew a jump on actual wheel contact.
+    if (JumpState == EJumpState::Grounded && GroundNormal.IsNearlyZero())
+    {
+        JumpState = EJumpState::Free;
+    }
+    const bool bLanding = bTouchingGround && NormalSpeed < 70.0
+        && JumpState != EJumpState::Launching && JumpState != EJumpState::Grounded;
+    if (bLanding)
+    {
+        JumpState = EJumpState::Grounded;
+        FlipTimeRemaining = 0.0;
+        FlipRecovery = 0.0;
+        JumpHoldRemaining = 0.0;
+        if (GetActorUpVector().Dot(GroundNormal) > 0.93 && NormalSpeed < -80.0)
+        {
+            // Absorb a wheels-first landing without braking along the surface.
+            Chassis->AddImpulse(-GroundNormal * (NormalSpeed * 0.68), NAME_None, true);
+        }
+    }
+    const bool bGrounded = JumpState == EJumpState::Grounded;
+    const FVector Up = bGrounded ? GroundNormal : FVector::UpVector;
+    const FVector Forward = bGrounded
+        ? FVector::VectorPlaneProject(GetActorForwardVector(), Up).GetSafeNormal()
+        : GetActorForwardVector();
+    const FVector Right = FVector::CrossProduct(Up, Forward);
+    const double ForwardSpeed = FVector::DotProduct(Velocity, Forward);
+    const double SidewaysSpeed = FVector::DotProduct(Velocity, Right);
+    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / 30.0));
+    SteerAngle = FMath::FInterpTo(SteerAngle, Steering * 28.0, DeltaSeconds, 14.0);
+    for (USceneComponent* Hub : WheelHubs)
+    {
+        const double Yaw = Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
+        Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
+    }
+
+    const bool bPadJump = Driver.bJump || Gamepad(EPaddleControl::Jump) > 0.5f;
+    const bool bJumpPressed = bJumpRequested || (bPadJump && !bGamepadJumpHeld);
+    if (bGrounded && bTouchingGround && bJumpPressed)
+    {
+        JumpDirection = GroundNormal;
+        JumpHoldRemaining = JumpHoldDuration;
+        JumpState = EJumpState::Launching;
+        SecondJumpRemaining = SecondJumpWindow;
+        Chassis->AddImpulse(JumpDirection * JumpSpeed, NAME_None, true);
+    }
+    else if (bJumpPressed && !bGrounded && JumpState != EJumpState::Spent)
+    {
+        UseSecondJump(DodgeInput);
+    }
+    bOnDrivingSurface = JumpState == EJumpState::Grounded;
+    const bool bBoostRequested = Driver.bBoost || Axis(TEXT("Boost")) > 0.5f || Gamepad(EPaddleControl::Boost) > 0.5f;
+    const double BoostFrameCost = BoostPerSecond * DeltaSeconds;
+    const double BoostUsed = bBoostRequested ? FMath::Min(BoostCharge, BoostFrameCost) : 0.0;
+    if (bOnDrivingSurface && Mode && Mode->GetBall())
+    {
+        Mode->GetBall()->ApplyBallControl(*this, Velocity, BoostUsed > 0.0);
+    }
+    bGamepadJumpHeld = bPadJump;
+    bJumpRequested = false;
+
+    double ForwardAcceleration = bGrounded ? -FMath::Clamp(ForwardSpeed * 1.6, -540.0, 540.0) : 0.0;
+    const double Pedal = BoostUsed > 0.0 ? 1.0 : Throttle;
+    if (bGrounded && !FMath::IsNearlyZero(Pedal))
+    {
+        if (Pedal * ForwardSpeed < 0.0)
+        {
+            ForwardAcceleration = Pedal * CounterThrottleAcceleration;
+        }
+        else
+        {
+            // Motor torque falls with road speed. Keep momentum gained from a dodge or boost.
+            const double RoadSpeed = FMath::Abs(ForwardSpeed);
+            const double Demand = PaddlePhysics::MotorLimit * FMath::Abs(Pedal) - RoadSpeed;
+            const double Pull = DriveAcceleration * (1.0 - 0.9 * FMath::Min(1.0, RoadSpeed / PaddlePhysics::MotorLimit));
+            const double Hold = 0.01 * RoadSpeed + 27.0;
+            ForwardAcceleration = FMath::Sign(Pedal) * (FMath::Clamp(Demand * 20.0, 0.0, Pull) + Hold * FMath::Abs(Pedal));
+        }
+    }
+
+    if (BoostUsed > 0.0)
+    {
+        BoostCharge -= BoostUsed;
+        ForwardAcceleration += (bOnDrivingSurface ? BoostAcceleration : AirBoostAcceleration) * BoostUsed / BoostFrameCost;
+    }
+    UpdateBoostVisuals(DeltaSeconds, BoostUsed > 0.0);
+    CourtAudio->Inputs->Throttle.Store(FMath::Abs(Pedal));
+    CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, TotalSpeed / PaddlePhysics::MaxSpeed));
+    CourtAudio->Inputs->Boost.Store(BoostUsed > 0.0 ? 1.0f : 0.0f);
+
+    const bool bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
+    const double HeldThisFrame = bJumpHeld ? FMath::Min(JumpHoldRemaining, static_cast<double>(DeltaSeconds)) : 0.0;
+    JumpHoldRemaining = bJumpHeld ? JumpHoldRemaining - HeldThisFrame : 0.0;
+    const double JumpThrust = HeldThisFrame > 0.0 ? JumpHoldAcceleration * HeldThisFrame / DeltaSeconds : 0.0;
+    SlideBlend = bPowerslide ? 1.0 : FMath::Max(0.0, SlideBlend - DeltaSeconds / 0.14);
+    const double Grip = FMath::Lerp(10.0, 1.15, SlideBlend);
+    const double SidewaysAcceleration = bGrounded ? FMath::Clamp(-SidewaysSpeed * Grip, -6000.0, 6000.0) : 0.0;
+    // Let a slow car slide back down. At speed the tires hold a line across a bank or wall.
+    const double Traction = FMath::Clamp(Velocity.Size() / 850.0, 0.0, 1.0);
+    FVector Adhesion = FVector::ZeroVector;
+    if (bOnDrivingSurface)
+    {
+        const FVector Gravity(0, 0, GetWorld()->GetGravityZ());
+        // The upper curve guides the car onto the ceiling. Gravity peels it off the flat part.
+        const double Hold = FMath::SmoothStep(-0.99, -0.65, Up.Z);
+        Adhesion = -Up * (GroundAdhesion + 1250.0 * Traction * (1.0 - Up.Z)) * Hold
+            - FVector::VectorPlaneProject(Gravity, Up) * Traction;
+    }
+    const FVector Acceleration = Forward * ForwardAcceleration + Right * SidewaysAcceleration
+        + JumpDirection * JumpThrust + Adhesion;
+    if (!Acceleration.IsNearlyZero(2.0))
+    {
+        Chassis->AddForce(Acceleration, NAME_None, true);
+    }
+
+    FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
+    FVector Torque;
+    if (bGrounded)
+    {
+        if (bLanding && FVector::DotProduct(GetActorUpVector(), Up) > 0.8)
+        {
+            // Settle a wheels-first landing without killing the spin around the surface normal.
+            AngularVelocity -= FVector::VectorPlaneProject(AngularVelocity, Up) * 0.65;
+            Chassis->SetPhysicsAngularVelocityInRadians(AngularVelocity);
+        }
+        const double Speed = FMath::Abs(ForwardSpeed);
+        const double PlanarSpeed = FMath::Sqrt(ForwardSpeed * ForwardSpeed + SidewaysSpeed * SidewaysSpeed);
+        const double SpeedFactor = FMath::Clamp((bPowerslide ? PlanarSpeed : Speed) / 650.0, 0.0, 1.0);
+        const double Fast = FMath::SmoothStep(900.0, PaddlePhysics::MaxSpeed, Speed);
+        const double SteeringRate = bPowerslide ? 3.95 : FMath::Lerp(2.15, 1.45, Fast);
+        // A slide can carry the car past sideways. Keep steering in the entry direction.
+        if (!bPowerslide || PlanarSpeed < 100.0)
+        {
+            SlideDirection = 0.0;
+        }
+        else if (SlideDirection == 0.0)
+        {
+            SlideDirection = ForwardSpeed < 0.0 ? -1.0 : 1.0;
+        }
+        const double Direction = SlideDirection != 0.0 ? SlideDirection : FMath::Sign(ForwardSpeed);
+        const double DesiredYawRate = Steering * Direction * SpeedFactor * SteeringRate;
+        const double YawRate = FVector::DotProduct(AngularVelocity, Up);
+        const double YawAcceleration = FMath::Clamp((DesiredYawRate - YawRate) * 12.0, -24.0, 24.0);
+        const FVector TiltError = FVector::CrossProduct(GetActorUpVector(), Up);
+        const FVector TiltRate = FVector::VectorPlaneProject(AngularVelocity, Up);
+        Torque = Up * YawAcceleration + TiltError * 240.0 + (SurfaceTurnRate - TiltRate) * 23.0;
+    }
+    else
+    {
+        const bool bFreeRoll = Axis(TEXT("AirRoll")) > 0.5f || Gamepad(EPaddleControl::AirRoll) > 0.5f;
+        const double Roll = bBot ? Driver.Roll : FMath::Clamp(Axis(TEXT("DirectionalRoll")) + (bFreeRoll ? Steering : 0.0)
+            + Gamepad(EPaddleControl::AirRollRight) - Gamepad(EPaddleControl::AirRollLeft), -1.0f, 1.0f);
+        FVector AirRate = GetActorUpVector() * (bFreeRoll ? 0.0 : Steering * 2.65)
+            - GetActorRightVector() * (Pitch * 3.1) - GetActorForwardVector() * (Roll * 4.65);
+        // Holding the dodge direction through the landing shouldn't start another pitch or yaw.
+        if (FlipRecovery > 0.0 && FVector2D::DotProduct(DodgeInput, FlipInput) > 0.5)
+        {
+            AirRate = -GetActorForwardVector() * (Roll * 4.65);
+        }
+        FlipRecovery = FMath::Max(0.0, FlipRecovery - DeltaSeconds);
+        Torque = FlipTimeRemaining > 0.0 ? FlipTorque(DodgeInput, AngularVelocity, DeltaSeconds)
+            : (AirRate - AngularVelocity) * 7.7;
+
+        if (FlipTimeRemaining <= 0.0 && GetActorUpVector().Z < 0.25 && FMath::Abs(Velocity.Z) < 110.0)
+        {
+            const FVector Center = GetActorLocation();
+            FHitResult GroundHit;
+            if (GetWorld()->LineTraceSingleByObjectType(GroundHit, Center, Center - FVector(0, 0, HalfLength + 28),
+                FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PaddleCarRecovery), false, this))
+                && GroundHit.ImpactNormal.Z > 0.50)
+            {
+                const FVector RightingAxis = FVector::CrossProduct(GetActorUpVector(), GroundHit.ImpactNormal);
+                Torque += (RightingAxis.IsNearlyZero(0.10) ? GetActorForwardVector() : RightingAxis) * 60.0;
+            }
+        }
+    }
+    if (!Torque.IsNearlyZero(0.01))
+    {
+        Chassis->AddTorqueInRadians(Torque, NAME_None, true);
+    }
+}
+
+FVector APaddleCar::FindGroundNormal(bool& bTouchingGround, FVector& SurfaceTurnRate) const
+{
+    const FVector Center = GetActorLocation();
+    const FVector Axle = GetActorForwardVector() * WheelBaseHalf;
+    const FVector Side = GetActorRightVector() * TrackHalf;
+    const FVector Up = GetActorUpVector();
+    const FVector Probe = Up * (RideHeight + 33.0);
+    const FVector Starts[] = {Center + Axle + Side, Center + Axle - Side,
+        Center - Axle + Side, Center - Axle - Side, Center};
+    const FCollisionObjectQueryParams Ground(ECC_WorldStatic);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddleCarGround), false, this);
+    FVector Normal = FVector::ZeroVector;
+    FVector WheelNormals[4] = {};
+    int32 Wheels = 0;
+    SurfaceTurnRate = FVector::ZeroVector;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Starts); ++Index)
+    {
+        const FVector& Start = Starts[Index];
+        FHitResult Hit;
+        if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start - Probe, Ground, Query)
+            && !Hit.bStartPenetrating && FVector::DotProduct(Hit.ImpactNormal, Up) > 0.55)
+        {
+            Normal += Hit.ImpactNormal;
+            bTouchingGround |= Hit.Distance <= RideHeight + 12.0;
+            if (Index < 4)
+            {
+                WheelNormals[Index] = Hit.ImpactNormal;
+                ++Wheels;
+            }
+        }
+    }
+    Normal.Normalize();
+    if (Wheels == 4)
+    {
+        // Follow the curvature under the tires before the chassis hits the next ramp segment.
+        const FVector Along = (WheelNormals[0] + WheelNormals[1] - WheelNormals[2] - WheelNormals[3]) / (4.0 * WheelBaseHalf);
+        const FVector Across = (WheelNormals[0] + WheelNormals[2] - WheelNormals[1] - WheelNormals[3]) / (4.0 * TrackHalf);
+        const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
+        const FVector NormalRate = Along * FVector::DotProduct(Velocity, GetActorForwardVector())
+            + Across * FVector::DotProduct(Velocity, GetActorRightVector());
+        SurfaceTurnRate = FVector::CrossProduct(Normal, NormalRate).GetClampedToMaxSize(9.0);
+    }
+    return Normal;
+}
+
+void APaddleCar::QueueJump()
+{
+    bJumpRequested = true;
+}
+
+void APaddleCar::UseSecondJump(const FVector2D& DodgeInput)
+{
+    JumpState = EJumpState::Spent;
+    JumpHoldRemaining = 0.0;
+    if (DodgeInput.SizeSquared() < FMath::Square(DodgeDeadZone))
+    {
+        Chassis->AddImpulse(GetActorUpVector() * AirJumpSpeed, NAME_None, true);
+        return;
+    }
+
+    FlipInput = DodgeInput.GetSafeNormal();
+    FlipAxis = GetActorRightVector() * FlipInput.X - GetActorForwardVector() * FlipInput.Y;
+    FlipTimeRemaining = FlipDuration;
+    FlipRecovery = FlipDuration + 0.30;
+    const double ExistingSpin = Chassis->GetPhysicsAngularVelocityInRadians().Dot(FlipAxis);
+    FlipPulse = FMath::Clamp(10.36 - ExistingSpin, 5.0, 15.0) / 0.08;
+    // A dodge follows the heading at takeoff even when the nose is pitched down.
+    const FVector Heading = GetActorForwardVector().GetSafeNormal2D(0.001,
+        FVector::CrossProduct(GetActorRightVector(), FVector::UpVector).GetSafeNormal());
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Heading);
+    const double Along = GetVelocity().Dot(Heading);
+    const double Fraction = FMath::Min(1.0, FMath::Abs(Along) / PaddlePhysics::MaxSpeed);
+    const bool bOpposing = FMath::Abs(Along) < 100.0 ? FlipInput.X < 0 : FlipInput.X * Along < 0;
+    const double Longitudinal = bOpposing ? 1.07 + 1.43 * Fraction : 1.0;
+    const FVector Kick = Heading * (FlipInput.X * Longitudinal) + Side * (FlipInput.Y * (1.0 + 0.9 * Fraction));
+    Chassis->AddImpulse(Kick * DodgeSpeed, NAME_None, true);
+}
+
+FVector APaddleCar::FlipTorque(const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds)
+{
+    const double Elapsed = FlipDuration - FlipTimeRemaining;
+    const double Spin = AngularVelocity.Dot(FlipAxis);
+    if (FVector2D::DotProduct(DodgeInput, FlipInput) < -0.5)
+    {
+        Chassis->AddAngularImpulseInRadians(-FlipAxis * Spin, NAME_None, true);
+        FlipTimeRemaining = 0;
+        FlipRecovery = 0;
+        return FVector::ZeroVector;
+    }
+
+    // Flatten the flight briefly after takeoff without adding a second vertical jump.
+    const double Vertical = GetVelocity().Z;
+    if (Elapsed >= 0.15 && (Vertical < 0 || Elapsed < 0.21))
+    {
+        Chassis->AddImpulse(FVector(0, 0, Vertical * (FMath::Exp(-38.0 * DeltaSeconds) - 1)), NAME_None, true);
+    }
+    // Integrate a short torque pulse. Never chase a target orientation after a collision.
+    const double Pulse = FMath::Clamp((0.08 - Elapsed) / DeltaSeconds, 0.0, 1.0);
+    FlipTimeRemaining = FMath::Max(0.0, FlipTimeRemaining - DeltaSeconds);
+    return FlipAxis * (FlipPulse * Pulse + 0.45 * Spin);
+}
+
+void APaddleCar::ResetTo(const FTransform& Start)
+{
+    if (IsOut())
+    {
+        RespawnAt = 0;
+        SetActorHiddenInGame(false);
+        Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+        Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+        RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+    }
+    Driver = {};
+    ApproachVelocity = FVector::ZeroVector;
+    SetActorLocationAndRotation(Start.GetLocation(), Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
+    Chassis->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+    BoostCharge = StartingBoost;
+    WheelAngle = SteerAngle = 0.0;
+    JumpHoldRemaining = 0.0;
+    FlipTimeRemaining = 0.0;
+    FlipRecovery = 0.0;
+    bJumpRequested = false;
+    JumpState = EJumpState::Spent;
+    SecondJumpRemaining = 0.0;
+    SlideBlend = 0.0;
+    SlideDirection = 0.0;
+    SpeedTrailStrength = 0.0;
+    SupersonicGrace = 0.0;
+    bCameraInitialized = false;
+    bOnDrivingSurface = false;
+    CameraSide = 0.0;
+    BoostVisualStrength = 0.0;
+    EmberDelay = 0.0;
+    for (FBoostEmber& Ember : Embers)
+    {
+        Ember.Life = 0.0;
+    }
+    UpdateBoostVisuals(0.0f, false);
+}
+
+void APaddleCar::ToggleBallCamera()
+{
+    bBallCamera = !bBallCamera;
+    if (bBallCamera) BallCameraHeading = CameraOrbit.Vector();
+}
+
+FVector APaddleCar::ResolveCameraPosition(const FVector& DesiredPosition, const FVector* BallPosition, float DeltaTime)
+{
+    const FVector Origin = GetActorLocation();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddleChaseCamera), false, this);
+    const FCollisionShape Probe = FCollisionShape::MakeSphere(22.0f);
+    auto Slide = [&](FVector Offset)
+    {
+        // Sweep from the chassis so the start stays inside the arena even on steep banks.
+        for (int32 Step = 0; Step < 4; ++Step)
+        {
+            FHitResult Hit;
+            if (!GetWorld()->SweepSingleByChannel(Hit, Origin, Origin + Offset, FQuat::Identity, ECC_Camera, Probe, Query))
+            {
+                break;
+            }
+            const FVector Normal = Hit.ImpactNormal;
+            Offset = Hit.Location - Origin + Normal * 3.0
+                + FVector::VectorPlaneProject(Offset * (1.0 - Hit.Time), Normal);
+        }
+        return Offset;
+    };
+
+    const FVector DesiredOffset = DesiredPosition - Origin;
+    FVector Offset = Slide(DesiredOffset);
+    const double Distance = Offset.Size();
+    const double ClearDistance = FMath::Min(570.0, (DesiredPosition - Origin).Size());
+    double Shift = 870.0 * FMath::SmoothStep(0.0, 1.0, (ClearDistance - Distance) / 255.0);
+    if (BallPosition)
+    {
+        // On descent the car can pass between the unclipped camera and a low ball.
+        const double Clearance = FMath::PointDistToSegment(Origin, Origin + Offset, *BallPosition);
+        const double AboveBall = FMath::SmoothStep(0.0, 260.0, Origin.Z - BallPosition->Z);
+        const double Obstruction = FMath::SmoothStep(0.0, 1.0, (315.0 - Clearance) / 145.0);
+        Shift = FMath::Max(Shift, 390.0 * AboveBall * Obstruction);
+        const double Close = 1.0 - FMath::SmoothStep(180.0, 460.0, FVector::Dist(Origin, *BallPosition));
+        Shift = FMath::Max(Shift, FMath::Lerp(575.0, 75.0, FMath::SmoothStep(0.7, 0.98, GetActorUpVector().Z)) * Close);
+    }
+    if (Shift > 0.0)
+    {
+        // Keep the same shoulder until there is room behind the car again.
+        const FVector Side = CameraOrbit.RotateVector(FVector::RightVector);
+        if (CameraSide == 0.0)
+        {
+            const double Lateral = FVector::DotProduct(Offset, Side);
+            CameraSide = FMath::Abs(Lateral) > 15.0 ? FMath::Sign(Lateral) : 1.0;
+        }
+        Offset = Slide(Offset + Side * (CameraSide * Shift));
+    }
+    else if (Distance > 610.0 && bOnDrivingSurface)
+    {
+        CameraSide = 0.0;
+    }
+    CameraOffset = bCameraInitialized ? Slide(FMath::VInterpTo(CameraOffset, Offset, DeltaTime, 12.0)) : Offset;
+    return Origin + CameraOffset;
+}
+
+void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+    const FVector Position = GetActorLocation();
+    const FVector Nose = GetActorForwardVector();
+    const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
+    const FPaddlePreferences Settings = Player ? Player->GetPreferences() : FPaddlePreferences{};
+    const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) && Game ? Game->GetBall() : nullptr;
+    FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && GetActorUpVector().Z < 0.0)
+        ? CameraOrbit.Vector() : FlatForward;
+    FVector BallPosition = FVector::ZeroVector;
+    double NearBall = 0.0;
+    if (Ball)
+    {
+        BallPosition = Ball->GetActorLocation();
+        const FVector ToBall = BallPosition - Position;
+        const double Distance = ToBall.Size2D();
+        if (Distance > 230.0)
+        {
+            const FVector Direction = ToBall.GetSafeNormal2D();
+            BallCameraHeading = Direction.IsNearlyZero() ? OrbitDirection : Direction;
+        }
+        else if (!bCameraInitialized)
+        {
+            // A ball directly overhead has no stable bearing. Start facing downfield.
+            BallCameraHeading = OrbitDirection;
+        }
+        OrbitDirection = BallCameraHeading;
+        NearBall = FMath::GetMappedRangeValueClamped(FVector2D(190.0, 740.0), FVector2D(1.0, 0.0), Distance);
+    }
+
+    if (bRearView && !FlatForward.IsNearlyZero()) OrbitDirection = -FlatForward;
+    const FVector TargetAnchor = Position + FVector(0, 0, 96.0);
+    const FRotator TargetOrbit = OrbitDirection.Rotation();
+    CameraAnchor = bCameraInitialized ? FMath::VInterpTo(CameraAnchor, TargetAnchor, DeltaTime, 18.0f) : TargetAnchor;
+    CameraAnchor = TargetAnchor + (CameraAnchor - TargetAnchor).GetClampedToMaxSize(64.0);
+    const double Stiffness = Settings.BallCamStiffness * 0.01;
+    const float OrbitSpeed = Ball ? FMath::Lerp(6.5, 3.2, NearBall) + 5.0 * Stiffness : 8.0;
+    CameraOrbit = bCameraInitialized ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, OrbitSpeed) : TargetOrbit;
+
+    const FVector Forward = CameraOrbit.Vector();
+    const double TargetHeight = Ball ? 230.0 + 330.0 * NearBall : 158.0;
+    CameraHeight = bCameraInitialized ? FMath::FInterpTo(CameraHeight, TargetHeight, DeltaTime, 9.0) : TargetHeight;
+    FVector Destination = CameraAnchor - Forward * Settings.Distance + FVector(0, 0, CameraHeight);
+    FVector ChaseTarget = CameraAnchor + Forward * 445.0 - FVector(0, 0, 104.0);
+    if (!Ball && bOnDrivingSurface)
+    {
+        const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - GetActorUpVector().Z) / 0.85);
+        const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Settings.Distance * 0.885) + GetActorUpVector() * 440.0;
+        Destination = FMath::Lerp(Destination, WallView, Bank);
+        ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0), Bank);
+    }
+    OutResult.Location = ResolveCameraPosition(Destination, Ball ? &BallPosition : nullptr, DeltaTime);
+
+    FVector Aim = (ChaseTarget - OutResult.Location).GetSafeNormal();
+    OutResult.FOV = Settings.FieldOfView;
+    OutResult.PostProcessBlendWeight = 1.0f;
+    OutResult.PostProcessSettings.bOverride_AutoExposureBias = true;
+    OutResult.PostProcessSettings.AutoExposureBias = -0.5f;
+    if (Ball)
+    {
+        const FVector BallAim = (BallPosition - OutResult.Location).GetSafeNormal();
+        const FVector CarAim = (Position + FVector(0, 0, 40.0) - OutResult.Location).GetSafeNormal();
+        // Split a wide shot between car and ball when the wall forces a side view.
+        const double Separation = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(BallAim, CarAim)));
+        const double Wide = FMath::SmoothStep(34.0, 70.0, Separation);
+        const double CarWeight = FMath::Lerp(FMath::Lerp(0.16, 0.03, NearBall), 0.5, Wide);
+        Aim = FMath::Lerp(BallAim, CarAim, CarWeight);
+        OutResult.FOV += 16.0 * Wide;
+    }
+    const FRotator DesiredView = Aim.Rotation();
+    CameraView = bCameraInitialized ? FMath::RInterpTo(CameraView, DesiredView, DeltaTime, 15.0f) : DesiredView;
+    bCameraInitialized = true;
+    OutResult.Rotation = CameraView;
+    if (Ball)
+    {
+        // Anchor yaw to the car. Leave room to frame the ball on constrained wall views.
+        const double CenterYaw = (Position - OutResult.Location).Rotation().Yaw;
+        const double ToBall = FMath::FindDeltaAngleDegrees(CenterYaw, (BallPosition - OutResult.Location).Rotation().Yaw);
+        const double FreeAngle = FMath::Max(0.0, OutResult.FOV * 0.5 - 12.0);
+        const double Offset = FMath::FindDeltaAngleDegrees(CenterYaw, CameraView.Yaw) * (1.0 - Stiffness);
+        OutResult.Rotation.Yaw = FRotator::NormalizeAxis(CenterYaw + FMath::Clamp(Offset, ToBall - FreeAngle, ToBall + FreeAngle));
+    }
+}
+
+void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
+{
+    const double TrailTarget = SupersonicGrace > 0.0 ? 1.0 : 0.0;
+    SpeedTrailStrength = FMath::FInterpTo(SpeedTrailStrength, TrailTarget, static_cast<double>(DeltaSeconds), 14.0);
+    for (UStaticMeshComponent* Trail : SpeedTrails)
+    {
+        Trail->SetVisibility(SpeedTrailStrength > 0.02);
+        const double Length = FMath::Max(0.01, 340.0 * SpeedTrailStrength);
+        const double Side = FMath::Sign(Trail->GetRelativeLocation().Y);
+        Trail->SetRelativeLocation(FVector(-108.0 - Length * 0.5, Side * TrackHalf, -16));
+        Trail->SetRelativeScale3D(FVector(0.07, 0.12, Length / 100.0));
+    }
+    BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bBoostActive ? 1.0 : 0.0, DeltaSeconds, 18.0);
+    for (int32 Index = 0; Index < BoostPlumes.Num(); ++Index)
+    {
+        UStaticMeshComponent* Plume = BoostPlumes[Index];
+        const bool bCore = Index % 2 == 1;
+        const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
+        Plume->SetVisibility(BoostVisualStrength > 0.018);
+        Plume->SetRelativeLocation(FVector(-140.0 - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -9.0));
+        const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
+        Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
+    }
+    BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 2600.0));
+
+    EmberDelay = FMath::Max(0.0, EmberDelay - DeltaSeconds);
+    if (bBoostActive && EmberDelay <= 0.0 && !Embers.IsEmpty())
+    {
+        const FTransform CarTransform = GetActorTransform();
+        for (const double Side : {-1.0, 1.0})
+        {
+            FBoostEmber& Ember = Embers[NextEmber];
+            NextEmber = (NextEmber + 1) % Embers.Num();
+            Ember.Location = CarTransform.TransformPosition(FVector(-151.0, Side * ExhaustOffset, -9.0));
+            Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
+                FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
+            Ember.Life = EmberLifetime;
+        }
+        EmberDelay = EmberInterval;
+    }
+
+    bool bVisible = false;
+    for (int32 Index = 0; Index < Embers.Num(); ++Index)
+    {
+        FBoostEmber& Ember = Embers[Index];
+        Ember.Life = FMath::Max(0.0, Ember.Life - DeltaSeconds);
+        Ember.Location += Ember.Velocity * DeltaSeconds;
+        bVisible |= Ember.Life > 0.0;
+        const double Size = FMath::Max(0.0001, 0.045 * Ember.Life / EmberLifetime);
+        EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(Size * 4.0, Size, Size));
+    }
+    BoostEmbers->SetVisibility(bVisible);
+    if (bVisible)
+    {
+        BoostEmbers->BatchUpdateInstancesTransforms(0, EmberTransforms, true, true, true);
+    }
+}
+
+bool APaddleCar::RefillBoost(double Amount)
+{
+    const double AddedCharge = FMath::Clamp(Amount, 0.0, MaxBoost - BoostCharge);
+    BoostCharge += AddedCharge;
+    return AddedCharge > 0.0;
+}
+
+void APaddleCar::ResetPractice()
+{
+    if (APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
+    {
+        Game->ResetPractice(*this);
+    }
+}
+
+void APaddleCar::BuildBodywork()
+{
+    Embers.SetNum(20);
+    EmberTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), Embers.Num());
+    BoostEmbers->AddInstances(EmberTransforms, false, true);
+    PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, FLinearColor(0.4f, 1.55f, 2.8f));
+    const FLinearColor Paint = FLinearColor::FromSRGBColor(bBot ? FColor(230, 92, 26) : FColor(49, 127, 163));
+    const FLinearColor Roof = FLinearColor::FromSRGBColor(FColor(209, 224, 225));
+    const FLinearColor Glass = FLinearColor::FromSRGBColor(FColor(29, 48, 65));
+    const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(27, 36, 49));
+    const FLinearColor Rubber = FLinearColor::FromSRGBColor(FColor(17, 22, 32));
+    const FLinearColor Metal = FLinearColor::FromSRGBColor(FColor(119, 144, 156));
+    const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255, 147, 72));
+    const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(255, 75, 58));
+
+    const FBodySection Body[] = {{-125, 68, -21, 18}, {-111, 77, -25, 30}, {-77, 80, -26, 34},
+        {69, 80, -26, 33}, {107, 75, -24, 27}, {126, 67, -19, 14}};
+    const FBodySection Cabin[] = {{-108, 61, 25, 44}, {-83, 61, 27, 66}, {-19, 59, 27, 68}, {54, 53, 26, 33}};
+    const FVector BodyScale(1, WidthScale, 1);
+    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 8), ColorMaterial, Paint)->SetRelativeScale3D(BodyScale);
+    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 6), ColorMaterial, Glass)->SetRelativeScale3D(BodyScale);
+
+    const auto Panel = [this, BodyScale](const FVector& Center, const FVector& Size, const FLinearColor& Color,
+        const FRotator& Rotation = FRotator::ZeroRotator)
+    {
+        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, Center * BodyScale, Size * BodyScale / 100.0),
+            ColorMaterial, Color);
+    };
+
+    Panel(FVector(-51, 0, 68), FVector(74, 108, 5), Roof);
+    Panel(FVector(-51, 0, 70.7), FVector(74, 28, 1), Paint);
+    Panel(FVector(-51, 0, 71.4), FVector(74, 6, 1), Orange);
+    Panel(FVector(-111, 0, 36), FVector(15, 151, 5), Trim, FRotator(7, 0, 0));
+    Panel(FVector(-104, 0, 54), FVector(25, 120, 6), Trim, FRotator(4, 0, 0));
+    Panel(FVector(124, 0, -13), FVector(18, 132, 15), Trim);
+    Panel(FVector(-126, 0, -14), FVector(18, 129, 15), Trim);
+    Panel(FVector(125, 0, 6), FVector(5, 65, 16), Trim);
+    Panel(FVector(-126, 0, 5), FVector(4, 40, 13), Trim);
+    Panel(FVector(80, 0, 32), FVector(36, 38, 4), Trim, FRotator(-7, 0, 0));
+    Panel(FVector(-128, 0, 5), FVector(2, 22, 6), Roof);
+
+    for (const double Side : {-1.0, 1.0})
+    {
+        Panel(FVector(119, Side * 48, 13), FVector(13, 30, 8), Roof, FRotator(0, Side * 10, 0));
+        Panel(FVector(-127, Side * 50, 12), FVector(6, 34, 15), Trim);
+        Panel(FVector(-110, Side * 58, 31), FVector(10, 5, 11), Trim);
+        for (const bool bTailLamp : {false, true})
+        {
+            UStaticMeshComponent* Lens = PaddleVisuals::AddDecoration(*this, CubeMesh,
+                FTransform(FRotator::ZeroRotator, FVector(-131, Side * 50 * WidthScale, bTailLamp ? 15.0 : 8.0),
+                    FVector(0.025, 0.30 * WidthScale, bTailLamp ? 0.05 : 0.03)),
+                ColorMaterial, bTailLamp ? Red : Orange);
+            Lens->SetCastShadow(false);
+        }
+        Panel(FVector(-2, Side * 77, -14), FVector(111, 12, 14), Trim);
+        Panel(FVector(-3, Side * 79, 19), FVector(94, 6, 4), Orange);
+        Panel(FVector(-42, Side * 60, 49), FVector(7, 4, 33), Trim, FRotator(-9, 0, 0));
+
+        UStaticMeshComponent* Trail = PaddleVisuals::AddDecoration(*this, ConeMesh,
+            FTransform(FRotator(90, 0, 0), FVector(-108, Side * TrackHalf, -16)),
+            GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), FLinearColor(0.4f, 2.8f, 1.8f));
+        Trail->SetVisibility(false);
+        Trail->SetCastShadow(false);
+        SpeedTrails.Add(Trail);
+
+        // Keep the lip, bore and bumper on distinct planes even when the boost is off.
+        PaddleVisuals::AddDecoration(*this, CylinderMesh,
+            FTransform(FRotator(90, 0, 0), FVector(-132, Side * ExhaustOffset, -9), FVector(0.23, 0.23, 0.18)), ColorMaterial, Metal);
+        PaddleVisuals::AddDecoration(*this, CylinderMesh,
+            FTransform(FRotator(90, 0, 0), FVector(-141, Side * ExhaustOffset, -9), FVector(0.17, 0.17, 0.024)), ColorMaterial, Trim);
+        for (const bool bCore : {false, true})
+        {
+            UStaticMeshComponent* Plume = PaddleVisuals::AddDecoration(*this, ConeMesh,
+                FTransform(FRotator(-90, 0, 0), FVector(-142, Side * ExhaustOffset, -9)),
+                bCore && GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),
+                bCore ? FLinearColor(0.60f, 1.80f, 2.7f) : FLinearColor(0.06f, 0.6f, 1.0f));
+            Plume->SetCastShadow(false);
+            Plume->SetVisibility(false);
+            BoostPlumes.Add(Plume);
+        }
+
+        for (const double Axle : {-1.0, 1.0})
+        {
+            const FRotator WheelRotation(0, 0, 90);
+            const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, -19);
+            Panel(FVector(WheelCenter.X, Side * 75, 9), FVector(67, 24, 10), Trim);
+            USceneComponent* Hub = NewObject<USceneComponent>(this);
+            AddInstanceComponent(Hub);
+            Hub->SetupAttachment(Chassis);
+            Hub->SetRelativeLocation(WheelCenter);
+            Hub->RegisterComponent();
+            WheelHubs.Add(Hub);
+            PaddleVisuals::AddDecoration(*this, CylinderMesh,
+                FTransform(WheelRotation, FVector::ZeroVector, FVector(0.60, 0.60, 0.30)), ColorMaterial, Rubber, Hub);
+            PaddleVisuals::AddDecoration(*this, CylinderMesh,
+                FTransform(WheelRotation, FVector(0, Side * 15, 0), FVector(0.40, 0.40, 0.044)), ColorMaterial, Trim, Hub);
+            for (double Angle : {0.0, 60.0, 120.0})
+            {
+                PaddleVisuals::AddDecoration(*this, CubeMesh,
+                    FTransform(FRotator(Angle, 0, 0), FVector(0, Side * 18, 0), FVector(0.36, 0.02, 0.044)),
+                    ColorMaterial, Angle == 0 ? Orange : Metal, Hub);
+            }
+            PaddleVisuals::AddDecoration(*this, CylinderMesh,
+                FTransform(WheelRotation, FVector(0, Side * 19, 0), FVector(0.12, 0.12, 0.022)), ColorMaterial, Roof, Hub);
+        }
+    }
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paddle League · Phase 3</title>
+<style>
+* { box-sizing:border-box }
+body { margin:auto; max-width:1328px; padding:24px; background:#0e1921; color:#f1f8f6; font:16px/1.5 system-ui,sans-serif }
+header,nav { display:flex; align-items:center; flex-wrap:wrap; gap:9px }
+header { justify-content:space-between; margin-bottom:15px }
+h1 { margin:0; font-size:clamp(23px,3vw,34px); letter-spacing:-.04em }
+small { color:#8ce5ce; letter-spacing:.12em; font-weight:650 }
+button, a { color:inherit; font:inherit; text-decoration:none }
+button { cursor:pointer; padding:8px 13px; border:1px solid #39515c; background:#192c36; border-radius:8px }
+button[aria-pressed=true] { color:#0e1921; background:#89e1cb; border-color:#89e1cb }
+button:hover { border-color:white }
+main { max-width:min(100%, 1280px, 124vh); margin:18px auto }
+figure { margin:0; position:relative; border-radius:12px; overflow:hidden; background:#203644; --split:38% }
+img { display:block; width:100%; aspect-ratio:16/9 }
+#old { position:absolute; inset:0; clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0; cursor:ew-resize; touch-action:pan-y }
+#line { position:absolute; inset:0 auto 0 var(--split); background:white; width:2px; pointer-events:none }
+#line::before { content:"↔"; background:white; color:#11252f; border-radius:50%; font:bold 24px/38px system-ui; text-align:center; width:38px; position:absolute; top:50%; transform:translate(-50%,-50%) }
+figure:focus-within { outline:3px solid #ffa463 }
+span { position:absolute; top:3%; padding:4px 10px; font-size:14px; border-radius:6px; background:#11252fee }
+span:first-of-type { left:2%; color:#ffb472 }
+span:last-of-type { right:2%; color:#8ce5ce }
+p { color:#c8d8dd; margin:10px 0 }
+a { color:#8ce5ce; text-decoration:underline; text-underline-offset:4px }
+@media(max-width:680px){ body{padding:12px} button{padding:6px 9px;font-size:14px} }
+</style>
+<header><h1>Paddle League</h1><small>PHASE 3 &nbsp; / &nbsp; UNREAL ENGINE 5.9</small></header>
+<nav aria-label="Spielbilder"></nav>
+<main>
+<figure>
+  <img id="shot" src="Kickoff.png" alt="Anstoß">
+  <div id="compare">
+    <img id="old" src="Vorher.png" alt="Anstoß vor Phase 3">
+    <span>Vorher</span><span>Phase 3</span>
+    <div id="line"></div>
+    <input type="range" min="0" max="100" value="38" aria-label="Anteil des alten Bildes">
+  </div>
+</figure>
+<p aria-live="polite"></p>
+<a href="Kickoff.png">Originalbild öffnen</a>
+</main>
+<script>
+const scenes = [
+  ['Vergleich','Kickoff','Verschiebe die Trennlinie mit der Maus oder den Pfeiltasten. Die Kamera steht in beiden Aufnahmen am gleichen Ort.'],
+  ['Anstoß','Kickoff','Der dunklere Boden hebt den Ball vom Spielfeld ab. Mint und Kupfer markieren die beiden Hälften.'],
+  ['Dribbling','Dribble','Ein fallender Ball landet auf dem fahrenden Auto. Beim scharfen Einlenken rollt er wieder herunter.'],
+  ['Seitentreffer','Corner','Die vordere Ecke lenkt den Ball nach rechts ab. Der Ring markiert seine Position am Boden.'],
+  ['Torschuss','Strike','Beim schnellen, geraden Treffer hebt der Ball ab und fliegt ins kupferfarbene Tor.'],
+  ['Wandfahrt','Bank','Das Auto folgt dem Ball über die Rundung an die Wand.'],
+  ['Nachsetzen','Follow','Nach dem Absprung bleibt die Ballkamera seitlich versetzt. Der zweite Kontakt lenkt den Ball ins Feld.'],
+  ['Rückblick','Rear','Halte B oder den linken Stick gedrückt. Beim Loslassen kehrst du zur vorherigen Kamera zurück.'],
+  ['Einstellungen','Settings','Öffne mit F1 das Menü und wähle „View & stick“. Mit Tab wechselst du zwischen den Bereichen.']
+];
+const get = s => document.querySelector(s);
+get('input').oninput = e => get('figure').style.setProperty('--split', e.target.value+'%');
+scenes.forEach(([title,file,caption],i) => {
+  const b = document.createElement('button');
+  b.textContent = title;
+  get('nav').append(b);
+  b.onclick = () => {
+    for (const other of get('nav').children) other.setAttribute('aria-pressed',String(other===b));
+    get('#compare').hidden = i!==0;
+    get('a').href = get('#shot').src = file+'.png';
+    get('#shot').alt = title;
+    get('p').textContent = caption;
+  };
+});
+get('button').click();
+</script>
+</html>

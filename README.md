@@ -1,0 +1,100 @@
+# Paddle League
+
+Paddle League is an offline car-soccer game for Unreal Engine 5.9. Play a five-minute duel against a bot or practise solo in the indoor court.
+
+## Open on Windows
+
+1. Install **Unreal Engine 5.9** from **Epic Games Launcher → Unreal Engine → Library**. The editor build uses Visual Studio 2026 with MSVC, a Windows SDK, and the **.NET Framework 4.8.1 SDK**. The 4.8 SDK also works. Add one of them under **Individual components** in Visual Studio Installer. [Install Unreal Engine](https://dev.epicgames.com/documentation/en-us/unreal-engine/install-unreal-engine) · [Visual Studio components](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-community?view=vs-2026)
+2. Open `PaddleLeague.uproject` and choose **Yes** if Unreal asks to rebuild the project module.
+3. Press **Play** in Unreal Editor and click inside the game viewport. The startup level is empty in edit mode. The court, ball, and car spawn when play begins.
+
+## Offline 1v1
+
+Start in free training and press **Enter** to face the copper bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. You defend the mint goal and score at the copper end. The goal that the ball enters determines the point, including own goals.
+
+The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
+
+Both cars use the same boost pads. A square hit near maximum speed can put the other car out for 2.5 seconds. Open **F1 / Menu** to pause and choose **Leave for training** to abandon the duel. Training keeps its own goal count. The practice reset is inactive during a match.
+
+## Controls
+
+| Action | Keyboard | Default controller input |
+| --- | --- | --- |
+| Accelerate | W or ↑ | Right trigger |
+| Reverse | S or ↓ | Left trigger |
+| Steer | A / D or ← / → | Left stick |
+| Powerslide | Space | A / Cross |
+| Boost | Left Shift | B / Circle |
+| Jump | E | X / Square |
+| Air pitch | W / S or ↑ / ↓ | Left stick up / down |
+| Air yaw | A / D or ← / → | Left stick left / right |
+| Air roll modifier | Left Ctrl | Right stick click / R3 |
+| Air roll left / right | Q / C | LB / L1 and RB / R1 |
+| Ball camera | V | View / Create |
+| Rear view (hold) | B | Left stick click / L3 |
+| Reset the car and ball | R | Y / Triangle |
+| Pause and open settings | F1 | Menu / Options |
+
+Open **Settings** to edit the **Driving** or **Aerial & camera** bindings. Switch tabs with Tab or the shoulder buttons. Select a row with A / Cross or Enter, then press or move the new gamepad input. If another action already uses it, the two bindings swap. To clear a gamepad binding, select its row and press Y / Triangle or Delete, or click **Clear binding**. Changes save automatically.
+
+In **View & stick**, select a row with Up / Down and adjust it with Left / Right or the on-screen buttons. Raise **Ball cam stiffness** to keep the car closer to the center when driving across the ball. Lower it for a looser view. The camera can still shift near walls to keep the ball visible. **Restore defaults** here resets camera distance (6.10 m), horizontal field of view (86°), stick dead zone (18%) and ball cam stiffness (80%). On the other tabs it resets the controller bindings. Hold **B** or **L3** for a quick look behind you from either camera.
+
+Approach the ball slowly to push it along the floor. For a hood pickup, line up the center of the bumper, nudge the ball and immediately boost for about a quarter second. Ease off both throttle and boost as you drive underneath, then match the ball's speed. A faster bumper hit lifts the ball for a shot. Clip it with a front corner for a lower, angled shot. To catch a falling ball, match its speed and position the roof just under the landing ring. Keep steering gentle to carry it. A sharp turn drops the ball, while jumping pops it up.
+
+Hold **Boost** for extra forward acceleration. On a straight, throttle alone reaches about 22.1 m/s. Twin light trails signal supersonic speed at 34.4 m/s. The car tops out at 36 m/s. Release boost and hold the accelerator to carry that speed on flat ground. Braking and sharp turns slow you down. The motor revs and shifts with road speed, and lifting the accelerator softens the exhaust sound.
+
+You start with 50 boost. The six small amber pads add 25 and recharge in 3.5 seconds. The four corner pads with floating amber cubes fill the tank to 100 and recharge in 8 seconds. Resetting practice restores the starting charge and refills the pads.
+
+Tap **Jump** to hop, or hold it briefly to go higher. Press **Jump** again within 1.25 seconds for a second impulse in the direction the roof faces. Hold the left stick or movement keys in a direction on that press to flip forward, backward, sideways, or diagonally. The flip adds velocity along that direction. Countersteer to cancel its rotation. A goal counts once the entire ball crosses the line and returns the car and ball to their starting positions.
+
+To reach supersonic speed without boost, get up to full driving speed, jump, then tap **Jump** again with forward input. Land on the wheels and repeat. On keyboard, tap **E**, then **W + E** about a fifth of a second later. Release **W** while rotating if you need to avoid pitching into the ground.
+
+Carry speed up a bank to drive on the wall. Steer along the wall or press **Jump** to push away from it. Ball camera moves sideways near the wall so you can see the play. On keyboard, release **W** as you jump to keep the nose steady. Hold **W** in the air to pitch forward for landing.
+
+Drive up a wall and follow the curve onto the ceiling. Release **W** once upside down. If you leave a wall or the ceiling without jumping, you can use one jump or flip at any time before landing.
+
+For a **half-flip**, jump, then backflip with **S + E**. As the car turns upside down, briefly counter with **W** and use **Q** or **C** to roll onto the wheels facing the other way.
+
+On the ground, hold **Powerslide** and steer to turn with less lateral grip. In the air, hold the **Air roll modifier** to roll with steering, or use either **Directional air roll** button while pitching and turning independently. Toggle **Ball camera** to follow the ball with the camera. The ring marks the ball's position on the surface below it.
+
+If Unreal reports a build error, close the editor and run this from the project folder in PowerShell. Update the engine path if you chose a different install location.
+
+```powershell
+$project = (Resolve-Path .\PaddleLeague.uproject).Path
+$engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'
+& (Join-Path $engine 'Engine\Build\BatchFiles\Build.bat') PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex
+```
+
+## Playtest
+
+1. Start play and check that the chase camera follows the car as you accelerate, steer, reverse, and powerslide.
+2. Approach the ball slowly to push it, then reset and take a faster run at it. Verify that it rolls away after contact and rebounds off a wall.
+3. Turn on ball camera, drive up either side wall, steer, jump off and land. Check that the ball stays visible throughout. Repeat on the curved corner and try climbing with chase camera.
+4. Press **R** while the car and ball are moving. Both should return to their starting positions with their momentum cleared.
+5. Hold **Boost** until the meter is empty, then drive across an amber pad to recharge.
+6. Tap and hold **Jump** on separate attempts. Jump again in the air with the stick centered, then try a directional flip and cancel it by pushing the stick the opposite way.
+7. Shoot into both goals and confirm that the counter increases and the car and ball reset after each goal.
+8. Jump and try pitch, yaw, and both types of air roll. Toggle ball camera while moving around the ball.
+9. Drive the ball up a side bank at moderate speed. Follow it up, jump off just as the car goes vertical and pitch forward to land.
+10. Listen for the engine changing pitch, boost hiss, the thump of a hit and the goal sound. Check that the rear view returns to the previous camera.
+
+After building the editor target, you can run the automated practice tests from the project folder. Use the same engine path as above.
+
+```powershell
+$project = (Resolve-Path .\PaddleLeague.uproject).Path
+$engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'
+$editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+& $editor $project -game -NullRHI -Unattended -NoSound -stdout `
+    '-ExecCmds=Automation RunTests PaddleLeague.Practice' `
+    '-TestExit=Automation Test Queue Empty'
+```
+
+To capture gameplay, replace `-NullRHI -NoSound` with `-RenderOffscreen -PaddleBallScreens -ResX=1280 -ResY=720 -ForceRes`. The BallPlay test writes images to `Saved/Screenshots/WindowsEditor`.
+
+Use `PaddleLeague.Control` with default camera settings to check lateral framing and boost pickups. Add `-ControlScreens` with rendering enabled to capture both sides of a pass, a hood pickup and the settings menu.
+
+Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second acceleration and boost sample to `Saved/Motor.wav`.
+
+Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Add `-UseFixedTimeStep -FPS=60` with `-NullRHI` to simulate fixed steps. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
+
+The court layout lives in `Source/PaddleLeague/Private/PaddleArena.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The sound generator is in `PaddleAudio.cpp`.

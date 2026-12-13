@@ -1,0 +1,61 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "PaddleArena.generated.h"
+
+class UMaterialInterface;
+class UStaticMesh;
+class UStaticMeshComponent;
+namespace PaddleVisuals { struct FMesh; }
+
+UCLASS(NotPlaceable)
+class APaddleArena : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    static constexpr double FieldScale = 1.21;
+    static constexpr double HalfLength = 4500.0 * FieldScale;
+    static constexpr double HalfWidth = 3000.0 * FieldScale;
+    static constexpr double GoalHalfWidth = 1050.0 * FieldScale;
+    static constexpr double GoalHeight = 620.0 * FieldScale;
+    static constexpr double GoalDepth = 680.0 * FieldScale;
+    static constexpr double RoofHeight = 2670.0;
+
+    APaddleArena();
+    void ResetBoostPads();
+
+protected:
+    void PostInitializeComponents() override;
+    void Tick(float DeltaSeconds) override;
+
+private:
+    struct FBoostPad
+    {
+        FVector2D Position;
+        UStaticMeshComponent* Indicator;
+        bool bLarge;
+        double ReadyAt = 0.0;
+    };
+
+    void BuildCourt();
+    void BuildBoostPads();
+    void BuildRoof();
+    void BuildGoal(double Side, const FLinearColor& Accent);
+    void AddWall(const FVector2D& A, const FVector2D& B, const FLinearColor& Accent);
+    static void AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const FVector2D& B,
+        const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling = false);
+    UStaticMeshComponent* AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+        const FRotator& Rotation = FRotator::ZeroRotator, bool bSolid = false);
+    void AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,
+        double Thickness, const FLinearColor& Color, bool bSolid = false, double Overlap = 0.0);
+
+    TArray<FBoostPad> BoostPads;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CubeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> ColorMaterial;
+};

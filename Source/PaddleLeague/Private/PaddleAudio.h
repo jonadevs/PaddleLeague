@@ -1,0 +1,28 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SynthComponent.h"
+#include "PaddleAudio.generated.h"
+
+// Shared by the game and audio threads. No actor references in the mixer.
+struct FPaddleSoundInputs
+{
+    TAtomic<float> Speed{0};
+    TAtomic<float> Throttle{0};
+    TAtomic<float> Boost{0};
+    TAtomic<float> Strike{0};
+    TAtomic<bool> Goal{false};
+};
+
+UCLASS()
+class UPaddleAudio : public USynthComponent
+{
+    GENERATED_BODY()
+
+public:
+    TSharedRef<FPaddleSoundInputs> Inputs = MakeShared<FPaddleSoundInputs>();
+
+protected:
+    bool Init(int32& SampleRate) override;
+    ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& Params) override;
+};

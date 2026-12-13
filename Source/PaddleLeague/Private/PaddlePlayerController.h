@@ -103,6 +103,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleControllerTest;
+    friend class FPaddleControlTest;
 #endif
 
     void ToggleControlsMenu();

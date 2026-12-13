@@ -41,7 +41,12 @@ struct FPaddlePreferences
     int32 DeadZonePercent = 18;
     UPROPERTY()
     int32 BallCamStiffness = 80;
+    // 0 fullscreen, 1 borderless window, 2 windowed.
+    UPROPERTY()
+    int32 DisplayMode = 0;
 
+    static constexpr int32 DisplayModeCount = 3;
+    static const TCHAR* GetDisplayModeLabel(int32 Mode);
     void Clamp();
 };
 
@@ -67,6 +72,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
+    static constexpr int32 PreferenceCount = 5;
     const FPaddlePreferences& GetPreferences() const { return Preferences; }
     void AdjustPreference(int32 Row, int32 Direction);
 
@@ -106,6 +112,7 @@ private:
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);
     bool SaveBindings(TArray<FKey> NewBindings);
+    void ApplyDisplayMode();
 
     FString BindingsSlot = TEXT("PaddleControllerBindings");
     FPaddlePreferences Preferences;

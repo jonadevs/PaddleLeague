@@ -68,6 +68,22 @@ private:
         double Life = 0.0;
     };
 
+    struct FJumpSpark
+    {
+        FVector Location = FVector::ZeroVector;
+        FVector Velocity = FVector::ZeroVector;
+        double Life = 0.0;
+        double MaxLife = 1.0;
+        double Size = 0.0;
+        double Stretch = 1.0;
+    };
+
+    void SpawnJumpBurst(const FVector& Origin, const FVector& Normal, double Strength);
+    void UpdateJumpBurst(float DeltaSeconds);
+
+    TArray<FJumpSpark> JumpSparks;
+    TArray<FTransform> JumpSparkTransforms;
+    int32 NextJumpSpark = 0;
     TArray<FBoostEmber> Embers;
     TArray<FTransform> EmberTransforms;
     int32 NextEmber = 0;
@@ -86,6 +102,7 @@ private:
     enum class EJumpState { Grounded, Launching, Timed, Free, Spent };
     EJumpState JumpState = EJumpState::Spent;
     double SecondJumpRemaining = 0.0;
+    FVector FilteredTurnRate = FVector::ZeroVector;
     double SlideBlend = 0.0;
     double SlideDirection = 0.0;
     double SpeedTrailStrength = 0.0;
@@ -106,6 +123,9 @@ private:
     FRotator CameraView = FRotator::ZeroRotator;
     FVector BallCameraHeading = FVector::ForwardVector;
     FVector CameraOffset = FVector::ZeroVector;
+    // Filtered car axes for the camera, so contact jitter on banks and walls doesn't shake the view.
+    FVector CameraUp = FVector::UpVector;
+    FVector CameraNose = FVector::ForwardVector;
     double CameraSide = 0.0;
     bool bOnDrivingSurface = false;
 
@@ -138,6 +158,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> BoostEmbers;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> JumpBurst;
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> ColorMaterial;

@@ -145,7 +145,7 @@ void APaddleArena::BuildBoostPads()
 void APaddleArena::BuildCourt()
 {
     constexpr double Corner = 990.0;
-    constexpr int32 CornerSegments = 10;
+    constexpr int32 CornerSegments = 16;
     constexpr int32 StripeCount = 12;
 
     const FLinearColor Turf = FLinearColor::FromSRGBColor(FColor(11, 48, 57));
@@ -277,7 +277,7 @@ void APaddleArena::AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const
     const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling)
 {
     // Both the tires and the ball use the visible surface. No internal hull edges.
-    constexpr int32 Steps = 64;
+    constexpr int32 Steps = 192;
     constexpr double Radius = 466.0;
     const int32 First = Mesh.Vertices.Num();
     for (int32 Step = 0; Step <= Steps; ++Step)

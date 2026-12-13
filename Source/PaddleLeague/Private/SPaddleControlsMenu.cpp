@@ -131,6 +131,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Field of view"), 1)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Stick dead zone"), 2)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Ball cam stiffness"), 3)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), 4)]
                                 + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
                                 [
                                     SNew(STextBlock).Text(FText::FromString(TEXT("Hold B to look behind you. Release to return to your camera.")))
@@ -259,6 +260,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                         const FPaddlePreferences& P = Player->GetPreferences();
                         if (Index == 0) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.Distance * 0.01));
                         if (Index == 1) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
+                        if (Index == 4) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
                         return FText::FromString(FString::Printf(TEXT("%d%%"), Index == 2 ? P.DeadZonePercent : P.BallCamStiffness));
                     })
                 ]

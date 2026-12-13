@@ -39,7 +39,7 @@ namespace
     constexpr double TrackHalf = 75.0 * WidthScale;
     constexpr double ExhaustOffset = 42.0 * WidthScale;
     constexpr double EmberLifetime = 0.29;
-    constexpr double EmberInterval = 0.032;
+    constexpr double EmberInterval = 0.016;
 
     struct FBodySection
     {
@@ -150,6 +150,15 @@ APaddleCar::APaddleCar()
     BoostEmbers->SetCanEverAffectNavigation(false);
     BoostEmbers->SetCastShadow(false);
     BoostEmbers->SetVisibility(false);
+
+    JumpBurst = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("JumpBurst"));
+    JumpBurst->SetupAttachment(Chassis);
+    JumpBurst->SetAbsolute(true, true, true);
+    JumpBurst->SetStaticMesh(CubeMesh);
+    JumpBurst->SetCollisionProfileName(TEXT("NoCollision"));
+    JumpBurst->SetCanEverAffectNavigation(false);
+    JumpBurst->SetCastShadow(false);
+    JumpBurst->SetVisibility(false);
 }
 
 void APaddleCar::BeginPlay()
@@ -234,6 +243,7 @@ void APaddleCar::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiv
 void APaddleCar::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateJumpBurst(DeltaSeconds);
 
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (IsOut() || (Mode && !Mode->CanDrive()))
@@ -295,6 +305,9 @@ void APaddleCar::Tick(float DeltaSeconds)
     bool bTouchingGround = false;
     FVector SurfaceTurnRate;
     const FVector GroundNormal = FindGroundNormal(bTouchingGround, SurfaceTurnRate);
+    // The curve is built from flat strips, so the measured turn rate steps each time a wheel probe
+    // crosses a seam. A short filter removes that buzz without delaying the turn into the bank.
+    FilteredTurnRate = FMath::Lerp(FilteredTurnRate, SurfaceTurnRate, 1.0 - FMath::Exp(-40.0 * DeltaSeconds));
     const double NormalSpeed = FVector::DotProduct(Velocity, GroundNormal);
     if (JumpState == EJumpState::Launching && !bTouchingGround)
     {
@@ -352,6 +365,8 @@ void APaddleCar::Tick(float DeltaSeconds)
         JumpState = EJumpState::Launching;
         SecondJumpRemaining = SecondJumpWindow;
         Chassis->AddImpulse(JumpDirection * JumpSpeed, NAME_None, true);
+        SpawnJumpBurst(GetActorLocation() - GroundNormal * RideHeight, GroundNormal, 1.0);
+        if (!bBot) CourtAudio->Inputs->Jump.Store(1.0f);
     }
     else if (bJumpPressed && !bGrounded && JumpState != EJumpState::Spent)
     {
@@ -452,7 +467,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         const double YawAcceleration = FMath::Clamp((DesiredYawRate - YawRate) * 12.0, -24.0, 24.0);
         const FVector TiltError = FVector::CrossProduct(GetActorUpVector(), Up);
         const FVector TiltRate = FVector::VectorPlaneProject(AngularVelocity, Up);
-        Torque = Up * YawAcceleration + TiltError * 240.0 + (SurfaceTurnRate - TiltRate) * 23.0;
+        Torque = Up * YawAcceleration + TiltError * 240.0 + (FilteredTurnRate - TiltRate) * 23.0;
     }
     else
     {
@@ -543,6 +558,8 @@ void APaddleCar::UseSecondJump(const FVector2D& DodgeInput)
 {
     JumpState = EJumpState::Spent;
     JumpHoldRemaining = 0.0;
+    SpawnJumpBurst(GetActorLocation() - GetActorUpVector() * (RideHeight * 0.6), GetActorUpVector(), 0.65);
+    if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);
     if (DodgeInput.SizeSquared() < FMath::Square(DodgeDeadZone))
     {
         Chassis->AddImpulse(GetActorUpVector() * AirJumpSpeed, NAME_None, true);
@@ -616,6 +633,7 @@ void APaddleCar::ResetTo(const FTransform& Start)
     SecondJumpRemaining = 0.0;
     SlideBlend = 0.0;
     SlideDirection = 0.0;
+    FilteredTurnRate = FVector::ZeroVector;
     SpeedTrailStrength = 0.0;
     SupersonicGrace = 0.0;
     bCameraInitialized = false;
@@ -627,6 +645,11 @@ void APaddleCar::ResetTo(const FTransform& Start)
     {
         Ember.Life = 0.0;
     }
+    for (FJumpSpark& Spark : JumpSparks)
+    {
+        Spark.Life = 0.0;
+    }
+    UpdateJumpBurst(0.0f);
     UpdateBoostVisuals(0.0f, false);
 }
 
@@ -671,7 +694,7 @@ FVector APaddleCar::ResolveCameraPosition(const FVector& DesiredPosition, const 
         const double Obstruction = FMath::SmoothStep(0.0, 1.0, (315.0 - Clearance) / 145.0);
         Shift = FMath::Max(Shift, 390.0 * AboveBall * Obstruction);
         const double Close = 1.0 - FMath::SmoothStep(180.0, 460.0, FVector::Dist(Origin, *BallPosition));
-        Shift = FMath::Max(Shift, FMath::Lerp(575.0, 75.0, FMath::SmoothStep(0.7, 0.98, GetActorUpVector().Z)) * Close);
+        Shift = FMath::Max(Shift, FMath::Lerp(575.0, 75.0, FMath::SmoothStep(0.7, 0.98, CameraUp.Z)) * Close);
     }
     if (Shift > 0.0)
     {
@@ -695,13 +718,26 @@ FVector APaddleCar::ResolveCameraPosition(const FVector& DesiredPosition, const 
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     const FVector Position = GetActorLocation();
-    const FVector Nose = GetActorForwardVector();
+    if (bCameraInitialized)
+    {
+        // Contacts on banks and walls rock the chassis by a degree or two. The wall view sits on a long
+        // lever above the car, so follow the car's axes through a short filter rather than raw.
+        const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime);
+        CameraUp = FMath::Lerp(CameraUp, GetActorUpVector(), Follow).GetSafeNormal(UE_SMALL_NUMBER, GetActorUpVector());
+        CameraNose = FMath::Lerp(CameraNose, GetActorForwardVector(), Follow).GetSafeNormal(UE_SMALL_NUMBER, GetActorForwardVector());
+    }
+    else
+    {
+        CameraUp = GetActorUpVector();
+        CameraNose = GetActorForwardVector();
+    }
+    const FVector Nose = CameraNose;
     const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
     const FPaddlePreferences Settings = Player ? Player->GetPreferences() : FPaddlePreferences{};
     const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) && Game ? Game->GetBall() : nullptr;
-    FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && GetActorUpVector().Z < 0.0)
+    FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && CameraUp.Z < 0.0)
         ? CameraOrbit.Vector() : FlatForward;
     FVector BallPosition = FVector::ZeroVector;
     double NearBall = 0.0;
@@ -740,8 +776,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     FVector ChaseTarget = CameraAnchor + Forward * 445.0 - FVector(0, 0, 104.0);
     if (!Ball && bOnDrivingSurface)
     {
-        const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - GetActorUpVector().Z) / 0.85);
-        const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Settings.Distance * 0.885) + GetActorUpVector() * 440.0;
+        const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - CameraUp.Z) / 0.85);
+        const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Settings.Distance * 0.885) + CameraUp * 440.0;
         Destination = FMath::Lerp(Destination, WallView, Bank);
         ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0), Bank);
     }
@@ -803,22 +839,6 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
     }
     BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 2600.0));
 
-    EmberDelay = FMath::Max(0.0, EmberDelay - DeltaSeconds);
-    if (bBoostActive && EmberDelay <= 0.0 && !Embers.IsEmpty())
-    {
-        const FTransform CarTransform = GetActorTransform();
-        for (const double Side : {-1.0, 1.0})
-        {
-            FBoostEmber& Ember = Embers[NextEmber];
-            NextEmber = (NextEmber + 1) % Embers.Num();
-            Ember.Location = CarTransform.TransformPosition(FVector(-151.0, Side * ExhaustOffset, -9.0));
-            Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
-                FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
-            Ember.Life = EmberLifetime;
-        }
-        EmberDelay = EmberInterval;
-    }
-
     bool bVisible = false;
     for (int32 Index = 0; Index < Embers.Num(); ++Index)
     {
@@ -826,14 +846,93 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
         Ember.Life = FMath::Max(0.0, Ember.Life - DeltaSeconds);
         Ember.Location += Ember.Velocity * DeltaSeconds;
         bVisible |= Ember.Life > 0.0;
-        const double Size = FMath::Max(0.0001, 0.045 * Ember.Life / EmberLifetime);
+        // Grow in over the first few frames and shrink out, so sparks never pop on or off.
+        const double Age = (EmberLifetime - Ember.Life) / EmberLifetime;
+        const double Fade = FMath::SmoothStep(0.0, 0.18, Age) * (1.0 - FMath::SmoothStep(0.45, 1.0, Age));
+        const double Size = FMath::Max(0.0001, 0.032 * Fade);
         EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(Size * 4.0, Size, Size));
+    }
+
+    // Emit at a steady rate whatever the frame rate, spreading each frame's sparks along the
+    // distance the exhaust travelled, instead of a clump every few frames.
+    EmberDelay = bBoostActive ? FMath::Min(EmberDelay + DeltaSeconds, EmberLifetime) : 0.0;
+    if (bBoostActive && !Embers.IsEmpty() && DeltaSeconds > 0.0f)
+    {
+        const FTransform CarTransform = GetActorTransform();
+        const FVector Travel = GetVelocity() * DeltaSeconds;
+        while (EmberDelay >= EmberInterval)
+        {
+            EmberDelay -= EmberInterval;
+            const double Behind = EmberDelay / DeltaSeconds;
+            for (const double Side : {-1.0, 1.0})
+            {
+                const int32 Index = NextEmber;
+                FBoostEmber& Ember = Embers[Index];
+                NextEmber = (NextEmber + 1) % Embers.Num();
+                Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
+                    FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
+                Ember.Life = EmberLifetime - EmberDelay;
+                Ember.Location = CarTransform.TransformPosition(FVector(-151.0, Side * ExhaustOffset, -9.0))
+                    - Travel * Behind + Ember.Velocity * EmberDelay;
+                EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(0.0001));
+                bVisible = true;
+            }
+        }
     }
     BoostEmbers->SetVisibility(bVisible);
     if (bVisible)
     {
-        BoostEmbers->BatchUpdateInstancesTransforms(0, EmberTransforms, true, true, true);
+        // Keep motion vectors so temporal anti-aliasing doesn't shimmer the sparks.
+        BoostEmbers->BatchUpdateInstancesTransforms(0, EmberTransforms, true, true, false);
     }
+}
+
+void APaddleCar::SpawnJumpBurst(const FVector& Origin, const FVector& Normal, double Strength)
+{
+    if (JumpSparks.IsEmpty()) return;
+    // A flat ring of streaks thrown out along the surface, plus a few slower puffs lifting off it.
+    const FVector Tangent = FVector::CrossProduct(Normal, FMath::Abs(Normal.Z) < 0.9 ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
+    const FVector Bitangent = FVector::CrossProduct(Normal, Tangent);
+    constexpr int32 Streaks = 18;
+    constexpr int32 Puffs = 8;
+    const FVector Carry = GetVelocity() * 0.15;
+    for (int32 Index = 0; Index < Streaks + Puffs; ++Index)
+    {
+        FJumpSpark& Spark = JumpSparks[NextJumpSpark];
+        NextJumpSpark = (NextJumpSpark + 1) % JumpSparks.Num();
+        const bool bStreak = Index < Streaks;
+        const double Angle = bStreak ? (Index + FMath::FRandRange(-0.2, 0.2)) * UE_TWO_PI / Streaks : FMath::FRandRange(0.0, UE_TWO_PI);
+        const FVector Out = Tangent * FMath::Cos(Angle) + Bitangent * FMath::Sin(Angle);
+        Spark.Location = Origin + Out * (bStreak ? 95.0 : 60.0) + Normal * 6.0;
+        Spark.Velocity = Carry + (bStreak ? Out * FMath::FRandRange(820.0, 1050.0) * Strength
+            : Out * FMath::FRandRange(220.0, 380.0) + Normal * FMath::FRandRange(160.0, 280.0) * Strength);
+        Spark.MaxLife = Spark.Life = bStreak ? FMath::FRandRange(0.22, 0.30) : FMath::FRandRange(0.32, 0.44);
+        Spark.Size = (bStreak ? 0.055 : 0.13) * FMath::Sqrt(Strength);
+        Spark.Stretch = bStreak ? 4.5 : 1.0;
+    }
+    JumpBurst->SetVisibility(true);
+}
+
+void APaddleCar::UpdateJumpBurst(float DeltaSeconds)
+{
+    if (!JumpBurst->IsVisible()) return;
+    bool bAlive = false;
+    const double Drag = FMath::Exp(-5.5 * DeltaSeconds);
+    for (int32 Index = 0; Index < JumpSparks.Num(); ++Index)
+    {
+        FJumpSpark& Spark = JumpSparks[Index];
+        Spark.Life = FMath::Max(0.0, Spark.Life - DeltaSeconds);
+        Spark.Velocity *= Drag;
+        Spark.Location += Spark.Velocity * DeltaSeconds;
+        bAlive |= Spark.Life > 0.0;
+        // Shrink with an eased curve so each spark pops out full size and dwindles away.
+        const double Remaining = Spark.Life / Spark.MaxLife;
+        const double Size = FMath::Max(0.0001, Spark.Size * Remaining * (2.0 - Remaining));
+        JumpSparkTransforms[Index] = FTransform(Spark.Velocity.Rotation(), Spark.Location,
+            FVector(Size * Spark.Stretch, Size, Size));
+    }
+    JumpBurst->BatchUpdateInstancesTransforms(0, JumpSparkTransforms, true, true, true);
+    JumpBurst->SetVisibility(bAlive);
 }
 
 bool APaddleCar::RefillBoost(double Amount)
@@ -853,10 +952,16 @@ void APaddleCar::ResetPractice()
 
 void APaddleCar::BuildBodywork()
 {
-    Embers.SetNum(20);
+    Embers.SetNum(40);
     EmberTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), Embers.Num());
     BoostEmbers->AddInstances(EmberTransforms, false, true);
     PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, FLinearColor(0.4f, 1.55f, 2.8f));
+    JumpSparks.SetNum(52);
+    JumpSparkTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), JumpSparks.Num());
+    JumpBurst->AddInstances(JumpSparkTransforms, false, true);
+    // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
+    PaddleVisuals::SetColor(*JumpBurst, ColorMaterial,
+        bBot ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f));
     const FLinearColor Paint = FLinearColor::FromSRGBColor(bBot ? FColor(230, 92, 26) : FColor(49, 127, 163));
     const FLinearColor Roof = FLinearColor::FromSRGBColor(FColor(209, 224, 225));
     const FLinearColor Glass = FLinearColor::FromSRGBColor(FColor(29, 48, 65));

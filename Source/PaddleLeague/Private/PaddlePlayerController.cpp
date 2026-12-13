@@ -1,6 +1,8 @@
 #include "PaddlePlayerController.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleGameMode.h"
@@ -135,6 +137,34 @@ void FPaddlePreferences::Clamp()
     FieldOfView = FMath::Clamp(FieldOfView, 74, 110);
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
     BallCamStiffness = FMath::Clamp(BallCamStiffness, 0, 100);
+    DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
+}
+
+const TCHAR* FPaddlePreferences::GetDisplayModeLabel(int32 Mode)
+{
+    static const TCHAR* Labels[] = {TEXT("Fullscreen"), TEXT("Borderless"), TEXT("Windowed")};
+    return Labels[FMath::Clamp(Mode, 0, DisplayModeCount - 1)];
+}
+
+void APaddlePlayerController::ApplyDisplayMode()
+{
+    // In the editor the game draws inside the editor's own window, which this setting must not resize.
+    if (!IsLocalController() || GetWorld()->WorldType != EWorldType::Game || !GEngine) return;
+    UGameUserSettings* Settings = GEngine->GetGameUserSettings();
+    if (!Settings) return;
+    const EWindowMode::Type Mode = Preferences.DisplayMode == 0 ? EWindowMode::Fullscreen
+        : Preferences.DisplayMode == 1 ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed;
+    const FIntPoint Desktop = Settings->GetDesktopResolution();
+    FIntPoint Resolution = Desktop;
+    if (Mode == EWindowMode::Windowed)
+    {
+        // A window a step smaller than the desktop, so its title bar and edges stay on screen.
+        const double Scale = FMath::Min(1.0, 1600.0 / FMath::Max(1, Desktop.X));
+        Resolution = FIntPoint(FMath::RoundToInt(Desktop.X * Scale * 0.85), FMath::RoundToInt(Desktop.Y * Scale * 0.85));
+    }
+    Settings->SetFullscreenMode(Mode);
+    Settings->SetScreenResolution(Resolution);
+    Settings->ApplySettings(false);
 }
 
 APaddlePlayerController::APaddlePlayerController()
@@ -185,6 +215,7 @@ void APaddlePlayerController::BeginPlay()
             }
         }
     }
+    ApplyDisplayMode();
 }
 
 FKey APaddlePlayerController::GetBinding(EPaddleControl Control) const
@@ -409,9 +440,25 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == FirstPreference + 1) Preferences.FieldOfView += Direction * 2;
     if (Row == FirstPreference + 2) Preferences.DeadZonePercent += Direction * 2;
     if (Row == FirstPreference + 3) Preferences.BallCamStiffness += Direction * 5;
+    if (Row == FirstPreference + 4)
+    {
+        Preferences.DisplayMode = (Preferences.DisplayMode + Direction + FPaddlePreferences::DisplayModeCount)
+            % FPaddlePreferences::DisplayModeCount;
+    }
     Preferences.Clamp();
     MenuFeedback.Reset();
-    if (!SaveBindings(Bindings)) Preferences = Previous;
+    if (!SaveBindings(Bindings))
+    {
+        Preferences = Previous;
+    }
+    else if (Row == FirstPreference + 4)
+    {
+        ApplyDisplayMode();
+        if (GetWorld()->WorldType != EWorldType::Game)
+        {
+            MenuFeedback = TEXT("Saved. Display mode applies when the game runs on its own, not inside the editor.");
+        }
+    }
 }
 
 void APaddlePlayerController::ActivateMenuRow(int32 Row)
@@ -431,6 +478,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         const FPaddlePreferences Previous = Preferences;
         Preferences = {};
         if (!SaveBindings(Bindings)) Preferences = Previous;
+        else if (Previous.DisplayMode != Preferences.DisplayMode) ApplyDisplayMode();
     }
     else if (Row == ControlCount)
     {
@@ -495,8 +543,9 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     if (MenuSection == 2 && (bUp || bDown))
     {
-        // The four settings and the two shared footer actions wrap together.
-        SelectMenuRow(ControlCount + (SelectedRow - ControlCount + (bDown ? 1 : 5)) % 6);
+        // The settings and the two shared footer actions wrap together.
+        constexpr int32 Rows = PreferenceCount + 2;
+        SelectMenuRow(ControlCount + (SelectedRow - ControlCount + (bDown ? 1 : Rows - 1)) % Rows);
     }
     else if (bUp)
     {

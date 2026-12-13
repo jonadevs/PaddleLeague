@@ -11,6 +11,7 @@ struct FPaddleSoundInputs
     TAtomic<float> Throttle{0};
     TAtomic<float> Boost{0};
     TAtomic<float> Strike{0};
+    TAtomic<float> Jump{0};
     TAtomic<bool> Goal{false};
 };
 

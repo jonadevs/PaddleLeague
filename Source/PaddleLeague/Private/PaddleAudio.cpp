@@ -20,7 +20,9 @@ namespace
             if (Gear > 0 && Speed < (Gear == 1 ? 0.25f : 0.50f)) --Gear;
             const float RoadRpm = Speed * (Gear == 0 ? 2.15f : Gear == 1 ? 1.34f : 0.89f);
             const float Hit = Inputs->Strike.Exchange(0.0f);
-            if (Hit > 0) { Strength = Hit; HitAge = 0; }
+            if (Hit > 0) { Strength = Hit; HitAge = 0; HitPhase = SubPhase = 0; }
+            const float Hop = Inputs->Jump.Exchange(0.0f);
+            if (Hop > 0) { JumpStrength = Hop; JumpAge = 0; JumpPhase = 0; }
             if (Inputs->Goal.Exchange(false)) GoalAge = 0;
             for (int32 I = 0; I < Count; ++I)
             {
@@ -43,12 +45,38 @@ namespace
                 Air += (Noise - Air) * FMath::Min(1.0f, 6200 * Dt);
                 Jet += (Air - Jet) * FMath::Min(1.0f, 3200 * Dt);
                 Sample += Boost * (0.32f * Jet + 0.14f * Rumble + 0.019f * FMath::Sin(P));
-                if (HitAge < 0.32f)
+                if (HitAge < 0.5f)
                 {
-                    // Sharp attack, then a short hollow thump with a falling pitch.
-                    const float Tone = FMath::Sin(UE_TWO_PI * (91 * HitAge + 1.6f * (1 - FMath::Exp(-52 * HitAge))));
-                    Sample += Strength * (0.43f * Tone * FMath::Exp(-21 * HitAge) + 0.16f * Noise * FMath::Exp(-130 * HitAge));
+                    // A rounded, rubbery thump: soft attack, a body tone that drops in pitch,
+                    // a sub layer for weight and a filtered slap instead of a raw noise click.
+                    const float Attack = FMath::Min(HitAge / 0.004f, 1.0f);
+                    HitPhase += Dt * (64 + (80 + 70 * Strength) * FMath::Exp(-36 * HitAge));
+                    SubPhase += Dt * 47;
+                    HitPhase -= FMath::FloorToFloat(HitPhase);
+                    SubPhase -= FMath::FloorToFloat(SubPhase);
+                    const float Body = FMath::Sin(UE_TWO_PI * HitPhase);
+                    const float Ring = FMath::Sin(2 * UE_TWO_PI * HitPhase + 0.6f);
+                    const float Sub = FMath::Sin(UE_TWO_PI * SubPhase);
+                    Slap += (Noise - Slap) * FMath::Min(1.0f, UE_TWO_PI * (700 + 1900 * Strength) * Dt);
+                    const float Level = 0.62f * FMath::Pow(Strength, 0.8f);
+                    Sample += Level * Attack * (0.50f * Body * FMath::Exp(-12 * HitAge)
+                        + 0.13f * Ring * FMath::Exp(-22 * HitAge)
+                        + 0.30f * Sub * FMath::Exp(-8 * HitAge)
+                        + 0.55f * Slap * FMath::Exp(-48 * HitAge));
                     HitAge += Dt;
+                }
+                if (JumpAge < 0.35f)
+                {
+                    // Pneumatic pop: a low punch under a rising band of air.
+                    const float Attack = FMath::Min(JumpAge / 0.006f, 1.0f);
+                    const float Cutoff = 380 + 2300 * FMath::Min(JumpAge / 0.11f, 1.0f);
+                    Whoosh += (Noise - Whoosh) * FMath::Min(1.0f, UE_TWO_PI * Cutoff * Dt);
+                    WhooshLow += (Whoosh - WhooshLow) * FMath::Min(1.0f, UE_TWO_PI * Cutoff * 0.3f * Dt);
+                    JumpPhase += Dt * (72 + 70 * FMath::Exp(-30 * JumpAge));
+                    JumpPhase -= FMath::FloorToFloat(JumpPhase);
+                    Sample += JumpStrength * Attack * (0.30f * FMath::Sin(UE_TWO_PI * JumpPhase) * FMath::Exp(-26 * JumpAge)
+                        + 0.85f * (Whoosh - WhooshLow) * FMath::Exp(-13 * JumpAge));
+                    JumpAge += Dt;
                 }
                 if (GoalAge < 1.2f)
                 {
@@ -63,7 +91,9 @@ namespace
                     }
                     GoalAge += Dt;
                 }
-                Output[I] = FMath::Clamp(Sample, -0.98f, 0.98f);
+                // Soft clip so loud overlaps round off instead of cracking.
+                const float X = FMath::Clamp(Sample, -3.0f, 3.0f);
+                Output[I] = X * (27 + X * X) / (27 + 9 * X * X);
             }
             return Count;
         }
@@ -75,6 +105,8 @@ namespace
         int32 Gear = 0;
         float Phase = 0, Rpm = 0, Load = 0, Boost = 0, Air = 0, Jet = 0, Rumble = 0;
         float HitAge = 1, Strength = 0, GoalAge = 2;
+        float HitPhase = 0, SubPhase = 0, Slap = 0;
+        float JumpAge = 1, JumpStrength = 0, JumpPhase = 0, Whoosh = 0, WhooshLow = 0;
     };
 }
 
@@ -133,13 +165,16 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     Inputs->Strike.Store(1);
     const float Strike = Measure();
     for (int32 I = 0; I < 10; ++I) Measure();
+    Inputs->Jump.Store(1);
+    const float Jump = Measure();
+    for (int32 I = 0; I < 10; ++I) Measure();
     Inputs->Goal.Store(true);
     const float Goal = Measure();
-    AddInfo(FString::Printf(TEXT("Audio RMS idle %.3f drive %.3f boost %.3f strike %.3f goal %.3f"),
-        Idle, Engine, Boost, Strike, Goal));
+    AddInfo(FString::Printf(TEXT("Audio RMS idle %.3f drive %.3f boost %.3f strike %.3f jump %.3f goal %.3f"),
+        Idle, Engine, Boost, Strike, Jump, Goal));
     TestTrue(TEXT("Throttle adds engine load at the same speed"), Idle > 0 && Coast > Idle && Engine > Coast * 1.6f);
     TestTrue(TEXT("Boost is audible over the motor"), Boost > Engine * 1.08f);
-    TestTrue(TEXT("Strike and goal rise above idle"), Strike > Idle * 3 && Goal > Idle * 2);
+    TestTrue(TEXT("Strike, jump and goal rise above idle"), Strike > Idle * 3 && Jump > Idle * 2 && Goal > Idle * 2);
     for (int32 I = 0; I < 30; ++I) Measure();
     TestTrue(TEXT("Transient sounds decay"), AverageLevel() < Idle * 1.2f);
     if (FParse::Param(FCommandLine::Get(), TEXT("MotorPreview")))

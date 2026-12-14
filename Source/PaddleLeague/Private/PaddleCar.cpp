@@ -444,7 +444,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     const double BoostUsed = StepControls.bBoost ? FMath::Min(BoostCharge, BoostFrameCost) : 0.0;
     if (bOnDrivingSurface && Ball)
     {
-        Ball->ApplyBallControl(*this, Pose, Velocity, Body->W(), BoostUsed > 0.0);
+        Ball->ApplyBallControl(*this, Pose, Velocity, BoostUsed > 0.0);
     }
 
     double ForwardAcceleration = bGrounded ? -FMath::Clamp(ForwardSpeed * 1.6, -540.0, 540.0) : 0.0;

@@ -857,6 +857,175 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
     return true;
 }
 
+namespace
+{
+    // Where the ball sits on a roof, as the player sees it: position and velocity in the car's frame.
+    struct FRoofView
+    {
+        FVector Local = FVector::ZeroVector;
+        FVector Velocity = FVector::ZeroVector;
+        double Gap = 0.0;
+        bool bContact = false;
+
+        bool IsPastRim() const
+        {
+            return FMath::Abs(Local.X) > APaddleCar::HalfLength || FMath::Abs(Local.Y) > APaddleCar::HalfWidth;
+        }
+    };
+
+    FRoofView ViewRoof(const APaddleCar& Car, const APaddleBall& Ball)
+    {
+        FRoofView View;
+        const FTransform Pose = Car.GetActorTransform();
+        const FVector Center = Ball.GetActorLocation();
+        FVector Normal;
+        View.Gap = Car.DistanceToBody(Pose, Center, Normal) - APaddleBall::Radius;
+        View.bContact = View.Gap < APaddleBall::RoofContactGap && Normal.Dot(Pose.GetUnitAxis(EAxis::Z)) > 0.5;
+        View.Local = Pose.InverseTransformPositionNoScale(Center);
+        const UPrimitiveComponent* Chassis = Cast<UPrimitiveComponent>(Car.GetRootComponent());
+        const FVector Spin = Chassis ? Chassis->GetPhysicsAngularVelocityInRadians() : FVector::ZeroVector;
+        const FVector Carried = Car.GetVelocity() + FVector::CrossProduct(Spin, Center - Pose.GetLocation());
+        View.Velocity = Pose.InverseTransformVectorNoScale(Ball.GetVelocity() - Carried);
+        return View;
+    }
+
+    // Holds one of two opposing keys so that, step by step, the presses average to an analog command.
+    struct FKeyPulse
+    {
+        FKey Positive;
+        FKey Negative;
+        double Owed = 0.0;
+        int32 Held = 0;
+
+        void Set(APlayerController& Player, double Command, int32 Steps)
+        {
+            Owed += FMath::Clamp(Command, -1.0, 1.0) * Steps;
+            const int32 Level = FMath::Clamp(FMath::RoundToInt32(Owed / Steps), -1, 1);
+            Owed -= Level * Steps;
+            Hold(Player, Level);
+        }
+
+        void Hold(APlayerController& Player, int32 Level)
+        {
+            if (Level == Held) return;
+            if (Held > 0) SendKey(Player, Positive, IE_Released);
+            if (Held < 0) SendKey(Player, Negative, IE_Released);
+            if (Level > 0) SendKey(Player, Positive, IE_Pressed);
+            if (Level < 0) SendKey(Player, Negative, IE_Pressed);
+            Held = Level;
+        }
+    };
+
+    // Physics steps since the last call, so key pulses average the same way at any frame rate.
+    int32 StepsSince(int64& LastStep, double Now)
+    {
+        const int64 Step = FMath::FloorToInt64(Now / PaddlePhysics::StepSeconds + 0.5);
+        const int32 Steps = LastStep < 0 ? 1 : static_cast<int32>(Step - LastStep);
+        if (Steps > 0) LastStep = Step;
+        return Steps;
+    }
+
+    // The share of throttle (or brake, below zero) that gives a forward car on its wheels this acceleration,
+    // pulsing the full pedal against coasting. Mirrors the car's drive model at the given speed.
+    double PedalFor(double Accel, double Speed)
+    {
+        const double Road = FMath::Max(Speed, 1.0);
+        const double Coast = -FMath::Min(Road * 1.6, 540.0);
+        const double Pull = 1600.0 * PaddlePhysics::SpeedScale * (1.0 - 0.9 * FMath::Min(1.0, Road / PaddlePhysics::MotorLimit));
+        const double Full = FMath::Clamp((PaddlePhysics::MotorLimit - Road) * 20.0, 0.0, Pull) + 0.01 * Road + 27.0;
+        return Accel >= Coast ? FMath::Min(1.0, (Accel - Coast) / FMath::Max(1.0, Full - Coast))
+            : -FMath::Min(1.0, (Coast - Accel) / (4550.0 + Coast));
+    }
+
+    // Holds a steady road speed with a part-pressed throttle trigger and no other input, the way a player
+    // matches speed with the ball. The motor holds the speed where its drive equals the car's drag.
+    struct FCruise
+    {
+        static FKey Trigger(APlayerController& Player)
+        {
+            const FKey Key = CastChecked<APaddlePlayerController>(&Player)->GetBinding(EPaddleControl::Accelerate);
+            return Key.IsAxis1D() ? Key : EKeys::Gamepad_RightTriggerAxis;
+        }
+
+        // Axis samples sent in one frame add up, so remember what this frame already holds.
+        uint64 SentFrame = 0;
+        float Sent = 0.0f;
+
+        void Drive(APlayerController& Player, double Speed)
+        {
+            if (SentFrame == GFrameCounter) return;
+            // Above the motor's target for a part-pressed pedal p, the car's hold term (0.01 V + 27) p
+            // drives it against its linear damping 0.01 V. Balance the two to hold V.
+            const double Pedal = 0.01 * Speed / (0.01 * Speed + 27.0);
+            // The trigger has a 6% dead zone.
+            Sent = static_cast<float>(0.06 + 0.94 * Pedal);
+            SentFrame = GFrameCounter;
+            SendAxis(Player, Trigger(Player), Sent);
+        }
+
+        void Release(APlayerController& Player)
+        {
+            const float Held = SentFrame == GFrameCounter ? Sent : 0.0f;
+            SendAxis(Player, Trigger(Player), -Held);
+            SentFrame = 0;
+        }
+
+        // A plain zero sample on a later frame, so the trigger also counts as back at rest.
+        static void Neutral(APlayerController& Player) { SendAxis(Player, Trigger(Player), 0.0f); }
+    };
+
+    // Keeps a roof dribble the way a player does: steer toward the side the ball is rolling to and change
+    // speed to stay under it. Moving the ball's resting spot off the middle turns or speeds up the car.
+    struct FRoofDriver
+    {
+        FKeyPulse Steer{EKeys::D, EKeys::A};
+        FKeyPulse Pedal{EKeys::W, EKeys::S};
+        int64 LastStep = -1;
+        double SteerCommand = 0.0;
+        double PedalCommand = 0.0;
+        int32 SteerReversals = 0;
+        double SteerSum = 0.0;
+        int32 Samples = 0;
+
+        void Drive(APlayerController& Player, const APaddleCar& Car, const APaddleBall& Ball, double Now, const FVector2D& Target)
+        {
+            const int32 Steps = StepsSince(LastStep, Now);
+            if (Steps <= 0) return;
+            const FRoofView Roof = ViewRoof(Car, Ball);
+            const double Speed = Car.GetVelocity().Dot(Car.GetActorForwardVector());
+            // The roof pushes the ball out by RoofSpread per cm. The roof is almost frictionless, so the
+            // ball slides and feels the car's acceleration in full: cancel the push, then pull toward the goal.
+            constexpr double Bandwidth = 4.0;
+            constexpr double Damping = 1.0;
+            const auto Wanted = [&](double Offset, double Rate, double Goal)
+            {
+                return APaddleBall::RoofSpread * Offset
+                    + Bandwidth * Bandwidth * (Offset - Goal) + 2.0 * Damping * Bandwidth * Rate;
+            };
+            // Turning pulls the roof out from under the ball toward the outside of the turn.
+            const double Road = FMath::Max(FMath::Abs(Speed), 300.0);
+            const double TurnRate = Wanted(Roof.Local.Y, Roof.Velocity.Y, Target.Y) / Road;
+            const double SteerRate = FMath::Clamp(Road / 650.0, 0.0, 1.0)
+                * FMath::Lerp(2.15, 1.45, FMath::SmoothStep(900.0, PaddlePhysics::MaxSpeed, Road));
+            const double NewSteer = FMath::Clamp(TurnRate / SteerRate, -1.0, 1.0);
+            // Speeding up slides the ball back, slowing down slides it forward.
+            PedalCommand = PedalFor(Wanted(Roof.Local.X, Roof.Velocity.X, Target.X), Speed);
+            if (FMath::Abs(NewSteer) > 0.05 && NewSteer * SteerCommand < 0.0) ++SteerReversals;
+            if (FMath::Abs(NewSteer) > 0.05) SteerCommand = NewSteer;
+            SteerSum += FMath::Abs(NewSteer);
+            ++Samples;
+            Steer.Set(Player, NewSteer, Steps);
+            Pedal.Set(Player, PedalCommand, Steps);
+        }
+
+        void Release(APlayerController& Player)
+        {
+            Steer.Hold(Player, 0);
+            Pedal.Hold(Player, 0);
+        }
+    };
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBallPlayTest, "PaddleLeague.Practice.BallPlay",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -958,7 +1127,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
     for (int32 Run = 0; Run < 2; ++Run)
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-            [=, this, Began = -1.0, Peak = 0.0, bActed = false]() mutable
+            [=, this, Began = -1.0, Peak = 0.0, bActed = false, Driver = FRoofDriver()]() mutable
             {
                 const double Now = World->GetTimeSeconds();
                 if (Began < 0.0)
@@ -966,7 +1135,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     Began = Now;
                     Game->ResetPractice(*Car);
                     if (!bOriginalCamera) TapKey(*Player, EKeys::V);
-                    // Catch a falling pass on the move, then either steer away or jump.
+                    // Catch a falling pass on the move and keep it with corrective steering and speed,
+                    // then either steer away or jump.
                     Ball->ResetTo(Car->GetActorLocation() + FVector(-25, 6, APaddleCar::RoofHeight + APaddleBall::Radius + 85));
                     Car->Launch(FVector(1050, 0, 0));
                     Ball->Launch(FVector(875, 0, 0));
@@ -974,10 +1144,16 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                 }
                 const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
                 Peak = FMath::Max(Peak, Ball->GetActorLocation().Z);
+                if (!bActed && !Ball->IsSettling() && !Car->IsSettling())
+                {
+                    Driver.Drive(*Player, *Car, *Ball, Now, FVector2D::ZeroVector);
+                }
                 if (!bActed && Now - Began > 1.10)
                 {
-                    AddInfo(FString::Printf(TEXT("Ball carry after catch at 1.10s %s"), *Relative.ToCompactString()));
-                    TestTrue(TEXT("Straight dribble stays on the roof"), FMath::Abs(Relative.Z - APaddleCar::RoofHeight - APaddleBall::Radius) < 20 && Relative.Size2D() < 100);
+                    Driver.Release(*Player);
+                    const FRoofView Roof = ViewRoof(*Car, *Ball);
+                    AddInfo(FString::Printf(TEXT("Ball carry after catch at 1.10s %s gap %.1f"), *Relative.ToCompactString(), Roof.Gap));
+                    TestTrue(TEXT("Steered dribble stays on the roof"), Roof.bContact && !Roof.IsPastRim());
                     Capture(TEXT("Dribble.png"));
                     if (Run == 0)
                     {
@@ -1077,6 +1253,472 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
             return true;
         }));
     }
+    return true;
+}
+
+namespace
+{
+    // Open pitch along the long axis, clear of the goals, the kickoff spot and the boost pads' ramps.
+    const FVector RoofRunStart(-6200, -1800, APaddleCar::RideHeight);
+    // A driving speed for matched-speed runs, held on the throttle alone.
+    constexpr double RoofRunSpeed = 1400.0;
+
+    struct FRoofRun
+    {
+        FString Name;
+        FVector2D Offset;
+        double Speed = 0.0;
+        FVector2D From = FVector2D::ZeroVector;
+        FVector2D Exit = FVector2D::ZeroVector;
+        double Edge = -1.0;
+        double Loss = -1.0;
+        double CarAccel = 0.0;
+    };
+
+    // Puts the ball on the roof at an offset from the middle, with car and ball at the same speed.
+    void PlaceOnRoof(APaddleGameMode& Game, APaddleCar& Car, APaddleBall& Ball, const FVector2D& Offset, double Speed)
+    {
+        Game.ResetPractice(Car);
+        Car.ResetTo(FTransform(RoofRunStart));
+        Ball.ResetTo(RoofRunStart + FVector(Offset.X, Offset.Y, APaddleCar::RoofHeight + APaddleBall::Radius + 0.5));
+        Car.Launch(FVector(Speed, 0, 0));
+        Ball.Launch(FVector(Speed, 0, 0));
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRoofBalanceTest, "PaddleLeague.Practice.RoofDribble.CenteredBalance",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRoofBalanceTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("Roof balance requires the car and ball"));
+        return false;
+    }
+    // A centered ball at matched speed balances without steering: parked, and driving straight with the
+    // speed held on the throttle (the driver watches the speedometer, not the ball). Parked, nothing moves
+    // it. At speed the balance is unstable by design: the carried ball tips the car about 0.25 degrees
+    // nose down, a slope worth the push at half a centimetre, so it holds for a few seconds and then goes.
+    for (double Speed : {0.0, RoofRunSpeed})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1.0, Start = -1.0, Lost = -1.0, Drift = 0.0, Wander = -1.0, StartSpeed = 0.0, Cruise = FCruise()]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    PlaceOnRoof(*Game, *Car, *Ball, FVector2D::ZeroVector, Speed);
+                    return false;
+                }
+                if (Speed > 0.0) Cruise.Drive(*Player, Speed);
+                constexpr double Hold = 4.0;
+                if (Start < 0.0)
+                {
+                    if (Ball->IsSettling() || Car->IsSettling() || !ViewRoof(*Car, *Ball).bContact)
+                    {
+                        if (Now - Began < 1.0) return false;
+                        const FRoofView Roof = ViewRoof(*Car, *Ball);
+                        AddInfo(FString::Printf(TEXT("Roof never settled: ball %s car %s gap %.1f, ball settling %d, car settling %d"),
+                            *Ball->GetActorLocation().ToCompactString(), *Car->GetActorLocation().ToCompactString(), Roof.Gap,
+                            Ball->IsSettling(), Car->IsSettling()));
+                        AddError(TEXT("The ball never settled on the roof"));
+                        Cruise.Release(*Player);
+                        return true;
+                    }
+                    Start = Now;
+                    StartSpeed = Car->GetVelocity().X;
+                    // The car loses a little speed while its reset lands. Match the ball to it, as a player would.
+                    if (Speed > 0.0) Ball->Launch(FVector(Car->GetVelocity().X, Car->GetVelocity().Y, 0.0));
+                }
+                const FRoofView Roof = ViewRoof(*Car, *Ball);
+                Drift = FMath::Max(Drift, FVector2D(Roof.Local).Size());
+                if (Wander < 0.0 && FVector2D(Roof.Local).Size() > 2.0) Wander = Now - Start;
+                if (Lost < 0.0 && !Roof.bContact) Lost = Now - Start;
+                if (Lost < 0.0 && Now - Start < Hold) return false;
+                Cruise.Release(*Player);
+                const double Accel = (Car->GetVelocity().X - StartSpeed) / FMath::Max(Now - Start, 0.01);
+                AddInfo(FString::Printf(TEXT("Roof balance at %.0f cm/s: off by 2 cm after %.3f s, contact lost %.3f s, widest offset %.2f cm, end %s, car pitch %.3f deg, mean car accel %.1f cm/s2"),
+                    Speed, Wander, Lost, Drift, *Roof.Local.ToCompactString(), Car->GetActorRotation().Pitch, Accel));
+                if (Speed == 0.0)
+                {
+                    TestTrue(FString::Printf(TEXT("A centered ball on a parked car stays for %.1f s"), Hold), Lost < 0.0);
+                    TestTrue(TEXT("A centered ball on a parked car stays within 1 cm"), Drift < 1.0);
+                }
+                else
+                {
+                    TestTrue(TEXT("A centered ball at matched speed stays on the roof for 2 s"), Lost < 0.0 || Lost >= 2.0);
+                    TestTrue(TEXT("A centered ball at matched speed stays within 2 cm for 1 s"), Wander < 0.0 || Wander >= 1.0);
+                }
+                return true;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=] { FCruise::Neutral(*Player); Game->ResetPractice(*Car); return true; }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRoofBankTest, "PaddleLeague.Practice.RoofDribble.Bank",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRoofBankTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("Roof bank requires the car and ball"));
+        return false;
+    }
+    // Carry a centered ball at matched speed onto the curved side bank without steering, straight at the
+    // wall and at an angle, on both sides. As the car tilts up the ball has to leave the roof smoothly and
+    // the same way on both walls, never get flung by the roof push.
+    struct FBankRun
+    {
+        double Side = 1.0;
+        double Angle = 0.0;
+        double CarriedOnBank = -1.0;
+        double LostAt = -1.0;
+        double LostUpZ = 1.0;
+        FVector2D Exit = FVector2D::ZeroVector;
+        double ExitSpeed = 0.0;
+    };
+    constexpr double Speed = 900.0;
+    TSharedRef<TArray<FBankRun>> Runs = MakeShared<TArray<FBankRun>>();
+    for (double Angle : {0.0, 35.0})
+    {
+        for (double Side : {1.0, -1.0})
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+                [=, this, Began = -1.0, Start = -1.0, Run = FBankRun(), Cruise = FCruise()]() mutable
+                {
+                    const double Now = World->GetTimeSeconds();
+                    if (Began < 0.0)
+                    {
+                        Began = Now;
+                        Run.Side = Side;
+                        Run.Angle = Angle;
+                        // Heading toward the wall on this side, turned Angle degrees along the pitch.
+                        const double Yaw = Side * (90.0 - Angle);
+                        const FVector Heading = FRotator(0, Yaw, 0).Vector();
+                        const double Approach = 1100.0;
+                        const FVector From(-1800.0 - Heading.X * Approach,
+                            Side * (APaddleArena::HalfWidth - APaddleArena::BankRadius) - Heading.Y * Approach, APaddleCar::RideHeight);
+                        Game->ResetPractice(*Car);
+                        Car->ResetTo(FTransform(FRotator(0, Yaw, 0), From));
+                        Ball->ResetTo(From + FVector(0, 0, APaddleCar::RoofHeight + APaddleBall::Radius + 0.5));
+                        Car->Launch(Heading * Speed);
+                        Ball->Launch(Heading * Speed);
+                        return false;
+                    }
+                    Cruise.Drive(*Player, Speed);
+                    const FRoofView Roof = ViewRoof(*Car, *Ball);
+                    if (Start < 0.0)
+                    {
+                        if (Ball->IsSettling() || Car->IsSettling() || !Roof.bContact)
+                        {
+                            if (Now - Began < 1.0) return false;
+                            AddError(TEXT("The ball never settled on the roof before the bank"));
+                            Cruise.Release(*Player);
+                            return true;
+                        }
+                        Start = Now;
+                    }
+                    const double UpZ = Car->GetActorUpVector().Z;
+                    if (Run.LostAt < 0.0)
+                    {
+                        if (Roof.bContact)
+                        {
+                            if (UpZ < 0.97 && Run.CarriedOnBank < 0.0) Run.CarriedOnBank = Now - Start;
+                        }
+                        else
+                        {
+                            Run.LostAt = Now - Start;
+                            Run.LostUpZ = UpZ;
+                            Run.Exit = FVector2D(Roof.Local);
+                            Run.ExitSpeed = FVector2D(Roof.Velocity).Size();
+                        }
+                    }
+                    if (Run.LostAt < 0.0 && Now - Start < 3.0) return false;
+                    Cruise.Release(*Player);
+                    AddInfo(FString::Printf(TEXT("Bank %s %.0f deg: on the bank after %.3f s, contact lost %.3f s at car up Z %.2f, exit %s, exit speed across roof %.0f cm/s"),
+                        Side > 0 ? TEXT("right wall") : TEXT("left wall"), Angle, Run.CarriedOnBank, Run.LostAt, Run.LostUpZ,
+                        *Run.Exit.ToString(), Run.ExitSpeed));
+                    TestTrue(TEXT("The ball is still carried when the car reaches the bank"), Run.CarriedOnBank >= 0.0);
+                    TestTrue(TEXT("The ball leaves the roof as the car climbs"), Run.LostAt >= 0.0);
+                    TestTrue(FString::Printf(TEXT("The ball rolls off, not launched (%.0f cm/s)"), Run.ExitSpeed), Run.ExitSpeed < 900.0);
+                    Runs->Add(Run);
+                    Game->ResetPractice(*Car);
+                    return true;
+                }));
+        }
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            FCruise::Neutral(*Player);
+            for (int32 Index = 0; Index + 1 < Runs->Num(); Index += 2)
+            {
+                const FBankRun& A = (*Runs)[Index];
+                const FBankRun& B = (*Runs)[Index + 1];
+                TestTrue(FString::Printf(TEXT("Mirrored bank runs at %.0f deg lose the ball at the same time (%.3f vs %.3f s)"), A.Angle, A.LostAt, B.LostAt),
+                    FMath::Abs(A.LostAt - B.LostAt) <= 0.05);
+                // The ball leaves over the curve in a short, sensitive contact, so mirrored runs may part by a
+                // few steps at high frame rates (up to about 0.035 s and 11 cm measured at 200 FPS).
+                TestTrue(FString::Printf(TEXT("Mirrored bank runs at %.0f deg leave from mirrored spots"), A.Angle),
+                    FMath::Abs(A.Exit.X - B.Exit.X) < 15.0 && FMath::Abs(A.Exit.Y + B.Exit.Y) < 15.0);
+            }
+            return true;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRoofRollTest, "PaddleLeague.Practice.RoofDribble.UncorrectedRollOff",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRoofRollTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("Roof roll-off requires the car and ball"));
+        return false;
+    }
+    // An off-center ball rolls off toward the nearest edge without steering or throttle, the same way to
+    // either side. Parked: 15, 30 and 50 cm on each axis and each diagonal. Driving: the sides, hood and rear.
+    TSharedRef<TArray<FRoofRun>> Runs = MakeShared<TArray<FRoofRun>>();
+    const TPair<const TCHAR*, FVector2D> Directions[] = {
+        {TEXT("right"), FVector2D(0, 1)}, {TEXT("left"), FVector2D(0, -1)},
+        {TEXT("hood"), FVector2D(1, 0)}, {TEXT("rear"), FVector2D(-1, 0)},
+        {TEXT("hood right"), FVector2D(1, 1).GetSafeNormal()}, {TEXT("hood left"), FVector2D(1, -1).GetSafeNormal()},
+        {TEXT("rear right"), FVector2D(-1, 1).GetSafeNormal()}, {TEXT("rear left"), FVector2D(-1, -1).GetSafeNormal()},
+    };
+    for (double Speed : {0.0, RoofRunSpeed})
+    {
+        for (const TPair<const TCHAR*, FVector2D>& Direction : Directions)
+        {
+            // 1 and 3 cm check that only contact jitter is ignored around the balance point.
+            for (double Distance : {1.0, 3.0, 15.0, 30.0, 50.0})
+            {
+                const bool bDiagonal = Direction.Value.X * Direction.Value.Y != 0.0;
+                if ((Distance < 10.0 && (Speed > 0.0 || Direction.Value.X != 0.0)) || (Speed > 0.0 && bDiagonal && Distance != 30.0)) continue;
+                FRoofRun Run;
+                Run.Name = FString::Printf(TEXT("%s %.0f cm at %.0f cm/s"), Direction.Key, Distance, Speed);
+                Run.Offset = Direction.Value * Distance;
+                Run.Speed = Speed;
+                Runs->Add(Run);
+            }
+        }
+    }
+    for (int32 Index = 0; Index < Runs->Num(); ++Index)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1.0, Start = -1.0, StartSpeed = 0.0, Cruise = FCruise()]() mutable
+            {
+                FRoofRun& Run = (*Runs)[Index];
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    PlaceOnRoof(*Game, *Car, *Ball, Run.Offset, Run.Speed);
+                    return false;
+                }
+                if (Run.Speed > 0.0) Cruise.Drive(*Player, Run.Speed);
+                const FRoofView Roof = ViewRoof(*Car, *Ball);
+                if (Start < 0.0)
+                {
+                    if (Ball->IsSettling() || Car->IsSettling() || !Roof.bContact)
+                    {
+                        if (Now - Began < 1.0) return false;
+                        AddError(FString::Printf(TEXT("%s: the ball never settled on the roof"), *Run.Name));
+                        Cruise.Release(*Player);
+                        return true;
+                    }
+                    Start = Now;
+                    StartSpeed = Car->GetVelocity().X;
+                    Run.From = FVector2D(Roof.Local);
+                    // The car loses a little speed while its reset lands. Match the ball to it.
+                    if (Run.Speed > 0.0) Ball->Launch(FVector(Car->GetVelocity().X, Car->GetVelocity().Y, 0.0));
+                }
+                if (Run.Edge < 0.0 && Roof.IsPastRim()) Run.Edge = Now - Start;
+                if (Run.Loss < 0.0 && !Roof.bContact)
+                {
+                    Run.Loss = Now - Start;
+                    Run.Exit = FVector2D(Roof.Local);
+                    Run.CarAccel = (Car->GetVelocity().X - StartSpeed) / FMath::Max(Run.Loss, 0.01);
+                }
+                if (Run.Loss < 0.0 && Now - Start < 4.0) return false;
+                Cruise.Release(*Player);
+                const FVector2D Way = Run.Offset.GetSafeNormal();
+                if (Run.Loss < 0.0) Run.Exit = FVector2D(Roof.Local);
+                AddInfo(FString::Printf(TEXT("Roll-off %s: from %s edge %.3f s, contact lost %.3f s at %s, mean car accel %.1f"),
+                    *Run.Name, *Run.From.ToString(), Run.Edge, Run.Loss, *Run.Exit.ToString(), Run.CarAccel));
+                if (Run.Offset.Size() < 2.0)
+                {
+                    // The roof's slight grip (friction 0.02) is about the push at 2.5 cm, so a ball this close
+                    // only creeps outward at first. It must never be drawn back toward the middle.
+                    TestTrue(FString::Printf(TEXT("%s: the ball creeps outward"), *Run.Name), Run.Exit.Dot(Way) > Run.From.Dot(Way) + 0.25);
+                    return true;
+                }
+                TestTrue(FString::Printf(TEXT("%s: the ball rolls off"), *Run.Name), Run.Edge > 0.0 && Run.Loss > 0.0);
+                TestTrue(FString::Printf(TEXT("%s: the ball leaves toward its own edge"), *Run.Name), Run.Exit.GetSafeNormal().Dot(Way) > 0.9);
+                return true;
+            }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        FCruise::Neutral(*Player);
+        Game->ResetPractice(*Car);
+        const auto Find = [&Runs](const FVector2D& Offset, double Speed) -> const FRoofRun*
+        {
+            return Runs->FindByPredicate([&](const FRoofRun& Run) { return Run.Offset.Equals(Offset, 0.01) && Run.Speed == Speed; });
+        };
+        for (const FRoofRun& Run : *Runs)
+        {
+            // Compare each run on the right with its mirror image on the left.
+            if (Run.Offset.Y <= 0.0 || Run.Offset.Size() < 2.0) continue;
+            const FRoofRun* Mirror = Find(FVector2D(Run.Offset.X, -Run.Offset.Y), Run.Speed);
+            if (!Mirror) continue;
+            AddInfo(FString::Printf(TEXT("Mirror %s: edge %+.3f s, loss %+.3f s, exit %s vs %s"), *Run.Name,
+                Run.Edge - Mirror->Edge, Run.Loss - Mirror->Loss, *Run.Exit.ToString(), *Mirror->Exit.ToString()));
+            TestTrue(FString::Printf(TEXT("%s: mirrored starts give mirrored paths"), *Run.Name),
+                FMath::Abs(Run.Edge - Mirror->Edge) <= 0.02 && FMath::Abs(Run.Loss - Mirror->Loss) <= 0.02
+                && FMath::Abs(Run.Exit.X - Mirror->Exit.X) < 4.0 && FMath::Abs(Run.Exit.Y + Mirror->Exit.Y) < 4.0);
+        }
+        for (double Speed : {0.0, RoofRunSpeed})
+        {
+            for (const FVector2D& Way : {FVector2D(0, 1), FVector2D(0, -1), FVector2D(1, 0), FVector2D(-1, 0)})
+            {
+                const FRoofRun* Near = Find(Way * 15.0, Speed);
+                const FRoofRun* Mid = Find(Way * 30.0, Speed);
+                const FRoofRun* Far = Find(Way * 50.0, Speed);
+                if (Mid && Speed == 0.0 && Way.Y != 0.0)
+                {
+                    TestTrue(FString::Printf(TEXT("%s reaches the side edge in about half a second"), *Mid->Name),
+                        Mid->Edge >= 0.3 && Mid->Edge <= 0.8);
+                }
+                if (Mid && Far) TestTrue(TEXT("A ball further out rolls off sooner"), Far->Edge < Mid->Edge);
+                if (Near && Mid) TestTrue(TEXT("A ball closer in rolls off later"), Near->Edge > Mid->Edge);
+            }
+        }
+        return true;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRoofCarryTest, "PaddleLeague.Practice.RoofDribble.SteeredCarry",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRoofCarryTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("Roof carry requires the car and ball"));
+        return false;
+    }
+    // A driver who keeps correcting holds the ball through a long straight carry and an S-turn: placing the
+    // ball a little to one side of the middle turns the car that way. Then the driver stops steering and
+    // only holds the speed, and the ball soon rolls off.
+    constexpr double Cruise = 1000.0;
+    constexpr double Straight = 3.0;
+    constexpr double Weave = 6.0;
+    constexpr double Settle = 1.5;
+    constexpr double LetGoLimit = 4.0;
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Began = -1.0, Start = -1.0, Driver = FRoofDriver(), Off = 0.0, LongestOff = 0.0, OffSince = -1.0,
+            Drift = 0.0, StartYaw = 0.0, MostRight = 0.0, MostLeft = 0.0, SlowSpeed = 1e9, FastSpeed = 0.0,
+            LetGo = -1.0, LetGoSpeed = 0.0, Hands = FCruise()]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0.0)
+            {
+                Began = Now;
+                // Start a little off the middle so the driver has to recover it.
+                PlaceOnRoof(*Game, *Car, *Ball, FVector2D(8, -10), Cruise);
+                return false;
+            }
+            if (LetGo >= 0.0)
+            {
+                Hands.Drive(*Player, LetGoSpeed);
+                const FRoofView Roof = ViewRoof(*Car, *Ball);
+                if (Roof.bContact && Now - LetGo < LetGoLimit) return false;
+                Hands.Release(*Player);
+                AddInfo(FString::Printf(TEXT("Steered carry: without steering the ball left the roof after %.3f s at %s"),
+                    Now - LetGo, *Roof.Local.ToCompactString()));
+                TestTrue(TEXT("Without corrections the carry ends"), !Roof.bContact);
+                Game->ResetPractice(*Car);
+                return true;
+            }
+            if (Start < 0.0)
+            {
+                if (Ball->IsSettling() || Car->IsSettling()) return false;
+                Start = Now;
+                StartYaw = Car->GetActorRotation().Yaw;
+            }
+            const double Age = Now - Start;
+            const double Speed = Car->GetVelocity().Size2D();
+            FVector2D Target(FMath::Clamp(0.02 * (Cruise - Speed), -10.0, 10.0), 0.0);
+            if (Age > Straight && Age < Straight + Weave)
+            {
+                Target.Y = 30.0 * FMath::Sin(2.0 * UE_PI * (Age - Straight) / Weave);
+            }
+            Driver.Drive(*Player, *Car, *Ball, Now, Target);
+
+            const FRoofView Roof = ViewRoof(*Car, *Ball);
+            const double Yaw = FRotator::NormalizeAxis(Car->GetActorRotation().Yaw - StartYaw);
+            if (Roof.bContact && !Roof.IsPastRim())
+            {
+                OffSince = -1.0;
+            }
+            else
+            {
+                if (OffSince < 0.0) OffSince = Now;
+                Off += World->GetDeltaSeconds();
+                LongestOff = FMath::Max(LongestOff, Now - OffSince);
+            }
+            if (Age > 0.5) Drift = FMath::Max(Drift, FVector2D(Roof.Local).Size());
+            if (Age > Straight)
+            {
+                MostRight = FMath::Max(MostRight, Yaw);
+                if (Age > Straight + Weave * 0.5) MostLeft = FMath::Min(MostLeft, Yaw - MostRight);
+                SlowSpeed = FMath::Min(SlowSpeed, Speed);
+                FastSpeed = FMath::Max(FastSpeed, Speed);
+            }
+            if (Age < Straight + Weave + Settle && LongestOff < 0.25) return false;
+            Driver.Release(*Player);
+            AddInfo(FString::Printf(TEXT("Steered carry: %.2f s, off the roof %.3f s (longest %.3f s), widest offset %.1f cm, end %s"),
+                Age, Off, LongestOff, Drift, *Roof.Local.ToCompactString()));
+            AddInfo(FString::Printf(TEXT("Steered carry: turned %.1f deg right then %.1f deg back, speed %.0f to %.0f, %d steering reversals, mean steer %.2f"),
+                MostRight, -MostLeft, SlowSpeed, FastSpeed, Driver.SteerReversals, Driver.SteerSum / FMath::Max(1, Driver.Samples)));
+            TestTrue(TEXT("A corrected carry keeps the ball on the roof"), LongestOff < 0.1 && Roof.bContact);
+            TestTrue(TEXT("Shifting the ball right turns the car right"), MostRight > 20.0);
+            TestTrue(TEXT("Shifting it left reverses the turn"), MostLeft < -20.0);
+            if (Roof.bContact)
+            {
+                LetGo = Now;
+                LetGoSpeed = Car->GetVelocity().Dot(Car->GetActorForwardVector());
+                return false;
+            }
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=] { FCruise::Neutral(*Player); return true; }));
     return true;
 }
 
@@ -1550,6 +2192,416 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         {
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(0);
             TapKey(*Player, EKeys::F1);
+            return true;
+        }));
+    }
+    return true;
+}
+
+namespace
+{
+    // What the ground marker shows and draws at one moment.
+    struct FCueSample
+    {
+        bool bValid = false;
+        bool bVisible = false;
+        double Height = 0.0;
+        double Spread = 0.0;
+        double ArcExtent = 0.0;   // degrees the drawn arcs reach either side of their middle
+        double NotchAngle = 0.0;  // degrees of the drawn notch ticks
+        FVector Normal = FVector::UpVector;
+    };
+
+    // Vertices of a marker mesh, in the mesh's own frame or in the world.
+    TArray<FVector> MarkerPoints(UProceduralMeshComponent& Mesh, bool bWorld)
+    {
+        TArray<FVector> Points;
+        if (const FProcMeshSection* Section = Mesh.GetProcMeshSection(0))
+        {
+            for (const FProcMeshVertex& Vertex : Section->ProcVertexBuffer)
+            {
+                Points.Add(bWorld ? Mesh.GetComponentTransform().TransformPosition(Vertex.Position) : Vertex.Position);
+            }
+        }
+        return Points;
+    }
+
+    FCueSample TakeCueSample(const APaddleBall& Ball)
+    {
+        FCueSample Sample;
+        const APaddleBall::FHeightCue& Cue = Ball.GetHeightCue();
+        Sample.bValid = Cue.bValid;
+        Sample.bVisible = Ball.IsHeightMarkerVisible();
+        Sample.Height = Cue.Height;
+        Sample.Spread = Cue.Spread;
+        Sample.Normal = Cue.Normal;
+        TArray<UProceduralMeshComponent*> Meshes;
+        Ball.GetHeightMarkerMeshes(Meshes);
+        // Meshes[1] holds the two spreading arcs and Meshes[2] the four notch ticks. Read the right-hand
+        // pair (x > 0), where the arc reaches from its middle at zero degrees.
+        double NotchSum = 0.0;
+        int32 NotchCount = 0;
+        for (const FVector& Point : MarkerPoints(*Meshes[1], false))
+        {
+            if (Point.X > 0.0) Sample.ArcExtent = FMath::Max(Sample.ArcExtent, FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Point.Y), Point.X)));
+        }
+        for (const FVector& Point : MarkerPoints(*Meshes[2], false))
+        {
+            if (Point.X > 0.0)
+            {
+                NotchSum += FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Point.Y), Point.X));
+                ++NotchCount;
+            }
+        }
+        Sample.NotchAngle = NotchCount > 0 ? NotchSum / NotchCount : 0.0;
+        return Sample;
+    }
+
+    FString DescribeCue(const FCueSample& Sample)
+    {
+        return FString::Printf(TEXT("height %.1f spread %.2f arcs %.2f notch %.2f %s"),
+            Sample.Height, Sample.Spread, Sample.ArcExtent, Sample.NotchAngle, Sample.bVisible ? TEXT("shown") : TEXT("hidden"));
+    }
+
+    // The open pitch, clear of kickoff marks, for parked-car and held-ball checks.
+    const FVector CueSpot(0, 2000, 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHeightCueTest, "PaddleLeague.Control.BallHeightCue",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("The height cue requires the car and ball"));
+        return false;
+    }
+    const bool bTracking = Car->IsBallCameraActive();
+    const double Carry = APaddleBall::CarryHeight();
+    TestEqual(TEXT("Normal carry height comes from the car's dimensions"), Carry, 86.0);
+
+    // The marker is only a picture: it has no collision and ignores the camera channel.
+    TArray<UProceduralMeshComponent*> Meshes;
+    Ball->GetHeightMarkerMeshes(Meshes);
+    TestEqual(TEXT("The marker has a ring, arcs and a notch"), Meshes.Num(), 3);
+    for (const UProceduralMeshComponent* Mesh : Meshes)
+    {
+        TestEqual(TEXT("Marker mesh has no collision"), Mesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+        TestEqual(TEXT("Marker mesh ignores the camera channel"), Mesh->GetCollisionResponseToChannel(ECC_Camera), ECR_Ignore);
+        TestFalse(TEXT("Marker mesh raises no overlap events"), Mesh->GetGenerateOverlapEvents());
+    }
+
+    struct FState
+    {
+        FCueSample Grounded;
+        FCueSample Roof;
+        TArray<FCueSample> Compare;
+        TArray<FCueSample> Lob;
+    };
+    const TSharedRef<FState> State = MakeShared<FState>();
+    Game->ResetPractice(*Car);
+
+    // Holds the ball still at each height in turn, over the same spot, and hands over what the marker shows.
+    auto Sweep = [=, this](TArray<double> Heights, TFunction<void(int32, const FCueSample&)> OnSample)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, Index = 0, Since = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Since < 0.0) Since = Now;
+            Ball->ResetTo(CueSpot + FVector(0, 0, APaddleBall::Radius + Heights[Index]));
+            if (Now - Since < 0.06) return false;
+            OnSample(Index, TakeCueSample(*Ball));
+            Since = -1.0;
+            return ++Index >= Heights.Num();
+        }));
+    };
+
+    // Grounded ball.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        if (Began < 0.0)
+        {
+            Began = Now;
+            Car->ResetTo(FTransform(FVector(-3000, 3000, APaddleCar::RideHeight)));
+            Ball->ResetTo(CueSpot + FVector(0, 0, APaddleBall::Radius + 1.0));
+            return false;
+        }
+        if (Now - Began < 1.0) return false;
+        State->Grounded = TakeCueSample(*Ball);
+        AddInfo(FString::Printf(TEXT("Grounded: %s"), *DescribeCue(State->Grounded)));
+        TestTrue(TEXT("A grounded ball reads about zero"), State->Grounded.bValid && State->Grounded.Height < 3.0);
+        TestTrue(TEXT("The marker is shown under a grounded ball"), State->Grounded.bVisible);
+        return true;
+    }));
+
+    // Ball resting on a parked car's roof: normal carry, cue at the notch. Cars don't count as surface.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        if (Began < 0.0)
+        {
+            Began = Now;
+            PlaceOnRoof(*Game, *Car, *Ball, FVector2D::ZeroVector, 0.0);
+            return false;
+        }
+        const bool bSettled = !Ball->IsSettling() && !Car->IsSettling() && ViewRoof(*Car, *Ball).bContact;
+        if (!bSettled || Now - Began < 0.8)
+        {
+            if (Now - Began < 2.0) return false;
+            const FRoofView Roof = ViewRoof(*Car, *Ball);
+            AddInfo(FString::Printf(TEXT("Roof never settled: ball %s car %s gap %.1f ballSettling %d carSettling %d"), *Ball->GetActorLocation().ToCompactString(), *Car->GetActorLocation().ToCompactString(), Roof.Gap, Ball->IsSettling(), Car->IsSettling()));
+            AddError(TEXT("The ball never settled on the roof"));
+            return true;
+        }
+        State->Roof = TakeCueSample(*Ball);
+        AddInfo(FString::Printf(TEXT("Roof carry: %s; notch at %.2f"), *DescribeCue(State->Roof), APaddleBall::SpreadForHeight(Carry)));
+        TestTrue(FString::Printf(TEXT("A ball on a parked roof reads normal carry height (%.1f)"), State->Roof.Height),
+            FMath::Abs(State->Roof.Height - Carry) < 4.0);
+        TestTrue(TEXT("The arcs end at the fixed notch on a roof carry"),
+            FMath::Abs(State->Roof.ArcExtent - State->Roof.NotchAngle) < 1.6);
+        TestTrue(TEXT("The notch tick is where a carry would put the arcs"),
+            FMath::Abs(State->Roof.NotchAngle - APaddleBall::SpreadForHeight(Carry)) < 1.0);
+        return true;
+    }));
+
+    // Carry versus 20 cm higher, then a lob up to the roof.
+    Sweep({Carry, Carry + 20.0}, [=, this](int32 Index, const FCueSample& Sample)
+    {
+        State->Compare.Add(Sample);
+        AddInfo(FString::Printf(TEXT("Held at %.0f cm: %s"), Carry + 20.0 * Index, *DescribeCue(Sample)));
+        TestTrue(TEXT("A held ball reads its height"), FMath::Abs(Sample.Height - (Carry + 20.0 * Index)) < 2.0);
+        if (Index == 1)
+        {
+            const FCueSample& Low = State->Compare[0];
+            TestTrue(FString::Printf(TEXT("20 cm higher spreads each arc end by 5 degrees or more (%.2f)"), Sample.ArcExtent - Low.ArcExtent),
+                Sample.ArcExtent - Low.ArcExtent >= 5.0);
+            TestTrue(TEXT("The drawn arcs follow the reading"), FMath::Abs(Sample.ArcExtent - Sample.Spread) < 0.6);
+            TestTrue(TEXT("The notch stays put"), FMath::Abs(Sample.NotchAngle - Low.NotchAngle) < 0.01);
+            TestTrue(TEXT("A held carry height matches a roof carry"), FMath::Abs(Low.Height - State->Roof.Height) < 4.0);
+            TestTrue(TEXT("Both carry readings put the arcs at the notch"), FMath::Abs(Low.ArcExtent - Low.NotchAngle) < 1.6);
+        }
+    });
+    Sweep({0.0, 86.0, 106.0, 200.0, 400.0, 800.0, 1500.0, 2400.0},
+        [=, this](int32 Index, const FCueSample& Sample)
+        {
+            State->Lob.Add(Sample);
+            AddInfo(FString::Printf(TEXT("Lob %d: %s"), Index, *DescribeCue(Sample)));
+            if (Index == 0) return;
+            const FCueSample& Below = State->Lob[Index - 1];
+            TestTrue(FString::Printf(TEXT("Spread grows with height at step %d"), Index), Sample.Spread > Below.Spread);
+            if (Index + 1 == 8)
+            {
+                const double Lowest = State->Lob[0].Spread;
+                TestTrue(TEXT("The first 200 cm uses half the scale or more"),
+                    State->Lob[3].Spread - Lowest >= 0.5 * (Sample.Spread - Lowest));
+                const double CarrySlope = (State->Lob[2].Spread - State->Lob[1].Spread) / 20.0;
+                const double HighSlope = (Sample.Spread - State->Lob[6].Spread) / 900.0;
+                TestTrue(FString::Printf(TEXT("A high lob is on the compressed scale (%.4f vs %.4f deg/cm)"), HighSlope, CarrySlope),
+                    HighSlope < 0.1 * CarrySlope);
+                TestTrue(TEXT("The arcs stay short of a closed circle at the roof"), Sample.Spread < 88.0 && Sample.ArcExtent < 88.5);
+            }
+        });
+
+    // A car jumping underneath a ball held still leaves the reading unchanged.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0, Low = 1e9, High = -1e9, Peak = 0.0, bJumped = false]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        const FVector Base = CueSpot + FVector(3000, 0, 0);
+        if (Began < 0.0)
+        {
+            Began = Now;
+            Car->ResetTo(FTransform(Base + FVector(0, 0, APaddleCar::RideHeight)));
+        }
+        Ball->ResetTo(Base + FVector(0, 0, APaddleBall::Radius + 260.0));
+        if (!bJumped && Now - Began > 0.3)
+        {
+            TapKey(*Player, EKeys::E);
+            bJumped = true;
+        }
+        if (Now - Began > 0.45)
+        {
+            const double Height = Ball->GetHeightCue().Height;
+            Low = FMath::Min(Low, Height);
+            High = FMath::Max(High, Height);
+            Peak = FMath::Max(Peak, Car->GetActorLocation().Z - APaddleCar::RideHeight);
+        }
+        if (Now - Began < 1.5) return false;
+        AddInfo(FString::Printf(TEXT("Car jumped %.0f cm under a ball held at 260 cm: reading %.2f to %.2f"), Peak, Low, High));
+        TestTrue(TEXT("The car really jumped"), Peak > 60.0);
+        TestTrue(TEXT("A jumping car leaves the reading unchanged"), High - Low < 1.0 && FMath::Abs(High - 260.0) < 2.0);
+        return true;
+    }));
+
+    // Switching between car cam and ball cam leaves the reading and the drawing unchanged.
+    for (int32 Switch = 0; Switch < 2; ++Switch)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0.0)
+            {
+                Began = Now;
+                Car->ResetTo(FTransform(CueSpot + FVector(-1500, 0, APaddleCar::RideHeight)));
+                if (Switch == 1) TapKey(*Player, EKeys::V);
+            }
+            Ball->ResetTo(CueSpot + FVector(0, 0, APaddleBall::Radius + 150.0));
+            if (Now - Began < 0.5) return false;
+            const FCueSample Sample = TakeCueSample(*Ball);
+            AddInfo(FString::Printf(TEXT("%s: %s"), Car->IsBallCameraActive() ? TEXT("Ball cam") : TEXT("Car cam"), *DescribeCue(Sample)));
+            if (Switch == 0)
+            {
+                State->Compare = {Sample};
+            }
+            else
+            {
+                const FCueSample& Before = State->Compare[0];
+                TestTrue(TEXT("Switching cameras toggled the camera"), Car->IsBallCameraActive() != bTracking);
+                TestTrue(TEXT("Switching cameras leaves the reading unchanged"),
+                    Sample.bVisible && Before.bVisible && FMath::Abs(Sample.Height - Before.Height) < 0.5);
+                TestTrue(TEXT("Switching cameras leaves the arcs unchanged"),
+                    FMath::Abs(Sample.ArcExtent - Before.ArcExtent) < 0.01 && FMath::Abs(Sample.NotchAngle - Before.NotchAngle) < 0.01);
+                TapKey(*Player, EKeys::V);
+            }
+            return true;
+        }));
+    }
+
+    // Over the curved bank the marker lies on the surface, never inside it, and the reading is the vertical
+    // distance from the bottom of the ball to the bank below it.
+    for (const double Gap : {260.0, 190.0, 150.0})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0.0)
+            {
+                Began = Now;
+                Car->ResetTo(FTransform(FVector(-3000, -3000, APaddleCar::RideHeight)));
+            }
+            const double Across = APaddleArena::BankRadius - Gap;
+            const double Surface = APaddleArena::BankRadius - FMath::Sqrt(FMath::Square(APaddleArena::BankRadius) - Across * Across);
+            Ball->ResetTo(FVector(1000, APaddleArena::HalfWidth - Gap, Surface + APaddleBall::Radius + 90.0));
+            if (Now - Began < 0.2) return false;
+            const FCueSample Sample = TakeCueSample(*Ball);
+            const APaddleBall::FHeightCue& Cue = Ball->GetHeightCue();
+            double Lowest = 1e9;
+            double Highest = -1e9;
+            int32 Checked = 0;
+            for (UProceduralMeshComponent* Mesh : Meshes)
+            {
+                for (const FVector& Point : MarkerPoints(*Mesh, true))
+                {
+                    // The last 12 cm before the wall are vertical, where a straight-down drop has no meaning.
+                    if (Point.Y > APaddleArena::HalfWidth - 12.0) continue;
+                    FHitResult Hit;
+                    if (!World->LineTraceSingleByObjectType(Hit, Point + FVector(0, 0, 600), Point - FVector(0, 0, 600),
+                        FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+                    
+                    
+                    
+                    Lowest = FMath::Min(Lowest, Point.Z - Hit.ImpactPoint.Z);
+                    Highest = FMath::Max(Highest, Point.Z - Hit.ImpactPoint.Z);
+                    ++Checked;
+                }
+            }
+            AddInfo(FString::Printf(TEXT("Bank %.0f from the wall (slope normal Z %.2f): %s; %d marker points %.1f to %.1f cm above the surface"),
+                Gap, Cue.Normal.Z, *DescribeCue(Sample), Checked, Lowest, Highest));
+            TestTrue(TEXT("The ball is over a curved bank"), Cue.Normal.Z < 0.97 && Cue.Normal.Z > 0.3);
+            TestTrue(FString::Printf(TEXT("The bank reading is the vertical gap under the ball (%.1f)"), Sample.Height),
+                Sample.bValid && FMath::Abs(Sample.Height - 90.0) < 4.0);
+            TestTrue(TEXT("The marker is shown over the bank"), Sample.bVisible && Checked > 100);
+            TestTrue(FString::Printf(TEXT("The marker doesn't clip into the bank (lowest %.2f cm)"), Lowest), Lowest > -0.5);
+            TestTrue(FString::Printf(TEXT("The marker follows the bank (highest %.1f cm)"), Highest), Highest < 40.0);
+            return true;
+        }));
+    }
+
+    // No surface below: nothing to measure, so no marker.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        if (Began < 0.0) Began = Now;
+        Ball->ResetTo(FVector(16000, 0, 900));
+        if (Now - Began < 0.1) return false;
+        TestFalse(TEXT("No surface below gives no reading"), Ball->MeasureHeightCue().bValid || Ball->GetHeightCue().bValid);
+        TestFalse(TEXT("The marker hides when no surface is found"), Ball->IsHeightMarkerVisible());
+        // The marker returns once the ball is back over the pitch.
+        Ball->ResetTo(CueSpot + FVector(0, 0, APaddleBall::Radius + 40.0));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        if (Began < 0.0) Began = Now;
+        if (Now - Began < 0.1) return false;
+        TestTrue(TEXT("The marker comes back over the pitch"), Ball->IsHeightMarkerVisible() && Ball->GetHeightCue().bValid);
+        if (Car->IsBallCameraActive() != bTracking) TapKey(*Player, EKeys::V);
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+
+    if (FParse::Param(FCommandLine::Get(), TEXT("HeightScreens")))
+    {
+        // Pictures of the cue: car cam and ball cam, normal carry and 20 cm higher on level ground, and a bank.
+        struct FShot { const TCHAR* Name; bool bBallCam; double Lift; bool bBank; };
+        const FShot Shots[] = {
+            {TEXT("HeightCarry_Car.png"), false, 0.0, false}, {TEXT("HeightPlus20_Car.png"), false, 20.0, false},
+            {TEXT("HeightCarry_Ball.png"), true, 0.0, false}, {TEXT("HeightPlus20_Ball.png"), true, 20.0, false},
+            {TEXT("HeightBank_Car.png"), false, 0.0, true}, {TEXT("HeightBank_Ball.png"), true, 0.0, true},
+        };
+        for (const FShot& Shot : Shots)
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0, bCaptured = false, bCameraChecked = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                // Hold the car and ball still: a ball held against the roof would otherwise push the car away.
+                const FTransform CarSpot = Shot.bBank
+                    ? FTransform(FRotator(0, 90, 0), FVector(1000, APaddleArena::HalfWidth - 1500, APaddleCar::RideHeight))
+                    : FTransform(FRotator(0, 0, 0), RoofRunStart);
+                if (Began < 0.0)
+                {
+                    Began = Now;
+                    Game->ResetPractice(*Car);
+                }
+                // Pick the camera once any toggle from the previous step has landed.
+                if (!bCameraChecked && Now - Began > 0.3)
+                {
+                    if (Car->IsBallCameraActive() != Shot.bBallCam) TapKey(*Player, EKeys::V);
+                    bCameraChecked = true;
+                }
+                Car->ResetTo(CarSpot);
+                Car->Launch(FVector::ZeroVector);
+                if (Shot.bBank)
+                {
+                    const double Across = APaddleArena::BankRadius - 230.0;
+                    const double Surface = APaddleArena::BankRadius - FMath::Sqrt(FMath::Square(APaddleArena::BankRadius) - Across * Across);
+                    Ball->ResetTo(FVector(1000, APaddleArena::HalfWidth - 230.0, Surface + APaddleBall::Radius + 70.0));
+                }
+                else
+                {
+                    Ball->ResetTo(RoofRunStart + FVector(0, 0, APaddleCar::RoofHeight + APaddleBall::Radius + 0.5 + Shot.Lift));
+                }
+                if (!bCaptured && Now - Began > 1.5)
+                {
+                    AddInfo(FString::Printf(TEXT("Shot %s car %s speed %.0f ball %s ballcam %d"), Shot.Name, *Car->GetActorLocation().ToCompactString(), Car->GetVelocity().Size(), *Ball->GetActorLocation().ToCompactString(), Car->IsBallCameraActive()));
+                    FScreenshotRequest::RequestScreenshot(Shot.Name, true, false);
+                    bCaptured = true;
+                }
+                if (Now - Began < 1.9) return false;
+                return true;
+            }));
+        }
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            if (Car->IsBallCameraActive() != bTracking) TapKey(*Player, EKeys::V);
+            Game->ResetPractice(*Car);
             return true;
         }));
     }

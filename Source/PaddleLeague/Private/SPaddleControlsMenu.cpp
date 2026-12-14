@@ -134,7 +134,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), 4)]
                                 + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
                                 [
-                                    SNew(STextBlock).Text(FText::FromString(TEXT("Hold B to look behind you. Release to return to your camera.")))
+                                    SNew(STextBlock).Text(FText::FromString(TEXT("Higher stiffness switches cameras faster. Ball cam always aims at the ball.")))
                                     .Font(Font(13)).ColorAndOpacity(Muted)
                                 ]
                             ]

@@ -101,6 +101,7 @@ public:
     bool IsInDuel() const;
 
 protected:
+    void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
     void BeginPlay() override;
     void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

@@ -32,6 +32,7 @@ public:
 
     APaddleArena();
     void ResetBoostPads();
+    void HideNearWalls(const FVector& Eye, TSet<FPrimitiveComponentId>& Hidden) const;
     // Boost pickups for one fixed physics step, timed on the physics clock.
     void StepBoostPads(double SimTime, TArrayView<class APaddleCar* const> Cars);
 
@@ -62,6 +63,13 @@ private:
     void AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,
         double Thickness, const FLinearColor& Color, bool bSolid = false, double Overlap = 0.0);
 
+    struct FWallPanel
+    {
+        FPlane Plane;
+        TArray<UPrimitiveComponent*> Parts;
+    };
+    TArray<FWallPanel> Panels;
+    bool bBuildingPanel = false;
     TArray<FBoostPad> BoostPads;
 
     UPROPERTY()

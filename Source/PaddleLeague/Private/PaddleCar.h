@@ -84,10 +84,13 @@ private:
     double RespawnAt = 0;
     void BuildBodywork();
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FPaddleControlTest;
+#endif
     void ToggleBallCamera();
     FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
         bool& bTouchingGround, double& Clearance, FVector& SurfaceTurnRate) const;
-    FVector ResolveCameraPosition(const FVector& DesiredPosition, const FVector* BallPosition, float DeltaTime);
+    FVector ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime);
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
     void UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput);
@@ -167,7 +170,10 @@ private:
     bool bRearView = false;
     bool bGamepadCameraHeld = false;
     bool bCameraInitialized = false;
-    double CameraHeight = 158.0;
+    bool bSwitchPending = false;
+    float CameraSwitchRemaining = 0;
+    FVector SwitchOffset = FVector::ZeroVector;
+    FRotator SwitchRotation = FRotator::ZeroRotator;
     FVector CameraAnchor = FVector::ZeroVector;
     FRotator CameraOrbit = FRotator::ZeroRotator;
     FRotator CameraView = FRotator::ZeroRotator;

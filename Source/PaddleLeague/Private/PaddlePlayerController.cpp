@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleGameMode.h"
+#include "PaddleArena.h"
 #include "GameFramework/PlayerInput.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
@@ -170,6 +171,13 @@ void APaddlePlayerController::ApplyDisplayMode()
 APaddlePlayerController::APaddlePlayerController()
     : Bindings(GetDefaultBindings())
 {
+}
+
+void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+    Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (Game && Game->GetArena()) Game->GetArena()->HideNearWalls(ViewLocation, HiddenComponents);
 }
 
 void APaddlePlayerController::BeginPlay()

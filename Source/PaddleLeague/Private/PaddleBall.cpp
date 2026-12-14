@@ -259,7 +259,7 @@ void APaddleBall::ApplyBallControl(const APaddleCar& Car, const FTransform& CarP
         && FMath::Abs(Local.Z + APaddleCar::RideHeight - Radius) < 16
         && FMath::Abs(LocalVelocity.Z) < 125 && LocalVelocity.SizeSquared2D() < FMath::Square(530.0))
     {
-        const FVector Kick(347.0 - 0.075 * Speed - LocalVelocity.X, 0, 391.0 - LocalVelocity.Z);
+        const FVector Kick(347.0 - 0.075 * Speed - LocalVelocity.X, 0, 459.0 - LocalVelocity.Z);
         PaddlePhysics::AddVelocity(*Ball, CarRotation.RotateVector(Kick));
         return;
     }

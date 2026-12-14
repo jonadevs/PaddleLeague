@@ -39,8 +39,9 @@ class APaddleCar : public APawn
 public:
     static constexpr double HalfLength = 90.5;
     static constexpr double HalfWidth = 65.0;
-    static constexpr double RideHeight = 29.0;
-    static constexpr double RoofHeight = RideHeight;
+    static constexpr double RoofHeight = 29.0;
+    static constexpr double RideHeight = 26.0 + 31.0;
+    static FVector MassOffset() { return FVector(-21, 0, -31); }
     static constexpr double MaxBoost = 100.0;
     static constexpr double StartingBoost = 50.0;
 
@@ -67,7 +68,7 @@ public:
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
     // Supersonic demolition, checked at the start of a physics step. Returns true if the victim is out.
     bool TryDemolish(APaddleCar& Victim, double DeltaSeconds);
-    // Distance from a point to the chassis or roof collision at the given pose, and the outward direction.
+    // Distance from a point to the chassis at the given pose, and the outward direction.
     double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
 
 protected:
@@ -85,12 +86,14 @@ private:
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
     void ToggleBallCamera();
     FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
-        bool& bTouchingGround, FVector& SurfaceTurnRate) const;
+        bool& bTouchingGround, double& Clearance, FVector& SurfaceTurnRate) const;
     FVector ResolveCameraPosition(const FVector& DesiredPosition, const FVector* BallPosition, float DeltaTime);
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
     void UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput);
-    FVector FlipTorque(PaddlePhysics::FBody& Body, const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds);
+    FVector StepFlip(PaddlePhysics::FBody& Body, const FTransform& Pose, double DeltaSeconds);
+    bool StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& Pose, const FPaddleCourtQuery& Court,
+        bool bJumpPressed, double DeltaSeconds);
     void ResetPractice();
 
     struct FBoostEmber
@@ -123,12 +126,13 @@ private:
     double BoostCharge = StartingBoost;
     double JumpHoldRemaining = 0.0;
     double SupersonicGrace = 0.0;
-    double FlipTimeRemaining = 0.0;
-    double FlipPulse = 0.0;
-    double FlipRecovery = 0.0;
+    static constexpr int32 TorqueSteps = 78;     // 0.65 s at 120 Hz
+    static constexpr int32 PitchLockSteps = 114; // 0.95 s
+    int32 FlipStep = PitchLockSteps;
+    double TurnOverRemaining = 0.0;
+    double TurnOverSign = 0.0;
     double BoostVisualStrength = 0.0;
     FVector JumpDirection = FVector::UpVector;
-    FVector FlipAxis = FVector::ZeroVector;
     FVector2D FlipInput = FVector2D::ZeroVector;
     // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.
     FPaddleControls Controls;

@@ -31,16 +31,18 @@ namespace
     constexpr double JumpHoldDuration = 0.16;
     constexpr double SecondJumpWindow = 1.25;
     constexpr double AirJumpSpeed = 415.0;
+    constexpr double MaxFlipSpin = 5.5;
     constexpr double DodgeSpeed = 500.0 * PaddlePhysics::SpeedScale;
     constexpr double DodgeDeadZone = 0.28;
-    constexpr double FlipDuration = 0.53;
+    constexpr double WheelTravel = 33.0;
     constexpr double GroundAdhesion = 420.0;
     constexpr double LengthScale = APaddleCar::HalfLength / 126.0;
     constexpr double WheelBaseHalf = 78.0 * LengthScale;
     constexpr double WidthScale = APaddleCar::HalfWidth / 91.0;
-    constexpr double WheelRadius = 30.0 * LengthScale;
+    constexpr double WheelRadius = 25.0;
     constexpr double CameraScale = FPaddlePreferences::CameraScale;
     constexpr double TrackHalf = 75.0 * WidthScale;
+    constexpr double ExhaustX = -APaddleCar::HalfLength + 1.0;
     constexpr double ExhaustOffset = 42.0 * WidthScale;
     constexpr double EmberLifetime = 0.29;
     constexpr double EmberInterval = 0.016;
@@ -105,7 +107,7 @@ APaddleCar::APaddleCar()
     CourtAudio = CreateDefaultSubobject<UPaddleAudio>(TEXT("CourtAudio"));
     CourtAudio->SetupAttachment(Chassis);
     CourtAudio->bAutoActivate = false;
-    Chassis->InitBoxExtent(FVector(HalfLength, HalfWidth, RideHeight));
+    Chassis->InitBoxExtent(FVector(HalfLength, HalfWidth, RoofHeight));
     Chassis->SetCollisionProfileName(TEXT("Pawn"));
     Chassis->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     Chassis->SetCollisionObjectType(ECC_Pawn);
@@ -167,6 +169,7 @@ void APaddleCar::BeginPlay()
     Surface->RestitutionCombineMode = EFrictionCombineMode::Min;
     Chassis->SetPhysMaterialOverride(Surface);
     Chassis->SetMassOverrideInKg(NAME_None, PaddlePhysics::CarMassKg, true);
+    Chassis->SetCenterOfMass(MassOffset());
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed);
     BuildBodywork();
     if (!bBot) CourtAudio->Start();
@@ -334,7 +337,7 @@ void APaddleCar::Tick(float DeltaSeconds)
 void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff)
 {
     PaddlePhysics::FBody* Body = GetStepBody();
-    if (!Body || IsOut() || !bCanDrive)
+    if (!Body || IsOut())
     {
         // Keep a press made together with a reset for the first step at the new spot.
         if (Pending.IsReady()) JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
@@ -346,7 +349,14 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     const FVector ActorUp = Pose.GetUnitAxis(EAxis::Z);
     const FVector ActorForward = Pose.GetUnitAxis(EAxis::X);
     const FVector ActorRight = Pose.GetUnitAxis(EAxis::Y);
-    if (bBot && Ball)
+    // Keep suspension working while input is locked during a countdown.
+    if (!bCanDrive)
+    {
+        JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
+        StepControls = {};
+        StepControls.JumpPresses = JumpPressesUsed;
+    }
+    else if (bBot && Ball)
     {
         DriveBot(*Body, Pose, *Ball, bKickoff, DeltaSeconds);
     }
@@ -359,14 +369,23 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     const bool bJumpPressed = StepControls.JumpPresses > JumpPressesUsed;
     JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
 
+    if ((TurnOverRemaining > 0.0 || JumpState != EJumpState::Grounded)
+        && StepBodyContact(*Body, Pose, Court, bJumpPressed, DeltaSeconds))
+    {
+        bOnDrivingSurface = bBoosting = false;
+        Pedal = 0.0;
+        return;
+    }
+
     const FVector Velocity = Body->V();
     const double TotalSpeed = Velocity.Size();
     if (TotalSpeed >= PaddlePhysics::Supersonic) SupersonicGrace = 1.0;
     else if (TotalSpeed < PaddlePhysics::Supersonic - 100 * PaddlePhysics::SpeedScale) SupersonicGrace = 0;
     else SupersonicGrace = FMath::Max(0.0, SupersonicGrace - DeltaSeconds);
     bool bTouchingGround = false;
+    double Clearance = RideHeight + WheelTravel;
     FVector SurfaceTurnRate;
-    const FVector GroundNormal = FindGroundNormal(Pose, Velocity, Court, bTouchingGround, SurfaceTurnRate);
+    const FVector GroundNormal = FindGroundNormal(Pose, Velocity, Court, bTouchingGround, Clearance, SurfaceTurnRate);
     // The curve is built from flat strips, so the measured turn rate steps each time a wheel probe
     // crosses a seam. A short filter removes that buzz without delaying the turn into the bank.
     FilteredTurnRate = FMath::Lerp(FilteredTurnRate, SurfaceTurnRate, 1.0 - FMath::Exp(-40.0 * DeltaSeconds));
@@ -393,14 +412,8 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     if (bLanding)
     {
         JumpState = EJumpState::Grounded;
-        FlipTimeRemaining = 0.0;
-        FlipRecovery = 0.0;
+        FlipStep = PitchLockSteps;
         JumpHoldRemaining = 0.0;
-        if (ActorUp.Dot(GroundNormal) > 0.93 && NormalSpeed < -80.0)
-        {
-            // Absorb a wheels-first landing without braking along the surface.
-            PaddlePhysics::AddVelocity(*Body, -GroundNormal * (NormalSpeed * 0.68));
-        }
     }
     const bool bGrounded = JumpState == EJumpState::Grounded;
     const FVector Up = bGrounded ? GroundNormal : FVector::UpVector;
@@ -475,6 +488,13 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         const double Hold = FMath::SmoothStep(-0.99, -0.65, Up.Z);
         Adhesion = -Up * (GroundAdhesion + 1250.0 * Traction * (1.0 - Up.Z)) * Hold
             - FVector::VectorPlaneProject(Gravity, Up) * Traction;
+
+        // The box sits above the floor. A unilateral wheel reaction supports the
+        // mass against gravity and adhesion, without pulling a jump back down.
+        const double Restore = FMath::Clamp((RideHeight - Clearance) * 28.0, -500.0, 500.0);
+        const double NormalForce = Adhesion.Dot(Up) + GetWorld()->GetGravityZ() * Up.Z;
+        const double Support = (Restore - NormalSpeed) / DeltaSeconds - NormalForce;
+        Adhesion += Up * FMath::Max(0.0, Support);
     }
     const FVector Acceleration = Forward * ForwardAcceleration + Right * SidewaysAcceleration
         + JumpDirection * JumpThrust + Adhesion;
@@ -515,31 +535,15 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         const FVector TiltRate = FVector::VectorPlaneProject(AngularVelocity, Up);
         Torque = Up * YawAcceleration + TiltError * 240.0 + (FilteredTurnRate - TiltRate) * 23.0;
     }
+    else if (FlipStep < PitchLockSteps)
+    {
+        Torque = StepFlip(*Body, Pose, DeltaSeconds);
+    }
     else
     {
-        const bool bFreeRoll = StepControls.bFreeRoll;
-        const double Roll = StepControls.Roll;
-        FVector AirRate = ActorUp * (bFreeRoll ? 0.0 : Steering * 2.65)
-            - ActorRight * (Pitch * 3.1) - ActorForward * (Roll * 4.65);
-        // Holding the dodge direction through the landing shouldn't start another pitch or yaw.
-        if (FlipRecovery > 0.0 && FVector2D::DotProduct(DodgeInput, FlipInput) > 0.5)
-        {
-            AirRate = -ActorForward * (Roll * 4.65);
-        }
-        FlipRecovery = FMath::Max(0.0, FlipRecovery - DeltaSeconds);
-        Torque = FlipTimeRemaining > 0.0 ? FlipTorque(*Body, DodgeInput, AngularVelocity, DeltaSeconds)
-            : (AirRate - AngularVelocity) * 7.7;
-
-        if (FlipTimeRemaining <= 0.0 && ActorUp.Z < 0.25 && FMath::Abs(Velocity.Z) < 110.0)
-        {
-            const FVector Center = Pose.GetLocation();
-            FPaddleCourtQuery::FHit GroundHit;
-            if (Court.Raycast(Center, Center - FVector(0, 0, HalfLength + 28), GroundHit) && GroundHit.Normal.Z > 0.50)
-            {
-                const FVector RightingAxis = FVector::CrossProduct(ActorUp, GroundHit.Normal);
-                Torque += (RightingAxis.IsNearlyZero(0.10) ? ActorForward : RightingAxis) * 60.0;
-            }
-        }
+        const FVector AirRate = ActorUp * (StepControls.bFreeRoll ? 0.0 : Steering * 2.65)
+            - ActorRight * (Pitch * 3.1) - ActorForward * (StepControls.Roll * 4.65);
+        Torque = (AirRate - AngularVelocity) * 7.7;
     }
     if (!Torque.IsNearlyZero(0.01))
     {
@@ -548,7 +552,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
 }
 
 FVector APaddleCar::FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
-    bool& bTouchingGround, FVector& SurfaceTurnRate) const
+    bool& bTouchingGround, double& Clearance, FVector& SurfaceTurnRate) const
 {
     const FVector Center = Pose.GetLocation();
     const FVector Forward = Pose.GetUnitAxis(EAxis::X);
@@ -556,7 +560,7 @@ FVector APaddleCar::FindGroundNormal(const FTransform& Pose, const FVector& Velo
     const FVector Up = Pose.GetUnitAxis(EAxis::Z);
     const FVector Axle = Forward * WheelBaseHalf;
     const FVector Side = Sideways * TrackHalf;
-    const FVector Probe = Up * (RideHeight + 33.0);
+    const FVector Probe = Up * (RideHeight + WheelTravel);
     const FVector Starts[] = {Center + Axle + Side, Center + Axle - Side,
         Center - Axle + Side, Center - Axle - Side, Center};
     FVector Normal = FVector::ZeroVector;
@@ -570,6 +574,7 @@ FVector APaddleCar::FindGroundNormal(const FTransform& Pose, const FVector& Velo
         if (Court.Raycast(Start, Start - Probe, Hit) && FVector::DotProduct(Hit.Normal, Up) > 0.55)
         {
             Normal += Hit.Normal;
+            if (Index == 4) Clearance = Hit.Distance;
             bTouchingGround |= Hit.Distance <= RideHeight + 12.0;
             if (Index < 4)
             {
@@ -665,11 +670,7 @@ void APaddleCar::UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pos
     }
 
     FlipInput = DodgeInput.GetSafeNormal();
-    FlipAxis = ActorRight * FlipInput.X - ActorForward * FlipInput.Y;
-    FlipTimeRemaining = FlipDuration;
-    FlipRecovery = FlipDuration + 0.30;
-    const double ExistingSpin = FVector(Body.W()).Dot(FlipAxis);
-    FlipPulse = FMath::Clamp(10.36 - ExistingSpin, 5.0, 15.0) / 0.08;
+    FlipStep = 0;
     // A dodge follows the heading at takeoff even when the nose is pitched down.
     const FVector Heading = ActorForward.GetSafeNormal2D(0.001,
         FVector::CrossProduct(ActorRight, FVector::UpVector).GetSafeNormal());
@@ -677,33 +678,107 @@ void APaddleCar::UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pos
     const double Along = FVector(Body.V()).Dot(Heading);
     const double Fraction = FMath::Min(1.0, FMath::Abs(Along) / PaddlePhysics::MaxSpeed);
     const bool bOpposing = FMath::Abs(Along) < 100.0 ? FlipInput.X < 0 : FlipInput.X * Along < 0;
-    const double Longitudinal = bOpposing ? 1.07 + 1.43 * Fraction : 1.0;
+    const double Longitudinal = bOpposing ? (16.0 / 15.0) * (1.0 + 1.5 * Fraction) : 1.0;
     const FVector Kick = Heading * (FlipInput.X * Longitudinal) + Side * (FlipInput.Y * (1.0 + 0.9 * Fraction));
     PaddlePhysics::AddVelocity(Body, Kick * DodgeSpeed);
 }
 
-FVector APaddleCar::FlipTorque(PaddlePhysics::FBody& Body, const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds)
+FVector APaddleCar::StepFlip(PaddlePhysics::FBody& Body, const FTransform& Pose, double DeltaSeconds)
 {
-    const double Elapsed = FlipDuration - FlipTimeRemaining;
-    const double Spin = AngularVelocity.Dot(FlipAxis);
-    if (FVector2D::DotProduct(DodgeInput, FlipInput) < -0.5)
+    // Count fixed ticks so both boundaries of the damping window are exact.
+    ++FlipStep;
+    const double Vertical = Body.V().Z;
+    constexpr int32 DampStart = 18;    // 0.15 s
+    constexpr int32 RisingEnd = 26;    // first step at or after 0.21 s
+    if (FlipStep >= DampStart && FlipStep <= TorqueSteps && (Vertical < 0 || FlipStep < RisingEnd))
     {
-        PaddlePhysics::AddAngularVelocity(Body, -FlipAxis * Spin);
-        FlipTimeRemaining = 0;
-        FlipRecovery = 0;
-        return FVector::ZeroVector;
+        PaddlePhysics::AddVelocity(Body, FVector(0, 0, -0.35 * Vertical));
     }
 
-    // Flatten the flight briefly after takeoff without adding a second vertical jump.
-    const double Vertical = Body.V().Z;
-    if (Elapsed >= 0.15 && (Vertical < 0 || Elapsed < 0.21))
+    const FQuat Rotation = Pose.GetRotation();
+    FVector LocalSpin = Rotation.UnrotateVector(FVector(Body.W()));
+    FVector Acceleration = FVector::ZeroVector;
+    const bool bPowered = FlipStep <= TorqueSteps;
+    const double Counter = FlipInput.X * StepControls.Pitch > 0.0
+        ? FMath::Min(1.0, FMath::Abs(StepControls.Pitch)) : 0.0;
+    if (bPowered)
     {
-        PaddlePhysics::AddVelocity(Body, FVector(0, 0, Vertical * (FMath::Exp(-38.0 * DeltaSeconds) - 1)));
+        // Counter-pitch acts on pitch only. A diagonal dodge keeps rolling.
+        LocalSpin.Y *= 1.0 - Counter;
+        Acceleration.X = -260.0 * FlipInput.Y;
+        Acceleration.Y = 224.0 * FlipInput.X * (1.0 - Counter);
     }
-    // Integrate a short torque pulse. Never chase a target orientation after a collision.
-    const double Pulse = FMath::Clamp((0.08 - Elapsed) / DeltaSeconds, 0.0, 1.0);
-    FlipTimeRemaining = FMath::Max(0.0, FlipTimeRemaining - DeltaSeconds);
-    return FlipAxis * (FlipPulse * Pulse + 0.45 * Spin);
+    if (!bPowered || (Counter > 0 && FlipInput.Y == 0))
+    {
+        // A cancelled backflip can be rolled onto the wheels during pitch lock.
+        if (StepControls.Roll != 0 || FlipInput.Y == 0)
+            Acceleration.X = (-4.65 * StepControls.Roll - LocalSpin.X) * 7.7;
+        Acceleration.Z = ((StepControls.bFreeRoll ? 0.0 : StepControls.Steering * 2.65) - LocalSpin.Z) * 7.7;
+    }
+    // Limit this step's integrated spin before converting acceleration to torque
+    // through the body's inertia. Collisions still resolve in the Chaos solver.
+    const FVector NextSpin = (LocalSpin + Acceleration * DeltaSeconds).GetClampedToMaxSize(MaxFlipSpin);
+    return (Rotation.RotateVector(NextSpin) - FVector(Body.W())) / DeltaSeconds;
+}
+
+bool APaddleCar::StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& Pose,
+    const FPaddleCourtQuery& Court, bool bJumpPressed, double DeltaSeconds)
+{
+    const FVector Forward = Pose.GetUnitAxis(EAxis::X);
+    const FVector Right = Pose.GetUnitAxis(EAxis::Y);
+    const FVector Up = Pose.GetUnitAxis(EAxis::Z);
+    if (TurnOverRemaining <= 0.0)
+    {
+        // Check the supporting face even when the wheel rays point away from the floor.
+        const FVector Center = Pose.GetLocation();
+        const FVector Extent = Chassis->GetUnscaledBoxExtent();
+        FPaddleCourtQuery::FHit Hit;
+        bool bContact = false;
+        for (const FVector& Direction : {FVector::DownVector, Up, Right, -Right, Forward, -Forward})
+        {
+            if (!Court.Raycast(Center, Center + Direction * 120.0, Hit)) continue;
+            const double Reach = Pose.InverseTransformVectorNoScale(Hit.Normal).GetAbs().Dot(Extent);
+            if ((Center - Hit.Point).Dot(Hit.Normal) <= Reach + 2.0 && Up.Dot(Hit.Normal) < 0.55)
+            {
+                bContact = true;
+                break;
+            }
+        }
+        if (!bContact) return false;
+
+        const FVector Slide = FVector::VectorPlaneProject(Body.V(), Hit.Normal);
+        PaddlePhysics::AddVelocity(Body, -Slide.GetClampedToMaxSize(750.0 * DeltaSeconds));
+        const double RollAngle = FMath::Atan2(-Right.Dot(Hit.Normal), Up.Dot(Hit.Normal));
+        if (Hit.Normal.Z > UE_DOUBLE_INV_SQRT_2 && FMath::Abs(RollAngle) > FMath::DegreesToRadians(160.0)
+            && (bJumpPressed || StepControls.Throttle > 0))
+        {
+            TurnOverRemaining = 0.4 * FMath::Abs(RollAngle) / UE_DOUBLE_PI;
+            TurnOverSign = FMath::Sign(RollAngle);
+            PaddlePhysics::AddVelocity(Body, Hit.Normal * 300.0);
+            JumpState = EJumpState::Spent;
+            JumpHoldRemaining = 0.0;
+            FlipStep = PitchLockSteps;
+        }
+        else
+        {
+            const double Side = Right.Dot(Hit.Normal);
+            if (FMath::Abs(Side) > 0.45 && FlipStep >= PitchLockSteps)
+            {
+                // A sliding flank resists rolling about its contact edge. Throttle
+                // releases this resistance and helps the low mass tip onto the tires.
+                const double Roll = StepControls.Throttle > 0 ? -Side * 32.0 : -Forward.Dot(Body.W()) * 40.0;
+                PaddlePhysics::AddAngularAcceleration(Body, Forward * Roll);
+            }
+            return false;
+        }
+    }
+
+    const double Portion = FMath::Min(TurnOverRemaining, DeltaSeconds) / DeltaSeconds;
+    const double RollSpeed = Forward.Dot(Body.W());
+    const double Next = FMath::Clamp(RollSpeed + TurnOverSign * 50.0 * Portion * DeltaSeconds, -MaxFlipSpin, MaxFlipSpin);
+    PaddlePhysics::AddAngularAcceleration(Body, Forward * ((Next - RollSpeed) / DeltaSeconds));
+    TurnOverRemaining = FMath::Max(0.0, TurnOverRemaining - DeltaSeconds);
+    return true;
 }
 
 void APaddleCar::ResetTo(const FTransform& Start)
@@ -722,8 +797,8 @@ void APaddleCar::ResetTo(const FTransform& Start)
     BoostCharge = StartingBoost;
     WheelAngle = SteerAngle = 0.0;
     JumpHoldRemaining = 0.0;
-    FlipTimeRemaining = 0.0;
-    FlipRecovery = 0.0;
+    FlipStep = PitchLockSteps;
+    TurnOverRemaining = 0.0;
     JumpPressesUsed = Controls.JumpPresses;
     bBoosting = false;
     Pedal = 0.0;
@@ -865,7 +940,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     CameraAnchor = bCameraInitialized ? FMath::VInterpTo(CameraAnchor, TargetAnchor, DeltaTime, 18.0f) : TargetAnchor;
     CameraAnchor = TargetAnchor + (CameraAnchor - TargetAnchor).GetClampedToMaxSize(64.0);
     const double Stiffness = Settings.BallCamStiffness * 0.01;
-    const float OrbitSpeed = Ball ? FMath::Lerp(6.5, 3.2, NearBall) + 5.0 * Stiffness : 8.0;
+    // Follow close passes faster so framing the ball does not pull the raised car off centre.
+    const float OrbitSpeed = Ball ? FMath::Lerp(6.5, 4.5, NearBall) + 5.0 * Stiffness : 8.0;
     CameraOrbit = bCameraInitialized ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, OrbitSpeed) : TargetOrbit;
 
     const FVector Forward = CameraOrbit.Vector();
@@ -932,7 +1008,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
         const bool bCore = Index % 2 == 1;
         const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
         Plume->SetVisibility(BoostVisualStrength > 0.018);
-        Plume->SetRelativeLocation(FVector(-140.0 * LengthScale - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -11.5));
+        Plume->SetRelativeLocation(FVector(ExhaustX - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -11.5));
         const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
         Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
     }
@@ -971,7 +1047,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
                 Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
                     FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
                 Ember.Life = EmberLifetime - EmberDelay;
-                Ember.Location = CarTransform.TransformPosition(FVector(-151.0 * LengthScale, Side * ExhaustOffset, -11.5))
+                Ember.Location = CarTransform.TransformPosition(FVector(ExhaustX - 10.0, Side * ExhaustOffset, -11.5))
                     - Travel * Behind + Ember.Velocity * EmberDelay;
                 EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(0.0001));
                 bVisible = true;
@@ -1070,11 +1146,11 @@ void APaddleCar::BuildBodywork()
     const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255, 147, 72));
     const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(255, 75, 58));
 
-    const FBodySection Body[] = {{-125, 68, -21, 18}, {-111, 77, -25, 30}, {-77, 80, -26, 34},
-        {69, 80, -26, 33}, {107, 75, -24, 27}, {126, 67, -19, 14}};
+    // Broad lower sill over the axles, tapered nose and inset glass canopy.
+    const FBodySection Body[] = {{-125, 68, -21, 18}, {-111, 77, -33, 30}, {-77, 80, -34, 34},
+        {69, 80, -34, 33}, {107, 75, -28, 27}, {126, 67, -19, 14}};
     const FBodySection Cabin[] = {{-108, 61, 25, 44}, {-83, 61, 27, 66}, {-19, 59, 27, 68}, {54, 53, 26, 33}};
-    // Fit the original loft and trim (-26 to +72) above the wheel clearance.
-    const FVector BodyScale(LengthScale, WidthScale, 0.5);
+    const FVector BodyScale(HalfLength / 135.0, WidthScale, 0.54);
     const FVector BodyOffset(0, 0, RoofHeight - 72 * BodyScale.Z);
     const FTransform Shell(FQuat::Identity, BodyOffset, BodyScale);
     PaddleVisuals::AddMesh(*this, BuildLoft(Body, 8), ColorMaterial, Paint)->SetRelativeTransform(Shell);
@@ -1092,8 +1168,9 @@ void APaddleCar::BuildBodywork()
     Panel(FVector(-51, 0, 71.4), FVector(74, 6, 1), Orange);
     Panel(FVector(-111, 0, 36), FVector(15, 151, 5), Trim, FRotator(7, 0, 0));
     Panel(FVector(-104, 0, 54), FVector(25, 120, 6), Trim, FRotator(4, 0, 0));
+    Panel(FVector(-103, 0, 58), FVector(13, 118, 2), Paint, FRotator(4, 0, 0));
     Panel(FVector(124, 0, -13), FVector(18, 132, 15), Trim);
-    Panel(FVector(-126, 0, -14), FVector(18, 129, 15), Trim);
+    Panel(FVector(-121, 0, -14), FVector(16, 129, 15), Trim);
     Panel(FVector(125, 0, 6), FVector(5, 65, 16), Trim);
     Panel(FVector(-126, 0, 5), FVector(4, 40, 13), Trim);
     Panel(FVector(80, 0, 32), FVector(36, 38, 4), Trim, FRotator(-7, 0, 0));
@@ -1103,7 +1180,7 @@ void APaddleCar::BuildBodywork()
     {
         Panel(FVector(119, Side * 48, 13), FVector(13, 30, 8), Roof, FRotator(0, Side * 10, 0));
         Panel(FVector(-127, Side * 50, 12), FVector(6, 34, 15), Trim);
-        Panel(FVector(-110, Side * 58, 31), FVector(10, 5, 11), Trim);
+        Panel(FVector(-110, Side * 55, 43), FVector(10, 5, 21), Trim);
         for (const bool bTailLamp : {false, true})
         {
             UStaticMeshComponent* Lens = PaddleVisuals::AddDecoration(*this, CubeMesh,
@@ -1112,7 +1189,7 @@ void APaddleCar::BuildBodywork()
                 ColorMaterial, bTailLamp ? Red : Orange);
             Lens->SetCastShadow(false);
         }
-        Panel(FVector(-2, Side * 77, -14), FVector(111, 12, 14), Trim);
+        Panel(FVector(-2, Side * 77, -27), FVector(111, 12, 16), Trim);
         Panel(FVector(-3, Side * 79, 19), FVector(94, 6, 4), Orange);
         Panel(FVector(-42, Side * 60, 49), FVector(7, 4, 33), Trim, FRotator(-9, 0, 0));
 
@@ -1125,13 +1202,13 @@ void APaddleCar::BuildBodywork()
 
         // Keep the lip, bore and bumper on distinct planes even when the boost is off.
         PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-132 * LengthScale, Side * ExhaustOffset, -11.5), FVector(0.23, 0.23, 0.18) * LengthScale), ColorMaterial, Metal);
+            FTransform(FRotator(90, 0, 0), FVector(ExhaustX + 6.0, Side * ExhaustOffset, -11.5), FVector(0.23, 0.23, 0.18) * LengthScale), ColorMaterial, Metal);
         PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-141 * LengthScale, Side * ExhaustOffset, -11.5), FVector(0.17, 0.17, 0.024) * LengthScale), ColorMaterial, Trim);
+            FTransform(FRotator(90, 0, 0), FVector(ExhaustX, Side * ExhaustOffset, -11.5), FVector(0.17, 0.17, 0.024) * LengthScale), ColorMaterial, Trim);
         for (const bool bCore : {false, true})
         {
             UStaticMeshComponent* Plume = PaddleVisuals::AddDecoration(*this, ConeMesh,
-                FTransform(FRotator(-90, 0, 0), FVector(-142 * LengthScale, Side * ExhaustOffset, -11.5)),
+                FTransform(FRotator(-90, 0, 0), FVector(ExhaustX, Side * ExhaustOffset, -11.5)),
                 bCore && GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),
                 bCore ? FLinearColor(0.60f, 1.80f, 2.7f) : FLinearColor(0.06f, 0.6f, 1.0f));
             Plume->SetCastShadow(false);
@@ -1143,26 +1220,34 @@ void APaddleCar::BuildBodywork()
         {
             const FRotator WheelRotation(0, 0, 90);
             const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - RideHeight);
-            Panel(FVector(Axle * 78, Side * 75, 9), FVector(67, 24, 10), Trim);
+            Panel(FVector(Axle * 84, Side * 75, 11), FVector(74, 26, 10), Trim);
+            Panel(FVector(Axle * 84, Side * 86, 17), FVector(64, 4, 3), Paint);
             USceneComponent* Hub = NewObject<USceneComponent>(this);
             AddInstanceComponent(Hub);
             Hub->SetupAttachment(Chassis);
             Hub->SetRelativeLocation(WheelCenter);
-            Hub->SetRelativeScale3D(FVector(LengthScale));
+            Hub->ComponentTags.Add(TEXT("WheelHub"));
             Hub->RegisterComponent();
             WheelHubs.Add(Hub);
-            PaddleVisuals::AddDecoration(*this, CylinderMesh,
-                FTransform(WheelRotation, FVector::ZeroVector, FVector(0.60, 0.60, 0.30)), ColorMaterial, Rubber, Hub);
-            PaddleVisuals::AddDecoration(*this, CylinderMesh,
-                FTransform(WheelRotation, FVector(0, Side * 15, 0), FVector(0.40, 0.40, 0.044)), ColorMaterial, Trim, Hub);
+            // Keep the spinning hub at unit scale. A cylinder's circular face
+            // is local XY, even after it has been turned onto the axle.
+            constexpr double HalfWidthOnAxle = HalfWidth - TrackHalf;
+            const auto Disc = [&](double Radius, double Depth, double Offset, const FLinearColor& Color)
+            {
+                const FVector Size(2 * Radius, 2 * Radius, Depth);
+                PaddleVisuals::AddDecoration(*this, CylinderMesh,
+                    FTransform(WheelRotation, FVector(0, Side * Offset, 0), Size / 100.0), ColorMaterial, Color, Hub);
+            };
+            Disc(WheelRadius, 1.5 * HalfWidthOnAxle, 0, Rubber);
+            Disc(WheelRadius * 0.67, 0.2 * HalfWidthOnAxle, 0.75 * HalfWidthOnAxle, Trim);
             for (double Angle : {0.0, 60.0, 120.0})
             {
+                const FVector Size(1.2 * WheelRadius, 0.1 * HalfWidthOnAxle, 0.15 * WheelRadius);
                 PaddleVisuals::AddDecoration(*this, CubeMesh,
-                    FTransform(FRotator(Angle, 0, 0), FVector(0, Side * 18, 0), FVector(0.36, 0.02, 0.044)),
+                    FTransform(FRotator(Angle, 0, 0), FVector(0, Side * 0.89 * HalfWidthOnAxle, 0), Size / 100.0),
                     ColorMaterial, Angle == 0 ? Orange : Metal, Hub);
             }
-            PaddleVisuals::AddDecoration(*this, CylinderMesh,
-                FTransform(WheelRotation, FVector(0, Side * 19, 0), FVector(0.12, 0.12, 0.022)), ColorMaterial, Roof, Hub);
+            Disc(WheelRadius * 0.2, 0.12 * HalfWidthOnAxle, 0.94 * HalfWidthOnAxle, Roof);
         }
     }
 }

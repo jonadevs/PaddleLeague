@@ -6,6 +6,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputKeyEventArgs.h"
@@ -2212,6 +2214,131 @@ bool FPaddlePracticeTest::RunTest(const FString& Parameters)
             return true;
         }));
 
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleVideoTest, "PaddleLeague.Settings.Video",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleVideoTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddlePlayerController* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    if (!TestNotNull(TEXT("Local player"), Player)) return false;
+
+    const FPaddlePreferences Original = Player->Preferences;
+    const FString OriginalSlot = Player->BindingsSlot;
+    const bool bFocused = Player->bFocused;
+    const int32 Section = Player->MenuSection;
+    const int32 Row = Player->SelectedRow;
+    Player->BindingsSlot = TEXT("PaddleVideoTest-") + FGuid::NewGuid().ToString();
+    FPaddlePreferences& P = Player->Preferences;
+    P = {};
+    TestEqual(TEXT("Gameplay default"), P.FrameLimit(144, false, true), 200);
+    TestEqual(TEXT("Menu default"), P.FrameLimit(144, true, true), 60);
+    TestEqual(TEXT("Background default"), P.FrameLimit(144, false, false), 60);
+    TestFalse(TEXT("VSync and counter default to off"), P.bVSync || P.bShowFPS);
+    P.GameFPS = 30;
+    TestEqual(TEXT("Menu never raises a lower cap"), P.FrameLimit(144, true, true), 30);
+    P.GameFPS = FPaddlePreferences::MatchMonitor;
+    TestEqual(TEXT("Match monitor"), P.FrameLimit(144, false, true), 144);
+    P.GameFPS = 0;
+    TestEqual(TEXT("Uncapped gameplay"), P.FrameLimit(144, false, true), 0);
+    TestEqual(TEXT("Uncapped gameplay still has a background cap"), P.FrameLimit(144, false, false), 60);
+    P.IdleFPS = 0;
+    TestEqual(TEXT("Both caps disabled"), P.FrameLimit(144, true, false), 0);
+    P.GameFPS = -24;
+    P.IdleFPS = 999;
+    P.Clamp();
+    TestTrue(TEXT("Invalid caps revert to defaults"), P.GameFPS == 200 && P.IdleFPS == 60);
+
+    const bool bLive = Player->CanApplyVideo();
+    Player->OnFocusChanged(true);
+    Player->ApplyVideo(false);
+    if (bLive) TestEqual(TEXT("Live gameplay limit"), GEngine->GetMaxFPS(), 200.f);
+    TapKey(*Player, EKeys::F1);
+    if (bLive) TestEqual(TEXT("Live menu limit"), GEngine->GetMaxFPS(), 60.f);
+    Player->SelectMenuSection(2);
+    TapKey(*Player, EKeys::Tab);
+    TestEqual(TEXT("Tab opens video"), Player->MenuSection, 3);
+    TapKey(*Player, EKeys::Up);
+    TapKey(*Player, EKeys::Down);
+    TestEqual(TEXT("Footer wraps to display mode"), Player->SelectedRow, APaddlePlayerController::FirstVideo);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    for (int32 Rate : {240, 360, -1, 0, 30, 60, 120, 144, 165, 200, 240})
+    {
+        TapKey(*Player, EKeys::Right);
+        TestEqual(TEXT("Every gameplay option can be selected"), P.GameFPS, Rate);
+    }
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        TapKey(*Player, EKeys::Down);
+        TapKey(*Player, EKeys::Right);
+    }
+    const auto* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(Player->BindingsSlot, 0));
+    if (TestNotNull(TEXT("Load video settings"), Saved))
+    {
+        TestEqual(TEXT("Gameplay limit persists"), Saved->Preferences.GameFPS, 240);
+        TestEqual(TEXT("Idle cap persists"), Saved->Preferences.IdleFPS, 120);
+        TestTrue(TEXT("Toggles persist"), Saved->Preferences.bVSync && Saved->Preferences.bShowFPS);
+    }
+    if (bLive)
+    {
+        TestEqual(TEXT("Menu cap takes effect immediately"), GEngine->GetMaxFPS(), 120.f);
+        TestTrue(TEXT("VSync enabled in engine"), GEngine->GetGameUserSettings()->IsVSyncEnabled());
+    }
+    Player->SelectMenuSection(2);
+    Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
+    TestEqual(TEXT("View reset preserves video"), P.GameFPS, 240);
+    P.FieldOfView = 94;
+    Player->SelectMenuSection(3);
+    Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
+    TestEqual(TEXT("Video reset preserves view"), P.FieldOfView, 94);
+    TestTrue(TEXT("Video reset restores defaults"), P.GameFPS == 200 && P.IdleFPS == 60 && !P.bVSync && !P.bShowFPS);
+    Player->SelectMenuSection(3);
+    if (FParse::Param(FCommandLine::Get(), TEXT("VideoScreens")))
+    {
+        FScreenshotRequest::RequestScreenshot(TEXT("Video.png"), true, false);
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TapKey(*Player, EKeys::F1);
+        TestFalse(TEXT("Menu closed"), Player->IsControlsMenuOpen());
+        if (bLive)
+        {
+            TestEqual(TEXT("Restored gameplay limit"), GEngine->GetMaxFPS(), 200.f);
+            Player->OnFocusChanged(false);
+            TestEqual(TEXT("Live background limit"), GEngine->GetMaxFPS(), 60.f);
+            Player->OnFocusChanged(true);
+            TestEqual(TEXT("Live foreground limit"), GEngine->GetMaxFPS(), 200.f);
+            TestFalse(TEXT("VSync disabled in engine"), GEngine->GetGameUserSettings()->IsVSyncEnabled());
+            AddInfo(FString::Printf(TEXT("Live video restored %.0f FPS after focus change"), GEngine->GetMaxFPS()));
+        }
+        Player->Preferences.bShowFPS = true;
+        return true;
+    }));
+    if (FParse::Param(FCommandLine::Get(), TEXT("VideoScreens")))
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([]
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("FPS.png"), true, false);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.2f));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
+        Player->BindingsSlot = OriginalSlot;
+        Player->Preferences = Original;
+        Player->MenuSection = Section;
+        Player->SelectedRow = Row;
+        Player->bFocused = bFocused;
+        Player->ApplyVideo(false);
+        return true;
+    }));
     return true;
 }
 

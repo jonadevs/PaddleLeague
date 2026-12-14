@@ -7,6 +7,7 @@
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
+class SWindow;
 
 enum class EPaddleControl : uint8
 {
@@ -44,6 +45,17 @@ struct FPaddlePreferences
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
     int32 DisplayMode = 0;
+    // Zero disables a cap. MatchMonitor resolves the current display at runtime.
+    static constexpr int32 MatchMonitor = -1;
+    UPROPERTY()
+    int32 GameFPS = 200;
+    UPROPERTY()
+    int32 IdleFPS = 60;
+    UPROPERTY()
+    bool bVSync = false;
+    UPROPERTY()
+    bool bShowFPS = false;
+    int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;
 
     // Keep saved slider positions compatible while shrinking the camera rig.
     static constexpr double CameraScale = 0.72;
@@ -76,7 +88,9 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 PreferenceCount = 5;
+    static constexpr int32 FirstVideo = FirstPreference + 4;
+    static constexpr int32 VideoCount = 5;
+    static constexpr int32 SectionCount = 4;
     const FPaddlePreferences& GetPreferences() const { return Preferences; }
     void AdjustPreference(int32 Row, int32 Direction);
 
@@ -107,6 +121,7 @@ protected:
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class FPaddleVideoTest;
     friend class FPaddleControllerTest;
     friend class FPaddleControlTest;
 #endif
@@ -118,7 +133,13 @@ private:
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);
     bool SaveBindings(TArray<FKey> NewBindings);
+    bool CanApplyVideo() const;
+    void ApplyVideo(bool bResize);
+    void RefreshFrameLimit();
+    void OnFocusChanged(bool bActive);
+    void OnWindowMoved(TSharedRef<SWindow> Window);
     void ApplyDisplayMode();
+    bool bFocused = true;
 
     FString BindingsSlot = TEXT("PaddleControllerBindings");
     FPaddlePreferences Preferences;

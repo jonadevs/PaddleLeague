@@ -112,6 +112,10 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             [
                                 MakeTab(TEXT("View & stick"), 2)
                             ]
+                            + SHorizontalBox::Slot().AutoWidth().Padding(9, 0, 0, 0)
+                            [
+                                MakeTab(TEXT("Video"), 3)
+                            ]
                         ]
                         + SVerticalBox::Slot().FillHeight(1)
                         [
@@ -131,10 +135,23 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Field of view"), 1)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Stick dead zone"), 2)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Ball cam stiffness"), 3)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), 4)]
                                 + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
                                 [
                                     SNew(STextBlock).Text(FText::FromString(TEXT("Higher stiffness switches cameras faster. Ball cam always aims at the ball.")))
+                                    .Font(Font(13)).ColorAndOpacity(Muted)
+                                ]
+                            ]
+                            + SWidgetSwitcher::Slot()
+                            [
+                                SNew(SVerticalBox)
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), 4)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Frame rate limit"), 5)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("VSync"), 6)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Menu & background limit"), 7)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Show FPS"), 8)]
+                                + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
+                                [
+                                    SNew(STextBlock).Text(FText::FromString(TEXT("The lower limit applies in menus and while the window is inactive.")))
                                     .Font(Font(13)).ColorAndOpacity(Muted)
                                 ]
                             ]
@@ -251,7 +268,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
             + SHorizontalBox::Slot().AutoWidth()[Step(-1)]
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
             [
-                SNew(SBox).WidthOverride(144)
+                SNew(SBox).WidthOverride(184)
                 [
                     SNew(STextBlock).Justification(ETextJustify::Center).Font(Font(15, true)).ColorAndOpacity(Accent)
                     .Text_Lambda([this, Index]
@@ -260,6 +277,15 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                         const FPaddlePreferences& P = Player->GetPreferences();
                         if (Index == 0) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
                         if (Index == 1) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
+                        if (Index == 5 || Index == 7)
+                        {
+                            const int32 FPS = Index == 5 ? P.GameFPS : P.IdleFPS;
+                            if (FPS == FPaddlePreferences::MatchMonitor) return FText::FromString(TEXT("Match monitor"));
+                            if (FPS == 0) return FText::FromString(Index == 5 ? TEXT("Uncapped") : TEXT("Off"));
+                            return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
+                        }
+                        if (Index == 6 || Index == 8)
+                            return FText::FromString((Index == 6 ? P.bVSync : P.bShowFPS) ? TEXT("On") : TEXT("Off"));
                         if (Index == 4) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
                         return FText::FromString(FString::Printf(TEXT("%d%%"), Index == 2 ? P.DeadZonePercent : P.BallCamStiffness));
                     })
@@ -371,7 +397,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeAction(const TCHAR* Title, int32 Ro
 
 FText SPaddleControlsMenu::GetStatus() const
 {
-    if (Player.IsValid() && Player->GetMenuSection() == 2 && Player->GetMenuFeedback().IsEmpty())
+    if (Player.IsValid() && Player->GetMenuSection() >= 2 && Player->GetMenuFeedback().IsEmpty())
     {
         return FText::FromString(TEXT("Adjust with Left / Right   •   Tab to switch"));
     }

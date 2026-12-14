@@ -1,0 +1,212 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "PaddleCourtGeometry.h"
+#include "PaddleSightFade.h"
+#include "PaddleStyle.h"
+#include "UObject/SoftObjectPath.h"
+#include "PaddleCourtStyle.generated.h"
+
+class APaddleArena;
+class APaddleBall;
+class APaddleCar;
+class UMaterialInterface;
+class UMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+// One visual style of the court (PaddleStyle.h). Abstract; the game mode keeps one live instance at the origin.
+//
+// A style owns everything visible on and around the court: the pitch and its markings, the visible copies of the
+// banks and goal curves, the goals, the cable enclosure, the surroundings, lights, sky and post-process, and the
+// pad visuals. It owns its own sight fade (the controller always uses the active style's), and it skins the cars
+// and the ball. It owns no collision.
+//
+// Rules for every part a style adds:
+//  - Visual only. Every primitive goes through a finisher that sets NoCollision and ignores every channel:
+//    PaddleVisuals::AddMesh (EMeshRole::Visual or Shaded), PaddleVisuals::AddDecoration or AddBox here. Physics
+//    probes (FPaddleCourtQuery), the ball marker (WorldStatic traces) and the chase camera (ECC_Camera sweeps)
+//    only ever meet APaddleArena's collision. PaddleLeague.Camera.Enclosure and Style.Swap check this.
+//  - Fading parts register with GetSightFade() per mesh component: procedural, static or instanced meshes alike.
+//    Every material slot of a registered part needs a vector parameter "Color" (the fade carries it to the
+//    style's translucent counterpart, see SetFadeMaterial). A style may use asset materials and static or
+//    instanced meshes later, as long as that contract holds.
+//  - Never touch the player's display settings: resolution, render scale (sg.ResolutionQuality), frame limits,
+//    VSync. Graphics detail (FPaddleGraphicsDetail) covers only the style's own art.
+//
+// Swapping (APaddleGameMode::SetVisualStyle): spawn the next style, Build it hidden, and only if that succeeds
+// restore the old fade, Activate the next one, skin the cars and the ball, and destroy the old style. Nothing on
+// the arena, the physics bodies, the pads' timers or the match changes, so a swap works in a paused match.
+UCLASS(Abstract, NotPlaceable)
+class APaddleCourtStyle : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    APaddleCourtStyle();
+
+    // The concrete class for a style, or null where that style isn't built yet.
+    static TSubclassOf<APaddleCourtStyle> ClassFor(EPaddleVisualStyle Style);
+    virtual EPaddleVisualStyle GetStyle() const PURE_VIRTUAL(APaddleCourtStyle::GetStyle, return EPaddleVisualStyle::Classic;);
+
+    // Loads the style's assets and builds everything, hidden. False if an asset is missing; then destroy this actor.
+    bool Build(APaddleArena& Court, const FPaddleGraphicsDetail& Detail);
+    // Shows the style. The controller's fade source is the game mode's active style.
+    void Activate();
+    // Applies a new level of detail without a full rebuild where possible (phase (d)). Classic has one level.
+    virtual void ApplyDetail(const FPaddleGraphicsDetail& Detail) { GraphicsDetail = Detail; }
+    const FPaddleGraphicsDetail& GetDetail() const { return GraphicsDetail; }
+
+    // Builds the car's and the ball's skins. Can run again at any time; the old skin is replaced.
+    virtual void SkinCar(APaddleCar& Car, bool bBot) const PURE_VIRTUAL(APaddleCourtStyle::SkinCar, );
+    virtual void SkinBall(APaddleBall& Ball) const PURE_VIRTUAL(APaddleCourtStyle::SkinBall, );
+
+    // How far a camera at Eye is from the nearest solid scenery the style draws around the court (cm, negative
+    // beyond it). The camera must never reach the edge of the world a style builds.
+    virtual double ViewMargin(const FVector& Eye) const PURE_VIRTUAL(APaddleCourtStyle::ViewMargin, return 0.0;);
+
+    // Walls, goals and ceiling fade locally where they block the camera. See PaddleSightFade.h.
+    FPaddleSightFade& GetSightFade() { return SightFade; }
+    const FPaddleSightFade& GetSightFade() const { return SightFade; }
+
+    // Shows each boost pad as the arena has it. Runs every tick, and at once after the pads are reset or rebuilt.
+    void SyncPads();
+
+#if WITH_DEV_AUTOMATION_TESTS
+    // Makes the next Build fail as if this asset were missing (PaddleLeague.Style.Swap).
+    static FSoftObjectPath ForcedMissingAsset;
+#endif
+
+protected:
+    void Tick(float DeltaSeconds) override;
+
+    // Assets loaded synchronously before Build. Classic uses engine content only, so it needs none.
+    virtual TArray<FSoftObjectPath> RequiredAssets() const { return {}; }
+
+    // The build, in this order. The shared builders draw the court from the palette.
+    virtual void BuildLighting() PURE_VIRTUAL(APaddleCourtStyle::BuildLighting, );
+    virtual void BuildCourt();
+    virtual void BuildVenue() PURE_VIRTUAL(APaddleCourtStyle::BuildVenue, );
+    virtual void BuildPads();
+
+    // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
+    // with the goal-end wall's fade grid active, so its boxes fade with the wall.
+    virtual void BuildGoal(double Side, const FLinearColor& Accent);
+    // The cable lid across the playable ceiling.
+    void BuildCableLid();
+
+    // A visual box from the engine cube. Inside an active fade grid it is split into fading patches; bShadow
+    // makes it cast a shadow (the frame of a solid shape does).
+    UStaticMeshComponent* AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+        const FRotator& Rotation = FRotator::ZeroRotator, bool bShadow = false);
+    void AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,
+        double Thickness, const FLinearColor& Color, bool bShadow = false, double Overlap = 0.0);
+
+    // Cable panels. A panel is a flat lattice of strands with supports, split into small patches that fade
+    // separately (PaddleSightFade.h). Panel coordinates run along U and V from Origin; the lattice is
+    // laid out in these coordinates, so it continues across patches. Each patch is one procedural mesh with a
+    // section for strands, posts and rails: a few draw calls per patch instead of a component per strand.
+    struct FCableSpec
+    {
+        FVector Origin = FVector::ZeroVector;
+        FVector U = FVector::ForwardVector;
+        FVector V = FVector::UpVector;
+        TArray<double> UCuts;
+        TArray<double> VCuts;
+        // Optional convex region the panel is clipped to, in panel coordinates.
+        TArray<PaddleCourtGeometry::FHalfPlane> Region;
+        FLinearColor Rail = FLinearColor::White;
+        // Strand spacing, width and depth (cm). Wider and sparser where the weave is seen at a distance.
+        double Pitch = 140.0;
+        double StrandWidth = 10.0;
+        double StrandDepth = 5.0;
+        double PostWidth = 18.0;
+        double PostDepth = 24.0;
+        double RailWidth = 12.0;
+        double RailDepth = 18.0;
+        bool bEndPost = false;
+        bool bTopRail = false;
+    };
+    void AddCablePanel(const FCableSpec& Spec);
+    // A wall panel from P to Q at the cable plane, from Low to High in height.
+    void AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost);
+
+    // While a grid is active, AddBox splits each box at the grid's cuts into fading patches. Cuts are frame
+    // coordinates along the frame's X, Y and Z axes.
+    struct FFadeGrid
+    {
+        FTransform Frame;
+        TArray<double> Cuts[3];
+        TMap<FIntVector, int32> Cells;
+    };
+    static FFadeGrid MakeWallGrid(const FVector2D& A, const FVector2D& B, TArray<double> AlongCuts);
+    TOptional<FFadeGrid> Grid;
+
+    APaddleArena* GetCourt() const { return Court; }
+
+    FPaddleStylePalette Palette;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CubeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> ColorMaterial;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> GlowMaterial;
+
+private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FPaddleStyleSwapTest;
+#endif
+    void AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, const FRotator& Rotation, bool bShadow);
+    UStaticMeshComponent* MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+        const FRotator& Rotation, bool bShadow);
+
+    FPaddleGraphicsDetail GraphicsDetail;
+
+    UPROPERTY()
+    TObjectPtr<APaddleArena> Court;
+
+    // One per pad, in the arena's order: shown while the pad is available.
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> PadIndicators;
+
+    UPROPERTY()
+    FPaddleSightFade SightFade;
+};
+
+// The current clean indoor court: flat turf bands, cable enclosure, recessed hall, engine materials only.
+UCLASS(NotPlaceable)
+class APaddleStyleClassic : public APaddleCourtStyle
+{
+    GENERATED_BODY()
+
+public:
+    APaddleStyleClassic();
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Classic; }
+    void SkinCar(APaddleCar& Car, bool bBot) const override;
+    void SkinBall(APaddleBall& Ball) const override;
+    // Inside the recessed hall: APaddleArena::RecessMargin.
+    double ViewMargin(const FVector& Eye) const override;
+
+protected:
+    void BuildLighting() override;
+    void BuildVenue() override;
+
+private:
+    // The roof's beams and light diffusers, in ceiling fade patches.
+    void BuildRoof();
+    // The recessed indoor room beyond the cables: walls with their gallery, roof and lights.
+    void BuildRecess();
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> CylinderMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> ConeMesh;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> SphereMesh;
+};

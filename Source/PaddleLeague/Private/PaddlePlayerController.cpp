@@ -8,7 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleGameMode.h"
-#include "PaddleArena.h"
+#include "PaddleSightFade.h"
 #include "PaddleBall.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerInput.h"
@@ -378,22 +378,23 @@ APaddlePlayerController::APaddlePlayerController()
 void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
 {
     Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
+    // The active style's fade. After a style swap it is the new style's, so no part of the old one stays hidden.
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (Game && Game->GetArena()) Game->GetArena()->GetSightFade().AddHidden(HiddenComponents);
+    if (const FPaddleSightFade* Fade = Game ? Game->GetSightFade() : nullptr) Fade->AddHidden(HiddenComponents);
 }
 
 void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
 {
     Super::UpdateCameraManager(DeltaSeconds);
     APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    APaddleArena* Arena = Game ? Game->GetArena() : nullptr;
-    if (!Arena || !PlayerCameraManager) return;
+    FPaddleSightFade* Fade = Game ? Game->GetSightFade() : nullptr;
+    if (!Fade || !PlayerCameraManager) return;
     // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
     // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
     TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
     if (const APawn* Car = GetPawn()) Targets.Add({Car->GetActorLocation(), 40.0, 70.0});
     if (const APaddleBall* Ball = Game->GetBall()) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
-    Arena->GetSightFade().Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
+    Fade->Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }
 
 void APaddlePlayerController::LoadSettings()

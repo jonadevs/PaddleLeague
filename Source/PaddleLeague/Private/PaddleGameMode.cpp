@@ -2,6 +2,8 @@
 
 #include "Chaos/SimCallbackObject.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "GameFramework/PlayerController.h"
@@ -9,7 +11,10 @@
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleControlsHUD.h"
+#include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPaddleGame, Log, All);
 
 namespace
 {
@@ -149,7 +154,63 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Arena = GetWorld()->SpawnActor<APaddleArena>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParameters);
+
+    // The look, before the ball and the cars, which take their skins from it.
+    EPaddleVisualStyle Wanted = DefaultVisualStyle;
+    FString Requested;
+    if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) && !PaddleStyle::Parse(Requested, Wanted))
+    {
+        UE_LOG(LogPaddleGame, Warning, TEXT("Unknown -PaddleStyle=%s, using %s"), *Requested, PaddleStyle::GetName(Wanted));
+    }
+    if (!SetVisualStyle(Wanted) && Wanted != EPaddleVisualStyle::Classic)
+    {
+        UE_LOG(LogPaddleGame, Warning, TEXT("Couldn't load %s, using Classic"), PaddleStyle::GetName(Wanted));
+        SetVisualStyle(EPaddleVisualStyle::Classic);
+    }
+
     Ball = GetWorld()->SpawnActor<APaddleBall>(BallStart, FRotator::ZeroRotator, SpawnParameters);
+}
+
+FPaddleSightFade* APaddleGameMode::GetSightFade() const
+{
+    return IsValid(Style) ? &Style->GetSightFade() : nullptr;
+}
+
+bool APaddleGameMode::SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail)
+{
+    const TSubclassOf<APaddleCourtStyle> Class = APaddleCourtStyle::ClassFor(NewStyle);
+    if (!Class || !IsValid(Arena)) return false;
+
+    // 1. Build the new style hidden. If anything is missing, the current one stays as it is.
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    APaddleCourtStyle* Next = GetWorld()->SpawnActor<APaddleCourtStyle>(Class, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParameters);
+    if (!Next) return false;
+    if (!Next->Build(*Arena, Detail))
+    {
+        Next->Destroy();
+        return false;
+    }
+
+    // 2. Hand over: the old fade puts every part back to opaque, the new style shows and its fade takes over,
+    // the cars and the ball take its skins, and the old style goes. Arena, bodies, pads and match are untouched.
+    APaddleCourtStyle* Previous = Style.Get();
+    if (IsValid(Previous)) Previous->GetSightFade().Restore();
+    Style = Next;
+    Next->Activate();
+    for (APaddleCar* Car : {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr})
+    {
+        if (Car && Car->HasActorBegunPlay()) Next->SkinCar(*Car, Car == Bot.Get());
+    }
+    if (IsValid(Ball) && Ball->HasActorBegunPlay()) Next->SkinBall(*Ball);
+    if (IsValid(Previous)) Previous->Destroy();
+    return true;
+}
+
+void APaddleGameMode::ResetBoostPads()
+{
+    if (IsValid(Arena)) Arena->ResetBoostPads();
+    if (IsValid(Style)) Style->SyncPads();
 }
 
 void APaddleGameMode::RestartPlayer(AController* NewPlayer)
@@ -207,7 +268,7 @@ void APaddleGameMode::SetUpKickoff(APaddleCar& Car)
         Driver->ResetTo(FTransform((-P).GetSafeNormal2D().Rotation(), P));
     }
     Ball->ResetTo(BallStart);
-    Arena->ResetBoostPads();
+    ResetBoostPads();
 }
 
 void APaddleGameMode::EndRegulation(APaddleCar& Car)
@@ -340,8 +401,5 @@ void APaddleGameMode::ResetPractice(APaddleCar& Car)
     {
         Ball->ResetTo(BallStart);
     }
-    if (IsValid(Arena))
-    {
-        Arena->ResetBoostPads();
-    }
+    ResetBoostPads();
 }

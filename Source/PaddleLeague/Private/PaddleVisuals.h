@@ -96,23 +96,38 @@ namespace PaddleVisuals
         }
     }
 
+    // How a procedural mesh takes part in the world.
+    //  Visual: movable, no shadow, no collision and ignores every channel. Most art.
+    //  Shaded: static and casts a shadow, but no collision and ignores every channel. The visible copy a style draws
+    //          of a court collision mesh (banks, goal curves), so it renders exactly as the solid mesh once did.
+    //  Solid:  static, casts a shadow and blocks all. Court collision only (APaddleArena).
+    enum class EMeshRole : uint8 { Visual, Shaded, Solid };
+
     inline UProceduralMeshComponent* AddMesh(AActor& Owner, const FMesh& Geometry, UMaterialInterface* Material,
-        const FLinearColor& Color, bool bSolid = false)
+        const FLinearColor& Color, EMeshRole Role = EMeshRole::Visual, USceneComponent* Parent = nullptr)
     {
+        const bool bSolid = Role == EMeshRole::Solid;
+        const bool bShaded = Role != EMeshRole::Visual;
         UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(&Owner);
         Owner.AddInstanceComponent(Mesh);
-        Mesh->SetupAttachment(Owner.GetRootComponent());
-        Mesh->SetMobility(bSolid ? EComponentMobility::Static : EComponentMobility::Movable);
+        Mesh->SetupAttachment(Parent ? Parent : Owner.GetRootComponent());
+        Mesh->SetMobility(bShaded ? EComponentMobility::Static : EComponentMobility::Movable);
         Mesh->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
         if (!bSolid) Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
         Mesh->SetGenerateOverlapEvents(false);
         Mesh->SetCanEverAffectNavigation(false);
-        Mesh->SetCastShadow(bSolid);
+        Mesh->SetCastShadow(bShaded);
         Mesh->bUseComplexAsSimpleCollision = bSolid;
         Geometry.WriteTo(*Mesh, bSolid);
         SetColor(*Mesh, Material, Color);
         Mesh->RegisterComponent();
         return Mesh;
+    }
+
+    inline UProceduralMeshComponent* AddMesh(AActor& Owner, const FMesh& Geometry, UMaterialInterface* Material,
+        const FLinearColor& Color, bool bSolid)
+    {
+        return AddMesh(Owner, Geometry, Material, Color, bSolid ? EMeshRole::Solid : EMeshRole::Visual);
     }
 
     inline UStaticMeshComponent* AddDecoration(AActor& Owner, UStaticMesh* Shape, const FTransform& Transform,

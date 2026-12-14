@@ -7,7 +7,10 @@
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleCourtStyle.h"
+#include "PaddleGameMode.h"
 #include "PaddlePhysics.h"
+#include "PaddleSkins.h"
 #include "PaddleVisuals.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -35,6 +38,10 @@ APaddleBall::APaddleBall()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     SphereMesh = Sphere.Object;
     ColorMaterial = PaddleVisuals::FindColorMaterial();
+
+    // Not a primitive, so it can never weld to the ball or change its mass.
+    SkinRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SkinRoot"));
+    SkinRoot->SetupAttachment(Body);
 }
 
 void APaddleBall::BeginPlay()
@@ -49,50 +56,6 @@ void APaddleBall::BeginPlay()
     Body->SetPhysMaterialOverride(Surface);
     Body->SetMassOverrideInKg(NAME_None, PaddlePhysics::BallMassKg, true);
     PaddlePhysics::SetSpeedLimit(Body->BodyInstance, PaddlePhysics::BallLimit);
-
-    const FLinearColor Ivory = FLinearColor::FromSRGBColor(FColor(241, 238, 216));
-    const FLinearColor Teal = FLinearColor::FromSRGBColor(FColor(10, 56, 70));
-    const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(28, 42, 55));
-    const FVector Scale(Radius / 50.0);
-    PaddleVisuals::AddDecoration(*this, SphereMesh,
-        FTransform(FRotator::ZeroRotator, FVector::ZeroVector, Scale), ColorMaterial, Ivory);
-
-    const FVector Normals[] = {
-        FVector::ForwardVector, -FVector::ForwardVector,
-        FVector::RightVector, -FVector::RightVector,
-        FVector::UpVector, -FVector::UpVector
-    };
-    constexpr int32 NormalCount = UE_ARRAY_COUNT(Normals);
-    for (int32 Index = 0; Index < NormalCount; ++Index)
-    {
-        const FVector Normal = Normals[Index];
-        PaddleVisuals::AddDecoration(*this, SphereMesh,
-            FTransform(Normal.Rotation(), Normal * (Radius - 10.0), FVector(0.24, 0.80, 0.80)),
-            ColorMaterial, Index < 4 ? Teal : Ink);
-        PaddleVisuals::AddDecoration(*this, SphereMesh,
-            FTransform(Normal.Rotation(), Normal * (Radius + 1.0), FVector(0.043, 0.25, 0.25)),
-            ColorMaterial, FLinearColor(1.0f, 0.39f, 0.08f));
-    }
-
-    PaddleVisuals::FMesh Seams;
-    constexpr int32 Segments = 56;
-    for (int32 Segment = 0; Segment < Segments; ++Segment)
-    {
-        const double Start = Segment * 2.0 * UE_PI / Segments;
-        const double End = (Segment + 1) * 2.0 * UE_PI / Segments;
-        const FVector A(FMath::Cos(Start), FMath::Sin(Start), 0);
-        const FVector B(FMath::Cos(End), FMath::Sin(End), 0);
-        for (double Angle : {-45.0, 45.0})
-        {
-            const FQuat Tilt(FVector::RightVector, FMath::DegreesToRadians(Angle));
-            const FVector Width(0, 0, 5);
-            const double BandRadius = Radius + 0.6;
-            Seams.AddFace(Tilt.RotateVector(A * BandRadius - Width), Tilt.RotateVector(B * BandRadius - Width),
-                Tilt.RotateVector(B * BandRadius + Width), Tilt.RotateVector(A * BandRadius + Width));
-        }
-    }
-    PaddleVisuals::AddMesh(*this, Seams, ColorMaterial, Ink);
-    PaddleVisuals::AddMesh(*this, Seams, ColorMaterial, Ink);
 
     // Height marker: a fixed footprint ring, two outer arcs that spread with height and a fixed notch
     // at normal carry height. All three lie flat on the surface below the ball. The meshes have no
@@ -110,6 +73,29 @@ void APaddleBall::BeginPlay()
     }
     SurfaceField.Init(0.0f, MarkerAngles * MarkerRadii);
     RebuildHeightMarker(SpreadForHeight(CarryHeight()));
+
+    // The active style skins the ball. Without the game mode (another level), use the Classic look.
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
+    {
+        Style->SkinBall(*this);
+    }
+    else
+    {
+        ApplySkin(PaddleSkins::ClassicBall({ColorMaterial, nullptr, nullptr, nullptr, nullptr, SphereMesh}));
+    }
+}
+
+void APaddleBall::ApplySkin(const FPaddleBallSkin& Skin)
+{
+    TArray<USceneComponent*> Previous;
+    SkinRoot->GetChildrenComponents(true, Previous);
+    for (USceneComponent* Part : Previous) Part->DestroyComponent();
+    if (Skin.Build) Skin.Build(*this, *SkinRoot);
+    // The marker keeps its meshes and only takes the skin's colours.
+    PaddleVisuals::SetColor(*GroundRing, ColorMaterial, Skin.MarkerRing);
+    PaddleVisuals::SetColor(*HeightArcs, ColorMaterial, Skin.MarkerArcs);
+    PaddleVisuals::SetColor(*HeightNotch, ColorMaterial, Skin.MarkerNotch);
 }
 
 namespace

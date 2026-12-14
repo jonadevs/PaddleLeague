@@ -7,7 +7,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 
-// Local see-through for arena visuals: keeps the pitch visible when the camera passes behind a wall or above
+// Local see-through for court visuals: keeps the pitch visible when the camera passes behind a wall or above
 // the ceiling (TODO.md item 8).
 //
 // Visual-only geometry is grouped into small patches. Every frame the local player's camera reports its eye
@@ -27,12 +27,12 @@ class UMeshComponent;
 // component, so physics probes, the ball marker and camera sweeps never meet a fading part.
 //
 // Adding new art, e.g. the cable enclosure:
-//     FPaddleSightFade& Fade = Arena->GetSightFade();
+//     FPaddleSightFade& Fade = Style->GetSightFade();   // the active APaddleCourtStyle owns the fade
 //     const int32 Patch = Fade.AddPatch(FTransform(WallRotation, WallOrigin)); // orients the patch box
 //     Fade.AddPart(Patch, CableMesh);    // after RegisterComponent; grows the patch box to cover the part
 // Keep patches small (2 to 10 m across) and put parts that sit together in one patch, so a support and the
-// cables on it fade together. APaddleArena splits its boxes into wall, goal and ceiling patches with a grid
-// (APaddleArena::FFadeGrid); new boxes added through APaddleArena::AddBox while a grid is active join it.
+// cables on it fade together. APaddleCourtStyle splits its boxes into wall, goal and ceiling patches with a grid
+// (APaddleCourtStyle::FFadeGrid); new boxes added through APaddleCourtStyle::AddBox while a grid is active join it.
 USTRUCT()
 struct FPaddleFadePart
 {

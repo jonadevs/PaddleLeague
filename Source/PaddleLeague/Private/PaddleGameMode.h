@@ -3,11 +3,14 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "PaddleCourtQuery.h"
+#include "PaddleStyle.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
 class APaddleBall;
 class APaddleCar;
+class APaddleCourtStyle;
+struct FPaddleSightFade;
 class FPaddleStepCallback;
 struct FPaddleControls;
 struct FPaddleStepInput;
@@ -41,6 +44,16 @@ public:
     APaddleArena* GetArena() { return Arena.Get(); }
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
+
+    // The style a session starts in, unless -PaddleStyle=<Stadium|Classic|AlpineDusk> asks for another.
+    static constexpr EPaddleVisualStyle DefaultVisualStyle = EPaddleVisualStyle::Classic;
+    // The active visual style (PaddleCourtStyle.h) and its sight fade, which the player controller drives.
+    APaddleCourtStyle* GetStyle() const { return Style.Get(); }
+    FPaddleSightFade* GetSightFade() const;
+    // Builds the style and swaps it in: the old fade is restored, the cars and the ball are reskinned and the old
+    // style is destroyed. Only visuals change, so this works at any time, also in a paused match. Returns false
+    // and keeps the current style if the new one isn't available or an asset fails to load.
+    bool SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail = FPaddleGraphicsDetail());
     int32 GetGoalsScored() const { return GoalsScored; }
     bool IsGoalAnnouncementVisible() const;
     // The player car hands over its controls once per frame, for the physics steps of that frame.
@@ -62,6 +75,8 @@ private:
     void EndRegulation(APaddleCar& Car);
     void UpdateDuel(APaddleCar& Car, double Delta);
     void UpdateRespawn(APaddleCar& Car, const APaddleCar& Other);
+    // Every pad available again, shown at once.
+    void ResetBoostPads();
     EDuelPhase Phase = EDuelPhase::Training;
     double PhaseTime = 0;
     double Clock = 300;
@@ -81,6 +96,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<APaddleBall> Ball;
+
+    UPROPERTY()
+    TObjectPtr<APaddleCourtStyle> Style;
 
     FPaddleCourtQuery Court;
     FPaddleStepCallback* StepCallback = nullptr;

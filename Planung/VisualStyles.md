@@ -118,6 +118,19 @@ The pad indicator pointer (`FBoostPad::Indicator`) leaves the arena. The arena e
 | New | **`PaddleStyle.h`** (enums, detail, palette), **`PaddleGraphics.h/.cpp`** (preset tables, scalability mapping), **`PaddleStyleStadium.cpp`**, **`PaddleStyleAlpine.cpp`** |
 | Stays in the arena | Collision builders (`AddWallCollision`, the invisible `AddBox`/`AddStrip` path, slabs, hidden banks and curves), `StepBoostPads`/`ResetBoostPads`, constants, `RecessMargin` (Classic's `ViewMargin` calls it) |
 
+### 1.7 Phase (a) as built
+
+Where the code differs from the sketch above:
+
+- **`APaddleStyleClassic` is declared in `PaddleCourtStyle.h`** (Unreal needs a header for every `UCLASS`); its code is in `PaddleStyleClassic.cpp`. Later styles can get their own headers.
+- **`Build(APaddleArena&, …)`** reads the court constants and boundary from the arena and `PaddleCourtGeometry`. `SkinCar`, `SkinBall` and `ViewMargin` are pure virtual; `ClassFor` returns no class for Stadium and Alpine Dusk yet, so `SetVisualStyle` returns `false` for them.
+- **Pads.** The style mirrors `IsPadAvailable` in its tick and in `SyncPads()`. `SyncPads()` also runs at the end of `Build` and from `APaddleGameMode::ResetBoostPads()`, because the style doesn't tick while the Settings menu pauses the world.
+- **Ball marker colours** travel in `FPaddleBallSkin` and are set by `APaddleBall::ApplySkin`; there is no separate `SetMarkerPalette`.
+- **Mesh roles.** `PaddleVisuals::AddMesh` takes an `EMeshRole` (`Visual`, `Shaded`, `Solid`). The style draws the banks and goal curves as `Shaded` copies (static, shadow-casting, no collision) of the arena's hidden `Solid` meshes, so they render as before. The arena keeps its collision components in the old creation order, which keeps `FPaddleCourtQuery` hits and the fingerprint identical.
+- **Test hook.** `APaddleCourtStyle::ForcedMissingAsset` (automation builds only) is added to `RequiredAssets()` so `Style.Swap` can force a load failure. A failed load logs *"Couldn't load … for the … style"*.
+- **Defaults.** Phase (a) starts in Classic (`APaddleGameMode::DefaultVisualStyle`). `-PaddleStyle=` accepts `Stadium`, `Classic`, `AlpineDusk` or `Alpine`; an unknown or unbuilt style falls back to Classic with a warning.
+- **Render scale.** `PaddleStyle.h` and `PaddleCourtStyle.h` state that no style or graphics preset may change the resolution, render scale (`sg.ResolutionQuality`, written only by `APaddlePlayerController::ApplyRenderScale`), frame limits, VSync or display mode.
+
 ---
 
 ## 2. Assets

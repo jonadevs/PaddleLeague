@@ -10,10 +10,13 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCourtQuery.h"
+#include "PaddleCourtStyle.h"
 #include "PaddleAudio.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
+#include "PaddleSightFade.h"
+#include "PaddleSkins.h"
 #include "PaddleVisuals.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -37,14 +40,7 @@ namespace
     constexpr double DodgeDeadZone = 0.28;
     constexpr double WheelTravel = 33.0;
     constexpr double GroundAdhesion = 420.0;
-    constexpr double LengthScale = APaddleCar::HalfLength / 126.0;
-    constexpr double WheelBaseHalf = 78.0 * LengthScale;
-    constexpr double WidthScale = APaddleCar::HalfWidth / 91.0;
-    constexpr double WheelRadius = 25.0;
     constexpr double CameraScale = FPaddlePreferences::CameraScale;
-    constexpr double TrackHalf = 75.0 * WidthScale;
-    constexpr double ExhaustX = -APaddleCar::HalfLength + 1.0;
-    constexpr double ExhaustOffset = 42.0 * WidthScale;
     constexpr double EmberLifetime = 0.29;
     constexpr double EmberInterval = 0.016;
     // Rear-wheel trails: seconds a point lasts, travel between points, most points per side, and ribbon size.
@@ -56,52 +52,6 @@ namespace
     // Camera pullback at supersonic speed: fraction of the camera distance, seconds to ease in or out.
     constexpr double PullbackFraction = 0.03;
     constexpr double PullbackSeconds = 0.2;
-
-    struct FBodySection
-    {
-        double X;
-        double HalfWidth;
-        double Bottom;
-        double Top;
-    };
-
-    PaddleVisuals::FMesh BuildLoft(TArrayView<const FBodySection> Sections, double Chamfer)
-    {
-        using FCrossSection = TStaticArray<FVector, 8>;
-        const auto Ring = [Chamfer](const FBodySection& Section) -> FCrossSection
-        {
-            const double W = Section.HalfWidth;
-            const double B = Section.Bottom;
-            const double T = Section.Top;
-            const double X = Section.X;
-            return { FVector(X, -W + Chamfer, B), FVector(X, W - Chamfer, B), FVector(X, W, B + Chamfer),
-                FVector(X, W, T - Chamfer), FVector(X, W - Chamfer, T), FVector(X, -W + Chamfer, T),
-                FVector(X, -W, T - Chamfer), FVector(X, -W, B + Chamfer) };
-        };
-        PaddleVisuals::FMesh Hull;
-        FCrossSection Previous = Ring(Sections[0]);
-        for (int32 Section = 1; Section < Sections.Num(); ++Section)
-        {
-            const FCrossSection Current = Ring(Sections[Section]);
-            for (int32 Side = 0; Side < 8; ++Side)
-            {
-                const int32 Next = (Side + 1) % 8;
-                Hull.AddFace(Previous[Side], Previous[Next], Current[Next], Current[Side]);
-            }
-            Previous = Current;
-        }
-        for (const int32 End : {0, Sections.Num() - 1})
-        {
-            const FCrossSection Section = Ring(Sections[End]);
-            const FVector Center = (Section[0] + Section[4]) * 0.5;
-            for (int32 Side = 0; Side < 8; ++Side)
-            {
-                const int32 Next = (Side + 1) % 8;
-                Hull.AddTriangle(Center, Section[End == 0 ? Next : Side], Section[End == 0 ? Side : Next]);
-            }
-        }
-        return Hull;
-    }
 }
 
 APaddleCar::APaddleCar()
@@ -130,7 +80,11 @@ APaddleCar::APaddleCar()
     Chassis->SetAngularDamping(0.45f);
     Chassis->SetSimulatePhysics(true);
 
-    BoostLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
+    // Not a primitive, so it can never weld to the chassis or change its mass.
+    SkinRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SkinRoot"));
+    SkinRoot->SetupAttachment(Chassis);
+
+    BoostLight =CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
     BoostLight->SetupAttachment(Chassis);
     BoostLight->SetRelativeLocation(FVector(-175 * LengthScale, 0, 2));
     BoostLight->SetLightColor(FColor(68, 208, 255));
@@ -190,7 +144,17 @@ void APaddleCar::BeginPlay()
     Chassis->SetMassOverrideInKg(NAME_None, PaddlePhysics::CarMassKg, true);
     Chassis->SetCenterOfMass(MassOffset());
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed);
-    BuildBodywork();
+    BuildEffects();
+    // The active style skins the car. Without the game mode (another level), use the Classic look.
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
+    {
+        Style->SkinCar(*this, bBot);
+    }
+    else
+    {
+        ApplySkin(PaddleSkins::ClassicCar(bBot, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr}));
+    }
     if (!bBot) CourtAudio->Start();
 }
 
@@ -1397,16 +1361,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
 {
     UpdateSpeedTrails();
     BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bBoostActive ? 1.0 : 0.0, DeltaSeconds, 18.0);
-    for (int32 Index = 0; Index < BoostPlumes.Num(); ++Index)
-    {
-        UStaticMeshComponent* Plume = BoostPlumes[Index];
-        const bool bCore = Index % 2 == 1;
-        const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
-        Plume->SetVisibility(BoostVisualStrength > 0.018);
-        Plume->SetRelativeLocation(FVector(ExhaustX - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -11.5));
-        const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
-        Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
-    }
+    UpdatePlumes();
     BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 2600.0));
 
     bool bVisible = false;
@@ -1520,147 +1475,77 @@ void APaddleCar::ResetPractice()
     }
 }
 
-void APaddleCar::BuildBodywork()
+void APaddleCar::BuildEffects()
 {
     Embers.SetNum(40);
     EmberTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), Embers.Num());
     BoostEmbers->AddInstances(EmberTransforms, false, true);
-    PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, FLinearColor(0.4f, 1.55f, 2.8f));
     SpeedTrailTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), 2 * (MaxTrailPoints + 1));
     SpeedTrailRibbons->AddInstances(SpeedTrailTransforms, false, true);
-    PaddleVisuals::SetColor(*SpeedTrailRibbons, ColorMaterial,
-        bBot ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f));
     JumpSparks.SetNum(52);
     JumpSparkTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), JumpSparks.Num());
     JumpBurst->AddInstances(JumpSparkTransforms, false, true);
-    // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
-    PaddleVisuals::SetColor(*JumpBurst, ColorMaterial,
-        bBot ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f));
-    const FLinearColor Paint = FLinearColor::FromSRGBColor(bBot ? FColor(230, 92, 26) : FColor(49, 127, 163));
-    const FLinearColor Roof = FLinearColor::FromSRGBColor(FColor(209, 224, 225));
-    const FLinearColor Glass = FLinearColor::FromSRGBColor(FColor(29, 48, 65));
-    const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(27, 36, 49));
-    const FLinearColor Rubber = FLinearColor::FromSRGBColor(FColor(17, 22, 32));
-    const FLinearColor Metal = FLinearColor::FromSRGBColor(FColor(119, 144, 156));
-    const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255, 147, 72));
-    const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(255, 75, 58));
 
-    // Shell coordinates are centimetres relative to the unchanged collision box.
-    // The full track stays visible outside the waist and the tapered canopy.
-    const FBodySection Body[] = {
-        {-88, 39, -23, -5}, {-76, 44, -28, 1}, {-48, 42, -28, 3},
-        {-12, 39, -27, 0}, {36, 41, -26, -6}, {68, 43, -26, -9}, {88, 37, -23, -13}
-    };
-    const FBodySection Cabin[] = {
-        {-66, 32, -2, 6}, {-42, 30, -1, 25}, {-7, 28, -3, 26}, {32, 34, -9, -1}
-    };
-    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 4), ColorMaterial, Paint);
-    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 3), ColorMaterial, Glass);
-
-    const auto Panel = [this](const FVector& Center, const FVector& Size, const FLinearColor& Color,
-        const FRotator& Rotation = FRotator::ZeroRotator)
-    {
-        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, Center, Size / 100.0), ColorMaterial, Color);
-    };
-
-    // Floating wing, centre racing stripe and recessed rear valance.
-    Panel(FVector(-24, 0, 26), FVector(39, 52, 3), Roof, FRotator(1.5, 0, 0));
-    Panel(FVector(-24, 0, 27.6), FVector(39, 13, 0.6), Paint, FRotator(1.5, 0, 0));
-    Panel(FVector(-24, 0, 28), FVector(39, 3, 0.5), Orange, FRotator(1.5, 0, 0));
-    Panel(FVector(-78, 0, 14), FVector(14, 96, 3), Trim, FRotator(-7, 0, 0));
-    Panel(FVector(-78, 0, 15.5), FVector(11, 92, 1), Paint, FRotator(-7, 0, 0));
-    Panel(FVector(-86, 0, -19), FVector(8, 77, 12), Trim);
-    Panel(FVector(-89, 0, -12), FVector(2, 36, 8), Trim);
-    Panel(FVector(-90, 0, -11), FVector(0.7, 22, 2), Orange);
-
-    Panel(FVector(86, 0, -24), FVector(9, 81, 5), Trim);
-    Panel(FVector(88, 0, -17), FVector(3, 39, 8), Trim);
-    Panel(FVector(51, 0, -7), FVector(31, 14, 1), Trim, FRotator(-5, 0, 0));
-    for (double X : {42., 49., 56.})
-        Panel(FVector(X, 0, -6 + (51 - X) * 0.09), FVector(2, 12, 1), Metal);
-
-    PaddleVisuals::FMesh Arches;
-    PaddleVisuals::FMesh Lips;
+    // Wheel hubs at the wheel centres: left rear, left front, right rear, right front. Tick spins and steers them.
     for (const double Side : {-1.0, 1.0})
     {
-        Panel(FVector(-77, Side * 28, 6), FVector(5, 4, 17), Trim, FRotator(12, 0, 0));
-        Panel(FVector(-78, Side * 47, 14), FVector(16, 2, 8), Paint, FRotator(-7, 0, 0));
-        Panel(FVector(-87, Side * 28, -6), FVector(5, 20, 7), Trim);
-        Panel(FVector(-89.5, Side * 28, -5), FVector(1, 17, 3), Red);
-        Panel(FVector(87, Side * 29, -14), FVector(5, 16, 5), Roof, FRotator(0, -Side * 14, 0));
-        Panel(FVector(-22, Side * 30, 12), FVector(4, 3, 25), Paint, FRotator(-9, 0, 0));
-        Panel(FVector(0, Side * 41, -23), FVector(55, 9, 9), Trim);
-        Panel(FVector(0, Side * 45, -19), FVector(52, 2, 2), Orange);
-        Panel(FVector(-12, Side * 41, -10), FVector(19, 5, 10), Trim, FRotator(13, 0, 0));
-
-        // Keep the lip, bore and bumper on distinct planes even when the boost is off.
-        PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(ExhaustX + 6.0, Side * ExhaustOffset, -11.5), FVector(0.23, 0.23, 0.18) * LengthScale), ColorMaterial, Metal);
-        PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(ExhaustX, Side * ExhaustOffset, -11.5), FVector(0.17, 0.17, 0.024) * LengthScale), ColorMaterial, Trim);
-        for (const bool bCore : {false, true})
-        {
-            UStaticMeshComponent* Plume = PaddleVisuals::AddDecoration(*this, ConeMesh,
-                FTransform(FRotator(-90, 0, 0), FVector(ExhaustX, Side * ExhaustOffset, -11.5)),
-                bCore && GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),
-                bCore ? FLinearColor(0.60f, 1.80f, 2.7f) : FLinearColor(0.06f, 0.6f, 1.0f));
-            Plume->SetCastShadow(false);
-            Plume->SetVisibility(false);
-            BoostPlumes.Add(Plume);
-        }
-
         for (const double Axle : {-1.0, 1.0})
         {
-            const FRotator WheelRotation(0, 0, 90);
-            const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - RideHeight);
-            // Separate curved fenders leave the spinning wheel assembly untouched.
-            const auto Arc = [&](double Angle, double Radius, double Y)
-            {
-                return FVector(WheelCenter.X + Radius * FMath::Cos(Angle), Y,
-                    WheelCenter.Z + Radius * FMath::Sin(Angle));
-            };
-            const double Inner = Side * 36;
-            const double Outer = Side * (HalfWidth - 1);
-            for (int32 Segment = 0; Segment < 16; ++Segment)
-            {
-                const double A = Segment * UE_DOUBLE_PI / 16;
-                const double B = (Segment + 1) * UE_DOUBLE_PI / 16;
-                const double Left = FMath::Min(Inner, Outer);
-                const double Right = FMath::Max(Inner, Outer);
-                Arches.AddFace(Arc(A, 31, Left), Arc(A, 31, Right), Arc(B, 31, Right), Arc(B, 31, Left));
-                Lips.AddFace(Arc(A, 27, Right), Arc(A, 27, Left), Arc(B, 27, Left), Arc(B, 27, Right));
-                const double Start = Side > 0 ? A : B;
-                const double End = Side > 0 ? B : A;
-                Lips.AddFace(Arc(Start, 27, Outer), Arc(End, 27, Outer), Arc(End, 31, Outer), Arc(Start, 31, Outer));
-            }
             USceneComponent* Hub = NewObject<USceneComponent>(this);
             AddInstanceComponent(Hub);
             Hub->SetupAttachment(Chassis);
-            Hub->SetRelativeLocation(WheelCenter);
+            Hub->SetRelativeLocation(FVector(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - RideHeight));
             Hub->ComponentTags.Add(TEXT("WheelHub"));
             Hub->RegisterComponent();
             WheelHubs.Add(Hub);
-            // Keep the spinning hub at unit scale. A cylinder's circular face
-            // is local XY, even after it has been turned onto the axle.
-            constexpr double HalfWidthOnAxle = HalfWidth - TrackHalf;
-            const auto Disc = [&](double Radius, double Depth, double Offset, const FLinearColor& Color)
-            {
-                const FVector Size(2 * Radius, 2 * Radius, Depth);
-                PaddleVisuals::AddDecoration(*this, CylinderMesh,
-                    FTransform(WheelRotation, FVector(0, Side * Offset, 0), Size / 100.0), ColorMaterial, Color, Hub);
-            };
-            Disc(WheelRadius, 1.5 * HalfWidthOnAxle, 0, Rubber);
-            Disc(WheelRadius * 0.67, 0.2 * HalfWidthOnAxle, 0.75 * HalfWidthOnAxle, Trim);
-            for (double Angle : {0.0, 60.0, 120.0})
-            {
-                const FVector Size(1.2 * WheelRadius, 0.1 * HalfWidthOnAxle, 0.15 * WheelRadius);
-                PaddleVisuals::AddDecoration(*this, CubeMesh,
-                    FTransform(FRotator(Angle, 0, 0), FVector(0, Side * 0.89 * HalfWidthOnAxle, 0), Size / 100.0),
-                    ColorMaterial, Angle == 0 ? Orange : Metal, Hub);
-            }
-            Disc(WheelRadius * 0.2, 0.12 * HalfWidthOnAxle, 0.94 * HalfWidthOnAxle, Roof);
         }
     }
-    PaddleVisuals::AddMesh(*this, Arches, ColorMaterial, Paint);
-    PaddleVisuals::AddMesh(*this, Lips, ColorMaterial, Trim);
+}
+
+void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
+{
+    // Remove the previous skin: everything under the skin root and on the hubs.
+    // GetChildrenComponents empties its output, so collect per parent.
+    TArray<USceneComponent*> Previous;
+    TArray<USceneComponent*> Parents = {SkinRoot};
+    Parents.Append(WheelHubs);
+    for (const USceneComponent* Parent : Parents)
+    {
+        TArray<USceneComponent*> Attached;
+        Parent->GetChildrenComponents(true, Attached);
+        Previous.Append(Attached);
+    }
+    for (USceneComponent* Part : Previous) Part->DestroyComponent();
+    BoostPlumes.Reset();
+
+    FPaddleCarSkinTarget Target;
+    Target.Car = this;
+    Target.Root = SkinRoot;
+    Target.bBot = bBot;
+    for (USceneComponent* Hub : WheelHubs) Target.Hubs.Add(Hub);
+    if (Skin.Build) Skin.Build(Target);
+    BoostPlumes.Append(Target.Plumes);
+
+    // The pools keep their instances; only their colour follows the skin.
+    PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, Skin.Embers);
+    PaddleVisuals::SetColor(*SpeedTrailRibbons, ColorMaterial, Skin.Trails);
+    // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
+    PaddleVisuals::SetColor(*JumpBurst, ColorMaterial, Skin.JumpBurst);
+    BoostLight->SetLightColor(Skin.BoostLight);
+    // Show the new plumes as the old ones were, so a paused swap keeps a boosting car's flame.
+    UpdatePlumes();
+}
+
+void APaddleCar::UpdatePlumes()
+{
+    for (int32 Index = 0; Index < BoostPlumes.Num(); ++Index)
+    {
+        UStaticMeshComponent* Plume = BoostPlumes[Index];
+        const bool bCore = Index % 2 == 1;
+        const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
+        Plume->SetVisibility(BoostVisualStrength > 0.018);
+        Plume->SetRelativeLocation(FVector(ExhaustX - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, ExhaustZ));
+        const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
+        Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
+    }
 }

@@ -62,9 +62,93 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 - [x] **Lower limit in menus and in the background.** Cap the frame rate (60 FPS by default) in menus and when the window isn't focused.
 - [x] **FPS display.** Show the current frame rate in the upper right. Off by default.
 
-## Later
+## Next playtest · 14 December 2026
 
-- [ ] **Visual overhaul.** Boost pads and other visuals look very simple. Do this together in a separate pass.
+**Plan only.** The next playtest starts in car cam. Catch the ball, carry it through an S-turn, pop it up, read its height above the pitch, then follow it up a wall without losing sight of the pitch. Repeat in ball cam and check that switching visual styles leaves the play unchanged.
+
+### 6. Steer a roof dribble
+
+**What happens today.** [ApplyBallControl](Source/PaddleLeague/Private/PaddleBall.cpp#L243-L290) pulls the ball toward the middle and damps sideways motion. On a straight, level carry, put the ball 30 cm right of the balance point and match its speed to the car. The current correction initially accelerates the ball **left** at 240 cm/s². This works against a rightward cut.
+
+**What the reference tells us.** [Psyonix’s design talk, slides 24–27](https://media.gdcvault.com/gdc2016/Presentations/Davis_Corey_RocketLeagueThe.pdf#page=24) describes tuning car–ball hits for predictable control. [A community collision study](https://www.smish.dev/rocket_league/ball_simulation_3/) and [RocketSim’s ball contact model](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Ball/Ball.cpp#L237-L261) describe an extra push on contact. Its direction depends on the ball’s position relative to the car, with less weight on vertical and forward separation. Its strength depends on relative speed. An offset ball gets a sideways component. At zero relative speed this term vanishes. These sources do not establish a continuous sideways force on a resting ball.
+
+- [ ] **Make balancing an active skill.** At matched speeds, a perfectly centered ball can balance. A ball 30 cm to the right on a parked car must roll off quickly to the right without steering or throttle. Apply the same behavior toward the left, hood, rear and corners. A moving carry should require frequent steering and speed corrections.
+- [ ] **Remove automatic centering on both axes.** Replace the inward pull with a position-dependent outward push in the plane of the roof. Start at zero in the middle, allow only a tiny tolerance for numerical jitter and increase the push smoothly toward each edge. Cap it so a slip becomes a roll, not a launch. Relative speed alone cannot produce the requested stationary roll-off.
+- [ ] **Limit the push to supported carries.** Check actual roof contact at 120 Hz. The old 82 cm range extends beyond the 65 cm half-width. Stop the push on separation, including a jump or flick. Give both cars the same rule and avoid double pushes on contested balls. Preserve car handling, hitbox, pickup, bumper shots and free flight.
+- [ ] **Playtest and measure.** Start 15, 30 and 50 cm off center on each axis, plus diagonal starts. Compare mirrored paths on a parked car and at matched driving speeds. As a first tuning trial, aim for a 30 cm sideways offset to reach the side edge in about half a second. Time full loss of contact separately. Check that a driver can still recover the ball and reverse direction through an S-turn.
+- [ ] **Update the [carry tests](Source/PaddleLeague/Private/PaddlePracticeTest.cpp#L960-L997).** Separate centered balance, uncorrected roll-off and an actively corrected catch. The old catch test expects the ball to stay on the roof for 1.10 s before the driver acts. Use corrective inputs for the sustained carry and retain the turn, pop-up and soft pickup checks.
+
+### 7. Read ball height in both cameras
+
+- [ ] **Show the same cue in car cam and ball cam.** Keep the ground ring fixed in size to mark the footprint. Add two contrasting arcs just outside it. Let them spread as the ball rises, with the most detail in the first meter and a compressed scale for high aerials.
+- [ ] **Show only height above the pitch.** Measure vertically from the bottom of the ball to the playable surface below, ignoring cars and scenery. Put a fixed notch on the scale at normal carry height, about 86 cm on level ground with the [current car dimensions](Source/PaddleLeague/Private/PaddleCar.h#L40-L44). The notch stays fixed even if the car jumps, tilts or drives away.
+- [ ] **Check readability.** Compare a grounded ball, a normal carry, a ball 20 cm higher, a bounce and a high lob. At a fixed ball height, jumping underneath or switching cameras must leave the reading unchanged. Keep both sides visible past the car, with enough contrast on grass and indoor flooring. If needed, compare short side ticks. Follow curved banks without clipping, hide the marker if no surface is found and keep it out of collision and camera traces.
+
+### 8. Keep the pitch visible through wall dribbles
+
+**Cause.** [HideNearWalls](Source/PaddleLeague/Private/PaddleArena.cpp#L149-L159) removes an entire wall panel when the camera crosses a fixed threshold. The sudden loss of the boundary, plus the empty space outside it, makes a smooth camera move look like a cut.
+
+**Footage review.** In Christo5’s [first wall approach at 0:28](https://www.youtube.com/watch?v=H48gjT4L_BU&t=28s) and [second at 0:37](https://www.youtube.com/watch?v=H48gjT4L_BU&t=37s), the car turns nearly vertical while the horizon stays roughly level. The ball remains near the middle, the car sits below it and the pitch stays visible through the mesh. Use those visual cues to judge our camera. The footage does not establish the underlying camera algorithm.
+
+- [ ] **Glide sideways in ball cam.** As the car starts to obscure the ball or the view flattens against the underside, ease just far enough to one side to see the wheels against the wall. Keep aiming at the ball. Hold the chosen side through the climb, then ease back when the view clears. Avoid flipping sides when the player reverses, jumping to a new angle on takeoff or rolling the horizon with the car. Leave ordinary car cam and rear view alone.
+- [ ] **Always show the cable enclosure.** Carry the fine wall mesh across the entire playable ceiling in both outdoor styles. Make the pattern readable even when the ball is on the ground. Keep the existing ceiling and wall collision everywhere. Echo the mountain ridgeline in the supports and give the bank a continuous contrasting line with small distance marks.
+- [ ] **Fade locally.** Fade only the small patch of cables and supports blocking the camera’s view. Leave the far wall and overhead pattern visible. Restore opacity gradually as the camera moves clear. Check for shimmer at distance. Extend the apron, stands and scenery past the camera’s travel, including behind goals. In Classic, keep the indoor look with a second, recessed wall beyond the cables.
+- [ ] **Review framing and visibility separately.** Replay the same approach on both walls, diagonal corners, goal backs and ceiling transitions. Reverse slowly across the old cut point and jump away at speed. Check that the ball stays centered, the car is in the lower half, wheel contact is readable and no panel pops out or exposes a void. Keep stiffness limited to camera switches.
+
+### 9. Show supersonic speed while spinning
+
+[The current trails](Source/PaddleLeague/Private/PaddleCar.cpp#L1029-L1038) are rigid shapes attached to the car. When the car spins, they rotate with its nose. [Epic’s camera guide](https://www.epicgames.com/help/c-37599050/c-32343914/rocket-league-a13334808) describes a slight pullback at supersonic speed. The following is our proposed treatment.
+
+- [ ] Draw twin trails from recent rear-wheel positions only while driving on a surface, including banks and walls. Let existing segments fade in place on takeoff. Stop recording in the air, clear history on reset and never connect a landing to the last point before a jump. Keep the boost exhaust independent. Check the bot’s trails too. Only the local player should have a camera or HUD response.
+- [ ] Tie the two chevrons beside the boost meter and the camera pullback to the [existing supersonic state](Source/PaddleLeague/Private/PaddleCar.cpp#L383-L385) on the ground and in the air. Keep both active for the full grace period, up to one second after a small speed drop. When the state ends, turn off the chevrons and ease the camera forward. Try a 3% pullback over 0.2 s, about 13 cm at the default 4.39 m distance. Keep aim, field of view, saved distance and ball-cam stiffness unchanged. When a wall or overhead ball already constrains the view, favor visibility. Avoid stacking the pullback on top of the extra distance used for high balls.
+- [ ] Check small speed dips during the grace period, hard braking, a sideways slide, backwards travel, a full-speed jump with a 180° spin, landing and repeated threshold crossings. The cue must remain readable with zero boost and no trail should swing ahead of the car.
+
+### 10. Choose a visual style
+
+**Direction.** Study [how the grass looks at tire height](https://www.gamesradar.com/games/sports/rocket-league-is-the-first-game-shown-off-in-unreal-engine-6-and-its-as-shiny-as-youd-expect/) and [how light reflects off the cars](https://www.pushsquare.com/news/2026/05/is-this-our-first-glimpse-of-ps6-rocket-league-for-unreal-engine-6-surprise-teased). The official previews to review together are [A New Era](https://www.youtube.com/watch?v=1t9IMJrEe-8) and [Unreal Engine 6 — Tested By The Pros](https://www.youtube.com/watch?v=wni1ef73fOU). Explore this direction in the current UE5.9 project, with our own scenery, car, field markings and mint/copper team colors.
+
+| Style | What the player sees | Performance | Quality |
+|---|---|---|---|
+| **Stadium** | Open bowl at golden hour, alternating cuts of grass, a mountain skyline and floodlights coming on. Warm sunlight on the paint, cool light under the stands. | Textured turf with sparse blades near the car, simple shadows and reflection captures. | Dense grass that bends under tires, detailed rubber and clear coat, soft contact shadows and richer reflections. |
+| **Classic** | The current clean indoor court, broad colors, simple forms and bright trim. | Flat surfaces, simple lights and minimal particles. | Sharper material edges, subtle floor reflections and softer shadows while retaining the simple silhouettes. |
+| **Alpine Dusk** | Hand-painted layers of blue and violet mountains, amber windows in the stands and cel-shaded cars with ink outlines. | Painted sky, simple shading bands and silhouette outlines. | Layered scenery with parallax, finer linework and illustrated light and dust effects. |
+
+- [ ] **First launch.** Start in **Stadium** with **Quality** selected. Design an original realistic car and ball for Stadium, including new silhouettes, body panels, tires and ball seams. Fit the car to the existing 181 × 130 × 58 cm hitbox and wheel positions and the ball to its 137 cm radius. Check apparent contact at the bumper, roof, sides and wheels from gameplay angles. Use the same models for the pitch-side preview. Preserve the simple Classic look and the illustrated Alpine Dusk look.
+- [ ] **Art review before building the full venue.** Compare all three styles from the same kickoff, low dribble and wall angles. Start with one corner, one goal and a strip of grass. Check the ball against bright sky and deep shadow. Keep the sun out of the main driving sightlines. Let floodlights come on during the menu reveal and hold the lighting steady during play.
+- [ ] **One playable court.** Separate visible scenery from the collision surfaces that currently double as arena art. Keep the hitboxes, field and ceiling, pad locations and timers, bot, physics, camera rules and input identical. Grass, cables, painted lines and scenery must never block probes, ball markers or camera traces. Give big and small pads distinct shapes and a clear empty state in every style.
+
+#### Simple graphics settings
+
+- [ ] Add two selectors under **Settings → Video**. **Visual style** changes the artwork. **Graphics quality** changes the level of detail. Remember the quality selection separately for each style. Preview changes on the parked car or paused scene. Support mouse, keyboard and controller, with a short description of the highlighted preset.
+- [ ] Offer three presets. **Performance** favors frame rate. **Balanced** keeps nearby detail and cuts distant scenery, shadow range and reflection cost first. **Quality** uses the richest lighting and materials. The middle preset is a proposed addition between the two profiles in the table.
+- [ ] Keep individual adjustments under **Customize**. Offer Low, Medium and High for **Shadows**, **Reflections**, **Grass & scenery** and **Effects**. Changing one shows **Custom** and preserves the other values. Choosing a preset restores its full set. Every level keeps the ball marker, cable boundaries, pad states and speed cues readable.
+- [ ] Preserve the existing display mode, frame limits, VSync and FPS counter independently. Changing quality must never change the selected FPS cap. Retain old saves and bindings. Load visuals before swapping and keep the previous selection if loading fails. Preserve the paused match, score, clock, velocities and boost.
+- [ ] **Verify all nine preset combinations** plus a custom mix, including switching during a paused duel and restarting the game. Compare identical plays for contact, scoring and pickup results. Measure frame times at 1440p at kickoff, in a grass close-up and on the wall. Keep 200 FPS as the default cap without promising a frame rate for any preset. Profile lighting before deciding whether to use Lumen in Quality. [Epic’s performance guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine) gives lighting budgets to compare against.
+
+### 11. Start pitch-side
+
+- [ ] Show all four choices immediately as the camera settles into a low three-quarter view of the player’s car parked beside the pitch in the selected style. Frame the car on the right, with the goal and skyline behind it. Place the title and **Free Play**, **Play 1v1**, **Settings** and **Quit** on the left. Focus Free Play by default. Accept input from the first frame, without a title prompt or intro delay.
+- [ ] Show the selection clearly for keyboard, gamepad and mouse. Free Play starts training. Play 1v1 starts the existing bot countdown. Settings returns to the same selection and previews any style change on the parked car. Quit closes the standalone game and ends only the play session in the editor.
+- [ ] **Keep quick switching.** Enter in Free Play starts 1v1. Preserve the mode button and View / Create shortcut in the pause menu. Before leaving a live match for Free Play or the main menu, ask “Leave this match?” with **Stay** focused. Cancel or Back keeps the match paused with the score and clock intact. Confirm once to leave. Allow switching from Free Play or a finished match without confirmation.
+- [ ] Keep the menu separate from training and duel states. No active match clock, pickups, car controls or gameplay HUD behind it. Use the existing menu frame cap (60 FPS by default). Add **Main Menu** to pause and match results. Keep Resume and Rematch quick to reach. Returning from Settings should restore focus to the button that opened it. A held confirm button must not also jump, start a match or select a second action.
+- [ ] Test cold launch, focus and Back navigation, leaving and re-entering each mode, a saved style after restart and Quit in a packaged build. Give existing gameplay tests an explicit training start so they continue testing gameplay.
+
+**Suggested order.** Tune 6 and 7 together in Classic. Validate 8 and 9 on the current court before spending time on scenery. Review the small art samples in 10, then use the selected stadium for 11. Repeat the dribble, wall, camera and match checks at 60, 120, 200 and 240 FPS. Keep the fixed-rate physics backlog separate.
+
+### Model recommendations
+
+Use Claude Code for implementation. Start most tasks with **Claude Sonnet 5.5** at medium effort, and use **Claude Opus 5.5** at high effort for a specific physics, camera or rendering problem. Use **Claude Haiku 5.5** for bounded work such as summarizing build logs or updating the checklist. Select the model with `/model` and set effort with `/effort`, using the corresponding tier shown in your picker if versions differ. [Claude Code model and effort settings](https://code.claude.com/docs/en/model-config)
+
+| Item | Model | Where to use it |
+| --- | --- | --- |
+| **6. Roof dribbling** | **Opus 5.5 · High** | Design and verify the fixed-step contact changes, including mirrored roll-off and an actively corrected carry. Use Sonnet for routine tuning once the tests reproduce the behavior. |
+| **7. Ball height indicator** | **Sonnet 5.5 · Medium** | Add the ground arcs and fixed carry-height notch. Check both cameras on flat ground and banks. |
+| **8. Wall camera and enclosure** | **Opus 5.5 · High**, then **Sonnet 5.5 · Medium** | Use Opus for the sideways glide, stable horizon and local fade when the camera crosses the wall. Use Sonnet for cable assets, materials and scene integration once that camera test passes. |
+| **9. Supersonic effects** | **Sonnet 5.5 · Medium** | Record wheel trails in world space and drive the pullback and chevrons from the same existing supersonic state. |
+| **10. Art styles and graphics settings** | **Opus 5.5 · High** for the design pass, **Sonnet 5.5 · Medium** for implementation | Use Opus to plan how the visual styles swap around one shared collision court. Use Sonnet for Unreal assets and materials, style loading and graphics presets. Judge art from rendered gameplay views and quality from measured frame times. |
+| **11. Main menu** | **Sonnet 5.5 · Medium** | Build the pitch-side screen, preserve the shortcuts and verify menu focus, pause and leave-match confirmation with keyboard and controller. |
+
+**For the current usage window.** Start 6 and 7 on Claude Code before its reset in about two days. Pick up 8 and 9 next as room allows. Save the remaining Codex allowance for other work over the next four days. If Paddle League needs a second opinion before then, use **GPT-6.2 Sol · Medium** in Codex for one focused review of the roof-contact or wall-camera diff. Use **GPT-6.3 Astra · High**, if available, after the reset only for a difficult issue that survives the focused review. Check usage between features since long sessions and tool-heavy runs consume different amounts. [Codex model guide](https://learn.chatgpt.com/docs/models) · [Codex usage and pricing](https://learn.chatgpt.com/docs/pricing) · [Claude Code subscription limits](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
 
 ## Open from fixed-rate physics
 

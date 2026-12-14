@@ -47,6 +47,15 @@ namespace
     constexpr double ExhaustOffset = 42.0 * WidthScale;
     constexpr double EmberLifetime = 0.29;
     constexpr double EmberInterval = 0.016;
+    // Rear-wheel trails: seconds a point lasts, travel between points, most points per side, and ribbon size.
+    constexpr double TrailLife = 0.45;
+    constexpr double TrailSpacing = 30.0;
+    constexpr int32 MaxTrailPoints = 80;
+    constexpr double TrailWidth = 9.0;
+    constexpr double TrailThickness = 4.0;
+    // Camera pullback at supersonic speed: fraction of the camera distance, seconds to ease in or out.
+    constexpr double PullbackFraction = 0.03;
+    constexpr double PullbackSeconds = 0.2;
 
     struct FBodySection
     {
@@ -146,6 +155,15 @@ APaddleCar::APaddleCar()
     BoostEmbers->SetCanEverAffectNavigation(false);
     BoostEmbers->SetCastShadow(false);
     BoostEmbers->SetVisibility(false);
+
+    SpeedTrailRibbons = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SpeedTrailRibbons"));
+    SpeedTrailRibbons->SetupAttachment(Chassis);
+    SpeedTrailRibbons->SetAbsolute(true, true, true);
+    SpeedTrailRibbons->SetStaticMesh(CubeMesh);
+    SpeedTrailRibbons->SetCollisionProfileName(TEXT("NoCollision"));
+    SpeedTrailRibbons->SetCanEverAffectNavigation(false);
+    SpeedTrailRibbons->SetCastShadow(false);
+    SpeedTrailRibbons->SetVisibility(false);
 
     JumpBurst = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("JumpBurst"));
     JumpBurst->SetupAttachment(Chassis);
@@ -821,8 +839,9 @@ void APaddleCar::ResetTo(const FTransform& Start)
     SlideBlend = 0.0;
     SlideDirection = 0.0;
     FilteredTurnRate = FVector::ZeroVector;
-    SpeedTrailStrength = 0.0;
     SupersonicGrace = 0.0;
+    SupersonicPull = PullbackCm = 0.0;
+    ClearSpeedTrails();
     bCameraInitialized = false;
     bOnDrivingSurface = false;
     CameraSide = 0.0;
@@ -1089,6 +1108,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     FVector Destination;
     FVector ChaseTarget;
     FVector BallPosition;
+    double Constraint = 0.;
     if (Ball)
     {
         BallPosition = Ball->GetActorLocation();
@@ -1197,6 +1217,9 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         }
         Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
             FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
+        // The view is already constrained while the camera slides back for a high ball, glides round the car,
+        // or looks along a wall or the ceiling. Those states each ease in and out, so the pullback does too.
+        Constraint = FMath::Max3(FMath::SmoothStep(0., 1., FloorSlide), FMath::SmoothStep(0., 0.05, GlideAngle), GlideSurface);
     }
     else
     {
@@ -1215,7 +1238,22 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Distance * 0.885) + CameraUp * (440.0 * CameraScale);
             Destination = FMath::Lerp(Destination, WallView, Bank);
             ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0) * CameraScale, Bank);
+            Constraint = Bank;
         }
+    }
+
+    // Supersonic pullback: a few percent more distance, eased in and out over a fixed time whatever the frame
+    // rate or ball cam stiffness. Aim, field of view and the saved distance are untouched, and it fades out
+    // wherever the view is already constrained, so it is never stacked on the extra distance for a high ball.
+    SupersonicPull = FMath::FInterpConstantTo(SupersonicPull, !bBot && IsSupersonic() ? 1.0 : 0.0,
+        static_cast<double>(DeltaTime), 1.0 / PullbackSeconds);
+    {
+        const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 300., APaddleArena::RoofHeight - 60., Destination.Z);
+        const double Stretch = PullbackFraction * FMath::SmoothStep(0., 1., SupersonicPull)
+            * (1. - FMath::Clamp(FMath::Max(Constraint, Roof), 0., 1.));
+        const FVector Boom = Destination - Position;
+        PullbackCm = Boom.Size() * Stretch;
+        Destination = Position + Boom * (1. + Stretch);
     }
 
     if (Blend < 1.)
@@ -1249,18 +1287,115 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 
 }
 
+void APaddleCar::ClearSpeedTrails()
+{
+    TrailPoints[0].Reset();
+    TrailPoints[1].Reset();
+    bTrailRecording = false;
+    SpeedTrailRibbons->SetVisibility(false);
+}
+
+// Twin trails from the rear wheels, in world space. Points come from the smoothed position the player sees, one
+// every few tens of cm of travel, so the shape doesn't depend on the frame rate. They are recorded only while
+// driving on a surface at supersonic speed. Leaving the surface closes the run, and the next one starts afresh,
+// so a landing never joins the last point before a jump. Points fade in place by thinning with their age, then drop.
+void APaddleCar::UpdateSpeedTrails()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    const bool bRecord = IsSupersonic() && bOnDrivingSurface;
+    const FTransform Pose = GetActorTransform();
+    const FVector Up = Pose.GetUnitAxis(EAxis::Z);
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        TArray<FTrailPoint>& Points = TrailPoints[Index];
+        if (bRecord)
+        {
+            const FVector Wheel = Pose.TransformPositionNoScale(FVector(-WheelBaseHalf, (Index == 0 ? -1.0 : 1.0) * TrackHalf, 6.0 - RideHeight));
+            if (!bTrailRecording || Points.IsEmpty())
+            {
+                FTrailPoint Start;
+                Start.Location = Wheel;
+                Start.Normal = Up;
+                Start.Time = Now;
+                Points.Add(Start);
+            }
+            else if (FVector::DistSquared(Wheel, Points.Last().Location) >= TrailSpacing * TrailSpacing)
+            {
+                FTrailPoint Next;
+                Next.Location = Wheel;
+                Next.Normal = Up;
+                Next.Time = Now;
+                Next.bBreak = false;
+                Points.Add(Next);
+            }
+            TrailWheel[Index] = Wheel;
+        }
+        else if (bTrailRecording && !Points.IsEmpty() && FVector::DistSquared(TrailWheel[Index], Points.Last().Location) > 1.0)
+        {
+            // Takeoff: close the run at the last wheel position on the surface.
+            FTrailPoint End;
+            End.Location = TrailWheel[Index];
+            End.Normal = TrailNormal;
+            End.Time = TrailTime;
+            End.bBreak = false;
+            Points.Add(End);
+        }
+        while (!Points.IsEmpty() && (Now - Points[0].Time > TrailLife || Points.Num() > MaxTrailPoints))
+        {
+            Points.RemoveAt(0, EAllowShrinking::No);
+            if (!Points.IsEmpty()) Points[0].bBreak = true;
+        }
+    }
+    if (bRecord)
+    {
+        TrailNormal = Up;
+        TrailTime = Now;
+    }
+    bTrailRecording = bRecord;
+
+    // One flat ribbon per link, thinned by the age of its middle. The live link joins the last point to the wheel.
+    int32 Used = 0;
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        const TArray<FTrailPoint>& Points = TrailPoints[Index];
+        const auto AddRibbon = [&](const FVector& From, const FVector& To, const FVector& Normal, double Age)
+        {
+            const FVector Along = To - From;
+            const double Length = Along.Size();
+            const double Fade = 1.0 - FMath::SmoothStep(0.0, 1.0, Age / TrailLife);
+            if (Length < 0.5 || Fade <= 0.02 || Used >= SpeedTrailTransforms.Num()) return;
+            const FQuat Turn = FRotationMatrix::MakeFromXZ(Along / Length, Normal).ToQuat();
+            SpeedTrailTransforms[Used++] = FTransform(Turn, (From + To) * 0.5,
+                FVector(Length + 2.0, TrailWidth * Fade, TrailThickness * Fade) * 0.01);
+        };
+        for (int32 Point = 1; Point < Points.Num(); ++Point)
+        {
+            if (Points[Point].bBreak) continue;
+            const FTrailPoint& A = Points[Point - 1];
+            const FTrailPoint& B = Points[Point];
+            AddRibbon(A.Location, B.Location, (A.Normal + B.Normal).GetSafeNormal(UE_SMALL_NUMBER, B.Normal),
+                Now - (A.Time + B.Time) * 0.5);
+        }
+        if (bRecord && !Points.IsEmpty())
+        {
+            AddRibbon(Points.Last().Location, TrailWheel[Index], Up, (Now - Points.Last().Time) * 0.5);
+        }
+    }
+    const bool bWasVisible = SpeedTrailRibbons->IsVisible();
+    SpeedTrailRibbons->SetVisibility(Used > 0);
+    if (Used > 0 || bWasVisible)
+    {
+        for (int32 Index = Used; Index < SpeedTrailTransforms.Num(); ++Index)
+        {
+            SpeedTrailTransforms[Index] = FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001));
+        }
+        SpeedTrailRibbons->BatchUpdateInstancesTransforms(0, SpeedTrailTransforms, true, true, true);
+    }
+}
+
 void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
 {
-    const double TrailTarget = SupersonicGrace > 0.0 ? 1.0 : 0.0;
-    SpeedTrailStrength = FMath::FInterpTo(SpeedTrailStrength, TrailTarget, static_cast<double>(DeltaSeconds), 14.0);
-    for (UStaticMeshComponent* Trail : SpeedTrails)
-    {
-        Trail->SetVisibility(SpeedTrailStrength > 0.02);
-        const double Length = FMath::Max(0.01, 340.0 * SpeedTrailStrength);
-        const double Side = FMath::Sign(Trail->GetRelativeLocation().Y);
-        Trail->SetRelativeLocation(FVector(-108.0 * LengthScale - Length * 0.5, Side * TrackHalf, -16));
-        Trail->SetRelativeScale3D(FVector(0.07, 0.12, Length / 100.0));
-    }
+    UpdateSpeedTrails();
     BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bBoostActive ? 1.0 : 0.0, DeltaSeconds, 18.0);
     for (int32 Index = 0; Index < BoostPlumes.Num(); ++Index)
     {
@@ -1391,6 +1526,10 @@ void APaddleCar::BuildBodywork()
     EmberTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), Embers.Num());
     BoostEmbers->AddInstances(EmberTransforms, false, true);
     PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, FLinearColor(0.4f, 1.55f, 2.8f));
+    SpeedTrailTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), 2 * (MaxTrailPoints + 1));
+    SpeedTrailRibbons->AddInstances(SpeedTrailTransforms, false, true);
+    PaddleVisuals::SetColor(*SpeedTrailRibbons, ColorMaterial,
+        bBot ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f));
     JumpSparks.SetNum(52);
     JumpSparkTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), JumpSparks.Num());
     JumpBurst->AddInstances(JumpSparkTransforms, false, true);
@@ -1453,13 +1592,6 @@ void APaddleCar::BuildBodywork()
         Panel(FVector(0, Side * 41, -23), FVector(55, 9, 9), Trim);
         Panel(FVector(0, Side * 45, -19), FVector(52, 2, 2), Orange);
         Panel(FVector(-12, Side * 41, -10), FVector(19, 5, 10), Trim, FRotator(13, 0, 0));
-
-        UStaticMeshComponent* Trail = PaddleVisuals::AddDecoration(*this, ConeMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-108 * LengthScale, Side * TrackHalf, -16)),
-            GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), FLinearColor(0.4f, 2.8f, 1.8f));
-        Trail->SetVisibility(false);
-        Trail->SetCastShadow(false);
-        SpeedTrails.Add(Trail);
 
         // Keep the lip, bore and bumper on distinct planes even when the boost is off.
         PaddleVisuals::AddDecoration(*this, CylinderMesh,

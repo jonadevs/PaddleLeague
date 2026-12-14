@@ -4472,4 +4472,567 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+namespace
+{
+    // What the supersonic checks track from frame to frame, reset at the start of each scenario.
+    struct FSuperState
+    {
+        double LastFast = -1e9;     // last time the car was at supersonic speed
+        double MinSince = 1e9;      // slowest speed since then
+        double BelowSince = -1.0;   // since when the state has held with the speed under the threshold less the grace band
+        double DroppedSince = -1.0; // since when the state has been off with the speed inside the grace period
+        double PrevPull = 0.0;
+        double PullOn = -1.0;       // first frame the pullback starts to grow
+        double PullFull = -1.0;     // first frame it is complete
+        double OffAt = -1.0;        // first frame the state ends after being on
+        double PullZero = -1.0;     // first frame the pullback is back to nothing after that
+        double MaxLink = 0.0;
+        double MaxAhead = -1e9;
+        double MaxPointZ = -1e9;
+        double TakeoffAt = -1.0;
+        double LandingAt = -1.0;
+        double ActionAt = -1.0;
+        FQuat StartRotation = FQuat::Identity;
+        double YawTurned = 0.0;
+        double MinPullback = 1e9;
+        double MaxPullback = 0.0;
+        double MaxStep = 0.0;
+        int32 Transitions = 0;
+        int32 Errors = 0;
+        int32 Restarts = 0;
+        int32 MostPoints = 0;
+        int32 AirGrowth = 0;
+        bool bPrimed = false;
+        bool bPrevSuper = false;
+        bool bPrevRecording = false;
+        bool bEverOn = false;
+        bool bCaptured = false;
+        bool bReleased = false;
+        bool bTurnDone = false;
+        int32 PrevCount[2] = {0, 0};
+        TArray<APaddleCar::FTrailPoint> Frozen[2];
+    };
+
+    const FVector SuperPark(1500, 5200, 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSupersonicTest, "PaddleLeague.Practice.Supersonic",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball)
+    {
+        AddError(TEXT("The supersonic test requires the car and ball"));
+        return false;
+    }
+    APaddlePlayerController* Paddle = CastChecked<APaddlePlayerController>(Player);
+    const FPaddlePreferences SavedPreferences = Paddle->Preferences;
+    const bool bOriginalCamera = Car->IsBallCameraActive();
+    const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("SupersonicScreens"));
+    const TSharedRef<FSuperState> S = MakeShared<FSuperState>();
+    constexpr double Threshold = PaddlePhysics::Supersonic;
+    constexpr double Band = 100.0 * PaddlePhysics::SpeedScale;
+    constexpr double FastSpeed = 3550.0;
+    constexpr double FullPullback = 0.03;
+    const double Distance = FPaddlePreferences().CameraDistanceCm();
+    TestTrue(TEXT("The default camera distance is 4.39 m"), FMath::Abs(Distance - 439.2) < 0.5);
+
+    // Put the car at a spot with the given heading, no boost, and send it off at a speed along its path.
+    const auto Place = [=](const FVector& Spot, double Yaw, const FVector& Velocity)
+    {
+        Car->ResetTo(FTransform(FRotator(0, Yaw, 0), Spot + FVector(0, 0, APaddleCar::RideHeight)));
+        Car->BoostCharge = 0.0;
+        Car->Launch(Velocity);
+        Ball->ResetTo(SuperPark + FVector(0, 0, APaddleBall::Radius + 1.0));
+    };
+    const auto Fail = [=, this](const FString& Message)
+    {
+        if (++S->Errors <= 4) AddError(Message);
+    };
+
+    // Checks that must hold on every frame of every scenario.
+    const auto Watch = [=, this](const TCHAR* Name, double Age)
+    {
+        FSuperState& St = *S;
+        const double Now = World->GetTimeSeconds();
+        const double Dt = World->GetDeltaSeconds();
+        const double Speed = Car->GetVelocity().Size();
+        const bool bSuper = Car->IsSupersonic();
+        const double Pull = Car->GetSupersonicPull();
+        const bool bRecording = Car->IsTrailRecording();
+
+        // The pullback and the state are both ready only once the car has been reset and has started moving.
+        if (St.bPrimed)
+        {
+            const double Step = FMath::Abs(Pull - St.PrevPull);
+            St.MaxStep = FMath::Max(St.MaxStep, Step);
+            if (Step > Dt / 0.2 * 1.02 + 1e-6) Fail(FString::Printf(TEXT("%s: pullback jumped by %.3f in %.4f s"), Name, Step, Dt));
+            if (bSuper != St.bPrevSuper) ++St.Transitions;
+        }
+        St.bPrimed = true;
+        St.PrevPull = Pull;
+        St.bPrevSuper = bSuper;
+        if (Pull < 0.0 || Pull > 1.0) Fail(FString::Printf(TEXT("%s: pullback progress %.3f out of range"), Name, Pull));
+        if (Car->GetCameraPullbackCm() > FullPullback * Distance + 0.01)
+            Fail(FString::Printf(TEXT("%s: pullback %.2f cm exceeds 3%%"), Name, Car->GetCameraPullbackCm()));
+        Car->BoostCharge = 0.0;
+
+        // The state itself: held for the grace period after a small dip, off at once after a real drop.
+        if (Speed >= Threshold + 20.0)
+        {
+            St.LastFast = Now;
+            St.MinSince = Speed;
+        }
+        else St.MinSince = FMath::Min(St.MinSince, Speed);
+        // Allow for the shown speed trailing the physics step by a frame or two before calling a mismatch.
+        const bool bLow = Speed < Threshold - Band - 50.0;
+        const bool bInGrace = Now - St.LastFast < 0.8 && St.MinSince >= Threshold - Band + 50.0;
+        if (bSuper && bLow) { if (St.BelowSince < 0.0) St.BelowSince = Now; } else St.BelowSince = -1.0;
+        if (!bSuper && bInGrace) { if (St.DroppedSince < 0.0) St.DroppedSince = Now; } else St.DroppedSince = -1.0;
+        if (Age > 0.1 && St.DroppedSince >= 0.0 && Now - St.DroppedSince > 0.12)
+            Fail(FString::Printf(TEXT("%s: the state dropped at %.0f during the grace period"), Name, Speed));
+        if (Age > 0.1 && St.BelowSince >= 0.0 && Now - St.BelowSince > 0.12)
+            Fail(FString::Printf(TEXT("%s: the state held at %.0f after a real drop"), Name, Speed));
+        if (Age > 0.1 && Now - St.LastFast > 1.25 && bSuper) Fail(FString::Printf(TEXT("%s: the state outlasted its grace period"), Name));
+        if (bSuper) St.bEverOn = true;
+        if (St.bEverOn && !bSuper && St.OffAt < 0.0) St.OffAt = Now;
+        if (St.PullFull < 0.0 && Pull >= 1.0) St.PullFull = Now;
+        if (St.PullOn < 0.0 && Pull > 0.0) St.PullOn = Now - Dt;
+        if (St.OffAt >= 0.0 && St.PullZero < 0.0 && Pull <= 0.0) St.PullZero = Now;
+        if (Pull > 0.999 && Car->GetBallCamGlide() < 0.002) St.MaxPullback = FMath::Max(St.MaxPullback, Car->GetCameraPullbackCm());
+
+        // Trails: behind the car along its travel, short links only, nothing recorded off a surface, a new run after each gap.
+        const FVector Here = Car->GetActorLocation();
+        const FVector Travel = Car->GetVelocity().GetSafeNormal();
+        int32 Count = 0;
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const TArray<APaddleCar::FTrailPoint>& Points = Car->GetTrailPoints(Side);
+            Count += Points.Num();
+            St.MostPoints = FMath::Max(St.MostPoints, Points.Num());
+            for (int32 Index = 0; Index < Points.Num(); ++Index)
+            {
+                St.MaxPointZ = FMath::Max(St.MaxPointZ, Points[Index].Location.Z);
+                if (Speed > 600.0)
+                {
+                    const double Ahead = FVector::DotProduct(Points[Index].Location - Here, Travel);
+                    St.MaxAhead = FMath::Max(St.MaxAhead, Ahead);
+                    if (Ahead > 100.0) Fail(FString::Printf(TEXT("%s: a trail point is %.0f cm ahead of the car"), Name, Ahead));
+                }
+                if (Index > 0 && !Points[Index].bBreak)
+                {
+                    const double Link = FVector::Dist(Points[Index].Location, Points[Index - 1].Location);
+                    St.MaxLink = FMath::Max(St.MaxLink, Link);
+                    if (Link > 150.0) Fail(FString::Printf(TEXT("%s: a trail link spans %.0f cm"), Name, Link));
+                }
+            }
+            if (!bRecording && !St.bPrevRecording && Points.Num() > St.PrevCount[Side]) ++St.AirGrowth;
+            St.PrevCount[Side] = Points.Num();
+            if (Side == 0 && bRecording && !St.bPrevRecording && !Points.IsEmpty())
+            {
+                ++St.Restarts;
+                if (!Points.Last().bBreak) Fail(FString::Printf(TEXT("%s: a new run joins the points before the gap"), Name));
+            }
+        }
+        St.bPrevRecording = bRecording;
+    };
+
+    // One scenario: set up on its first frame, then run the per-frame checks and its own steps until it says it is done.
+    const auto Scenario = [=, this](const TCHAR* Name, TFunction<void()> Setup, TFunction<bool(double)> Frame)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0.0)
+            {
+                Began = Now;
+                *S = FSuperState();
+                Setup();
+                return false;
+            }
+            const double Age = Now - Began;
+            Watch(Name, Age);
+            if (!Frame(Age)) return false;
+            TestEqual(FString::Printf(TEXT("%s: frame checks"), Name), S->Errors, 0);
+            AddInfo(FString::Printf(TEXT("%s: speed %.0f, state %d, pull %.2f, pullback %.2f cm, camera %.1f cm, points %d/%d, max link %.0f, max ahead %.0f, transitions %d, max pull step %.3f"),
+                Name, Car->GetVelocity().Size(), Car->IsSupersonic(), Car->GetSupersonicPull(), Car->GetCameraPullbackCm(),
+                Car->GetCameraDistanceCm(), Car->GetTrailPoints(0).Num(), Car->GetTrailPoints(1).Num(), S->MaxLink, S->MaxAhead,
+                S->Transitions, S->MaxStep));
+            return true;
+        }));
+    };
+    const auto Shot = [=](const TCHAR* File)
+    {
+        if (bCapture) FScreenshotRequest::RequestScreenshot(File, true, false);
+    };
+
+    // Settle into ball cam first, so no scenario includes the switch.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Paddle->Preferences = {};
+        Game->ResetPractice(*Car);
+        if (!Car->IsBallCameraActive()) TapKey(*Player, EKeys::V);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.6));
+
+    const FVector Lane(-7000, 0, 0);
+    const FVector Along(1, 0, 0);
+
+    // Steady supersonic run on the floor with the softest stiffness: the pullback arrives in 0.2 s, to 3%.
+    Scenario(TEXT("Ground"), [=]
+    {
+        Paddle->Preferences = {};
+        Paddle->Preferences.BallCamStiffness = 0;
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        Car->Launch(Along * FastSpeed);
+        if (Age > 0.7 && !St.bCaptured)
+        {
+            St.bCaptured = true;
+            Shot(TEXT("Supersonic_Ground.png"));
+        }
+        if (Age < 1.0) return false;
+        TestTrue(TEXT("Ground: the state is on at full speed"), Car->IsSupersonic());
+        const double Dt = World->GetDeltaSeconds();
+        const double Ease = St.PullFull - St.PullOn;
+        AddInfo(FString::Printf(TEXT("Ground: pullback took %.3f s, reached %.2f cm of %.2f"), Ease, St.MaxPullback, FullPullback * Distance));
+        TestTrue(TEXT("Ground: the pullback takes about 0.2 s"), Ease > 0.18 && Ease < 0.2 + 1.5 * Dt + 0.01);
+        TestTrue(TEXT("Ground: the pullback is 3% of the camera distance, about 13 cm"),
+            FMath::Abs(St.MaxPullback - FullPullback * Distance) < 0.4 && St.MaxPullback > 12.5 && St.MaxPullback < 13.9);
+        TestTrue(TEXT("Ground: the camera sits 3% further out"), FMath::Abs(Car->GetCameraDistanceCm() - Distance * 1.03) < 0.6);
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const TArray<APaddleCar::FTrailPoint>& Points = Car->GetTrailPoints(Side);
+            TestTrue(FString::Printf(TEXT("Ground: trail %d has recent points (%d)"), Side, Points.Num()), Points.Num() >= 8);
+            TestTrue(FString::Printf(TEXT("Ground: trail %d is made of one run"), Side), St.Restarts <= 1);
+            if (!Points.IsEmpty())
+            {
+                TestTrue(FString::Printf(TEXT("Ground: trail %d starts within half a second"), Side),
+                    World->GetTimeSeconds() - Points[0].Time <= 0.46);
+                TestTrue(FString::Printf(TEXT("Ground: trail %d lies on the floor"), Side), Points[0].Location.Z < 20.0);
+            }
+        }
+        // The two trails are the two rear wheels, one track width apart.
+        if (!Car->GetTrailPoints(0).IsEmpty() && !Car->GetTrailPoints(1).IsEmpty())
+        {
+            const double Gap = FMath::Abs(Car->GetTrailPoints(1).Last().Location.Y - Car->GetTrailPoints(0).Last().Location.Y);
+            TestTrue(FString::Printf(TEXT("Ground: twin trails are a track width apart (%.0f)"), Gap), Gap > 90.0 && Gap < 130.0);
+        }
+        // Aim, field of view, saved distance and stiffness are not touched.
+        const FMinimalViewInfo View = Player->PlayerCameraManager->GetCameraCacheView();
+        TestEqual(TEXT("Ground: field of view is the setting"), View.FOV, static_cast<float>(Paddle->Preferences.FieldOfView));
+        const FRotator Toward = (Ball->GetActorLocation() - View.Location).Rotation();
+        const FRotator Off = (View.Rotation - Toward).GetNormalized();
+        TestTrue(FString::Printf(TEXT("Ground: the camera still aims at the ball (%.2f, %.2f deg off)"), Off.Pitch, Off.Yaw),
+            FMath::Abs(Off.Pitch) < 0.6 && FMath::Abs(Off.Yaw) < 0.6);
+        TestEqual(TEXT("Ground: saved distance"), Paddle->Preferences.Distance, FPaddlePreferences().Distance);
+        TestEqual(TEXT("Ground: stiffness"), Paddle->Preferences.BallCamStiffness, 0);
+        return true;
+    });
+
+    // A small dip below the threshold keeps the state for the grace period: the same pullback, with the chevrons on.
+    Scenario(TEXT("Dip"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        // Full speed, then held a little under the threshold, inside the band that keeps the state.
+        if (St.ActionAt < 0.0 && Age >= 0.3) St.ActionAt = Age;
+        Car->Launch(Along * (St.ActionAt < 0.0 ? FastSpeed : Threshold - 60.0));
+        const double Since = St.ActionAt < 0.0 ? -1.0 : Age - St.ActionAt;
+        if (Since > 0.1 && !St.bCaptured)
+        {
+            St.bCaptured = true;
+            TestTrue(TEXT("Dip: the state holds just after a small dip"), Car->IsSupersonic());
+            TestTrue(TEXT("Dip: the pullback holds"), Car->GetSupersonicPull() > 0.999);
+        }
+        if (Since > 0.85 && !St.bReleased)
+        {
+            St.bReleased = true;
+            TestTrue(TEXT("Dip: the state is still on most of a second after the dip"), Car->IsSupersonic() && Car->GetSupersonicPull() > 0.999);
+        }
+        if (Since < 1.3) return false;
+        AddInfo(FString::Printf(TEXT("Dip: the state ended %.2f s after the dip"), St.OffAt - (World->GetTimeSeconds() - Since)));
+        TestTrue(TEXT("Dip: the state ends within the grace period"), St.OffAt - (World->GetTimeSeconds() - Since) < 1.1);
+        TestFalse(TEXT("Dip: the state is over after the grace period"), Car->IsSupersonic());
+        TestTrue(TEXT("Dip: the pullback is eased back to nothing"), Car->GetSupersonicPull() <= 0.0 && Car->GetCameraPullbackCm() <= 0.0);
+        return true;
+    });
+
+    // Hard braking ends the state at once, and the camera eases forward over 0.2 s.
+    Scenario(TEXT("Brake"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        if (St.ActionAt < 0.0) Car->Launch(Along * FastSpeed);
+        if (Age >= 0.35 && St.ActionAt < 0.0)
+        {
+            St.ActionAt = Age;
+            TestTrue(TEXT("Brake: the state is on before braking"), Car->IsSupersonic() && Car->GetSupersonicPull() > 0.999);
+            SendKey(*Player, EKeys::S, IE_Pressed);
+        }
+        if (St.PullZero < 0.0 && Age < 1.6) return false;
+        SendKey(*Player, EKeys::S, IE_Released);
+        const double Dt = World->GetDeltaSeconds();
+        const double Gone = St.PullZero - St.OffAt;
+        AddInfo(FString::Printf(TEXT("Brake: state off %.3f s after the brake, pullback gone %.3f s later"),
+            St.OffAt - (World->GetTimeSeconds() - Age + St.ActionAt), Gone));
+        TestTrue(TEXT("Brake: the state ends with the speed"), St.OffAt > 0.0 && St.OffAt - (World->GetTimeSeconds() - Age + St.ActionAt) < 0.4);
+        TestTrue(TEXT("Brake: the camera eases forward over 0.2 s"), St.PullZero > 0.0 && Gone > 0.17 && Gone < 0.2 + 1.5 * Dt + 0.03);
+        TestFalse(TEXT("Brake: chevrons are off"), Car->IsSupersonic());
+        return true;
+    });
+
+    // A car sliding sideways at speed, and one travelling backwards, count as supersonic; trails stay behind the travel.
+    for (const bool bBackwards : {false, true})
+    {
+        Scenario(bBackwards ? TEXT("Backwards") : TEXT("Sideways"), [=]
+        {
+            Paddle->Preferences = {};
+            Paddle->Preferences.BallCamStiffness = 100;
+            Place(Lane, bBackwards ? 180.0 : 90.0, Along * FastSpeed);
+        },
+        [=, this](double Age)
+        {
+            Car->Launch(Along * FastSpeed);
+            if (Age < 0.5) return false;
+            TestTrue(bBackwards ? TEXT("Backwards: the state is on") : TEXT("Sideways: the state is on early in the slide"),
+                bBackwards ? Car->IsSupersonic() : S->bEverOn);
+            if (bBackwards)
+            {
+                TestTrue(TEXT("Backwards: pullback in full"), Car->GetSupersonicPull() > 0.999);
+                TestTrue(TEXT("Backwards: both trails are drawn"), Car->GetTrailPoints(0).Num() > 4 && Car->GetTrailPoints(1).Num() > 4);
+            }
+            return true;
+        });
+    }
+
+    // Repeated crossings of the threshold in both directions: the state follows, the camera never jumps.
+    Scenario(TEXT("Crossings"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        const int32 Beat = FMath::FloorToInt(Age / 0.25);
+        Car->Launch(Along * (Beat % 2 == 0 ? FastSpeed : 2700.0));
+        if (Beat != static_cast<int32>(St.ActionAt) && Beat >= 1 && Beat <= 6)
+        {
+            St.ActionAt = Beat;
+            Car->Launch(Along * (Beat % 2 == 0 ? FastSpeed : 2700.0));
+        }
+        if (Age < 1.9) return false;
+        TestTrue(FString::Printf(TEXT("Crossings: the state follows the speed (%d changes)"), S->Transitions), S->Transitions >= 4);
+        TestTrue(FString::Printf(TEXT("Crossings: the pullback never jumps (largest step %.3f)"), S->MaxStep), S->MaxStep <= World->GetDeltaSeconds() / 0.2 * 1.02 + 1e-6);
+        return true;
+    });
+
+    // A full-speed jump with a half turn in the air: nothing recorded off the surface, nothing swinging round with the nose.
+    Scenario(TEXT("Spin"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(FVector(-7200, 0, 0), 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        const double Now = World->GetTimeSeconds();
+        if (St.ActionAt < 0.0) Car->Launch(Along * FastSpeed);
+        if (St.ActionAt < 0.0 && Age >= 0.12)
+        {
+            St.ActionAt = Age;
+            TapKey(*Player, EKeys::E);
+        }
+        if (St.ActionAt >= 0.0 && St.TakeoffAt < 0.0 && Age > St.ActionAt + 0.03 && !Car->IsTrailRecording())
+        {
+            // Off the surface: turn with the steering, and a little later add a flip, so the nose swings right round.
+            St.TakeoffAt = Now;
+            St.StartRotation = Car->GetActorQuat();
+            SendKey(*Player, EKeys::D, IE_Pressed);
+        }
+        if (St.TakeoffAt >= 0.0 && St.LandingAt < 0.0)
+        {
+            St.YawTurned = FMath::Max(St.YawTurned, FMath::RadiansToDegrees(St.StartRotation.AngularDistance(Car->GetActorQuat())));
+            if (!St.bReleased && Now - St.TakeoffAt > 0.15)
+            {
+                St.bReleased = true;
+                TapKey(*Player, EKeys::E);
+            }
+            if (St.YawTurned >= 175.0 && !St.bTurnDone)
+            {
+                SendKey(*Player, EKeys::D, IE_Released);
+                St.bTurnDone = true;
+                AddInfo(FString::Printf(TEXT("Spin: turned %.0f degrees in %.2f s"), St.YawTurned, Now - St.TakeoffAt));
+            }
+        }
+        if (St.TakeoffAt >= 0.0 && Now - St.TakeoffAt > 0.04 && St.Frozen[0].IsEmpty() && St.Frozen[1].IsEmpty())
+        {
+            // Everything recorded up to takeoff, to compare against while the car is in the air.
+            for (int32 Side = 0; Side < 2; ++Side) St.Frozen[Side] = Car->GetTrailPoints(Side);
+            TestTrue(TEXT("Spin: there were trails before the jump"), St.Frozen[0].Num() > 4 && St.Frozen[1].Num() > 4);
+            TestFalse(TEXT("Spin: nothing is recorded in the air"), Car->IsTrailRecording());
+        }
+        const bool bAirborne = St.TakeoffAt >= 0.0 && St.LandingAt < 0.0 && Now - St.TakeoffAt > 0.04 && !Car->IsTrailRecording();
+        if (bAirborne && !St.Frozen[0].IsEmpty())
+        {
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const TArray<APaddleCar::FTrailPoint>& Points = Car->GetTrailPoints(Side);
+                if (Points.Num() > St.Frozen[Side].Num()) Fail(TEXT("Spin: a point was added in the air"));
+                for (const APaddleCar::FTrailPoint& Point : Points)
+                {
+                    if (!St.Frozen[Side].ContainsByPredicate([&](const APaddleCar::FTrailPoint& P) { return P.Location.Equals(Point.Location, 0.01); }))
+                        Fail(TEXT("Spin: a point moved in the air"));
+                }
+            }
+            if (!St.bCaptured && St.YawTurned > 100.0)
+            {
+                St.bCaptured = true;
+                Shot(TEXT("Supersonic_Spin.png"));
+            }
+        }
+        // Landed upright: send it off again at speed, so the trails start a new run.
+        if (St.TakeoffAt >= 0.0 && St.LandingAt < 0.0 && Now - St.TakeoffAt > 0.4 && Car->IsDriving() && Car->GetActorUpVector().Z > 0.9)
+        {
+            St.LandingAt = Now;
+            SendKey(*Player, EKeys::D, IE_Released);
+            Car->Launch(Car->GetActorForwardVector() * FastSpeed);
+        }
+        if (St.LandingAt < 0.0 && Age < 4.0) return false;
+        if (St.LandingAt >= 0.0 && Now - St.LandingAt < 0.4 && Age < 4.5) return false;
+        SendKey(*Player, EKeys::D, IE_Released);
+        AddInfo(FString::Printf(TEXT("Spin: nose and body turned %.0f degrees, landed %.2f s after takeoff"), St.YawTurned, St.LandingAt - St.TakeoffAt));
+        TestTrue(TEXT("Spin: the car turned half way round in the air"), St.YawTurned >= 170.0);
+        TestTrue(FString::Printf(TEXT("Spin: the car landed and the trails started a new run (%d)"), St.Restarts), St.LandingAt >= 0.0 && St.Restarts >= 1);
+        TestEqual(TEXT("Spin: no point was added while off the surface"), St.AirGrowth, 0);
+        TestTrue(FString::Printf(TEXT("Spin: no link bridges the jump (longest %.0f cm)"), St.MaxLink), St.MaxLink < 150.0);
+        TestTrue(FString::Printf(TEXT("Spin: no trail point ever ahead of the car (%.0f cm)"), St.MaxAhead), St.MaxAhead <= 100.0);
+        return true;
+    });
+
+    // The pullback gives way where the view is already constrained: a ball overhead makes the camera slide back.
+    Scenario(TEXT("Overhead"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        Ball->ResetTo(Car->GetActorLocation() + FVector(150, 0, 1500));
+        Car->Launch(Along * FastSpeed);
+        if (Age < 1.0) return false;
+        TestTrue(TEXT("Overhead: the state is on"), Car->IsSupersonic() && Car->GetSupersonicPull() > 0.999);
+        AddInfo(FString::Printf(TEXT("Overhead: pullback %.2f cm of %.2f"), Car->GetCameraPullbackCm(), FullPullback * Distance));
+        TestTrue(TEXT("Overhead: the pullback is not stacked on the extra distance for a high ball"),
+            Car->GetCameraPullbackCm() < 0.25 * FullPullback * Distance);
+        return true;
+    });
+
+    // Up a wall: the trails follow the surface up, and the ball cam keeps its view.
+    Scenario(TEXT("Wall"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(FVector(-3000, 2200, 0), 90.0, FVector(0, FastSpeed, 0));
+    },
+    [=, this](double Age)
+    {
+        FSuperState& St = *S;
+        if (Age < 1.6 && Car->IsDriving()) Car->Launch(Car->GetActorForwardVector() * FastSpeed);
+        if (Car->GetActorUpVector().Z < 0.25 && Car->GetActorLocation().Z > 500.0 && !St.bCaptured)
+        {
+            St.bCaptured = true;
+            Shot(TEXT("Supersonic_Wall.png"));
+        }
+        if (Age < 1.8) return false;
+        AddInfo(FString::Printf(TEXT("Wall: highest trail point %.0f, car height %.0f, pullback %.2f cm"), St.MaxPointZ, Car->GetActorLocation().Z, Car->GetCameraPullbackCm()));
+        TestTrue(TEXT("Wall: trails were recorded up the wall"), St.MaxPointZ > 400.0);
+        return true;
+    });
+
+    // A reset clears the history and the cues.
+    Scenario(TEXT("Reset"), [=]
+    {
+        Paddle->Preferences = {};
+        Place(Lane, 0.0, Along * FastSpeed);
+    },
+    [=, this](double Age)
+    {
+        if (Age < 0.6) { Car->Launch(Along * FastSpeed); return false; }
+        TestTrue(TEXT("Reset: there is history to clear"), Car->GetTrailPoints(0).Num() > 4 && Car->GetTrailPoints(1).Num() > 4 && Car->IsSupersonic());
+        Game->ResetPractice(*Car);
+        TestTrue(TEXT("Reset: the trails are cleared"), Car->GetTrailPoints(0).IsEmpty() && Car->GetTrailPoints(1).IsEmpty() && !Car->IsTrailRecording());
+        TestTrue(TEXT("Reset: the cues are off"), !Car->IsSupersonic() && Car->GetSupersonicPull() <= 0.0 && Car->GetCameraPullbackCm() <= 0.0);
+        return true;
+    });
+
+    // The bot's trails are recorded and drawn the same way, and it gets no camera response.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Game->ResetPractice(*Car);
+        Game->StartDuel();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0, bLaunched = false]() mutable
+    {
+        APaddleCar* Bot = Game->GetBot();
+        if (!Bot) return false;
+        const double Now = World->GetTimeSeconds();
+        if (Game->GetPhase() != EDuelPhase::Playing && Game->GetPhase() != EDuelPhase::Kickoff) return false;
+        if (!bLaunched)
+        {
+            bLaunched = true;
+            Began = Now;
+            Bot->Launch(FVector(-FastSpeed, 0, 0));
+            return false;
+        }
+        if (Now - Began < 0.2) return false;
+        const bool bOn = Bot->IsSupersonic();
+        AddInfo(FString::Printf(TEXT("Bot: speed %.0f, state %d, points %d/%d, pull %.2f"), Bot->GetVelocity().Size(), bOn,
+            Bot->GetTrailPoints(0).Num(), Bot->GetTrailPoints(1).Num(), Bot->GetSupersonicPull()));
+        TestTrue(TEXT("Bot: reaches the supersonic state"), bOn);
+        TestTrue(TEXT("Bot: both trails are recorded"), Bot->GetTrailPoints(0).Num() > 3 && Bot->GetTrailPoints(1).Num() > 3);
+        TestTrue(TEXT("Bot: no camera response"), Bot->GetSupersonicPull() <= 0.0 && Bot->GetCameraPullbackCm() <= 0.0);
+        const FVector Travel = Bot->GetVelocity().GetSafeNormal();
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            for (const APaddleCar::FTrailPoint& Point : Bot->GetTrailPoints(Side))
+            {
+                if (FVector::DotProduct(Point.Location - Bot->GetActorLocation(), Travel) > 100.0) AddError(TEXT("Bot: a trail point is ahead of the bot"));
+            }
+        }
+        Game->ReturnToTraining();
+        return true;
+    }));
+
+    // Put everything back.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        Paddle->Preferences = SavedPreferences;
+        Game->ResetPractice(*Car);
+        if (Car->IsBallCameraActive() != bOriginalCamera) TapKey(*Player, EKeys::V);
+        return true;
+    }));
+    return true;
+}
+
 #endif

@@ -127,6 +127,7 @@ private:
     friend class FPaddleControllerTest;
     friend class FPaddleControlTest;
     friend class FPaddleWallViewTest;
+    friend class FPaddleSupersonicTest;
 #endif
 
     void ToggleControlsMenu();

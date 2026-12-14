@@ -170,5 +170,19 @@ void APaddleControlsHUD::DrawHUD()
         const float BarWidth = (MeterWidth - 24.0f) * Scale;
         DrawRect(FLinearColor(0.16f, 0.22f, 0.30f), MeterX + 12.0f * Scale, MeterY + 35.0f * Scale, BarWidth, 8.0f * Scale);
         DrawRect(Cyan, MeterX + 12.0f * Scale, MeterY + 35.0f * Scale, BarWidth * Fill, 8.0f * Scale);
+        if (Car->IsSupersonic())
+        {
+            // Two chevrons beside the meter for as long as the supersonic state holds, boost or not.
+            const FLinearColor Mint(0.27f, 0.96f, 0.77f);
+            const float PanelX = MeterX - 42.0f * Scale;
+            DrawRect(Panel, PanelX, MeterY, 34.0f * Scale, MeterHeight * Scale);
+            const float Middle = PanelX + 17.0f * Scale;
+            for (const float Row : {13.0f, 31.0f})
+            {
+                const float Y = MeterY + Row * Scale;
+                DrawLine(Middle - 10.0f * Scale, Y + 8.0f * Scale, Middle, Y, Mint, 3.0f * Scale);
+                DrawLine(Middle, Y, Middle + 10.0f * Scale, Y + 8.0f * Scale, Mint, 3.0f * Scale);
+            }
+        }
     }
 }

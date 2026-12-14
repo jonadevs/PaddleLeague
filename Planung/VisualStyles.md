@@ -11,6 +11,17 @@
 - **Resolution settings first:** add Resolution and Render scale to Settings → Video before phase (a).
 - **Timing:** start phase (a) now, while Jona playtests items 6–9.
 
+**Decided by Jona (15 December 2026).**
+- **New car for every style.** Today's car goes. A checked-in Blender Python script (`Tools/Art/Car/`) models one original, realistic, compact and boxy car that fills the 181 × 130 × 58 cm hitbox and the existing wheel positions. It has bevelled panels, panel gaps, lights, tyres and rims, and exports with LODs as a static mesh. Every style uses this one model and changes only paint and materials (Alpine: cel shading and ink outlines). Jona likes the Fennec's compact, boxy proportions, but the car must not copy that car or any other game's car: no traced shape, no downloaded rips, our own silhouette and details. Blender has to be installed for this (free, not installed yet).
+- **Build order:** Stadium, then Alpine Dusk, then Classic polish.
+- **Lumen:** off in every style. Test it on Stadium Quality in phase (e) and keep it only if Quality still holds 60 FPS at 4K.
+- **First launch and existing saves:** Stadium · Quality.
+- **Preset names and targets:** the Low target (200 FPS at 4K) applies to **Performance**, and the High target (at least 60 FPS at 4K) to **Quality**, both at Render scale 100% unless Jona picks a lower scale after measuring.
+- **Low shadows:** car and ball keep sun shadows on Performance.
+- **Restore defaults on the Video tab:** resets display, resolution, render scale, frame limits, VSync and the current style's quality to Quality, and keeps the selected style.
+- **Outdoor lighting:** one fixed golden hour.
+- **Item 11:** one bot level; ambient stadium sound only in the menu (crowd murmur, wind, floodlight hum from the procedural audio); set up a Windows Shipping build and a packaging script so Quit and real performance can be tested outside the editor.
+
 ---
 
 ## 0. Starting point
@@ -52,7 +63,7 @@
 | Effect and marker palette | Current colours | Tuned for grass contrast | Tuned for painted palette |
 | Fade material | `M_SimpleTranslucent` | Style translucent with `"Color"` | Same |
 
-Team identity (mint/copper), marker geometry, HUD and audio are shared and not owned by a style.
+Team identity (blue/orange), marker geometry, HUD and audio are shared and not owned by a style.
 
 ### 1.2 Interface sketch
 
@@ -220,7 +231,7 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 
 **Facts.** Lumen is off today. Procedural geometry is invisible to software Lumen. The default 200 FPS cap is a 5 ms frame.
 
-**Approach.** Build Stadium Quality without Lumen: sky light, sun, captures, SSR and contact shadows. In phase (e), A/B the three 1440p views with Lumen GI and reflections, software first and hardware ray tracing if available. Compare `ProfileGPU` and `stat gpu` against the budgets in [Epic's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine), alongside the screenshots. Adopt Lumen for Quality only if the gain is visible and the cost fits a budget Jona sets. It is never used in Performance or Balanced. Adopting it means setting `r.DynamicGlobalIlluminationMethod=1` project-wide, gated per preset through `sg.GlobalIlluminationQuality`, and baking the big scenery pieces to static meshes.
+**Approach.** Build Stadium Quality without Lumen: sky light, sun, captures, SSR and contact shadows. In phase (e), A/B the three 4K views with Lumen GI and reflections, software first and hardware ray tracing if available. Compare `ProfileGPU` and `stat gpu` against the budgets in [Epic's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine), alongside the screenshots. Adopt Lumen for Quality only if the gain is visible and the cost fits a budget Jona sets. It is never used in Performance or Balanced. Adopting it means setting `r.DynamicGlobalIlluminationMethod=1` project-wide, gated per preset through `sg.GlobalIlluminationQuality`, and baking the big scenery pieces to static meshes.
 
 ---
 
@@ -232,22 +243,22 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 | **(b) Art samples** | `PaddleStyleStadium.cpp` and `PaddleStyleAlpine.cpp` at sample scope: one corner, one goal end, a 20 m turf or grass strip, sky and lighting, distant skyline. Stadium and Alpine car and ball skins. `FMesh` UVs and colours plus `AddInstanced`. `Tools/Art/BuildStyleAssets.py` and the first assets. | New `PaddleLeague.Style.Samples` with **`-StyleScreens`**. It swaps through all three styles in one run and captures identical poses: **Kickoff** (player kickoff spawn, chase cam), **LowDribble** (ball at carry height on the roof by the sample corner, ball cam toward the goal), **Wall** (side wall by the corner in ball cam, the WallView pose), **BallSky** (high ball against bright sky) and **BallShadow** (ball in the deepest shadow). Output is `Style_<Style>_<Shot>.png` at 2560×1440. With `-PaddleStyle=X`, the existing `-HeightScreens` and `-SupersonicScreens` show the marker and trails on grass. | Gallery `Planung/Styles/Galerie.html` (like Phase 3): direction per style, car/ball silhouettes and apparent contact at bumper, roof, sides and wheels, sun out of the sightlines, originality check | About 2k lines plus about 10 assets; 2 PRs (Stadium, Alpine) | **Sonnet 5.5 · Medium**; Opus High for a grass-bend or ink-outline rendering problem |
 | **(c) Build out the selected style** | Stadium first (launch default, needed for item 11), then Alpine, then Classic Quality polish. Full bowl, apron and stands beyond camera travel, including behind the goals. Outdoor enclosure with ridgeline supports and bank line. Floodlight ramp during the menu reveal only, steady in play. Distinct big and small pads with a clear empty state. A parked-car spot for item 11. `ApplyDetail` levels. | Enclosure, LocalFade and WallView per style. New `Style.Venue`: `ViewMargin > 0` for every WallView eye, visible bounds cover camera travel, and pads look different when available and when empty, in every style. The Practice and Duel suites under `-PaddleStyle=Stadium` give the same results as Classic. | Rendered gameplay views per step | Largest; 3–4 PRs (venue and enclosure, grass and light, pads and effects, Alpine) | **Sonnet 5.5 · Medium**; Opus High for a performance or rendering problem |
 | **(d) Settings UI** | `PaddlePlayerController.*` (fields, rows, `ApplyGraphics`), `SPaddleControlsMenu.*` (Visual style, Graphics quality, Customize ▸ four rows, a description of the highlighted preset, named row ids instead of `Index == 6`, left-anchored panel), `PaddleGraphics.*` | Extend `Settings.Video`: Stadium/Quality defaults, per-style memory, Custom, a preset restoring its set, FPS caps, VSync, display mode and idle limit unchanged, an old save without the fields, Restore-defaults scope. New `Settings.StyleSwitch`: menu-driven swap in a paused duel with keyboard and gamepad, plus failure feedback. `-VideoScreens` | Menu screenshots and a short hands-on | About 800 lines; 1 PR | **Sonnet 5.5 · Medium** |
-| **(e) Verification** | 3 styles × 3 presets, plus a custom mix (e.g. Stadium: Shadows High, Reflections Low, Grass High, Effects Low). For each, a swap in a paused duel and a restart. Duel and Practice suites per style at fixed timestep, comparing contact, score and pickup logs. New `PaddleLeague.Style.FrameTimes` with **`-StyleFrames`** at `-ResX=2560 -ResY=1440`, in real time (no `-UseFixedTimeStep`), with the cap lifted only for the measurement. Each view gets a 2 s warm-up and 10 s of capture: **kickoff**, **grass close-up** (eye about 1 m above the turf at a tyre) and **wall**. Median and p95 frame, game, render and GPU times go to `Saved/StyleFrames.csv`. Includes the Lumen A/B. Then the item 6–9 checks at 60, 120, 200 and 240 FPS. | As listed | Results table, no FPS promise per preset | Runs plus a small test | **Sonnet 5.5 · Medium**; Opus High to diagnose a regression or make the Lumen call |
+| **(e) Verification** | 3 styles × 3 presets, plus a custom mix (e.g. Stadium: Shadows High, Reflections Low, Grass High, Effects Low). For each, a swap in a paused duel and a restart. Duel and Practice suites per style at fixed timestep, comparing contact, score and pickup logs. New `PaddleLeague.Style.FrameTimes` with **`-StyleFrames`** at `-ResX=3840 -ResY=2160` (4K, Render scale 100%), in real time (no `-UseFixedTimeStep`), with the cap lifted only for the measurement. Each view gets a 2 s warm-up and 10 s of capture: **kickoff**, **grass close-up** (eye about 1 m above the turf at a tyre) and **wall**. Median and p95 frame, game, render and GPU times go to `Saved/StyleFrames.csv`. Includes the Lumen A/B. Then the item 6–9 checks at 60, 120, 200 and 240 FPS. | As listed | Results table, no FPS promise per preset | Runs plus a small test | **Sonnet 5.5 · Medium**; Opus High to diagnose a regression or make the Lumen call |
 
 ---
 
 ## 5. Open decisions for Jona
 
 1. **Asset path.** *Decided:* revised hybrid. Code geometry is saved as static mesh assets with LODs and instancing, plus a script-generated material library in Git LFS. See the decisions at the top.
-2. **Stadium car.** *Recommend* a code-built original body first, with a modelled or baked mesh only if the art review says it falls short.
-3. **Build order after the samples.** *Recommend* Stadium, then Alpine, then Classic Quality polish.
-4. **Existing saves after the update.** *Recommend* treating them like a first launch: Stadium · Quality. Classic is one row away.
-5. **Lumen.** *Recommend* off. Decide on Stadium Quality only, from the phase (e) A/B and a GPU budget you set.
+2. **Stadium car.** *Decided:* one original car, modelled by a checked-in Blender script and used in every style. See the decisions at the top.
+3. **Build order after the samples.** *Decided:* Stadium, then Alpine, then Classic Quality polish.
+4. **Existing saves after the update.** *Decided:* treat them like a first launch: Stadium · Quality. Classic is one row away.
+5. **Lumen.** *Decided:* off. Decide on Stadium Quality only, from the phase (e) A/B; keep it only if Quality still holds 60 FPS at 4K.
 6. **Car paint.** *Decided:* keep the player car blue (49, 127, 163) and the bot orange (230, 92, 26) in every style.
-7. **Low shadows.** *Recommend* keeping car and ball sun shadows at Low (`sg.ShadowQuality 1`, never 0), because they help read depth.
-8. **Restore defaults on the Video tab.** *Recommend* resetting the frame and VSync settings and the current style's quality to Quality, while keeping the selected style.
-9. **Test default style.** *Recommend* making gameplay suites style-agnostic, with the README's fast NullRHI command passing `-PaddleStyle=Classic`. Visual-count tests choose their style explicitly.
-10. **Outdoor time of day.** *Recommend* a fixed golden hour with the sun low behind one long-side stand, off the long axis, and floodlights ramping only during the menu reveal.
+7. **Low shadows.** *Decided:* keep car and ball sun shadows at Low (`sg.ShadowQuality 1`, never 0), because they help read depth.
+8. **Restore defaults on the Video tab.** *Decided:* reset display, resolution, render scale, frame and VSync settings and the current style's quality to Quality, while keeping the selected style.
+9. **Test default style.** *Adopted:* make gameplay suites style-agnostic, with the README's fast NullRHI command passing `-PaddleStyle=Classic`. Visual-count tests choose their style explicitly.
+10. **Outdoor time of day.** *Decided:* a fixed golden hour with the sun low behind one long-side stand, off the long axis, and floodlights ramping only during the menu reveal.
 
 ---
 
@@ -268,4 +279,4 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
   - Parameterise count checks (cables > 300, 33 shapes) per style, and check for component and instance leaks after repeated swaps.
   - Running every suite in every style is slow, so do it only in phase (e).
 - **Packaging.** Soft-referenced assets need explicit cooking, and the first switch may hitch on shaders or PSOs. Preload, and test a packaged build.
-- **Originality drift.** The references are for studying light on paint and grass at tyre height only. Each review checks for our own silhouettes, ball pattern, pad shapes, markings and mint/copper palette.
+- **Originality drift.** The references are for studying light on paint and grass at tyre height only. Each review checks for our own silhouettes, ball pattern, pad shapes, markings and pad shapes; the cars stay blue and orange.

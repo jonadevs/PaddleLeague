@@ -734,7 +734,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 TapKey(*Player, EKeys::E);
                 Stage = EHalfFlip::Cancel;
             }
-            else if (Stage == EHalfFlip::Cancel && Nose.X < -0.975)
+            else if (Stage == EHalfFlip::Cancel && Nose.X < -0.995)
             {
                 SendKey(*Player, EKeys::S, IE_Released);
                 SendKey(*Player, EKeys::W, IE_Pressed);
@@ -742,8 +742,8 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 Stage = EHalfFlip::Countersteer;
                 CounterAt = Elapsed;
             }
-            // Hold the counter-pitch for one physics step. A shorter press can fall between steps.
-            else if (Stage == EHalfFlip::Countersteer && Elapsed - CounterAt >= 1.0 / 120.0)
+            // Hold counter-pitch through the remaining powered part of the backflip.
+            else if (Stage == EHalfFlip::Countersteer && Elapsed - CounterAt >= 0.16)
             {
                 SendKey(*Player, EKeys::W, IE_Released);
                 Stage = EHalfFlip::Roll;
@@ -753,7 +753,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 SendKey(*Player, EKeys::Q, IE_Released);
                 Stage = EHalfFlip::Land;
             }
-            if (Elapsed < 1.75)
+            if (Elapsed < 2.0)
             {
                 return false;
             }
@@ -811,7 +811,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 SendKey(*Player, EKeys::W, IE_Released);
                 const double Spin = Body->GetPhysicsAngularVelocityInRadians().Size();
                 AddInfo(FString::Printf(TEXT("Ceiling peak %.1f, late flip after %.2f s at %.1f rad/s"), Peak, FlipAt - Detached, Spin));
-                TestTrue(TEXT("Free fall retains a late flip"), Spin > 8.0 && Z > 250);
+                TestTrue(TEXT("Free fall retains a late flip"), Spin > 5.2 && Spin <= 5.51 && Z > 250);
                 return true;
             }
             if (Now - Began > 8.0)
@@ -1539,6 +1539,105 @@ bool FPaddleJumpTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleChassisTest, "PaddleLeague.Practice.Chassis",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleChassisTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game) return false;
+    Game->ResetPractice(*Car);
+    UPrimitiveComponent* Body = CastChecked<UPrimitiveComponent>(Car->GetRootComponent());
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.4));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const FVector Mass = Body->GetCenterOfMass();
+        const FVector Offset = Car->GetActorTransform().InverseTransformPosition(Mass);
+        AddInfo(FString::Printf(TEXT("COM %s offset %s"), *Mass.ToCompactString(), *Offset.ToCompactString()));
+        TestTrue(TEXT("Car rests with COM at 26 cm and the box forward and above it"),
+            FMath::Abs(Mass.Z - 26) < 1 && Offset.Equals(FVector(-21, 0, -31), 0.1));
+        for (UPrimitiveComponent* Part : TInlineComponentArray<UPrimitiveComponent*>(Car))
+            if (Part != Body) TestFalse(TEXT("Cosmetic parts cannot collide"), Part->IsCollisionEnabled());
+
+        int32 Tires = 0;
+        for (USceneComponent* Hub : Body->GetAttachChildren())
+        {
+            if (!Hub->ComponentHasTag(TEXT("WheelHub"))) continue;
+            for (USceneComponent* Part : Hub->GetAttachChildren())
+            {
+                if (!Part->GetRelativeLocation().IsNearlyZero()) continue;
+                // The tire is centred on the axle. Measure the two diameters
+                // in world space so non-uniform parent scaling is caught too.
+                const FTransform& Pose = Part->GetComponentTransform();
+                const double X = Pose.TransformVector(FVector(100, 0, 0)).Size();
+                const double Y = Pose.TransformVector(FVector(0, 100, 0)).Size();
+                TestTrue(TEXT("Tire is round and reaches the floor"),
+                    FMath::IsNearlyEqual(X, Y, 0.01) && FMath::IsNearlyEqual(X * 0.5, Pose.GetLocation().Z, 1.0));
+                ++Tires;
+            }
+        }
+        TestEqual(TEXT("All four tires checked"), Tires, 4);
+        return true;
+    }));
+
+    for (double Roll : {180., 90.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1., Stopped = -1.]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                Began = Now;
+                Car->ResetTo(FTransform(FRotator(0, 0, Roll), FVector(-3000, 1200, Roll == 180 ? APaddleCar::RoofHeight : APaddleCar::HalfWidth)));
+                Car->Launch(FVector(1500, 0, 0));
+                return false;
+            }
+            const double Age = Now - Began;
+            if (Age < 0.1) return false;
+            if (Stopped < 0 && Car->GetVelocity().Size2D() < 15) Stopped = Age;
+            if (Age < 2.15) return false;
+            AddInfo(FString::Printf(TEXT("Slide %.0f stopped %.2fs speed %.1f up %.2f"), Roll, Stopped,
+                Car->GetVelocity().Size2D(), Car->GetActorUpVector().Z));
+            TestTrue(TEXT("Body slide stops in about two seconds"), Stopped > 1.6 && Stopped < 2.1);
+            return true;
+        }));
+    }
+    for (double Roll : {180., -175., 90., -90.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1., Peak = 0., bStarted = false]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Began < 0)
+            {
+                Began = Now;
+                Car->ResetTo(FTransform(FRotator(0, 0, Roll), FVector(-3000, 1200, FMath::Abs(Roll) > 160 ? APaddleCar::RoofHeight + 6 : APaddleCar::HalfWidth)));
+                return false;
+            }
+            const double Age = Now - Began;
+            if (!bStarted && Age > 0.2)
+            {
+                bStarted = true;
+                if (Roll == 180) TapKey(*Player, EKeys::E);
+                else SendKey(*Player, EKeys::W, IE_Pressed);
+            }
+            if (Roll == 180 && Age > 0.31 && Age < 0.47) TapKey(*Player, EKeys::E);
+            Peak = FMath::Max(Peak, Body->GetCenterOfMass().Z);
+            if (Age < 1.7) return false;
+            SendKey(*Player, EKeys::W, IE_Released);
+            AddInfo(FString::Printf(TEXT("Recover %.0f peak %.1f up %.2f Z %.1f"), Roll, Peak,
+                Car->GetActorUpVector().Z, Car->GetActorLocation().Z));
+            if (FMath::Abs(Roll) > 160) TestTrue(TEXT("Roof recovery lifts the mass once"), Peak > 95 && Peak < 115);
+            TestTrue(TEXT("Recovery lands on wheels"), Car->IsDriving() && Car->GetActorUpVector().Z > 0.95);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFlipTest, "PaddleLeague.Practice.DirectionalFlips",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -1598,7 +1697,8 @@ bool FPaddleFlipTest::RunTest(const FString& Parameters)
             [this, Player, Body, Direction]
             {
                 TestTrue(FString::Printf(TEXT("%s starts a flip about the expected axis"), *Direction.Key.ToString()),
-                    FVector::DotProduct(Body->GetPhysicsAngularVelocityInRadians(), Direction.RotationAxis) > 8.0);
+                    FVector::DotProduct(Body->GetPhysicsAngularVelocityInRadians(), Direction.RotationAxis) > 5.2
+                    && Body->GetPhysicsAngularVelocityInRadians().Size() <= 5.51);
                 const FVector Velocity = Body->GetPhysicsLinearVelocity();
                 AddInfo(FString::Printf(TEXT("Dodge %s velocity %s"), *Direction.TravelDirection.ToCompactString(),
                     *Velocity.ToCompactString()));
@@ -1617,15 +1717,15 @@ bool FPaddleFlipTest::RunTest(const FString& Parameters)
                     {
                         Start = World->GetTimeSeconds();
                     }
-                    if (World->GetTimeSeconds() < Start + 0.66)
+                    if (World->GetTimeSeconds() < Start + 0.46)
                     {
                         return false;
                     }
                     AddInfo(FString::Printf(TEXT("Flip nose %s up %s height %.0f"),
                         *Car->GetActorForwardVector().ToCompactString(), *Car->GetActorUpVector().ToCompactString(), Car->GetActorLocation().Z));
-                    TestTrue(TEXT("A front flip completes a full rotation before landing"),
-                        Car->GetActorUpVector().Z > 0.90 && Car->GetActorForwardVector().X > 0.90
-                        && Car->GetActorLocation().Z > APaddleCar::RideHeight + 50.0);
+                    TestTrue(TEXT("A capped front flip passes through inverted in flight"),
+                        Car->GetActorUpVector().Z < -0.90 && Car->GetActorForwardVector().X < -0.90
+                        && Car->GetActorLocation().Z > APaddleCar::RoofHeight + 50.0);
                     return true;
                 }));
         }
@@ -1644,12 +1744,64 @@ bool FPaddleFlipTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Player, Body, Car, Game]
         {
-            TestTrue(TEXT("Opposite stick direction cancels the rolling momentum"),
-                FMath::Abs(Body->GetPhysicsAngularVelocityInRadians().X) < 3.5);
+            TestTrue(TEXT("Countersteering cannot cancel the roll axis"),
+                Body->GetPhysicsAngularVelocityInRadians().X < -5.2);
             SendKey(*Player, EKeys::A, IE_Released);
             Game->ResetPractice(*Car);
             return true;
         }));
+    // Reverse only pitch on both straight and diagonal dodges, in both directions.
+    for (bool bBack : {false, true})
+    {
+        for (bool bDiagonal : {false, true})
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+                [=, this, Began = -1., Flipped = -1., Countered = -1., bChecked = false]() mutable
+                {
+                    const double Now = World->GetTimeSeconds();
+                    const FKey PitchKey = bBack ? EKeys::S : EKeys::W;
+                    const FKey CounterKey = bBack ? EKeys::W : EKeys::S;
+                    if (Began < 0)
+                    {
+                        Began = Now;
+                        Game->ResetPractice(*Car);
+                        SendKey(*Player, EKeys::E, IE_Pressed);
+                        return false;
+                    }
+                    if (Flipped < 0 && Now - Began > 0.21)
+                    {
+                        Flipped = Now;
+                        SendKey(*Player, EKeys::E, IE_Released);
+                        SendKey(*Player, PitchKey, IE_Pressed);
+                        if (bDiagonal) SendKey(*Player, EKeys::D, IE_Pressed);
+                        TapKey(*Player, EKeys::E);
+                    }
+                    if (Flipped < 0 || Now - Flipped < 0.10) return false;
+                    const FVector Spin = Car->GetActorQuat().UnrotateVector(Body->GetPhysicsAngularVelocityInRadians());
+                    if (Countered < 0)
+                    {
+                        TestTrue(TEXT("Dodge has initial pitch"), (bBack ? -Spin.Y : Spin.Y) > 3);
+                        Countered = Now;
+                        SendKey(*Player, PitchKey, IE_Released);
+                        if (bDiagonal) SendKey(*Player, EKeys::D, IE_Released);
+                        SendKey(*Player, CounterKey, IE_Pressed);
+                    }
+                    if (!bChecked && Now - Countered > 0.12)
+                    {
+                        bChecked = true;
+                        AddInfo(FString::Printf(TEXT("Cancel back %d diagonal %d local spin %s"), bBack, bDiagonal,
+                            *Spin.ToCompactString()));
+                        TestTrue(TEXT("Counter-pitch halts pitch alone"), FMath::Abs(Spin.Y) < 0.1
+                            && (bDiagonal ? Spin.X < -5.2 : Spin.Size() < 0.15));
+                    }
+                    if (Now - Flipped < 0.83) return false;
+                    TestTrue(TEXT("Pitch remains locked after the torque interval"), FMath::Abs(Spin.Y) < 0.15);
+                    SendKey(*Player, CounterKey, IE_Released);
+                    Game->ResetPractice(*Car);
+                    return true;
+                }));
+        }
+    }
     return true;
 }
 
@@ -1708,7 +1860,9 @@ bool FPaddleSpeedTest::RunTest(const FString& Parameters)
                         Dodge == 1 ? Speed > 2860 && Speed < PaddlePhysics::Supersonic : Speed >= PaddlePhysics::Supersonic);
                     TestTrue(TEXT("Dodge obeys the speed limit"), Car->GetVelocity().Size() <= PaddlePhysics::MaxSpeed + 2);
                 }
-                if (Now - Flipped < 0.7 || ((!Car->IsDriving() || FMath::Abs(Car->GetVelocity().Z) > 80) && Now - Flipped < 1.3)) return false;
+                const bool bSettled = Car->IsDriving() && Car->GetActorUpVector().Z > 0.97
+                    && Car->GetActorLocation().Z < APaddleCar::RideHeight + 6 && FMath::Abs(Car->GetVelocity().Z) < 80;
+                if (Now - Flipped < 0.7 || (!bSettled && Now - Flipped < 1.6)) return false;
                 AddInfo(FString::Printf(TEXT("Dodge %d landing %s velocity %s up %s"), Dodge, *Car->GetActorLocation().ToCompactString(),
                     *Car->GetVelocity().ToCompactString(), *Car->GetActorUpVector().ToCompactString()));
                 TestTrue(TEXT("Returns to the wheels"), Car->IsDriving() && Car->GetActorUpVector().Z > 0.9);

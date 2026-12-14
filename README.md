@@ -45,7 +45,7 @@ Hold **Boost** for extra forward acceleration. On a straight, throttle alone rea
 
 You start with 50 boost. The six small amber pads add 25 and recharge in 3.5 seconds. The four corner pads with floating amber cubes fill the tank to 100 and recharge in 8 seconds. Resetting practice restores the starting charge and refills the pads.
 
-Tap **Jump** to hop, or hold it briefly to go higher. Press **Jump** again within 1.25 seconds for a second impulse in the direction the roof faces. Hold the left stick or movement keys in a direction on that press to flip forward, backward, sideways, or diagonally. The flip adds velocity along that direction. Countersteer to cancel its rotation. A goal counts once the entire ball crosses the line and returns the car and ball to their starting positions.
+Tap **Jump** to hop, or hold it briefly to go higher. Press **Jump** again within 1.25 seconds for a second impulse in the direction the roof faces. Hold the left stick or movement keys in a direction on that press to flip forward, backward, sideways, or diagonally. The flip adds velocity along that direction. To cancel pitch, hold the opposite pitch input during the flip. A diagonal flip keeps rolling even with full pitch cancellation. A goal counts once the entire ball crosses the line and returns the car and ball to their starting positions.
 
 To reach supersonic speed without boost, get up to full driving speed, jump, then tap **Jump** again with forward input. Land on the wheels and repeat. On keyboard, tap **E**, then **W + E** about a fifth of a second later. Release **W** while rotating if you need to avoid pitching into the ground.
 
@@ -53,7 +53,9 @@ Carry speed up a bank to drive on the wall. Steer along the wall or press **Jump
 
 Drive up a wall and follow the curve onto the ceiling. Release **W** once upside down. If you leave a wall or the ceiling without jumping, you can use one jump or flip at any time before landing.
 
-For a **half-flip**, jump, then backflip with **S + E**. As the car turns upside down, briefly counter with **W** and use **Q** or **C** to roll onto the wheels facing the other way.
+For a **half-flip**, jump, then backflip with **S + E**. As the car turns upside down, hold **W** through the end of the flip torque and use **Q** or **C** to roll onto the wheels facing the other way.
+
+If you land on your roof on level ground, tap **Jump** or hold accelerate to turn over. Hold accelerate on your side to roll back onto the wheels.
 
 On the ground, hold **Powerslide** and steer to turn with less lateral grip. In the air, hold the **Air roll modifier** to roll with steering, or use either **Directional air roll** button while pitching and turning independently. Toggle **Ball camera** to follow the ball with the camera. The ring marks the ball's position on the surface below it.
 
@@ -96,6 +98,8 @@ Physics always runs in fixed steps of 1/120 s, whatever the frame rate. Driving,
 To capture gameplay, replace `-NullRHI -NoSound` with `-RenderOffscreen -PaddleBallScreens -ResX=1280 -ResY=720 -ForceRes`. The BallPlay test writes images to `Saved/Screenshots/WindowsEditor`.
 
 Use `PaddleLeague.Control` to check lateral framing and boost pickups. Add `-ControlScreens` with rendering enabled to capture both sides of a pass, a hood pickup and the settings menu.
+
+Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
 Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second acceleration and boost sample to `Saved/Motor.wav`.
 

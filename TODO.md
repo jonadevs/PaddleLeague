@@ -107,6 +107,8 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 **Direction.** Study [how the grass looks at tire height](https://www.gamesradar.com/games/sports/rocket-league-is-the-first-game-shown-off-in-unreal-engine-6-and-its-as-shiny-as-youd-expect/) and [how light reflects off the cars](https://www.pushsquare.com/news/2026/05/is-this-our-first-glimpse-of-ps6-rocket-league-for-unreal-engine-6-surprise-teased). The official previews to review together are [A New Era](https://www.youtube.com/watch?v=1t9IMJrEe-8) and [Unreal Engine 6 — Tested By The Pros](https://www.youtube.com/watch?v=wni1ef73fOU). Explore this direction in the current UE5.9 project, with our own scenery, car, field markings and mint/copper team colors.
 
+**Plan.** [Planung/VisualStyles.md](Planung/VisualStyles.md) describes the style architecture around one shared collision court, the asset path, the graphics settings and a phased build order. It ends with ten open decisions, each with a recommendation. Settle those before building.
+
 | Style | What the player sees | Performance | Quality |
 |---|---|---|---|
 | **Stadium** | Open bowl at golden hour, alternating cuts of grass, a mountain skyline and floodlights coming on. Warm sunlight on the paint, cool light under the stands. | Textured turf with sparse blades near the car, simple shadows and reflection captures. | Dense grass that bends under tires, detailed rubber and clear coat, soft contact shadows and richer reflections. |
@@ -149,6 +151,11 @@ Use Claude Code for implementation. Start most tasks with **Claude Sonnet 5.5** 
 | **11. Main menu** | **Sonnet 5.5 · Medium** | Build the pitch-side screen, preserve the shortcuts and verify menu focus, pause and leave-match confirmation with keyboard and controller. |
 
 **For the current usage window.** Start 6 and 7 on Claude Code before its reset in about two days. Pick up 8 and 9 next as room allows. Save the remaining Codex allowance for other work over the next four days. If Paddle League needs a second opinion before then, use **GPT-6.2 Sol · Medium** in Codex for one focused review of the roof-contact or wall-camera diff. Use **GPT-6.3 Astra · High**, if available, after the reset only for a difficult issue that survives the focused review. Check usage between features since long sessions and tool-heavy runs consume different amounts. [Codex model guide](https://learn.chatgpt.com/docs/models) · [Codex usage and pricing](https://learn.chatgpt.com/docs/pricing) · [Claude Code subscription limits](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan)
+
+## After the list
+
+- [ ] **Refine roof dribbling.** The carry from item 6 works but isn't final. Revisit it once the list above is done, using the item 6 playtest notes. Known points: roof friction makes the effective dead zone about 2 cm instead of 0.5 cm. The ball's weight tips the car slightly nose down, so a centred ball at speed with no input lasts about 3 s. The tuning constants `RoofSpread`, `RoofPushLimit` and `RoofDeadZone` are in [PaddleBall.h](Source/PaddleLeague/Private/PaddleBall.h).
+- [ ] **Roof tests in rendered runs.** With `-RenderOffscreen`, the `PaddleLeague.Practice.RoofDribble` tests sometimes fail depending on run order. The car or ball placed by the test seems to land on a different physics step. The normal `-NullRHI` runs pass every time. Fix this before relying on rendered runs for anything beyond screenshots.
 
 ## Open from fixed-rate physics
 

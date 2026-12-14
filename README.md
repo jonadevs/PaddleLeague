@@ -61,7 +61,9 @@ For a **half-flip**, jump, then backflip with **S + E**. As the car turns upside
 
 If you land on your roof on level ground, tap **Jump** or hold accelerate to turn over. Hold accelerate on your side to roll back onto the wheels.
 
-On the ground, hold **Powerslide** and steer to turn with less lateral grip. In the air, hold the **Air roll modifier** to roll with steering, or use either **Directional air roll** button while pitching and turning independently. Toggle **Ball camera** to follow the ball with the camera. The ring marks the ball's position on the surface below it.
+On the ground, hold **Powerslide** and steer to turn with less lateral grip. In the air, hold the **Air roll modifier** to roll with steering, or use either **Directional air roll** button while pitching and turning independently. Toggle **Ball camera** to follow the ball with the camera. The ring marks the ball's position on the surface below it. The two amber arcs beside it spread as the ball rises, finely over the first metre and more slowly for high balls. When the arc ends meet the pink notches, the ball is at normal carrying height on a roof.
+
+A ball on your roof doesn't stay centred by itself. Once it moves off the middle it rolls toward that edge, so steer under it and adjust your speed to keep it.
 
 If Unreal reports a build error, close the editor and run this from the project folder in PowerShell. Update the engine path if you chose a different install location.
 
@@ -104,6 +106,10 @@ Physics always runs in fixed steps of 1/120 s, whatever the frame rate. Driving,
 To capture gameplay, replace `-NullRHI -NoSound` with `-RenderOffscreen -PaddleBallScreens -ResX=1280 -ResY=720 -ForceRes`. The BallPlay test writes images to `Saved/Screenshots/WindowsEditor`.
 
 Use `PaddleLeague.Control` to check lateral framing and boost pickups. Add `-ControlScreens` with rendering enabled to capture both sides of a pass, a hood pickup and the settings menu.
+
+Use `PaddleLeague.Practice.RoofDribble` for roof carries: a centred ball balancing, an uncorrected ball rolling off toward each edge, a carry kept by steering and speed corrections, and a carry onto the side banks. The roof push lives in `APaddleBall::ApplyBallControl`, with its constants in `PaddleBall.h`.
+
+Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows the ball's height. Add `-HeightScreens` with rendering enabled to capture normal carry and 20 cm higher in car cam and ball cam, plus the marker over a bank.
 
 Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 

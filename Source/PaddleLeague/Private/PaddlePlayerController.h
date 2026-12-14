@@ -45,6 +45,14 @@ struct FPaddlePreferences
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
     int32 DisplayMode = 0;
+    // Fullscreen or windowed output size. Zero for both means native (the desktop size).
+    UPROPERTY()
+    int32 ResolutionX = 0;
+    UPROPERTY()
+    int32 ResolutionY = 0;
+    // The 3D scene as a percentage of the output size. The HUD always draws at the output size.
+    UPROPERTY()
+    int32 RenderScale = 100;
     // Zero disables a cap. MatchMonitor resolves the current display at runtime.
     static constexpr int32 MatchMonitor = -1;
     UPROPERTY()
@@ -62,6 +70,9 @@ struct FPaddlePreferences
     double CameraDistanceCm() const { return Distance * CameraScale; }
 
     static constexpr int32 DisplayModeCount = 3;
+    static constexpr int32 RenderScales[] = {50, 60, 67, 75, 85, 100};
+    // Native first, then each mode below the desktop size, largest first, without duplicates.
+    static TArray<FIntPoint> MakeResolutionOptions(const TArray<FIntPoint>& Modes, FIntPoint Desktop);
     static const TCHAR* GetDisplayModeLabel(int32 Mode);
     void Clamp();
 };
@@ -89,7 +100,24 @@ public:
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
     static constexpr int32 FirstVideo = FirstPreference + 4;
-    static constexpr int32 VideoCount = 5;
+    static constexpr int32 VideoCount = 7;
+    // Rows in the order the menu lists them. Video starts at DisplayModeRow.
+    enum EPreferenceRow : int32
+    {
+        DistanceRow = FirstPreference,
+        FieldOfViewRow,
+        DeadZoneRow,
+        BallCamStiffnessRow,
+        DisplayModeRow,
+        ResolutionRow,
+        RenderScaleRow,
+        GameFpsRow,
+        VSyncRow,
+        IdleFpsRow,
+        ShowFpsRow,
+        EndRow
+    };
+    static_assert(DisplayModeRow == FirstVideo && EndRow == FirstVideo + VideoCount);
     static constexpr int32 SectionCount = 4;
     const FPaddlePreferences& GetPreferences() const { return Preferences; }
     void AdjustPreference(int32 Row, int32 Direction);
@@ -115,6 +143,12 @@ public:
     void ClearSelectedBinding();
     void SwitchMode();
     bool IsInDuel() const;
+    // Row text for the Video tab.
+    FString GetResolutionLabel() const;
+    FString GetRenderScaleLabel() const;
+    FString GetRowDescription(int32 Row) const;
+    // In Borderless the output is always the desktop size, so the Resolution row is fixed.
+    bool IsResolutionFixed() const { return Preferences.DisplayMode == 1; }
 
 protected:
     void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
@@ -143,7 +177,14 @@ private:
     void OnFocusChanged(bool bActive);
     void OnWindowMoved(TSharedRef<SWindow> Window);
     void ApplyDisplayMode();
+    void ApplyRenderScale();
+    void LoadSettings();
+    TArray<FIntPoint> GetResolutionOptions() const;
+    FIntPoint GetOutputResolution() const;
+    void ValidateResolution();
     bool bFocused = true;
+    // Replaces the monitor's modes in tests.
+    TArray<FIntPoint> ModeOverride;
 
     FString BindingsSlot = TEXT("PaddleControllerBindings");
     FPaddlePreferences Preferences;

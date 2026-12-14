@@ -60,7 +60,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
             SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
             .HAlign(HAlign_Center).VAlign(VAlign_Center)
             [
-                SNew(SBox).WidthOverride(862.0f).HeightOverride(606.0f)
+                SNew(SBox).WidthOverride(862.0f).HeightOverride(664.0f)
                 [
                     SNew(SBorder).BorderImage(&Card).Padding(FMargin(29.0f, 24.0f, 29.0f, 22.0f))
                     [
@@ -131,10 +131,10 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             + SWidgetSwitcher::Slot()
                             [
                                 SNew(SVerticalBox)
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Camera distance"), 0)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Field of view"), 1)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Stick dead zone"), 2)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Ball cam stiffness"), 3)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Camera distance"), APaddlePlayerController::DistanceRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Field of view"), APaddlePlayerController::FieldOfViewRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Stick dead zone"), APaddlePlayerController::DeadZoneRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Ball cam stiffness"), APaddlePlayerController::BallCamStiffnessRow)]
                                 + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
                                 [
                                     SNew(STextBlock).Text(FText::FromString(TEXT("Higher stiffness switches cameras faster. Ball cam always aims at the ball.")))
@@ -144,15 +144,20 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             + SWidgetSwitcher::Slot()
                             [
                                 SNew(SVerticalBox)
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), 4)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Frame rate limit"), 5)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("VSync"), 6)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Menu & background limit"), 7)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Show FPS"), 8)]
-                                + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Display mode"), APaddlePlayerController::DisplayModeRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Resolution"), APaddlePlayerController::ResolutionRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Render scale"), APaddlePlayerController::RenderScaleRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Frame rate limit"), APaddlePlayerController::GameFpsRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("VSync"), APaddlePlayerController::VSyncRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Menu & background limit"), APaddlePlayerController::IdleFpsRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Show FPS"), APaddlePlayerController::ShowFpsRow)]
+                                + SVerticalBox::Slot().AutoHeight().Padding(15, 10)
                                 [
-                                    SNew(STextBlock).Text(FText::FromString(TEXT("The lower limit applies in menus and while the window is inactive.")))
-                                    .Font(Font(13)).ColorAndOpacity(Muted)
+                                    SNew(STextBlock).AutoWrapText(true).Font(Font(13)).ColorAndOpacity(Muted)
+                                    .Text_Lambda([this]
+                                    {
+                                        return Player.IsValid() ? FText::FromString(Player->GetRowDescription(Player->GetSelectedRow())) : FText::GetEmpty();
+                                    })
                                 ]
                             ]
                         ]
@@ -243,9 +248,8 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTab(const TCHAR* Title, int32 Secti
         ];
 }
 
-TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int32 Index)
+TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int32 Row)
 {
-    const int32 Row = APaddlePlayerController::FirstPreference + Index;
     const auto Step = [this, Row](int32 Direction)
     {
         return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
@@ -259,7 +263,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                 [SNew(STextBlock).Text(FText::FromString(Direction > 0 ? TEXT("+") : TEXT("−"))).Font(Font(16, true)).ColorAndOpacity(Ink)]
             ];
     };
-    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, 11))
+    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, 9))
         .BorderBackgroundColor_Lambda([this, Row] { return Player.IsValid() && Player->GetSelectedRow() == Row ? Selected : Surface; })
         [
             SNew(SHorizontalBox)
@@ -270,24 +274,33 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
             [
                 SNew(SBox).WidthOverride(184)
                 [
-                    SNew(STextBlock).Justification(ETextJustify::Center).Font(Font(15, true)).ColorAndOpacity(Accent)
-                    .Text_Lambda([this, Index]
+                    SNew(STextBlock).Justification(ETextJustify::Center).Font(Font(15, true))
+                    .ColorAndOpacity_Lambda([this, Row]
                     {
+                        const bool bFixed = Row == APaddlePlayerController::ResolutionRow && Player.IsValid() && Player->IsResolutionFixed();
+                        return FSlateColor(bFixed ? Muted : Accent);
+                    })
+                    .Text_Lambda([this, Row]
+                    {
+                        using FPlayer = APaddlePlayerController;
                         if (!Player.IsValid()) return FText::GetEmpty();
                         const FPaddlePreferences& P = Player->GetPreferences();
-                        if (Index == 0) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
-                        if (Index == 1) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
-                        if (Index == 5 || Index == 7)
+                        if (Row == FPlayer::DistanceRow) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
+                        if (Row == FPlayer::FieldOfViewRow) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
+                        if (Row == FPlayer::GameFpsRow || Row == FPlayer::IdleFpsRow)
                         {
-                            const int32 FPS = Index == 5 ? P.GameFPS : P.IdleFPS;
+                            const bool bGame = Row == FPlayer::GameFpsRow;
+                            const int32 FPS = bGame ? P.GameFPS : P.IdleFPS;
                             if (FPS == FPaddlePreferences::MatchMonitor) return FText::FromString(TEXT("Match monitor"));
-                            if (FPS == 0) return FText::FromString(Index == 5 ? TEXT("Uncapped") : TEXT("Off"));
+                            if (FPS == 0) return FText::FromString(bGame ? TEXT("Uncapped") : TEXT("Off"));
                             return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
                         }
-                        if (Index == 6 || Index == 8)
-                            return FText::FromString((Index == 6 ? P.bVSync : P.bShowFPS) ? TEXT("On") : TEXT("Off"));
-                        if (Index == 4) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
-                        return FText::FromString(FString::Printf(TEXT("%d%%"), Index == 2 ? P.DeadZonePercent : P.BallCamStiffness));
+                        if (Row == FPlayer::VSyncRow || Row == FPlayer::ShowFpsRow)
+                            return FText::FromString((Row == FPlayer::VSyncRow ? P.bVSync : P.bShowFPS) ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::DisplayModeRow) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
+                        if (Row == FPlayer::ResolutionRow) return FText::FromString(Player->GetResolutionLabel());
+                        if (Row == FPlayer::RenderScaleRow) return FText::FromString(Player->GetRenderScaleLabel());
+                        return FText::FromString(FString::Printf(TEXT("%d%%"), Row == FPlayer::DeadZoneRow ? P.DeadZonePercent : P.BallCamStiffness));
                     })
                 ]
             ]

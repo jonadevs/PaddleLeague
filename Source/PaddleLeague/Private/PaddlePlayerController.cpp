@@ -1,6 +1,8 @@
 #include "PaddlePlayerController.h"
 
 #include "Engine/Engine.h"
+#include "RHI.h"
+#include "Scalability.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/LocalPlayer.h"
@@ -192,6 +194,24 @@ void FPaddlePreferences::Clamp()
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
     DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
+    if (!MakeArrayView(RenderScales).Contains(RenderScale)) RenderScale = FPaddlePreferences{}.RenderScale;
+    // A resolution needs both sides. The controller checks it against the monitor's modes.
+    if (ResolutionX <= 0 || ResolutionY <= 0) ResolutionX = ResolutionY = 0;
+}
+
+TArray<FIntPoint> FPaddlePreferences::MakeResolutionOptions(const TArray<FIntPoint>& Modes, FIntPoint Desktop)
+{
+    TArray<FIntPoint> Options;
+    for (const FIntPoint& Mode : Modes)
+    {
+        if (Mode.X >= 1024 && Mode.Y >= 576 && Mode.X <= Desktop.X && Mode.Y <= Desktop.Y && Mode != Desktop)
+        {
+            Options.AddUnique(Mode);
+        }
+    }
+    Options.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X > B.X : A.Y > B.Y; });
+    Options.Insert(FIntPoint::ZeroValue, 0);
+    return Options;
 }
 
 const TCHAR* FPaddlePreferences::GetDisplayModeLabel(int32 Mode)
@@ -227,6 +247,8 @@ void APaddlePlayerController::OnWindowMoved(TSharedRef<SWindow> Window)
 
 void APaddlePlayerController::ApplyVideo(bool bResize)
 {
+    // The scale is the one setting that also applies under a fixed clock, so tests can read it back.
+    ApplyRenderScale();
     if (!CanApplyVideo()) return;
     UGameUserSettings* Settings = GEngine->GetGameUserSettings();
     if (!Settings) return;
@@ -252,17 +274,100 @@ void APaddlePlayerController::ApplyDisplayMode()
     if (!Settings) return;
     const EWindowMode::Type Mode = Preferences.DisplayMode == 0 ? EWindowMode::Fullscreen
         : Preferences.DisplayMode == 1 ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed;
-    const FIntPoint Desktop = Settings->GetDesktopResolution();
-    FIntPoint Resolution = Desktop;
-    if (Mode == EWindowMode::Windowed)
-    {
-        // A window a step smaller than the desktop, so its title bar and edges stay on screen.
-        const double Scale = FMath::Min(1.0, 1600.0 / FMath::Max(1, Desktop.X));
-        Resolution = FIntPoint(FMath::RoundToInt(Desktop.X * Scale * 0.85), FMath::RoundToInt(Desktop.Y * Scale * 0.85));
-    }
+    ValidateResolution();
     Settings->SetFullscreenMode(Mode);
-    Settings->SetScreenResolution(Resolution);
+    Settings->SetScreenResolution(GetOutputResolution());
     Settings->ApplySettings(false);
+}
+
+FIntPoint APaddlePlayerController::GetOutputResolution() const
+{
+    const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    const FIntPoint Desktop = Settings ? Settings->GetDesktopResolution() : FIntPoint(1920, 1080);
+    const FIntPoint Chosen(Preferences.ResolutionX, Preferences.ResolutionY);
+    const bool bChosen = Chosen.X > 0 && Chosen.Y > 0;
+    if (Preferences.DisplayMode == 1) return Desktop;
+    if (Preferences.DisplayMode == 0) return bChosen ? Chosen : Desktop;
+    // A chosen size is used when its window, title bar included, fits the desktop.
+    if (bChosen && Chosen.X <= Desktop.X && Chosen.Y <= Desktop.Y - 80) return Chosen;
+    // Otherwise a window a step smaller than the desktop, so its title bar and edges stay on screen.
+    const double Scale = FMath::Min(1.0, 1600.0 / FMath::Max(1, Desktop.X));
+    return FIntPoint(FMath::RoundToInt(Desktop.X * Scale * 0.85), FMath::RoundToInt(Desktop.Y * Scale * 0.85));
+}
+
+TArray<FIntPoint> APaddlePlayerController::GetResolutionOptions() const
+{
+    const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    const FIntPoint Desktop = Settings ? Settings->GetDesktopResolution() : FIntPoint(1920, 1080);
+    TArray<FIntPoint> Modes = ModeOverride;
+    if (Modes.IsEmpty())
+    {
+        FScreenResolutionArray Available;
+        if (RHIGetAvailableResolutions(Available, true))
+        {
+            for (const FScreenResolutionRHI& Mode : Available)
+            {
+                Modes.Add(FIntPoint(Mode.Width, Mode.Height));
+            }
+        }
+    }
+    return FPaddlePreferences::MakeResolutionOptions(Modes, Desktop);
+}
+
+void APaddlePlayerController::ValidateResolution()
+{
+    // A saved size from another monitor falls back to native.
+    if (Preferences.ResolutionX > 0 && !GetResolutionOptions().Contains(FIntPoint(Preferences.ResolutionX, Preferences.ResolutionY)))
+    {
+        Preferences.ResolutionX = Preferences.ResolutionY = 0;
+    }
+}
+
+void APaddlePlayerController::ApplyRenderScale()
+{
+    if (!IsLocalController() || !GEngine || GetWorld()->WorldType != EWorldType::Game) return;
+    UGameUserSettings* Settings = GEngine->GetGameUserSettings();
+    if (!Settings) return;
+    // Keep the value in the user settings too: ApplySettings re-applies scalability from them.
+    // sg.ResolutionQuality maps straight onto r.ScreenPercentage, and TSR upscales the result.
+    Settings->SetResolutionScaleValueEx(static_cast<float>(Preferences.RenderScale));
+    Scalability::FQualityLevels Levels = Scalability::GetQualityLevels();
+    Levels.ResolutionQuality = static_cast<float>(Preferences.RenderScale);
+    Scalability::SetQualityLevels(Levels);
+}
+
+FString APaddlePlayerController::GetResolutionLabel() const
+{
+    const FIntPoint Output = GetOutputResolution();
+    const bool bChosen = Preferences.ResolutionX > 0;
+    const TCHAR* Prefix = IsResolutionFixed() ? TEXT("Desktop ") : bChosen ? TEXT("") : Preferences.DisplayMode == 0 ? TEXT("Native ") : TEXT("Auto ");
+    return FString::Printf(TEXT("%s%dx%d"), Prefix, Output.X, Output.Y);
+}
+
+FString APaddlePlayerController::GetRenderScaleLabel() const
+{
+    const FIntPoint Output = GetOutputResolution();
+    return FString::Printf(TEXT("%d%%  %dx%d"), Preferences.RenderScale,
+        static_cast<int32>(FMath::RoundToInt(Output.X * Preferences.RenderScale / 100.0)),
+        static_cast<int32>(FMath::RoundToInt(Output.Y * Preferences.RenderScale / 100.0)));
+}
+
+FString APaddlePlayerController::GetRowDescription(int32 Row) const
+{
+    // One line each: the Video tab has little room under its seven rows.
+    switch (Row)
+    {
+    case DisplayModeRow: return TEXT("Fullscreen owns the monitor. Borderless covers the desktop.");
+    case ResolutionRow:
+        return IsResolutionFixed() ? TEXT("Borderless always uses the desktop size. Use Fullscreen to change it.")
+            : Preferences.DisplayMode == 0 ? TEXT("Picture size on the monitor. Native matches the desktop.")
+            : TEXT("Window size. Auto is a little smaller than the desktop.");
+    case RenderScaleRow: return TEXT("Draws 3D at a lower size and upscales with TSR. Menus stay sharp.");
+    case GameFpsRow: return TEXT("Highest frame rate while playing. Render scale never changes it.");
+    case VSyncRow: return TEXT("Waits for each screen refresh to avoid tearing. May add input delay.");
+    case ShowFpsRow: return TEXT("Puts a frame counter in the upper right.");
+    default: return TEXT("The lower limit applies in menus and while the window is inactive.");
+    }
 }
 
 APaddlePlayerController::APaddlePlayerController()
@@ -291,9 +396,8 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
     Arena->GetSightFade().Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }
 
-void APaddlePlayerController::BeginPlay()
+void APaddlePlayerController::LoadSettings()
 {
-    Super::BeginPlay();
     if (UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0))
     {
         const UPaddleControllerSave* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(
@@ -334,6 +438,13 @@ void APaddlePlayerController::BeginPlay()
             }
         }
     }
+    ValidateResolution();
+}
+
+void APaddlePlayerController::BeginPlay()
+{
+    Super::BeginPlay();
+    LoadSettings();
     if (CanApplyVideo() && FSlateApplication::IsInitialized())
     {
         FSlateApplication& App = FSlateApplication::Get();
@@ -568,32 +679,50 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
 {
     SelectMenuRow(Row);
     const FPaddlePreferences Previous = Preferences;
-    if (Row == FirstPreference) Preferences.Distance += Direction * 25;
-    if (Row == FirstPreference + 1) Preferences.FieldOfView += Direction * 2;
-    if (Row == FirstPreference + 2) Preferences.DeadZonePercent += Direction * 2;
-    if (Row == FirstPreference + 3) Preferences.BallCamStiffness += Direction * 5;
-    if (Row == FirstVideo)
+    if (Row == DistanceRow) Preferences.Distance += Direction * 25;
+    if (Row == FieldOfViewRow) Preferences.FieldOfView += Direction * 2;
+    if (Row == DeadZoneRow) Preferences.DeadZonePercent += Direction * 2;
+    if (Row == BallCamStiffnessRow) Preferences.BallCamStiffness += Direction * 5;
+    if (Row == DisplayModeRow)
     {
         Preferences.DisplayMode = (Preferences.DisplayMode + Direction + FPaddlePreferences::DisplayModeCount)
             % FPaddlePreferences::DisplayModeCount;
     }
-    if (Row == FirstVideo + 1) Preferences.GameFPS = CycleRate(GameRates, Preferences.GameFPS, Direction);
-    if (Row == FirstVideo + 2) Preferences.bVSync = !Preferences.bVSync;
-    if (Row == FirstVideo + 3) Preferences.IdleFPS = CycleRate(IdleRates, Preferences.IdleFPS, Direction);
-    if (Row == FirstVideo + 4) Preferences.bShowFPS = !Preferences.bShowFPS;
+    if (Row == ResolutionRow && !IsResolutionFixed())
+    {
+        const TArray<FIntPoint> Options = GetResolutionOptions();
+        const int32 Current = FMath::Max(0, Options.IndexOfByKey(FIntPoint(Preferences.ResolutionX, Preferences.ResolutionY)));
+        const FIntPoint Next = Options[(Current + Options.Num() + Direction) % Options.Num()];
+        Preferences.ResolutionX = Next.X;
+        Preferences.ResolutionY = Next.Y;
+    }
+    if (Row == RenderScaleRow)
+    {
+        Preferences.RenderScale = CycleRate(FPaddlePreferences::RenderScales, Preferences.RenderScale, Direction);
+    }
+    if (Row == GameFpsRow) Preferences.GameFPS = CycleRate(GameRates, Preferences.GameFPS, Direction);
+    if (Row == VSyncRow) Preferences.bVSync = !Preferences.bVSync;
+    if (Row == IdleFpsRow) Preferences.IdleFPS = CycleRate(IdleRates, Preferences.IdleFPS, Direction);
+    if (Row == ShowFpsRow) Preferences.bShowFPS = !Preferences.bShowFPS;
     Preferences.Clamp();
     MenuFeedback.Reset();
     if (!SaveBindings(Bindings))
     {
         Preferences = Previous;
     }
-    else if (Row >= FirstVideo && Row < FirstVideo + 4)
+    else if (Row >= DisplayModeRow && Row < ShowFpsRow)
     {
-        ApplyVideo(Row == FirstVideo);
+        const bool bResize = Previous.DisplayMode != Preferences.DisplayMode
+            || Previous.ResolutionX != Preferences.ResolutionX || Previous.ResolutionY != Preferences.ResolutionY;
+        ApplyVideo(bResize);
         if (GetWorld()->WorldType != EWorldType::Game)
         {
             MenuFeedback = TEXT("Saved. Video settings apply in standalone play.");
         }
+    }
+    if (Row == ResolutionRow && IsResolutionFixed())
+    {
+        MenuFeedback = TEXT("Borderless always uses the desktop size.");
     }
 }
 
@@ -623,6 +752,9 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         else
         {
             Preferences.DisplayMode = Defaults.DisplayMode;
+            Preferences.ResolutionX = Defaults.ResolutionX;
+            Preferences.ResolutionY = Defaults.ResolutionY;
+            Preferences.RenderScale = Defaults.RenderScale;
             Preferences.GameFPS = Defaults.GameFPS;
             Preferences.IdleFPS = Defaults.IdleFPS;
             Preferences.bVSync = Defaults.bVSync;
@@ -631,7 +763,11 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         if (!SaveBindings(Bindings)) Preferences = Previous;
         else
         {
-            if (MenuSection == 3) ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode);
+            if (MenuSection == 3)
+            {
+                ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode
+                    || Previous.ResolutionX != Preferences.ResolutionX || Previous.ResolutionY != Preferences.ResolutionY);
+            }
             MenuFeedback = TEXT("Defaults restored");
         }
     }

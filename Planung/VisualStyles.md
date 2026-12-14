@@ -4,6 +4,13 @@
 
 **In short.** All collision stays on `APaddleArena`. Each style becomes one visual-only actor (`APaddleCourtStyle` subclasses). It owns the court art, enclosure, scenery, lighting, sky, post-process, pad visuals, car and ball skins and its own sight fade. Geometry stays in code. The richer looks need a small set of materials. A checked-in editor script generates them, and the generated assets are committed. Classic stays on engine materials only, so the test runs never depend on Content.
 
+**Decided by Jona (14 December 2026).**
+- **Asset path: revised hybrid.** Geometry is still written in code, but the editor script saves it as real **static mesh assets** with LODs, and repeated parts are instanced. Runtime procedural meshes remain only where geometry must change while playing, such as the ball marker and trails. Materials are script-generated assets. Artist-made models for the car, ball and stadium shell can replace generated ones later without touching gameplay, because collision is separate.
+- **Car paint:** keep the player car blue and the bot orange.
+- **Performance targets:** on Jona's PC at 4K (3840×2160, fullscreen), **Low holds 200 FPS** and **High holds at least 60 FPS**. Today's Classic court runs at about 160 FPS at 4K. The phase (e) frame-time test measures against these targets at 4K instead of 1440p.
+- **Resolution settings first:** add Resolution and Render scale to Settings → Video before phase (a).
+- **Timing:** start phase (a) now, while Jona playtests items 6–9.
+
 ---
 
 ## 0. Starting point
@@ -218,12 +225,12 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 
 ## 5. Open decisions for Jona
 
-1. **Asset path.** *Recommend C:* code geometry plus a script-generated material library in Git LFS; Classic stays on engine-only content.
+1. **Asset path.** *Decided:* revised hybrid. Code geometry is saved as static mesh assets with LODs and instancing, plus a script-generated material library in Git LFS. See the decisions at the top.
 2. **Stadium car.** *Recommend* a code-built original body first, with a modelled or baked mesh only if the art review says it falls short.
 3. **Build order after the samples.** *Recommend* Stadium, then Alpine, then Classic Quality polish.
 4. **Existing saves after the update.** *Recommend* treating them like a first launch: Stadium · Quality. Classic is one row away.
 5. **Lumen.** *Recommend* off. Decide on Stadium Quality only, from the phase (e) A/B and a GPU budget you set.
-6. **Car paint.** Today the player car is blue (49, 127, 163) and the bot orange (230, 92, 26), which read close to the other game's team colours. *Recommend* mint- and copper-led paint in every style, with copper moved toward a metallic copper-brown.
+6. **Car paint.** *Decided:* keep the player car blue (49, 127, 163) and the bot orange (230, 92, 26) in every style.
 7. **Low shadows.** *Recommend* keeping car and ball sun shadows at Low (`sg.ShadowQuality 1`, never 0), because they help read depth.
 8. **Restore defaults on the Video tab.** *Recommend* resetting the frame and VSync settings and the current style's quality to Quality, while keeping the selected style.
 9. **Test default style.** *Recommend* making gameplay suites style-agnostic, with the README's fast NullRHI command passing `-PaddleStyle=Classic`. Visual-count tests choose their style explicitly.

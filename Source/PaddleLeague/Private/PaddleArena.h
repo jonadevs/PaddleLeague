@@ -26,7 +26,7 @@ public:
     static constexpr double CornerCut = 1728.0;
     static constexpr double BankRadius = 384.0;
 
-    // Preserve the original pad and kickoff layout as fractions of the pitch.
+    // Preserve the original kickoff layout as fractions of the pitch.
     static constexpr double LayoutX = HalfLength / 4500.0;
     static constexpr double LayoutY = HalfWidth / 3000.0;
 
@@ -40,6 +40,7 @@ protected:
     void Tick(float DeltaSeconds) override;
 
 private:
+    friend class FPaddleBoostTest;
     struct FBoostPad
     {
         FVector2D Position;
@@ -55,7 +56,7 @@ private:
     void BuildGoal(double Side, const FLinearColor& Accent);
     void AddWall(const FVector2D& A, const FVector2D& B, const FLinearColor& Accent);
     static void AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const FVector2D& B,
-        const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling = false);
+        const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling = false, double CeilingHeight = RoofHeight);
     UStaticMeshComponent* AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
         const FRotator& Rotation = FRotator::ZeroRotator, bool bSolid = false);
     void AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,

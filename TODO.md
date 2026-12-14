@@ -46,8 +46,8 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 ### 3. Arena
 
 - [x] **Bigger field.** Use the sizes in the table. Keep our own field shape and style.
-- [ ] **Ramps at the back of the goal.** The goal floor curves up into the back wall and the back wall curves into the goal roof. A car that drives in at speed rides up and around and comes back onto the field keeping its speed.
-- [ ] **Boost pads.**
+- [x] **Ramps at the back of the goal.** The goal floor curves up into the back wall and the back wall curves into the goal roof. A car that drives in at speed rides up and around and comes back onto the field keeping its speed.
+- [x] **Boost pads.**
   - Our own layout with the reference game's mix: 6 big pads (100 boost, back after 10 s) in the four corners and at both midfield sides, and 28 small pads (12 boost, back after 4 s) along the main lanes and in front of each goal.
   - Pickup radius: 312 cm for big pads and 216 cm for small pads.
 

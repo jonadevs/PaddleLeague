@@ -7,6 +7,7 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCourtQuery.h"
 #include "PaddleAudio.h"
@@ -495,6 +496,18 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         const double NormalForce = Adhesion.Dot(Up) + GetWorld()->GetGravityZ() * Up.Z;
         const double Support = (Restore - NormalSpeed) / DeltaSeconds - NormalForce;
         Adhesion += Up * FMath::Max(0.0, Support);
+    }
+    // On the new half-pipe, each fixed step projects the previous tangent
+    // onto the next one. Return only that geometric loss, never the impulse
+    // from a landing or the energy lost to braking, steering or drag.
+    if (bOnDrivingSurface && !bLanding && NormalSpeed < 0.0
+        && FMath::Abs(Pose.GetLocation().X) > APaddleArena::HalfLength + APaddleArena::GoalDepth - APaddleArena::GoalHeight * 0.5
+        && FMath::Abs(Pose.GetLocation().Y) < APaddleArena::GoalHalfWidth && Pose.GetLocation().Z < APaddleArena::GoalHeight)
+    {
+        const FVector Tangent = FVector::VectorPlaneProject(Velocity, Up);
+        const double BendSpeed = FMath::Min(-NormalSpeed, FMath::Abs(SurfaceTurnRate.Y * Tangent.Size() * DeltaSeconds));
+        const double PreservedSpeed = FMath::Sqrt(Tangent.SizeSquared() + FMath::Square(BendSpeed));
+        PaddlePhysics::AddVelocity(*Body, Tangent.GetSafeNormal() * (PreservedSpeed - Tangent.Size()));
     }
     const FVector Acceleration = Forward * ForwardAcceleration + Right * SidewaysAcceleration
         + JumpDirection * JumpThrust + Adhesion;

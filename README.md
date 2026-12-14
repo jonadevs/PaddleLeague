@@ -89,7 +89,9 @@ $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
     '-TestExit=Automation Test Queue Empty'
 ```
 
-`-UseFixedTimeStep -FPS=120` advances the game exactly 1/120 s per frame, so results do not depend on how busy the PC is and repeat exactly from run to run. Without it the game runs as fast as it can, and the physics step follows the frame rate. Ball bounces then differ slightly between runs, and the longer scenarios can fail now and then. Use the filter `PaddleLeague` to run every test.
+Physics always runs in fixed steps of 1/120 s, whatever the frame rate. Driving, jumps, flips, ball contacts, boost pads and the bot all run inside that step (`APaddleGameMode::AsyncPhysicsTickActor`), so the same inputs give the same result at 60 fps or 240 fps. The screen shows positions smoothed between steps, about two steps behind the simulation.
+
+`-UseFixedTimeStep -FPS=120` also makes the frame clock fixed, so input timing and results repeat exactly from run to run and don't depend on how busy the PC is. Without it, input lands on whichever physics step follows each frame, and the longer scenarios can differ slightly between runs. Use the filter `PaddleLeague` to run every test.
 
 To capture gameplay, replace `-NullRHI -NoSound` with `-RenderOffscreen -PaddleBallScreens -ResX=1280 -ResY=720 -ForceRes`. The BallPlay test writes images to `Saved/Screenshots/WindowsEditor`.
 
@@ -97,6 +99,6 @@ Use `PaddleLeague.Control` to check lateral framing and boost pickups. Add `-Con
 
 Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second acceleration and boost sample to `Saved/Motor.wav`.
 
-Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate to check that play still holds up there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
+Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 
 The court layout lives in `Source/PaddleLeague/Private/PaddleArena.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The sound generator is in `PaddleAudio.cpp`.

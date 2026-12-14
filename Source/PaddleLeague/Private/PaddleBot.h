@@ -2,13 +2,24 @@
 
 #include "CoreMinimal.h"
 
-class APaddleCar;
-class APaddleBall;
+// What the bot sees each physics step: the step state of its car and the ball.
+struct FPaddleBotView
+{
+    FVector Position = FVector::ZeroVector;
+    FVector Velocity = FVector::ZeroVector;
+    FVector Forward = FVector::ForwardVector;
+    FVector Right = FVector::RightVector;
+    FVector Up = FVector::UpVector;
+    bool bDriving = false;
+    FVector BallCenter = FVector::ZeroVector;
+    FVector BallVelocity = FVector::ZeroVector;
+    double LastCarHit = -1.0;
+};
 
 // The bot only supplies driving inputs. The same pawn simulates both cars.
 struct FPaddleBot
 {
-    void Drive(const APaddleCar& Car, const APaddleBall& Ball, bool bKickoff, double Delta);
+    void Drive(const FPaddleBotView& View, bool bKickoff, double Delta);
 
     double Throttle = 0;
     double Steering = 0;
@@ -28,4 +39,5 @@ private:
     double LastContact = -1;
     FVector Target = FVector::ZeroVector;
     bool bDefending = false;
+    double TurnSide = 1;
 };

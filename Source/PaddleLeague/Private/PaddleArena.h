@@ -25,6 +25,8 @@ public:
 
     APaddleArena();
     void ResetBoostPads();
+    // Boost pickups for one fixed physics step, timed on the physics clock.
+    void StepBoostPads(double SimTime, TArrayView<class APaddleCar* const> Cars);
 
 protected:
     void PostInitializeComponents() override;
@@ -37,6 +39,7 @@ private:
         UStaticMeshComponent* Indicator;
         bool bLarge;
         double ReadyAt = 0.0;
+        bool bAvailable = true;
     };
 
     void BuildCourt();

@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "PaddleBall.h"
+#include "PaddleCourtQuery.h"
 #include "PaddleAudio.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
@@ -220,45 +221,59 @@ double APaddleCar::GetRespawnDelay() const
     return FMath::Max(0.0, RespawnAt - GetWorld()->GetTimeSeconds());
 }
 
-void APaddleCar::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
-    bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+bool APaddleCar::TryDemolish(APaddleCar& Victim, double DeltaSeconds)
 {
-    Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
-    APaddleCar* Victim = Cast<APaddleCar>(Other);
-    if (!Victim || Victim->IsOut() || IsOut()) return;
-    const FVector Nose = GetActorForwardVector();
-    if (SupersonicGrace <= 0 || ApproachVelocity.Dot(Nose) < 3200 || (ApproachVelocity - Victim->ApproachVelocity).Dot(Nose) < 2000
-        || Nose.Dot(-HitNormal) < 0.85 || Nose.Dot((Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal()) < 0.85)
+    const PaddlePhysics::FBody* Self = GetStepBody();
+    const PaddlePhysics::FBody* Other = Victim.GetStepBody();
+    if (!Self || !Other || IsOut() || Victim.IsOut() || SupersonicGrace <= 0) return false;
+    // Runs before the step solves contacts, so both velocities are from before the crash.
+    const FTransform Pose = PaddlePhysics::Pose(*Self);
+    const FTransform VictimPose = PaddlePhysics::Pose(*Other);
+    const FVector Nose = Pose.GetUnitAxis(EAxis::X);
+    const FVector Velocity = Self->V();
+    const double Closing = (Velocity - FVector(Other->V())).Dot(Nose);
+    if (Velocity.Dot(Nose) < 3200 || Closing < 2000
+        || Nose.Dot((VictimPose.GetLocation() - Pose.GetLocation()).GetSafeNormal()) < 0.85)
     {
-        return;
+        return false;
     }
-    Victim->RespawnAt = GetWorld()->GetTimeSeconds() + 2.5;
-    Victim->SetActorHiddenInGame(true);
-    Victim->Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-    Victim->Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-    Victim->RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+    FVector Face;
+    const double Gap = Victim.DistanceToBody(VictimPose, Pose.GetLocation() + Nose * HalfLength, Face);
+    if (Gap > Closing * DeltaSeconds + 2.0 || Nose.Dot(-Face) < 0.85) return false;
+    Victim.RespawnAt = GetWorld()->GetTimeSeconds() + 2.5;
+    Victim.bRemovePending = true;
     PlayContact(3000);
+    return true;
 }
 
 void APaddleCar::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bRemovePending)
+    {
+        // A demolition from the physics step. Collision changes have to happen out here.
+        bRemovePending = false;
+        SetActorHiddenInGame(true);
+        Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+        Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+        RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+    }
+    for (const FPendingBurst& Burst : PendingBursts)
+    {
+        SpawnJumpBurst(Burst.Origin, Burst.Normal, Burst.Strength);
+    }
+    PendingBursts.Reset();
     UpdateJumpBurst(DeltaSeconds);
 
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (IsOut() || (Mode && !Mode->CanDrive()))
     {
-        bJumpRequested = false;
-        ApproachVelocity = FVector::ZeroVector;
+        if (!bBot && Mode) Mode->SubmitStepInput(Controls);
         CourtAudio->Inputs->Speed.Store(0);
         CourtAudio->Inputs->Throttle.Store(0);
         CourtAudio->Inputs->Boost.Store(0);
         UpdateBoostVisuals(DeltaSeconds, false);
         return;
-    }
-    if (bBot && Mode && Mode->GetBall())
-    {
-        Driver.Drive(*this, *Mode->GetBall(), Mode->GetPhase() == EDuelPhase::Kickoff, DeltaSeconds);
     }
     const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
     const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
@@ -266,14 +281,27 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         return Player ? Player->GetGamepadValue(Control) : 0.0f;
     };
-    const double Throttle = bBot ? Driver.Throttle : FMath::Clamp(Axis(TEXT("Throttle"))
-        + Gamepad(EPaddleControl::Accelerate) - Gamepad(EPaddleControl::Reverse), -1.0f, 1.0f);
-    const double Steering = bBot ? Driver.Steering : FMath::Clamp(Axis(TEXT("Steer"))
-        + Gamepad(EPaddleControl::SteerRight) - Gamepad(EPaddleControl::SteerLeft), -1.0f, 1.0f);
-    const double Pitch = bBot ? Driver.Pitch : FMath::Clamp(Axis(TEXT("AirPitch"))
-        + Gamepad(EPaddleControl::PitchUp) - Gamepad(EPaddleControl::PitchDown), -1.0f, 1.0f);
-    const FVector2D DodgeInput(-Pitch, Steering);
-    const bool bPowerslide = Driver.bSlide || Axis(TEXT("Powerslide")) > 0.5f || Gamepad(EPaddleControl::Powerslide) > 0.5f;
+
+    // Sample the controls for the physics steps until the next frame. The bot sets its own inside the step.
+    if (!bBot)
+    {
+        Controls.Throttle = FMath::Clamp(Axis(TEXT("Throttle"))
+            + Gamepad(EPaddleControl::Accelerate) - Gamepad(EPaddleControl::Reverse), -1.0f, 1.0f);
+        Controls.Steering = FMath::Clamp(Axis(TEXT("Steer"))
+            + Gamepad(EPaddleControl::SteerRight) - Gamepad(EPaddleControl::SteerLeft), -1.0f, 1.0f);
+        Controls.Pitch = FMath::Clamp(Axis(TEXT("AirPitch"))
+            + Gamepad(EPaddleControl::PitchUp) - Gamepad(EPaddleControl::PitchDown), -1.0f, 1.0f);
+        Controls.bFreeRoll = Axis(TEXT("AirRoll")) > 0.5f || Gamepad(EPaddleControl::AirRoll) > 0.5f;
+        Controls.Roll = FMath::Clamp(Axis(TEXT("DirectionalRoll")) + (Controls.bFreeRoll ? Controls.Steering : 0.0)
+            + Gamepad(EPaddleControl::AirRollRight) - Gamepad(EPaddleControl::AirRollLeft), -1.0f, 1.0f);
+        Controls.bPowerslide = Axis(TEXT("Powerslide")) > 0.5f || Gamepad(EPaddleControl::Powerslide) > 0.5f;
+        Controls.bBoost = Axis(TEXT("Boost")) > 0.5f || Gamepad(EPaddleControl::Boost) > 0.5f;
+        const bool bPadJump = Gamepad(EPaddleControl::Jump) > 0.5f;
+        if (bPadJump && !bGamepadJumpHeld) ++Controls.JumpPresses;
+        bGamepadJumpHeld = bPadJump;
+        Controls.bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
+        if (Mode) Mode->SubmitStepInput(Controls);
+    }
 
     const bool bCameraPressed = Gamepad(EPaddleControl::BallCam) > 0.5f;
     const bool bLookBack = Gamepad(EPaddleControl::RearView) > 0.5f || Axis(TEXT("RearView")) > 0.5f;
@@ -296,15 +324,58 @@ void APaddleCar::Tick(float DeltaSeconds)
     }
     bGamepadResetHeld = bResetPressed;
 
-    const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
-    ApproachVelocity = Velocity;
+    // Wheels, sound and boost effects follow the smoothed car the player sees.
+    const FVector Velocity = GetVelocity();
+    const double ForwardSpeed = FVector::DotProduct(Velocity, GetActorForwardVector());
+    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / 30.0));
+    SteerAngle = FMath::FInterpTo(SteerAngle, (bBot ? StepControls : Controls).Steering * 28.0, DeltaSeconds, 14.0);
+    for (USceneComponent* Hub : WheelHubs)
+    {
+        const double Yaw = Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
+        Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
+    }
+    UpdateBoostVisuals(DeltaSeconds, bBoosting);
+    CourtAudio->Inputs->Throttle.Store(FMath::Abs(Pedal));
+    CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, Velocity.Size() / PaddlePhysics::MaxSpeed));
+    CourtAudio->Inputs->Boost.Store(bBoosting ? 1.0f : 0.0f);
+}
+
+void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff)
+{
+    PaddlePhysics::FBody* Body = GetStepBody();
+    if (!Body || IsOut() || !bCanDrive)
+    {
+        // Keep a press made together with a reset for the first step at the new spot.
+        if (Pending.IsReady()) JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
+        bBoosting = false;
+        Pedal = 0.0;
+        return;
+    }
+    const FTransform Pose = PaddlePhysics::Pose(*Body);
+    const FVector ActorUp = Pose.GetUnitAxis(EAxis::Z);
+    const FVector ActorForward = Pose.GetUnitAxis(EAxis::X);
+    const FVector ActorRight = Pose.GetUnitAxis(EAxis::Y);
+    if (bBot && Ball)
+    {
+        DriveBot(*Body, Pose, *Ball, bKickoff, DeltaSeconds);
+    }
+    const double Throttle = StepControls.Throttle;
+    const double Steering = StepControls.Steering;
+    const double Pitch = StepControls.Pitch;
+    const FVector2D DodgeInput(-Pitch, Steering);
+    const bool bPowerslide = StepControls.bPowerslide;
+    // Input from before a reset can still arrive. Only a count above the last used one is a new press.
+    const bool bJumpPressed = StepControls.JumpPresses > JumpPressesUsed;
+    JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
+
+    const FVector Velocity = Body->V();
     const double TotalSpeed = Velocity.Size();
     if (TotalSpeed >= PaddlePhysics::Supersonic) SupersonicGrace = 1.0;
     else if (TotalSpeed < PaddlePhysics::Supersonic - 100 * PaddlePhysics::SpeedScale) SupersonicGrace = 0;
     else SupersonicGrace = FMath::Max(0.0, SupersonicGrace - DeltaSeconds);
     bool bTouchingGround = false;
     FVector SurfaceTurnRate;
-    const FVector GroundNormal = FindGroundNormal(bTouchingGround, SurfaceTurnRate);
+    const FVector GroundNormal = FindGroundNormal(Pose, Velocity, Court, bTouchingGround, SurfaceTurnRate);
     // The curve is built from flat strips, so the measured turn rate steps each time a wheel probe
     // crosses a seam. A short filter removes that buzz without delaying the turn into the bank.
     FilteredTurnRate = FMath::Lerp(FilteredTurnRate, SurfaceTurnRate, 1.0 - FMath::Exp(-40.0 * DeltaSeconds));
@@ -334,57 +405,45 @@ void APaddleCar::Tick(float DeltaSeconds)
         FlipTimeRemaining = 0.0;
         FlipRecovery = 0.0;
         JumpHoldRemaining = 0.0;
-        if (GetActorUpVector().Dot(GroundNormal) > 0.93 && NormalSpeed < -80.0)
+        if (ActorUp.Dot(GroundNormal) > 0.93 && NormalSpeed < -80.0)
         {
             // Absorb a wheels-first landing without braking along the surface.
-            Chassis->AddImpulse(-GroundNormal * (NormalSpeed * 0.68), NAME_None, true);
+            PaddlePhysics::AddVelocity(*Body, -GroundNormal * (NormalSpeed * 0.68));
         }
     }
     const bool bGrounded = JumpState == EJumpState::Grounded;
     const FVector Up = bGrounded ? GroundNormal : FVector::UpVector;
     const FVector Forward = bGrounded
-        ? FVector::VectorPlaneProject(GetActorForwardVector(), Up).GetSafeNormal()
-        : GetActorForwardVector();
+        ? FVector::VectorPlaneProject(ActorForward, Up).GetSafeNormal()
+        : ActorForward;
     const FVector Right = FVector::CrossProduct(Up, Forward);
     const double ForwardSpeed = FVector::DotProduct(Velocity, Forward);
     const double SidewaysSpeed = FVector::DotProduct(Velocity, Right);
-    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / 30.0));
-    SteerAngle = FMath::FInterpTo(SteerAngle, Steering * 28.0, DeltaSeconds, 14.0);
-    for (USceneComponent* Hub : WheelHubs)
-    {
-        const double Yaw = Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
-        Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
-    }
 
-    const bool bPadJump = Driver.bJump || Gamepad(EPaddleControl::Jump) > 0.5f;
-    const bool bJumpPressed = bJumpRequested || (bPadJump && !bGamepadJumpHeld);
     if (bGrounded && bTouchingGround && bJumpPressed)
     {
         JumpDirection = GroundNormal;
         JumpHoldRemaining = JumpHoldDuration;
         JumpState = EJumpState::Launching;
         SecondJumpRemaining = SecondJumpWindow;
-        Chassis->AddImpulse(JumpDirection * JumpSpeed, NAME_None, true);
-        SpawnJumpBurst(GetActorLocation() - GroundNormal * RideHeight, GroundNormal, 1.0);
+        PaddlePhysics::AddVelocity(*Body, JumpDirection * JumpSpeed);
+        PendingBursts.Add({Pose.GetLocation() - GroundNormal * RideHeight, GroundNormal, 1.0});
         if (!bBot) CourtAudio->Inputs->Jump.Store(1.0f);
     }
     else if (bJumpPressed && !bGrounded && JumpState != EJumpState::Spent)
     {
-        UseSecondJump(DodgeInput);
+        UseSecondJump(*Body, Pose, DodgeInput);
     }
     bOnDrivingSurface = JumpState == EJumpState::Grounded;
-    const bool bBoostRequested = Driver.bBoost || Axis(TEXT("Boost")) > 0.5f || Gamepad(EPaddleControl::Boost) > 0.5f;
     const double BoostFrameCost = BoostPerSecond * DeltaSeconds;
-    const double BoostUsed = bBoostRequested ? FMath::Min(BoostCharge, BoostFrameCost) : 0.0;
-    if (bOnDrivingSurface && Mode && Mode->GetBall())
+    const double BoostUsed = StepControls.bBoost ? FMath::Min(BoostCharge, BoostFrameCost) : 0.0;
+    if (bOnDrivingSurface && Ball)
     {
-        Mode->GetBall()->ApplyBallControl(*this, Velocity, BoostUsed > 0.0);
+        Ball->ApplyBallControl(*this, Pose, Velocity, Body->W(), BoostUsed > 0.0);
     }
-    bGamepadJumpHeld = bPadJump;
-    bJumpRequested = false;
 
     double ForwardAcceleration = bGrounded ? -FMath::Clamp(ForwardSpeed * 1.6, -540.0, 540.0) : 0.0;
-    const double Pedal = BoostUsed > 0.0 ? 1.0 : Throttle;
+    Pedal = BoostUsed > 0.0 ? 1.0 : Throttle;
     if (bGrounded && !FMath::IsNearlyZero(Pedal))
     {
         if (Pedal * ForwardSpeed < 0.0)
@@ -402,20 +461,16 @@ void APaddleCar::Tick(float DeltaSeconds)
         }
     }
 
-    if (BoostUsed > 0.0)
+    bBoosting = BoostUsed > 0.0;
+    if (bBoosting)
     {
         BoostCharge -= BoostUsed;
         ForwardAcceleration += (bOnDrivingSurface ? BoostAcceleration : AirBoostAcceleration) * BoostUsed / BoostFrameCost;
     }
-    UpdateBoostVisuals(DeltaSeconds, BoostUsed > 0.0);
-    CourtAudio->Inputs->Throttle.Store(FMath::Abs(Pedal));
-    CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, TotalSpeed / PaddlePhysics::MaxSpeed));
-    CourtAudio->Inputs->Boost.Store(BoostUsed > 0.0 ? 1.0f : 0.0f);
 
-    const bool bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
-    const double HeldThisFrame = bJumpHeld ? FMath::Min(JumpHoldRemaining, static_cast<double>(DeltaSeconds)) : 0.0;
-    JumpHoldRemaining = bJumpHeld ? JumpHoldRemaining - HeldThisFrame : 0.0;
-    const double JumpThrust = HeldThisFrame > 0.0 ? JumpHoldAcceleration * HeldThisFrame / DeltaSeconds : 0.0;
+    const double HeldThisStep = StepControls.bJumpHeld ? FMath::Min(JumpHoldRemaining, DeltaSeconds) : 0.0;
+    JumpHoldRemaining = StepControls.bJumpHeld ? JumpHoldRemaining - HeldThisStep : 0.0;
+    const double JumpThrust = HeldThisStep > 0.0 ? JumpHoldAcceleration * HeldThisStep / DeltaSeconds : 0.0;
     SlideBlend = bPowerslide ? 1.0 : FMath::Max(0.0, SlideBlend - DeltaSeconds / 0.14);
     const double Grip = FMath::Lerp(10.0, 1.15, SlideBlend);
     const double SidewaysAcceleration = bGrounded ? FMath::Clamp(-SidewaysSpeed * Grip, -6000.0, 6000.0) : 0.0;
@@ -434,18 +489,18 @@ void APaddleCar::Tick(float DeltaSeconds)
         + JumpDirection * JumpThrust + Adhesion;
     if (!Acceleration.IsNearlyZero(2.0))
     {
-        Chassis->AddForce(Acceleration, NAME_None, true);
+        PaddlePhysics::AddAcceleration(*Body, Acceleration);
     }
 
-    FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
+    FVector AngularVelocity = Body->W();
     FVector Torque;
     if (bGrounded)
     {
-        if (bLanding && FVector::DotProduct(GetActorUpVector(), Up) > 0.8)
+        if (bLanding && FVector::DotProduct(ActorUp, Up) > 0.8)
         {
             // Settle a wheels-first landing without killing the spin around the surface normal.
             AngularVelocity -= FVector::VectorPlaneProject(AngularVelocity, Up) * 0.65;
-            Chassis->SetPhysicsAngularVelocityInRadians(AngularVelocity);
+            Body->SetW(AngularVelocity);
         }
         const double Speed = FMath::Abs(ForwardSpeed);
         const double PlanarSpeed = FMath::Sqrt(ForwardSpeed * ForwardSpeed + SidewaysSpeed * SidewaysSpeed);
@@ -465,56 +520,54 @@ void APaddleCar::Tick(float DeltaSeconds)
         const double DesiredYawRate = Steering * Direction * SpeedFactor * SteeringRate;
         const double YawRate = FVector::DotProduct(AngularVelocity, Up);
         const double YawAcceleration = FMath::Clamp((DesiredYawRate - YawRate) * 12.0, -24.0, 24.0);
-        const FVector TiltError = FVector::CrossProduct(GetActorUpVector(), Up);
+        const FVector TiltError = FVector::CrossProduct(ActorUp, Up);
         const FVector TiltRate = FVector::VectorPlaneProject(AngularVelocity, Up);
         Torque = Up * YawAcceleration + TiltError * 240.0 + (FilteredTurnRate - TiltRate) * 23.0;
     }
     else
     {
-        const bool bFreeRoll = Axis(TEXT("AirRoll")) > 0.5f || Gamepad(EPaddleControl::AirRoll) > 0.5f;
-        const double Roll = bBot ? Driver.Roll : FMath::Clamp(Axis(TEXT("DirectionalRoll")) + (bFreeRoll ? Steering : 0.0)
-            + Gamepad(EPaddleControl::AirRollRight) - Gamepad(EPaddleControl::AirRollLeft), -1.0f, 1.0f);
-        FVector AirRate = GetActorUpVector() * (bFreeRoll ? 0.0 : Steering * 2.65)
-            - GetActorRightVector() * (Pitch * 3.1) - GetActorForwardVector() * (Roll * 4.65);
+        const bool bFreeRoll = StepControls.bFreeRoll;
+        const double Roll = StepControls.Roll;
+        FVector AirRate = ActorUp * (bFreeRoll ? 0.0 : Steering * 2.65)
+            - ActorRight * (Pitch * 3.1) - ActorForward * (Roll * 4.65);
         // Holding the dodge direction through the landing shouldn't start another pitch or yaw.
         if (FlipRecovery > 0.0 && FVector2D::DotProduct(DodgeInput, FlipInput) > 0.5)
         {
-            AirRate = -GetActorForwardVector() * (Roll * 4.65);
+            AirRate = -ActorForward * (Roll * 4.65);
         }
         FlipRecovery = FMath::Max(0.0, FlipRecovery - DeltaSeconds);
-        Torque = FlipTimeRemaining > 0.0 ? FlipTorque(DodgeInput, AngularVelocity, DeltaSeconds)
+        Torque = FlipTimeRemaining > 0.0 ? FlipTorque(*Body, DodgeInput, AngularVelocity, DeltaSeconds)
             : (AirRate - AngularVelocity) * 7.7;
 
-        if (FlipTimeRemaining <= 0.0 && GetActorUpVector().Z < 0.25 && FMath::Abs(Velocity.Z) < 110.0)
+        if (FlipTimeRemaining <= 0.0 && ActorUp.Z < 0.25 && FMath::Abs(Velocity.Z) < 110.0)
         {
-            const FVector Center = GetActorLocation();
-            FHitResult GroundHit;
-            if (GetWorld()->LineTraceSingleByObjectType(GroundHit, Center, Center - FVector(0, 0, HalfLength + 28),
-                FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PaddleCarRecovery), false, this))
-                && GroundHit.ImpactNormal.Z > 0.50)
+            const FVector Center = Pose.GetLocation();
+            FPaddleCourtQuery::FHit GroundHit;
+            if (Court.Raycast(Center, Center - FVector(0, 0, HalfLength + 28), GroundHit) && GroundHit.Normal.Z > 0.50)
             {
-                const FVector RightingAxis = FVector::CrossProduct(GetActorUpVector(), GroundHit.ImpactNormal);
-                Torque += (RightingAxis.IsNearlyZero(0.10) ? GetActorForwardVector() : RightingAxis) * 60.0;
+                const FVector RightingAxis = FVector::CrossProduct(ActorUp, GroundHit.Normal);
+                Torque += (RightingAxis.IsNearlyZero(0.10) ? ActorForward : RightingAxis) * 60.0;
             }
         }
     }
     if (!Torque.IsNearlyZero(0.01))
     {
-        Chassis->AddTorqueInRadians(Torque, NAME_None, true);
+        PaddlePhysics::AddAngularAcceleration(*Body, Torque);
     }
 }
 
-FVector APaddleCar::FindGroundNormal(bool& bTouchingGround, FVector& SurfaceTurnRate) const
+FVector APaddleCar::FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
+    bool& bTouchingGround, FVector& SurfaceTurnRate) const
 {
-    const FVector Center = GetActorLocation();
-    const FVector Axle = GetActorForwardVector() * WheelBaseHalf;
-    const FVector Side = GetActorRightVector() * TrackHalf;
-    const FVector Up = GetActorUpVector();
+    const FVector Center = Pose.GetLocation();
+    const FVector Forward = Pose.GetUnitAxis(EAxis::X);
+    const FVector Sideways = Pose.GetUnitAxis(EAxis::Y);
+    const FVector Up = Pose.GetUnitAxis(EAxis::Z);
+    const FVector Axle = Forward * WheelBaseHalf;
+    const FVector Side = Sideways * TrackHalf;
     const FVector Probe = Up * (RideHeight + 33.0);
     const FVector Starts[] = {Center + Axle + Side, Center + Axle - Side,
         Center - Axle + Side, Center - Axle - Side, Center};
-    const FCollisionObjectQueryParams Ground(ECC_WorldStatic);
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddleCarGround), false, this);
     FVector Normal = FVector::ZeroVector;
     FVector WheelNormals[4] = {};
     int32 Wheels = 0;
@@ -522,15 +575,14 @@ FVector APaddleCar::FindGroundNormal(bool& bTouchingGround, FVector& SurfaceTurn
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Starts); ++Index)
     {
         const FVector& Start = Starts[Index];
-        FHitResult Hit;
-        if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start - Probe, Ground, Query)
-            && !Hit.bStartPenetrating && FVector::DotProduct(Hit.ImpactNormal, Up) > 0.55)
+        FPaddleCourtQuery::FHit Hit;
+        if (Court.Raycast(Start, Start - Probe, Hit) && FVector::DotProduct(Hit.Normal, Up) > 0.55)
         {
-            Normal += Hit.ImpactNormal;
+            Normal += Hit.Normal;
             bTouchingGround |= Hit.Distance <= RideHeight + 12.0;
             if (Index < 4)
             {
-                WheelNormals[Index] = Hit.ImpactNormal;
+                WheelNormals[Index] = Hit.Normal;
                 ++Wheels;
             }
         }
@@ -541,66 +593,134 @@ FVector APaddleCar::FindGroundNormal(bool& bTouchingGround, FVector& SurfaceTurn
         // Follow the curvature under the tires before the chassis hits the next ramp segment.
         const FVector Along = (WheelNormals[0] + WheelNormals[1] - WheelNormals[2] - WheelNormals[3]) / (4.0 * WheelBaseHalf);
         const FVector Across = (WheelNormals[0] + WheelNormals[2] - WheelNormals[1] - WheelNormals[3]) / (4.0 * TrackHalf);
-        const FVector Velocity = Chassis->GetPhysicsLinearVelocity();
-        const FVector NormalRate = Along * FVector::DotProduct(Velocity, GetActorForwardVector())
-            + Across * FVector::DotProduct(Velocity, GetActorRightVector());
+        const FVector NormalRate = Along * FVector::DotProduct(Velocity, Forward)
+            + Across * FVector::DotProduct(Velocity, Sideways);
         SurfaceTurnRate = FVector::CrossProduct(Normal, NormalRate).GetClampedToMaxSize(9.0);
     }
     return Normal;
 }
 
-void APaddleCar::QueueJump()
+void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds)
 {
-    bJumpRequested = true;
+    FPaddleBotView View;
+    View.Position = Pose.GetLocation();
+    View.Velocity = Body.V();
+    View.Forward = Pose.GetUnitAxis(EAxis::X);
+    View.Right = Pose.GetUnitAxis(EAxis::Y);
+    View.Up = Pose.GetUnitAxis(EAxis::Z);
+    View.bDriving = bOnDrivingSurface;
+    if (const PaddlePhysics::FBody* BallBody = Ball.GetStepBody())
+    {
+        View.BallCenter = BallBody->X();
+        View.BallVelocity = BallBody->V();
+    }
+    View.LastCarHit = Ball.GetLastCarHitStep();
+    Driver.Drive(View, bKickoff, DeltaSeconds);
+    StepControls.Throttle = Driver.Throttle;
+    StepControls.Steering = Driver.Steering;
+    StepControls.Pitch = Driver.Pitch;
+    StepControls.Roll = Driver.Roll;
+    StepControls.bFreeRoll = false;
+    StepControls.bPowerslide = Driver.bSlide;
+    StepControls.bBoost = Driver.bBoost;
+    if (Driver.bJump && !bGamepadJumpHeld) ++StepControls.JumpPresses;
+    bGamepadJumpHeld = Driver.bJump;
+    StepControls.bJumpHeld = Driver.bJump;
 }
 
-void APaddleCar::UseSecondJump(const FVector2D& DodgeInput)
+PaddlePhysics::FBody* APaddleCar::GetStepBody() const
 {
+    // Until a reset has reached the body, it still shows the old spot, so leave the car out of the step.
+    return Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
+}
+
+void APaddleCar::ApplyPendingMove()
+{
+    if (PaddlePhysics::FBody* Body = PaddlePhysics::StepBody(Chassis->BodyInstance)) Pending.Apply(*Body);
+}
+
+void APaddleCar::Launch(const FVector& Velocity)
+{
+    Pending.Launch(Velocity);
+}
+
+double APaddleCar::DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const
+{
+    struct FBox { FVector Center; FVector Extent; };
+    const FBox Boxes[] = {
+        {FVector::ZeroVector, Chassis->GetUnscaledBoxExtent()},
+        {RoofCollision->GetRelativeLocation(), RoofCollision->GetUnscaledBoxExtent()}};
+    const FVector Local = Pose.InverseTransformPositionNoScale(Point);
+    double Best = TNumericLimits<double>::Max();
+    for (const FBox& Box : Boxes)
+    {
+        const FVector Inside = Local - Box.Center;
+        const FVector Nearest = Inside.BoundToBox(-Box.Extent, Box.Extent);
+        const double Distance = FVector::Dist(Inside, Nearest);
+        if (Distance < Best)
+        {
+            Best = Distance;
+            OutNormal = Pose.TransformVectorNoScale((Inside - Nearest).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector));
+        }
+    }
+    return Best;
+}
+
+void APaddleCar::QueueJump()
+{
+    ++Controls.JumpPresses;
+}
+
+void APaddleCar::UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput)
+{
+    const FVector ActorUp = Pose.GetUnitAxis(EAxis::Z);
+    const FVector ActorForward = Pose.GetUnitAxis(EAxis::X);
+    const FVector ActorRight = Pose.GetUnitAxis(EAxis::Y);
     JumpState = EJumpState::Spent;
     JumpHoldRemaining = 0.0;
-    SpawnJumpBurst(GetActorLocation() - GetActorUpVector() * (RideHeight * 0.6), GetActorUpVector(), 0.65);
+    PendingBursts.Add({Pose.GetLocation() - ActorUp * (RideHeight * 0.6), ActorUp, 0.65});
     if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);
     if (DodgeInput.SizeSquared() < FMath::Square(DodgeDeadZone))
     {
-        Chassis->AddImpulse(GetActorUpVector() * AirJumpSpeed, NAME_None, true);
+        PaddlePhysics::AddVelocity(Body, ActorUp * AirJumpSpeed);
         return;
     }
 
     FlipInput = DodgeInput.GetSafeNormal();
-    FlipAxis = GetActorRightVector() * FlipInput.X - GetActorForwardVector() * FlipInput.Y;
+    FlipAxis = ActorRight * FlipInput.X - ActorForward * FlipInput.Y;
     FlipTimeRemaining = FlipDuration;
     FlipRecovery = FlipDuration + 0.30;
-    const double ExistingSpin = Chassis->GetPhysicsAngularVelocityInRadians().Dot(FlipAxis);
+    const double ExistingSpin = FVector(Body.W()).Dot(FlipAxis);
     FlipPulse = FMath::Clamp(10.36 - ExistingSpin, 5.0, 15.0) / 0.08;
     // A dodge follows the heading at takeoff even when the nose is pitched down.
-    const FVector Heading = GetActorForwardVector().GetSafeNormal2D(0.001,
-        FVector::CrossProduct(GetActorRightVector(), FVector::UpVector).GetSafeNormal());
+    const FVector Heading = ActorForward.GetSafeNormal2D(0.001,
+        FVector::CrossProduct(ActorRight, FVector::UpVector).GetSafeNormal());
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Heading);
-    const double Along = GetVelocity().Dot(Heading);
+    const double Along = FVector(Body.V()).Dot(Heading);
     const double Fraction = FMath::Min(1.0, FMath::Abs(Along) / PaddlePhysics::MaxSpeed);
     const bool bOpposing = FMath::Abs(Along) < 100.0 ? FlipInput.X < 0 : FlipInput.X * Along < 0;
     const double Longitudinal = bOpposing ? 1.07 + 1.43 * Fraction : 1.0;
     const FVector Kick = Heading * (FlipInput.X * Longitudinal) + Side * (FlipInput.Y * (1.0 + 0.9 * Fraction));
-    Chassis->AddImpulse(Kick * DodgeSpeed, NAME_None, true);
+    PaddlePhysics::AddVelocity(Body, Kick * DodgeSpeed);
 }
 
-FVector APaddleCar::FlipTorque(const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds)
+FVector APaddleCar::FlipTorque(PaddlePhysics::FBody& Body, const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds)
 {
     const double Elapsed = FlipDuration - FlipTimeRemaining;
     const double Spin = AngularVelocity.Dot(FlipAxis);
     if (FVector2D::DotProduct(DodgeInput, FlipInput) < -0.5)
     {
-        Chassis->AddAngularImpulseInRadians(-FlipAxis * Spin, NAME_None, true);
+        PaddlePhysics::AddAngularVelocity(Body, -FlipAxis * Spin);
         FlipTimeRemaining = 0;
         FlipRecovery = 0;
         return FVector::ZeroVector;
     }
 
     // Flatten the flight briefly after takeoff without adding a second vertical jump.
-    const double Vertical = GetVelocity().Z;
+    const double Vertical = Body.V().Z;
     if (Elapsed >= 0.15 && (Vertical < 0 || Elapsed < 0.21))
     {
-        Chassis->AddImpulse(FVector(0, 0, Vertical * (FMath::Exp(-38.0 * DeltaSeconds) - 1)), NAME_None, true);
+        PaddlePhysics::AddVelocity(Body, FVector(0, 0, Vertical * (FMath::Exp(-38.0 * DeltaSeconds) - 1)));
     }
     // Integrate a short torque pulse. Never chase a target orientation after a collision.
     const double Pulse = FMath::Clamp((0.08 - Elapsed) / DeltaSeconds, 0.0, 1.0);
@@ -619,16 +739,18 @@ void APaddleCar::ResetTo(const FTransform& Start)
         RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
     }
     Driver = {};
-    ApproachVelocity = FVector::ZeroVector;
+    bRemovePending = false;
     SetActorLocationAndRotation(Start.GetLocation(), Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
-    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
-    Chassis->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+    Pending.Teleport(Start.GetLocation(), GetWorld()->GetTimeSeconds());
     BoostCharge = StartingBoost;
     WheelAngle = SteerAngle = 0.0;
     JumpHoldRemaining = 0.0;
     FlipTimeRemaining = 0.0;
     FlipRecovery = 0.0;
-    bJumpRequested = false;
+    JumpPressesUsed = Controls.JumpPresses;
+    bBoosting = false;
+    Pedal = 0.0;
+    PendingBursts.Reset();
     JumpState = EJumpState::Spent;
     SecondJumpRemaining = 0.0;
     SlideBlend = 0.0;

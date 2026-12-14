@@ -1,6 +1,9 @@
 #include "PaddleGameMode.h"
 
+#include "Chaos/SimCallbackObject.h"
 #include "Engine/World.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "GameFramework/PlayerController.h"
 #include "PaddleArena.h"
 #include "PaddleBall.h"
@@ -37,6 +40,106 @@ APaddleGameMode::APaddleGameMode()
     HUDClass = APaddleControlsHUD::StaticClass();
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickGroup = TG_PostPhysics;
+}
+
+// What one game frame hands to the physics steps it produces. Chaos attaches it to those steps by
+// time, so a step sees the same input however busy the game and physics threads are.
+struct FPaddleStepInput : public Chaos::FSimCallbackInput
+{
+    FPaddleControls Player;
+    bool bCanDrive = false;
+    bool bKickoff = false;
+
+    void Reset()
+    {
+        Player = {};
+        bCanDrive = bKickoff = false;
+    }
+};
+
+class FPaddleStepCallback : public Chaos::TSimCallbackObject<FPaddleStepInput, Chaos::FSimCallbackNoOutput,
+    Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::RunOnFrozenGameThread>
+{
+public:
+    TWeakObjectPtr<APaddleGameMode> Mode;
+
+private:
+    // Kept for steps that get no new input, such as the second step of a slow frame.
+    FPaddleStepInput Latest;
+
+    void OnPreSimulate_Internal() override
+    {
+        if (const FPaddleStepInput* Input = GetConsumerInput_Internal())
+        {
+            Latest.Player = Input->Player;
+            Latest.bCanDrive = Input->bCanDrive;
+            Latest.bKickoff = Input->bKickoff;
+        }
+        if (APaddleGameMode* Game = Mode.Get())
+        {
+            Game->RunStep(GetDeltaTime_Internal(), GetSimTime_Internal(), Latest);
+        }
+    }
+
+    FName GetFNameForStatId() const override
+    {
+        static const FLazyName Name("FPaddleStepCallback");
+        return Name;
+    }
+};
+
+void APaddleGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    if (IsValid(Arena)) Court.Gather(*Arena);
+    if (FPhysScene* Scene = GetWorld()->GetPhysicsScene())
+    {
+        StepCallback = Scene->GetSolver()->CreateAndRegisterSimCallbackObject_External<FPaddleStepCallback>();
+        StepCallback->Mode = this;
+    }
+}
+
+void APaddleGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (StepCallback)
+    {
+        if (FPhysScene* Scene = GetWorld()->GetPhysicsScene())
+        {
+            Scene->GetSolver()->UnregisterAndFreeSimCallbackObject_External(StepCallback);
+        }
+        StepCallback = nullptr;
+    }
+    Super::EndPlay(EndPlayReason);
+}
+
+void APaddleGameMode::SubmitStepInput(const FPaddleControls& Player)
+{
+    if (!StepCallback) return;
+    FPaddleStepInput* Input = StepCallback->GetProducerInputData_External();
+    Input->Player = Player;
+    Input->bCanDrive = CanDrive();
+    Input->bKickoff = Phase == EDuelPhase::Kickoff;
+}
+
+void APaddleGameMode::RunStep(double DeltaTime, double SimTime, const FPaddleStepInput& Input)
+{
+    APaddleBall* StepBall = IsValid(Ball) ? Ball.Get() : nullptr;
+    // Always demolitions, ball contacts, player, bot, then pads, so a step plays out the same way every time.
+    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr};
+    if (Cars[0]) Cars[0]->SetStepControls(Input.Player);
+    for (APaddleCar* Car : Cars)
+    {
+        if (Car) Car->ApplyPendingMove();
+    }
+    if (StepBall) StepBall->ApplyPendingMove();
+    if (Cars[0] && Cars[1] && Input.bCanDrive && !Cars[0]->TryDemolish(*Cars[1], DeltaTime)) Cars[1]->TryDemolish(*Cars[0], DeltaTime);
+    if (StepBall) StepBall->BeginStep(SimTime, Cars);
+    for (APaddleCar* Car : Cars)
+    {
+        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, Input.bCanDrive, Input.bKickoff);
+    }
+    if (StepBall) StepBall->EndStep(DeltaTime);
+    if (IsValid(Arena) && Input.bCanDrive) Arena->StepBoostPads(SimTime, Cars);
 }
 
 void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -124,7 +227,7 @@ void APaddleGameMode::EndRegulation(APaddleCar& Car)
 void APaddleGameMode::UpdateRespawn(APaddleCar& Car, const APaddleCar& Other)
 {
     if (Car.IsOut() && Car.GetRespawnDelay() > 0) return;
-    if (!Car.IsOut() && !IsOutsideArena(Car.GetActorLocation())) return;
+    if (!Car.IsOut() && (Car.IsSettling() || !IsOutsideArena(Car.GetActorLocation()))) return;
 
     // Pick the safer of the two home-side spawn points.
     const double X = &Car == Bot.Get() ? APaddleArena::HalfLength - 1300 : -APaddleArena::HalfLength + 1300;
@@ -169,6 +272,8 @@ void APaddleGameMode::UpdateDuel(APaddleCar& Car, double Delta)
     {
         Clock = bOvertime ? Clock + Delta : FMath::Max(0.0, Clock - Delta);
     }
+    // Just after a reset the shown ball can still be at its old spot, so wait for it to catch up.
+    if (Ball->IsSettling()) return;
     const FVector Location = Ball->GetActorLocation();
     if (IsBallInGoal(Location))
     {
@@ -196,7 +301,9 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         if (Car && IsValid(Bot) && IsValid(Ball)) UpdateDuel(*Car, DeltaSeconds);
         return;
     }
-    if (IsValid(Ball) && IsBallInGoal(Ball->GetActorLocation()))
+    // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
+    const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
+    if (bBallReady && IsBallInGoal(Ball->GetActorLocation()))
     {
         ++GoalsScored;
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
@@ -210,11 +317,11 @@ void APaddleGameMode::Tick(float DeltaSeconds)
             Ball->ResetTo(BallStart);
         }
     }
-    else if (Car && IsOutsideArena(Car->GetActorLocation()))
+    else if (Car && !Car->IsSettling() && IsOutsideArena(Car->GetActorLocation()))
     {
         ResetPractice(*Car);
     }
-    else if (IsValid(Ball) && IsOutsideArena(Ball->GetActorLocation()))
+    else if (bBallReady && IsOutsideArena(Ball->GetActorLocation()))
     {
         Ball->ResetTo(BallStart);
     }

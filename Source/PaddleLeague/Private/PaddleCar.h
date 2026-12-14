@@ -3,8 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "PaddleBot.h"
+#include "PaddlePhysics.h"
 #include "PaddleCar.generated.h"
 
+class APaddleBall;
+class FPaddleCourtQuery;
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
 class UPointLightComponent;
@@ -12,6 +15,21 @@ class UPaddleAudio;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
+
+// Controls a car reads in one physics step. Presses are counted, so each one is used by exactly
+// one step however frames and steps line up.
+struct FPaddleControls
+{
+    double Throttle = 0.0;
+    double Steering = 0.0;
+    double Pitch = 0.0;
+    double Roll = 0.0;
+    bool bFreeRoll = false;
+    bool bPowerslide = false;
+    bool bBoost = false;
+    bool bJumpHeld = false;
+    uint32 JumpPresses = 0;
+};
 
 UCLASS()
 class APaddleCar : public APawn
@@ -38,27 +56,40 @@ public:
     void SetBotDriver() { bBot = true; }
     bool IsOut() const { return RespawnAt > 0; }
     double GetRespawnDelay() const;
+    // Advance the car by one fixed physics step. The game mode calls this from its physics tick, in a fixed order.
+    void StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff);
+    void SetStepControls(const FPaddleControls& In) { StepControls = In; }
+    PaddlePhysics::FBody* GetStepBody() const;
+    // Set the velocity from inside the next physics step, after any pending reset has arrived.
+    void Launch(const FVector& Velocity);
+    void ApplyPendingMove();
+    bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
+    // Supersonic demolition, checked at the start of a physics step. Returns true if the victim is out.
+    bool TryDemolish(APaddleCar& Victim, double DeltaSeconds);
+    // Distance from a point to the chassis or roof collision at the given pose, and the outward direction.
+    double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
 
 protected:
     void BeginPlay() override;
     void Tick(float DeltaSeconds) override;
     void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
-    void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
-        bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 
 private:
     FPaddleBot Driver;
     bool bBot = false;
-    FVector ApproachVelocity = FVector::ZeroVector;
+    bool bRemovePending = false;
+    PaddlePhysics::FPendingMove Pending;
     double RespawnAt = 0;
     void BuildBodywork();
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
     void ToggleBallCamera();
-    FVector FindGroundNormal(bool& bTouchingGround, FVector& SurfaceTurnRate) const;
+    FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
+        bool& bTouchingGround, FVector& SurfaceTurnRate) const;
     FVector ResolveCameraPosition(const FVector& DesiredPosition, const FVector* BallPosition, float DeltaTime);
     void QueueJump();
-    void UseSecondJump(const FVector2D& DodgeInput);
-    FVector FlipTorque(const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds);
+    void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
+    void UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput);
+    FVector FlipTorque(PaddlePhysics::FBody& Body, const FVector2D& DodgeInput, const FVector& AngularVelocity, double DeltaSeconds);
     void ResetPractice();
 
     struct FBoostEmber
@@ -98,7 +129,21 @@ private:
     FVector JumpDirection = FVector::UpVector;
     FVector FlipAxis = FVector::ZeroVector;
     FVector2D FlipInput = FVector2D::ZeroVector;
-    bool bJumpRequested = false;
+    // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.
+    FPaddleControls Controls;
+    // What the current physics step uses.
+    FPaddleControls StepControls;
+    uint32 JumpPressesUsed = 0;
+    // Results of the last step, for sound and visuals on the game thread.
+    bool bBoosting = false;
+    double Pedal = 0.0;
+    struct FPendingBurst
+    {
+        FVector Origin;
+        FVector Normal;
+        double Strength;
+    };
+    TArray<FPendingBurst> PendingBursts;
     enum class EJumpState { Grounded, Launching, Timed, Free, Spent };
     EJumpState JumpState = EJumpState::Spent;
     double SecondJumpRemaining = 0.0;

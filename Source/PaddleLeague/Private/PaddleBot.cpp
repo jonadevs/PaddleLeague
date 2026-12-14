@@ -2,20 +2,19 @@
 
 #include "PaddleArena.h"
 #include "PaddleBall.h"
-#include "PaddleCar.h"
 
-void FPaddleBot::Drive(const APaddleCar& Car, const APaddleBall& Ball, bool bKickoff, double Delta)
+void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
 {
-    const FVector Position = Car.GetActorLocation();
-    const FVector Center = Ball.GetActorLocation();
-    const FVector Motion = Ball.GetVelocity();
+    const FVector Position = View.Position;
+    const FVector Center = View.BallCenter;
+    const FVector Motion = View.BallVelocity;
     const double Distance = FVector::Dist2D(Center, Position);
-    const double Speed = Car.GetVelocity().Size2D();
-    const FVector Forward = Car.GetActorForwardVector().GetSafeNormal2D();
+    const double Speed = View.Velocity.Size2D();
+    const FVector Forward = View.Forward.GetSafeNormal2D();
     PursuitTime += Delta;
-    if (Ball.GetLastCarHitTime() != LastContact)
+    if (View.LastCarHit != LastContact)
     {
-        LastContact = Ball.GetLastCarHitTime();
+        LastContact = View.LastCarHit;
         PursuitTime = 0;
     }
     ReconsiderIn -= Delta;
@@ -70,15 +69,19 @@ void FPaddleBot::Drive(const APaddleCar& Car, const APaddleBall& Ball, bool bKic
         StuckTime = 0;
     }
     const FVector Aim = (Target - Position).GetSafeNormal2D();
-    const double Angle = FMath::Atan2(Forward.Cross(Aim).Z, Forward.Dot(Aim));
+    double Angle = FMath::Atan2(Forward.Cross(Aim).Z, Forward.Dot(Aim));
+    // With the target nearly straight behind, the sign of the angle flickers and the
+    // two turns cancel out. Keep turning the way we started until it is clearly to one side.
+    if (FMath::Abs(Angle) > 2.6) Angle = TurnSide * FMath::Abs(Angle);
+    else if (FMath::Abs(Angle) > 0.2) TurnSide = FMath::Sign(Angle);
     const double Turn = FMath::Abs(Angle);
     Steering = FMath::Clamp(Angle * 1.85, -1.0, 1.0);
     bSlide = Turn > 1.15 && Speed > 850;
-    const double ForwardSpeed = Forward.Dot(Car.GetVelocity());
+    const double ForwardSpeed = Forward.Dot(View.Velocity);
     const double CornerSpeed = Turn > 1.0 ? 530 : (Turn > 0.48 ? 990 : 2200);
     Throttle = ForwardSpeed > CornerSpeed + 100 ? -0.75 : CornerSpeed / 2200;
     bBoost = Turn < 0.15 && Distance > 1400 && Speed < (bDefending ? 3500 : 2490)
-        && Car.GetActorUpVector().Z > 0.94;
+        && View.Up.Z > 0.94;
     // At full lock the turning circle is wider than the ball. Back up for a
     // fresh approach when the ball is alongside the doors for too long.
     if (ReverseTime <= 0 && Distance < 630 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
@@ -94,15 +97,15 @@ void FPaddleBot::Drive(const APaddleCar& Car, const APaddleBall& Ball, bool bKic
         Steering = -Steering * 0.55;
         bSlide = bBoost = false;
     }
-    if (Car.GetActorUpVector().Z < 0.75)
+    if (View.Up.Z < 0.75)
     {
         // Jump away from a bank and level the wheels before steering again.
-        bJump = Car.IsDriving();
+        bJump = View.bDriving;
         if (StuckTime < 0.35) Throttle = Steering = 0;
         bSlide = bBoost = false;
-        Pitch = -Car.GetActorForwardVector().Z;
-        Roll = Car.GetActorRightVector().Z;
-        if (Car.GetActorUpVector().Z < -0.75) Roll = 1;
+        Pitch = -View.Forward.Z;
+        Roll = View.Right.Z;
+        if (View.Up.Z < -0.75) Roll = 1;
     }
     if (EscapeTime > 0)
     {

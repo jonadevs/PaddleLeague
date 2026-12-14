@@ -2,11 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "PaddleCourtQuery.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
 class APaddleBall;
 class APaddleCar;
+class FPaddleStepCallback;
+struct FPaddleControls;
+struct FPaddleStepInput;
 
 enum class EDuelPhase { Training, Countdown, Kickoff, Playing, Goal, Finished };
 
@@ -37,8 +41,14 @@ public:
     const APaddleBall* GetBall() const { return Ball.Get(); }
     int32 GetGoalsScored() const { return GoalsScored; }
     bool IsGoalAnnouncementVisible() const;
+    // The player car hands over its controls once per frame, for the physics steps of that frame.
+    void SubmitStepInput(const FPaddleControls& Player);
+    // One fixed physics step for the whole match, in a fixed order.
+    void RunStep(double DeltaTime, double SimTime, const FPaddleStepInput& Input);
 
 protected:
+    void BeginPlay() override;
+    void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     void Tick(float DeltaSeconds) override;
 
 private:
@@ -69,4 +79,7 @@ private:
 
     UPROPERTY()
     TObjectPtr<APaddleBall> Ball;
+
+    FPaddleCourtQuery Court;
+    FPaddleStepCallback* StepCallback = nullptr;
 };

@@ -65,36 +65,29 @@ void APaddleArena::PostInitializeComponents()
 void APaddleArena::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-
-    const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
-    if (!Car)
+    for (const FBoostPad& Pad : BoostPads)
     {
-        return;
+        Pad.Indicator->SetVisibility(Pad.bAvailable);
     }
+}
 
-    const double Now = GetWorld()->GetTimeSeconds();
-    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (Game && !Game->CanDrive()) return;
-    APaddleCar* Cars[] = {Car, Game ? Game->GetBot() : nullptr};
+void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> Cars)
+{
     for (FBoostPad& Pad : BoostPads)
     {
-        if (Now < Pad.ReadyAt)
-        {
-            continue;
-        }
-
-        Pad.Indicator->SetVisibility(true);
+        Pad.bAvailable = SimTime >= Pad.ReadyAt;
+        if (!Pad.bAvailable) continue;
         for (APaddleCar* Candidate : Cars)
         {
-            if (!Candidate || Candidate->IsOut()) continue;
-            const FVector Location = Candidate->GetActorLocation();
+            const PaddlePhysics::FBody* Body = Candidate && !Candidate->IsOut() ? Candidate->GetStepBody() : nullptr;
+            if (!Body) continue;
+            const FVector Location = Body->X();
             if (Location.Z <= APaddleCar::RideHeight + 45.0
                 && FVector2D::DistSquared(FVector2D(Location), Pad.Position) <= FMath::Square(Pad.bLarge ? 210.0 : BoostPadRadius)
                 && Candidate->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge))
             {
-                Pad.ReadyAt = Now + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
-                Pad.Indicator->SetVisibility(false);
+                Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
+                Pad.bAvailable = false;
                 break;
             }
         }
@@ -106,6 +99,7 @@ void APaddleArena::ResetBoostPads()
     for (FBoostPad& Pad : BoostPads)
     {
         Pad.ReadyAt = 0.0;
+        Pad.bAvailable = true;
         Pad.Indicator->SetVisibility(true);
     }
 }

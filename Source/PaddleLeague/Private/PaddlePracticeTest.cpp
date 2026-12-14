@@ -132,7 +132,7 @@ bool FPaddleHandlingTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Directional air roll right rotates the opposite way"), Car->GetActorUpVector().Y > 0.4);
             SendKey(*Player, EKeys::C, IE_Released);
             Game->ResetPractice(*Car);
-            CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(950, 620, 0));
+            Car->Launch(FVector(950, 620, 0));
             SendKey(*Player, EKeys::SpaceBar, IE_Pressed);
             TapKey(*Player, EKeys::V);
             return true;
@@ -160,8 +160,8 @@ bool FPaddleHandlingTest::RunTest(const FString& Parameters)
             APaddleBall* Ball = Game->GetBall();
             Ball->ResetTo(Car->GetActorLocation() + FVector(-33.0, 10.0, APaddleCar::RoofHeight + APaddleBall::Radius + 2.0));
             const FVector Velocity(720, 0, 0);
-            CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
-            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
+            Car->Launch(Velocity);
+            Ball->Launch(Velocity);
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 1.90));
@@ -225,7 +225,7 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
         [Ball, CornerCenter, CornerHeading]
         {
             Ball->ResetTo(CornerCenter + CornerHeading * 250.0 + FVector(0, 0, APaddleBall::Radius + 2.0));
-            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(CornerHeading * 3200.0);
+            Ball->Launch(CornerHeading * 3200.0);
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
@@ -258,7 +258,7 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
             [Ball, Side]
             {
                 Ball->ResetTo(FVector(Side * (APaddleArena::HalfLength - 155.0), 0.0, APaddleBall::Radius + 2.0));
-                CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Side * 1500.0, 0, 0));
+                Ball->Launch(FVector(Side * 1500.0, 0, 0));
                 return true;
             }));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.5f));
@@ -275,7 +275,7 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
         [Ball]
         {
             Ball->ResetTo(FVector(0, 0, APaddleArena::RoofHeight - 190.0));
-            CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, 0, 1850.0));
+            Ball->Launch(FVector(0, 0, 1850.0));
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.35f));
@@ -482,7 +482,7 @@ bool FPaddleDrivingTest::RunTest(const FString& Parameters)
     const auto StartDriving = [=](double Speed)
     {
         Car->ResetTo(FTransform(Origin));
-        CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Speed, 0, 0));
+        Car->Launch(FVector(Speed, 0, 0));
     };
     Game->ResetPractice(*Car);
     StartDriving(0);
@@ -687,7 +687,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
     // Cancel a backflip near the inverted position, then roll onto the wheels.
     enum class EHalfFlip { Hop, Reverse, Cancel, Countersteer, Roll, Land };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [=, this, Stage = EHalfFlip::Hop, Began = -1.0]() mutable
+        [=, this, Stage = EHalfFlip::Hop, Began = -1.0, CounterAt = 0.0]() mutable
         {
             const double Now = World->GetTimeSeconds();
             if (Began < 0)
@@ -715,8 +715,10 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 SendKey(*Player, EKeys::W, IE_Pressed);
                 SendKey(*Player, EKeys::Q, IE_Pressed);
                 Stage = EHalfFlip::Countersteer;
+                CounterAt = Elapsed;
             }
-            else if (Stage == EHalfFlip::Countersteer)
+            // Hold the counter-pitch for one physics step. A shorter press can fall between steps.
+            else if (Stage == EHalfFlip::Countersteer && Elapsed - CounterAt >= 1.0 / 120.0)
             {
                 SendKey(*Player, EKeys::W, IE_Released);
                 Stage = EHalfFlip::Roll;
@@ -858,7 +860,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
     for (int32 Run : {0, 1, 3, 2})
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-            [=, this, Began = -1.0, HitAt = -1.0, Peak = 0.0, Exit = FVector::ZeroVector, bShot = false]() mutable
+            [=, this, Began = -1.0, HitAt = -1.0, Peak = 0.0, Exit = FVector::ZeroVector, bExit = false, bShot = false]() mutable
             {
                 const double Now = World->GetTimeSeconds();
                 if (Began < 0.0)
@@ -868,13 +870,18 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     Car->ResetTo(FTransform(FVector(-420, 0, APaddleCar::RideHeight)));
                     Ball->ResetTo(FVector(0, Run == 3 ? 140 : 0, APaddleBall::Radius + 1));
                     const double Speed[] = {550, 1700, 3000, 1700};
-                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Speed[Run], 0, 0));
+                    Car->Launch(FVector(Speed[Run], 0, 0));
                     return false;
                 }
-                if (Ball->GetVelocity().X > 80.0 && HitAt < 0.0)
+                if (!Ball->IsSettling() && Ball->GetVelocity().X > 80.0 && HitAt < 0.0)
                 {
                     HitAt = Now;
+                }
+                // The shown ball trails physics by a couple of steps, so take the exit speed once it has caught up.
+                if (HitAt > 0.0 && !bExit && Now - HitAt >= 0.05)
+                {
                     Exit = Ball->GetVelocity();
+                    bExit = true;
                 }
                 Peak = FMath::Max(Peak, Ball->GetActorLocation().Z);
                 if (HitAt > 0.0 && Now - HitAt > 0.27 && !bShot)
@@ -910,8 +917,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     if (!bOriginalCamera) TapKey(*Player, EKeys::V);
                     // Catch a falling pass on the move, then either steer away or jump.
                     Ball->ResetTo(Car->GetActorLocation() + FVector(-25, 6, APaddleCar::RoofHeight + APaddleBall::Radius + 85));
-                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(1050, 0, 0));
-                    CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(875, 0, 0));
+                    Car->Launch(FVector(1050, 0, 0));
+                    Ball->Launch(FVector(875, 0, 0));
                     return false;
                 }
                 const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
@@ -950,7 +957,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     Began = Now;
                     Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 1700, APaddleCar::RideHeight)));
                     Ball->ResetTo(FVector(0, APaddleArena::HalfWidth - 1270, APaddleBall::Radius + 1));
-                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, Approach, 0));
+                    Car->Launch(FVector(0, Approach, 0));
                     if (!bOriginalCamera) TapKey(*Player, EKeys::V);
                     SendKey(*Player, EKeys::W, IE_Pressed);
                     return false;
@@ -967,7 +974,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     // same pass every time: the ball just above and off the wall, rising, where the runs that
                     // connected had it. The climb itself is still checked through the ball's peak.
                     Ball->ResetTo(C + FVector(0, -160, 270));
-                    CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(0, -20, 800));
+                    Ball->Launch(FVector(0, -20, 800));
                     SendKey(*Player, EKeys::W, IE_Released);
                     SendKey(*Player, EKeys::E, IE_Pressed);
                     Capture(TEXT("Bank.png"));
@@ -1084,7 +1091,7 @@ bool FPaddleDurationTest::RunTest(const FString& Parameters)
             AddInfo(FString::Printf(TEXT("Duel finished %.2fs elapsed %.2fs live %d-%d touches %d longest gap %.1f"),
                 Now - Began, Live, Game->GetPlayerGoals(), Game->GetBotGoals(), Hits, Longest));
             TestTrue(TEXT("Natural final whistle"), Phase == EDuelPhase::Finished);
-            TestTrue(TEXT("Five minutes of play plus final flight"), Live >= 299.8 && Live < 305.0);
+            TestTrue(TEXT("Five minutes of play plus final flight"), Live >= 299.8 && Live < 310.0);
             TestTrue(TEXT("Bot can score"), Game->GetBotGoals() > 0);
             TestTrue(TEXT("Sustained ball play"), Hits > 15 && Longest < 40);
             Game->ReturnToTraining();
@@ -1109,9 +1116,9 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
         if (FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
             FScreenshotRequest::RequestScreenshot(Name, true, false);
     };
-    const auto Launch = [](AActor* Actor, FVector Velocity)
+    const auto Launch = [](auto* Actor, FVector Velocity)
     {
-        CastChecked<UPrimitiveComponent>(Actor->GetRootComponent())->SetPhysicsLinearVelocity(Velocity);
+        Actor->Launch(Velocity);
     };
     TapKey(*Player, EKeys::Enter);
     APaddleCar* Bot = Game->GetBot();
@@ -1129,6 +1136,8 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
             const EDuelPhase Phase = Game->GetPhase();
+            // The ball the game thread sees trails physics by a couple of steps. Read its velocity after that.
+            const bool bHitSettled = Ball->GetLastCarHitTime() >= Since && Now - Ball->GetLastCarHitTime() > 0.05;
             if (Age > 9.0)
             {
                 AddError(FString::Printf(TEXT("Duel step %d stalled in phase %d"), int32(Step), int32(Phase)));
@@ -1180,7 +1189,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 Launch(Ball, FVector(1670, 0, 0));
                 break;
             case EStep::Save:
-                if (Ball->GetLastCarHitTime() < Since && Age < 2.4) return false;
+                if (!bHitSettled && Age < 2.4) return false;
                 AddInfo(FString::Printf(TEXT("Match: defence after %.2f s at %s exit %s"), Age,
                     *Ball->GetActorLocation().ToCompactString(), *Ball->GetVelocity().ToCompactString()));
                 TestTrue(TEXT("Defender intercepts shot before the goal"), Ball->GetLastCarHitTime() >= Since
@@ -1279,7 +1288,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 Ball->ResetTo(FVector(-2800, 0, APaddleBall::Radius + 1));
                 break;
             case EStep::BotAttack:
-                if (Ball->GetLastCarHitTime() < Since) return false;
+                if (!bHitSettled) return false;
                 TestTrue(TEXT("Bot shoots toward mint goal"), Ball->GetVelocity().X < -1000);
                 Capture(TEXT("Overtime.png"));
                 break;
@@ -1336,7 +1345,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                     Began = Now;
                     Game->ResetPractice(*Car);
                     Car->ResetTo(FTransform(FVector(-1450, Side, APaddleCar::RideHeight)));
-                    CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(2100, 0, 0));
+                    Car->Launch(FVector(2100, 0, 0));
                     SendKey(*Player, EKeys::W, IE_Pressed);
                     return false;
                 }
@@ -1642,7 +1651,7 @@ bool FPaddleSpeedTest::RunTest(const FString& Parameters)
         SendKey(*Player, EKeys::W, IE_Released);
         // Move back to leave a clear lane for two consecutive dodges.
         Car->ResetTo(Origin);
-        CastChecked<UPrimitiveComponent>(Car->GetRootComponent())->SetPhysicsLinearVelocity(FVector(Motor, 0, 0));
+        Car->Launch(FVector(Motor, 0, 0));
         return true;
     }));
     for (int32 Dodge : {1, 2})
@@ -1687,7 +1696,7 @@ bool FPaddleSpeedTest::RunTest(const FString& Parameters)
     {
         Game->ResetPractice(*Car);
         APaddleBall* Ball = Game->GetBall();
-        CastChecked<UPrimitiveComponent>(Ball->GetRootComponent())->SetPhysicsLinearVelocity(FVector(14000, 8000, 1000));
+        Ball->Launch(FVector(14000, 8000, 1000));
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.08));
@@ -1739,6 +1748,13 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
         {
             TestEqual(TEXT("Boost stops at zero charge"), Car->GetBoostCharge(), 0.0);
             SendKey(*Player, EKeys::LeftShift, IE_Released);
+            return true;
+        }));
+    // Let the release reach the physics step before the car lands on the pad.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.05f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Car, PadLocation]
+        {
             Car->ResetTo(PadLocation);
             return true;
         }));

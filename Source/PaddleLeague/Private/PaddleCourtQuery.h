@@ -1,0 +1,30 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PhysicsInterfaceDeclaresCore.h"
+
+class AActor;
+
+// Line probes against the court's fixed collision, for use inside the fixed physics step.
+// World line traces read the game thread's scene query data, which the step must not use, so
+// this casts straight against the court bodies' own collision shapes instead. They never move,
+// so the result is the same as a world trace against WorldStatic.
+class FPaddleCourtQuery
+{
+public:
+    struct FHit
+    {
+        FVector Point = FVector::ZeroVector;
+        FVector Normal = FVector::ZeroVector;
+        double Distance = 0.0;
+    };
+
+    void Gather(const AActor& Court);
+    bool IsEmpty() const { return Colliders.IsEmpty(); }
+
+    // Closest hit along the segment. A ray that starts inside a collider doesn't count.
+    bool Raycast(const FVector& Start, const FVector& End, FHit& OutHit) const;
+
+private:
+    TArray<FPhysicsActorHandle> Colliders;
+};

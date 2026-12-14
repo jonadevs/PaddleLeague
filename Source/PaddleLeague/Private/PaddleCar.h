@@ -55,6 +55,24 @@ public:
     bool IsLookingBack() const { return bRearView; }
     bool IsDriving() const { return bOnDrivingSurface; }
     double GetBoostCharge() const { return BoostCharge; }
+    // The supersonic state (speed reached, with its grace period after a small dip). The HUD chevrons and the
+    // camera pullback follow it for the car being watched.
+    bool IsSupersonic() const { return SupersonicGrace > 0.0 && !IsOut(); }
+    // Eased 0..1 progress of the pullback toward its full amount, the distance it adds in cm, and the camera's distance from the car.
+    double GetSupersonicPull() const { return SupersonicPull; }
+    double GetCameraPullbackCm() const { return PullbackCm; }
+    double GetCameraDistanceCm() const { return CameraOffset.Size(); }
+    // A point of a rear-wheel trail in world space. A break starts a new run, not joined to the point before it.
+    struct FTrailPoint
+    {
+        FVector Location = FVector::ZeroVector;
+        FVector Normal = FVector::UpVector;
+        double Time = 0.0;
+        bool bBreak = true;
+    };
+    // Recorded points of the left (0) and right (1) trail, oldest first. While recording, the live end joins the last one to the wheel.
+    const TArray<FTrailPoint>& GetTrailPoints(int32 Side) const { return TrailPoints[Side]; }
+    bool IsTrailRecording() const { return bTrailRecording; }
     bool RefillBoost(double Amount);
     void PlayContact(double Speed) const;
     void PlayGoal() const;
@@ -87,8 +105,11 @@ private:
     double RespawnAt = 0;
     void BuildBodywork();
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
+    void UpdateSpeedTrails();
+    void ClearSpeedTrails();
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleControlTest;
+    friend class FPaddleSupersonicTest;
 #endif
     void ToggleBallCamera();
     FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
@@ -163,7 +184,16 @@ private:
     FVector FilteredTurnRate = FVector::ZeroVector;
     double SlideBlend = 0.0;
     double SlideDirection = 0.0;
-    double SpeedTrailStrength = 0.0;
+    // Rear-wheel trails: recent points per side and the wheel positions of the last recorded frame.
+    // After any frame not on a surface, the next point starts a new run.
+    TArray<FTrailPoint> TrailPoints[2];
+    FVector TrailWheel[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    FVector TrailNormal = FVector::UpVector;
+    double TrailTime = 0.0;
+    bool bTrailRecording = false;
+    // Camera pullback at supersonic speed: eased progress (0..1), and what the last view added in cm.
+    double SupersonicPull = 0.0;
+    double PullbackCm = 0.0;
     double WheelAngle = 0.0;
     double SteerAngle = 0.0;
 
@@ -226,7 +256,8 @@ private:
     TArray<TObjectPtr<UStaticMeshComponent>> BoostPlumes;
 
     UPROPERTY()
-    TArray<TObjectPtr<UStaticMeshComponent>> SpeedTrails;
+    TObjectPtr<UInstancedStaticMeshComponent> SpeedTrailRibbons;
+    TArray<FTransform> SpeedTrailTransforms;
 
     UPROPERTY()
     TObjectPtr<UPointLightComponent> BoostLight;

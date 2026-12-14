@@ -43,7 +43,7 @@ Approach the ball slowly to push it along the floor. For a hood pickup, line up 
 
 Hold **Boost** for extra forward acceleration. On a straight, throttle alone reaches about 22.1 m/s. Twin light trails signal supersonic speed at 34.4 m/s. The car tops out at 36 m/s. Release boost and hold the accelerator to carry that speed on flat ground. Braking and sharp turns slow you down. The motor revs and shifts with road speed, and lifting the accelerator softens the exhaust sound.
 
-You start with 50 boost. The six small amber pads add 25 and recharge in 3.5 seconds. The four corner pads with floating amber cubes fill the tank to 100 and recharge in 8 seconds. Resetting practice restores the starting charge and refills the pads.
+You start with 50 boost. The 28 small amber pads add 12 and recharge in 4 seconds. The six large pads at the corners and midfield sides fill the tank to 100 and recharge in 10 seconds. Drive into either goal at speed to follow the curved back wall onto the goal ceiling and back out onto the field. Resetting practice restores the starting charge and refills the pads.
 
 Tap **Jump** to hop, or hold it briefly to go higher. Press **Jump** again within 1.25 seconds for a second impulse in the direction the roof faces. Hold the left stick or movement keys in a direction on that press to flip forward, backward, sideways, or diagonally. The flip adds velocity along that direction. To cancel pitch, hold the opposite pitch input during the flip. A diagonal flip keeps rolling even with full pitch cancellation. A goal counts once the entire ball crosses the line and returns the car and ball to their starting positions.
 
@@ -86,10 +86,12 @@ After building the editor target, you can run the automated practice tests from 
 $project = (Resolve-Path .\PaddleLeague.uproject).Path
 $engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'
 $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
-& $editor $project -game -NullRHI -Unattended -NoSound -stdout -UseFixedTimeStep -FPS=120 `
+& $editor $project -game -NullRHI -NoGamepad -Unattended -NoSound -stdout -UseFixedTimeStep -FPS=120 `
     '-ExecCmds=Automation RunTests PaddleLeague.Practice' `
     '-TestExit=Automation Test Queue Empty'
 ```
+
+`-NoGamepad` keeps a connected controller from overriding synthetic input in the automated tests. Omit it for normal play.
 
 Physics always runs in fixed steps of 1/120 s, whatever the frame rate. Driving, jumps, flips, ball contacts, boost pads and the bot all run inside that step (`APaddleGameMode::AsyncPhysicsTickActor`), so the same inputs give the same result at 60 fps or 240 fps. The screen shows positions smoothed between steps, about two steps behind the simulation.
 

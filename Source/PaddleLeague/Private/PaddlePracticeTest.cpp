@@ -1223,11 +1223,11 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Pad:
                 if (Age < 0.24) return false;
-                Bot->ResetTo(FTransform(FVector(1900 * APaddleArena::LayoutX, 1150 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FVector(3240, 2350, APaddleCar::RideHeight)));
                 break;
             case EStep::Bump:
                 if (Age < 0.15) return false;
-                TestTrue(TEXT("Bot can collect a pad"), Bot->GetBoostCharge() > 65);
+                TestTrue(TEXT("Bot can collect a pad"), Bot->GetBoostCharge() > APaddleCar::StartingBoost + 6);
                 Ball->ResetTo(FVector(0, -1500, APaddleBall::Radius + 1));
                 Car->ResetTo(FTransform(FVector(-2 * APaddleCar::HalfLength - 218, 0, APaddleCar::RideHeight)));
                 Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(0, 0, APaddleCar::RideHeight)));
@@ -1890,6 +1890,50 @@ bool FPaddleSpeedTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGoalLoopTest, "PaddleLeague.Practice.GoalCurves",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleGoalLoopTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game) return false;
+    for (double Side : {-1., 1.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1., bWall = false, bRoof = false]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0)
+                {
+                    Began = Now;
+                    Game->ResetPractice(*Car);
+                    const FVector Start(Side * (APaddleArena::HalfLength - 500), 350, APaddleCar::RideHeight);
+                    Car->ResetTo(FTransform(FRotator(0, Side > 0 ? 0 : 180, 0), Start));
+                    Car->Launch(FVector(2600 * Side, 0, 0));
+                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    return false;
+                }
+                const FVector P = Car->GetActorLocation();
+                const FVector Up = Car->GetActorUpVector();
+                bWall |= P.X * Side > APaddleArena::HalfLength + 1100 && Up.X * Side < -0.85;
+                bRoof |= bWall && Up.Z < -0.85 && P.Z > APaddleArena::GoalHeight - 160;
+                const bool bExited = bRoof && P.X * Side < APaddleArena::HalfLength - 100;
+                if (!bExited && Now - Began < 2.5) return false;
+                SendKey(*Player, EKeys::W, IE_Released);
+                AddInfo(FString::Printf(TEXT("Goal %.0f wall %d roof %d exit %s speed %.0f"),
+                    Side, bWall, bRoof, *P.ToCompactString(), -Side * Car->GetVelocity().X));
+                TestTrue(TEXT("Car follows the back wall and roof out at speed"),
+                    bExited && -Side * Car->GetVelocity().X > 0.9 * 2600);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBoostTest, "PaddleLeague.Practice.Boost",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -1920,7 +1964,12 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
             return true;
         }));
 
-    const FTransform PadLocation(FVector(-1900 * APaddleArena::LayoutX, -1150 * APaddleArena::LayoutY, APaddleCar::RideHeight));
+    APaddleArena* Arena = CastChecked<APaddleArena>(UGameplayStatics::GetActorOfClass(World, APaddleArena::StaticClass()));
+    int32 LargeCount = 0;
+    for (const auto& Pad : Arena->BoostPads) LargeCount += Pad.bLarge ? 1 : 0;
+    TestEqual(TEXT("Six large pads"), LargeCount, 6);
+    TestEqual(TEXT("Twenty-eight small pads"), Arena->BoostPads.Num() - LargeCount, 28);
+    const FTransform PadLocation(FVector(-3240 + 215, -2350, APaddleCar::RideHeight));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.9f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Player, Car, PadLocation]
@@ -1934,6 +1983,14 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [Car, PadLocation]
         {
+            Car->ResetTo(FTransform(PadLocation.GetLocation() + FVector(2, 0, 0)));
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car, PadLocation]
+        {
+            TestEqual(TEXT("217 cm is outside the small pad"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
             Car->ResetTo(PadLocation);
             return true;
         }));
@@ -1941,7 +1998,7 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Car, PadLocation]
         {
-            TestEqual(TEXT("An active arena pad refills the tank"), Car->GetBoostCharge(), APaddleCar::StartingBoost + 25.0);
+            TestEqual(TEXT("An active arena pad refills the tank"), Car->GetBoostCharge(), APaddleCar::StartingBoost + 12.0);
             Car->ResetTo(PadLocation);
             Car->RefillBoost(45.0);
             return true;
@@ -1953,13 +2010,21 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("A cooling pad cannot be picked up twice"), Car->GetBoostCharge(), 95.0);
             return true;
         }));
-    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 3.55f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 3.9f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Car, Game]
         {
             TestEqual(TEXT("The pad recharges and respects the tank limit"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
             Game->ResetPractice(*Car);
-            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::LayoutX, 1930 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
+            Car->ResetTo(FTransform(FVector(313, 5270, APaddleCar::RideHeight)));
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestEqual(TEXT("313 cm is outside the large pad"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+            Car->ResetTo(FTransform(FVector(311, 5270, APaddleCar::RideHeight)));
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
@@ -1967,14 +2032,21 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
         [this, Car]
         {
             TestEqual(TEXT("A large pad fills the entire tank"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
-            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::LayoutX, 1930 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
+            Car->ResetTo(FTransform(FVector(311, 5270, APaddleCar::RideHeight)));
             return true;
         }));
-    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 9.45f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Car]
+        {
+            TestEqual(TEXT("Large pad is cooling before ten seconds"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.65f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Car, Game]
         {
-            TestEqual(TEXT("A large pad also has a cooldown"), Car->GetBoostCharge(), APaddleCar::StartingBoost);
+            TestEqual(TEXT("Large pad is ready after ten seconds"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
             Game->ResetPractice(*Car);
             return true;
         }));

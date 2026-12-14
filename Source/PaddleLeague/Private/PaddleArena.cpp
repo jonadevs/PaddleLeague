@@ -19,10 +19,11 @@ namespace
     constexpr double WallThickness = 120.0;
     const FLinearColor Slate = FLinearColor::FromSRGBColor(FColor(26, 40, 53));
     const FLinearColor Chalk = FLinearColor::FromSRGBColor(FColor(228, 230, 202));
-    constexpr double BoostPadRadius = 160.0;
-    constexpr double BoostPadCharge = 25.0;
-    constexpr double BoostPadCooldown = 3.5;
-    constexpr double FullPadCooldown = 8.0;
+    constexpr double BoostPadRadius = 216.0;
+    constexpr double FullPadRadius = 312.0;
+    constexpr double BoostPadCharge = 12.0;
+    constexpr double BoostPadCooldown = 4.0;
+    constexpr double FullPadCooldown = 10.0;
 }
 
 APaddleArena::APaddleArena()
@@ -83,7 +84,7 @@ void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> C
             if (!Body) continue;
             const FVector Location = Body->X();
             if (Location.Z <= APaddleCar::RideHeight + 45.0
-                && FVector2D::DistSquared(FVector2D(Location), Pad.Position) <= FMath::Square(Pad.bLarge ? 210.0 : BoostPadRadius)
+                && FVector2D::DistSquared(FVector2D(Location), Pad.Position) <= FMath::Square(Pad.bLarge ? FullPadRadius : BoostPadRadius)
                 && Candidate->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge))
             {
                 Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
@@ -109,14 +110,8 @@ void APaddleArena::BuildBoostPads()
     const FLinearColor Base = FLinearColor::FromSRGBColor(FColor(37, 46, 58));
     const FLinearColor Edge = FLinearColor::FromSRGBColor(FColor(121, 76, 49));
     const FLinearColor Charge = FLinearColor::FromSRGBColor(FColor(255, 181, 55));
-    const FVector2D SmallPads[] = {
-        {-1900.0, -1150.0}, {-1900.0, 1150.0}, {0.0, -1550.0},
-        {0.0, 1550.0}, {1900.0, -1150.0}, {1900.0, 1150.0}
-    };
-    const auto AddPad = [&](FVector2D Position, bool bLarge)
+    const auto AddPad = [&](const FVector2D& Position, bool bLarge)
     {
-        Position.X *= LayoutX;
-        Position.Y *= LayoutY;
         const FRotator Turn(0, 45, 0);
         const double Scale = bLarge ? 1.4 : 1.0;
         AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Base, Turn);
@@ -126,14 +121,23 @@ void APaddleArena::BuildBoostPads()
         UStaticMeshComponent* Indicator = AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Charge, Rotation);
         BoostPads.Add({Position, Indicator, bLarge});
     };
-    for (const FVector2D& Position : SmallPads)
+    // Mirror the lanes in both halves. Leave room at kickoffs, the goal
+    // mouth and the foot of the banks for cars to pass between the pads.
+    for (double Side : {-1.0, 1.0})
     {
-        AddPad(Position, false);
-    }
-    for (const double X : {-3090.0, 3090.0})
-    {
-        AddPad(FVector2D(X, 1930.0), true);
-        AddPad(FVector2D(X, -1930.0), true);
+        AddPad({0, Side * 5270}, true);
+        AddPad({0, Side * 2700}, false);
+        for (double End : {-1.0, 1.0})
+        {
+            AddPad({End * 5540, Side * 4260}, true);
+            AddPad({End * 1460, Side * 1410}, false);
+            AddPad({End * 2050, Side * 4160}, false);
+            AddPad({End * 3240, Side * 2350}, false);
+            AddPad({End * 4170, Side * 4900}, false);
+            AddPad({End * 4920, Side * 1410}, false);
+            AddPad({End * 6360, Side * 2660}, false);
+        }
+        AddPad({Side * 6150, 0}, false);
     }
 }
 
@@ -264,18 +268,19 @@ void APaddleArena::AddWall(const FVector2D& A, const FVector2D& B, const FLinear
 }
 
 void APaddleArena::AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const FVector2D& B,
-    const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling)
+    const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling, double CeilingHeight)
 {
     // Both the tires and the ball use the visible surface. No internal hull edges.
     constexpr int32 Steps = 192;
-    constexpr double Radius = BankRadius;
+    // The goal uses a continuous half-circle for a gentler turn at speed.
+    const double Radius = CeilingHeight < RoofHeight ? CeilingHeight * 0.5 : BankRadius;
     const int32 First = Mesh.Vertices.Num();
     for (int32 Step = 0; Step <= Steps; ++Step)
     {
         const double Angle = static_cast<double>(Step) * UE_PI * 0.5 / Steps;
         const double Offset = WallThickness * 0.5 + Radius * (1.0 - FMath::Sin(Angle));
         const double Rise = Radius * (1.0 - FMath::Cos(Angle));
-        const double Height = bCeiling ? RoofHeight - Rise : Rise;
+        const double Height = bCeiling ? CeilingHeight - Rise : Rise;
         const double NormalZ = bCeiling ? -FMath::Cos(Angle) : FMath::Cos(Angle);
         Mesh.Vertices.Append({FVector(A + InsetA * Offset, Height), FVector(B + InsetB * Offset, Height)});
         Mesh.Normals.Append({ FVector(InsetA.GetSafeNormal() * FMath::Sin(Angle), NormalZ),
@@ -379,7 +384,18 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
         AddBox(FVector(PocketCenter, PostY, GoalHeight * 0.5), FVector(GoalDepth, PostWidth * 0.75, GoalHeight),
             Pocket, FRotator::ZeroRotator, true);
     }
-    const double NetX = Back - Side * 39.0;
+    // Use the same collision mesh and curvature as the outer banks, with
+    // reversed endpoints in the mint goal to keep both playing faces inward.
+    const double WallCenter = Back + Side * WallThickness * 0.5;
+    const FVector2D A(WallCenter, -Side * (GoalHalfWidth + PostWidth * 0.5));
+    const FVector2D B(WallCenter, -A.Y);
+    const FVector2D Inward(-Side, 0);
+    PaddleVisuals::FMesh Curves;
+    AddRamp(Curves, A, B, Inward, Inward, false, GoalHeight);
+    AddRamp(Curves, A, B, Inward, Inward, true, GoalHeight);
+    PaddleVisuals::AddMesh(*this, Curves, ColorMaterial, Pocket, true);
+
+    const double NetX = Back - Side * 6.0;
     for (int32 Line = -7; Line <= 7; ++Line)
     {
         AddBox(FVector(NetX, Line * (GoalHalfWidth / 8.0), GoalHeight * 0.5), FVector(5, 9, GoalHeight), NetLine);

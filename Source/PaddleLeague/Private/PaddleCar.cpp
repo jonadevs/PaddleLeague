@@ -826,6 +826,7 @@ void APaddleCar::ResetTo(const FTransform& Start)
     bCameraInitialized = false;
     bOnDrivingSurface = false;
     CameraSide = 0.0;
+    ResetGlide();
     BoostVisualStrength = 0.0;
     EmberDelay = 0.0;
     for (FBoostEmber& Ember : Embers)
@@ -894,6 +895,137 @@ FVector APaddleCar::ResolveChasePosition(const FVector& DesiredPosition, float D
     return Origin + CameraOffset;
 }
 
+void APaddleCar::ResetGlide()
+{
+    GlideAngle = 0.0;
+    GlideRate = 0.0;
+    GlideSide = FVector::ZeroVector;
+    GlideSurface = 0.0;
+    HeadingSwing = -1.0;
+}
+
+// Ball cam orbits sideways around the car, just far enough that the car doesn't cover the middle of the ball
+// and, on a wall or the ceiling, the view doesn't look flat onto the underside, but never so far that the car
+// leaves the lower middle of the frame. The side is chosen once, where less movement clears the view, and held
+// in world space until the view is clear and the camera is back. The aim stays on the ball, so the horizon
+// stays level, and the glide eases with a critically damped spring, so it never jumps.
+FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh,
+    float DeltaTime)
+{
+    constexpr double MostGlide = 0.7;           // 40 degrees
+    constexpr double FlattestView = 0.9;        // cosine of the steepest allowed view onto the underside
+    constexpr double WidestCar = 0.4;           // the car stays within 40% of the half frame from the middle
+    constexpr double HighestCar = -0.2;         // and in the lower half
+    constexpr double Response = 6.0;            // critically damped, settles in about 0.6 s
+    const FVector Position = GetActorLocation();
+    const FVector Axis = FVector::CrossProduct(FVector::UpVector, BallCameraHeading).GetSafeNormal();
+    if (Axis.IsNearlyZero()) return Offset;
+
+    // Ease the underside rule in and out with wall or ceiling contact, so a takeoff doesn't jump the camera.
+    const double Steep = bOnDrivingSurface ? 1.0 - FMath::SmoothStep(0.35, 0.7, CameraUp.Z) : 0.0;
+    GlideSurface = FMath::FInterpConstantTo(GlideSurface, Steep, static_cast<double>(DeltaTime), 3.0);
+    const FTransform Body(GetActorQuat(), Position);
+    const FBox Hull(-FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0), FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0));
+    const double Reach = Offset.Size();
+    const auto EyeAt = [&](double Angle, double Side)
+    {
+        return Position + Offset * FMath::Cos(Angle) + Axis * (Side * Reach * FMath::Sin(Angle));
+    };
+    // Car position in fractions of the half frame, with the camera aimed at the ball.
+    const auto Framing = [&](double Angle, double Side)
+    {
+        const FVector Eye = EyeAt(Angle, Side);
+        const FVector Local = (BallPosition - Eye).Rotation().UnrotateVector(Position - Eye);
+        const double Depth = FMath::Max(1.0, Local.X);
+        return FVector2D(FMath::Abs(Local.Y) / (Depth * FrameWide), Local.Z / (Depth * FrameHigh));
+    };
+    const FVector2D Unmoved = Framing(0.0, 1.0);
+    const double WideLimit = FMath::Max(WidestCar, Unmoved.X + 0.01);
+    const double HighLimit = FMath::Max(HighestCar, Unmoved.Y + 0.01);
+    const auto IsFramed = [&](double Angle, double Side)
+    {
+        const FVector2D Car = Framing(Angle, Side);
+        return Car.X <= WideLimit && Car.Y <= HighLimit;
+    };
+    const auto IsClear = [&](double Angle, double Side)
+    {
+        const FVector Eye = EyeAt(Angle, Side);
+        const FVector ToBall = BallPosition - Eye;
+        const double Range = ToBall.Size();
+        if (Range > APaddleBall::Radius + 1.0)
+        {
+            const FVector Front = Eye + ToBall * ((Range - APaddleBall::Radius) / Range);
+            if (FPaddleSightFade::ConeClearance(Eye, Front, 0.0, APaddleBall::Radius * 0.5, Body, Hull) < 0.0) return false;
+        }
+        const double Facing = FVector::DotProduct((Eye - Position).GetSafeNormal(), CameraUp);
+        return Facing >= -1.0 + (1.0 - FlattestView) * GlideSurface;
+    };
+    // The least glide that clears the view, limited to the most that keeps the car framed below the ball.
+    const auto Needed = [&](double Side)
+    {
+        if (IsClear(0.0, Side)) return 0.0;
+        double Low = 0.0, High = MostGlide;
+        if (IsClear(MostGlide, Side))
+        {
+            for (int32 Step = 0; Step < 14; ++Step)
+            {
+                const double Mid = (Low + High) * 0.5;
+                (IsClear(Mid, Side) ? High : Low) = Mid;
+            }
+        }
+        const double Need = High;
+        Low = 0.0;
+        High = Need;
+        if (IsFramed(Need, Side)) return Need;
+        for (int32 Step = 0; Step < 14; ++Step)
+        {
+            const double Mid = (Low + High) * 0.5;
+            (IsFramed(Mid, Side) ? Low : High) = Mid;
+        }
+        return Low;
+    };
+
+    double Side = 0.0;
+    double Target = 0.0;
+    if (!GlideSide.IsNearlyZero())
+    {
+        // Follow the heading as it turns, keeping the same world side.
+        Side = FVector::DotProduct(GlideSide, Axis) >= 0.0 ? 1.0 : -1.0;
+        Target = Needed(Side);
+    }
+    else
+    {
+        const double Right = Needed(1.0);
+        const double Left = Needed(-1.0);
+        if (FMath::Max(Right, Left) > 0.0)
+        {
+            const double Centre = FVector::DotProduct(Axis, -FVector(Position.X, Position.Y, 0.0));
+            Side = FMath::Abs(Right - Left) > 0.05 ? (Right < Left ? 1.0 : -1.0) : (Centre < 0.0 ? -1.0 : 1.0);
+            Target = Side > 0.0 ? Right : Left;
+        }
+    }
+
+    const double Gap = GlideAngle - Target;
+    const double Pull = GlideRate + Response * Gap;
+    const double Decay = FMath::Exp(-Response * DeltaTime);
+    GlideAngle = Target + (Gap + Pull * DeltaTime) * Decay;
+    GlideRate = (GlideRate - Response * Pull * DeltaTime) * Decay;
+    if (GlideAngle < 0.0)
+    {
+        GlideAngle = 0.0;
+        GlideRate = FMath::Max(0.0, GlideRate);
+    }
+    if (Side != 0.0) GlideSide = Axis * Side;
+    if (Target <= 0.0 && GlideAngle < 0.005 && FMath::Abs(GlideRate) < 0.05)
+    {
+        // Clear and back in place: the next obstruction may pick either side again.
+        GlideSide = FVector::ZeroVector;
+        GlideAngle = GlideRate = 0.0;
+        return Offset;
+    }
+    return Offset * FMath::Cos(GlideAngle) + Axis * (Side * Reach * FMath::Sin(GlideAngle));
+}
+
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     const FVector Position = GetActorLocation();
@@ -948,10 +1080,39 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         if (Delta.Size2D() > 115.0)
         {
             const double TargetYaw = Delta.Rotation().Yaw;
-            const double Yaw = bCameraInitialized && Delta.Z > 200.
-                ? FMath::FixedTurn(BallCameraHeading.Rotation().Yaw, TargetYaw, 720. * DeltaTime) : TargetYaw;
+            const double CurrentYaw = BallCameraHeading.Rotation().Yaw;
+            double Yaw = TargetYaw;
+            if (!bCameraInitialized || Delta.Z > 200. || CameraSwitchRemaining > 0.f)
+            {
+                // A camera switch blends the whole view already.
+                HeadingSwing = -1.0;
+                if (bCameraInitialized && Delta.Z > 200.) Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 720. * DeltaTime);
+            }
+            else
+            {
+                // A ball that crosses over the car, like one carried on the roof onto a wall, turns the heading
+                // most of a half turn at once. Swing the boom round with an eased start and stop instead of cutting.
+                const double Turn = FRotator::NormalizeAxis(TargetYaw - CurrentYaw);
+                if (HeadingSwing < 0.0 && FMath::Abs(Turn) > 45.0)
+                {
+                    HeadingSwing = 0.0;
+                    SwingStartYaw = CurrentYaw;
+                    SwingSign = Turn >= 0.0 ? 1.0 : -1.0;
+                    SwingSeconds = 0.25 + 0.45 * FMath::Abs(Turn) / 180.0;
+                }
+                if (HeadingSwing >= 0.0)
+                {
+                    HeadingSwing += DeltaTime;
+                    double Whole = FRotator::NormalizeAxis(TargetYaw - SwingStartYaw);
+                    if (Whole * SwingSign < -90.0) Whole += 360.0 * SwingSign;
+                    const double Progress = FMath::SmoothStep(0.0, 1.0, HeadingSwing / SwingSeconds);
+                    Yaw = SwingStartYaw + Whole * Progress;
+                    if (Progress >= 1.0) HeadingSwing = -1.0;
+                }
+            }
             BallCameraHeading = FRotator(0, Yaw, 0).Vector();
         }
+        else HeadingSwing = -1.0;
         CameraOrbit = BallCameraHeading.Rotation();
         CameraAnchor = TargetAnchor;
         // Solve the viewing triangle for the angle between the car and ball
@@ -961,21 +1122,66 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         const double Aspect = Width > 0 && Height > 0 ? double(Height) / Width : 9.0 / 16.0;
         const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)) * Aspect);
         const double Separation = FMath::Min(0.31, HalfVertical * 0.63);
-        const double Elevation = FMath::Atan2(Delta.Z, Delta.Size2D());
+        // While the heading holds for a ball near overhead, or swings round, the ball can be behind the boom's
+        // plane. Measure its elevation in that plane once it is above the car, so the triangle stays on the right side.
+        const double Above = FMath::SmoothStep(0., 100., Delta.Z);
+        const double Elevation = FMath::Lerp(FMath::Atan2(Delta.Z, Delta.Size2D()),
+            FMath::Atan2(Delta.Z, FVector::DotProduct(Delta, BallCameraHeading)), Above);
         const double Angle = FMath::Clamp(Separation - Elevation
             + FMath::Asin(FMath::Min(0.9, Distance * FMath::Sin(Separation) / FMath::Max(1., Delta.Size()))), -1.15, 1.45);
         const FVector Boom = FVector::UpVector * FMath::Sin(Angle) - BallCameraHeading * FMath::Cos(Angle);
         Destination = Position + Boom * Distance;
-        // If a high ball needs a camera below the floor, back away instead.
-        if (Destination.Z < 40.)
+        // If a high ball needs a camera below the floor, slide back along the floor instead, just far enough to
+        // keep the car within the lower three quarters of the frame. Ease into and out of the slide over a quarter
+        // second, and ease the slide distance too, so the camera never jumps back the moment the boom reaches the
+        // floor or the car climbs past the ball on a wall. A reset of the ball or a camera switch is a cut.
+        const bool bBelowFloor = Destination.Z < 40.;
+        const bool bCut = !bCameraInitialized || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
+        LastBallPosition = BallPosition;
+        const double OnBoom = Distance * FMath::Cos(Angle);
+        double Back = OnBoom;
+        if (bBelowFloor)
         {
-            const double PullBack = FMath::Max(Distance, Delta.Z / FMath::Tan(HalfVertical * 0.74) - FVector::DotProduct(Delta, BallCameraHeading));
-            Destination = Position - BallCameraHeading * PullBack;
-            Destination.Z = 40.;
+            const double Lowest = HalfVertical * 0.74;
+            const double Along = FVector::DotProduct(Delta, BallCameraHeading);
+            const auto Spread = [&](double Away)
+            {
+                return FMath::Atan2(BallPosition.Z - 40., Away + Along) - FMath::Atan2(Position.Z - 40., Away);
+            };
+            double Far = FMath::Max(Back, 9000.);
+            if (Spread(Back) > Lowest)
+            {
+                if (Spread(Far) > Lowest) Back = Far;
+                for (int32 Step = 0; Step < 30 && Back < Far; ++Step)
+                {
+                    const double Mid = (Back + Far) * 0.5;
+                    (Spread(Mid) > Lowest ? Back : Far) = Mid;
+                }
+            }
         }
+        if (bCut)
+        {
+            FloorSlide = bBelowFloor ? 1. : 0.;
+            SlideBack = Back;
+        }
+        else
+        {
+            FloorSlide = FMath::FInterpConstantTo(FloorSlide, bBelowFloor ? 1. : 0., static_cast<double>(DeltaTime), 4.);
+            SlideBack = FMath::Max(OnBoom, FMath::FInterpTo(SlideBack, Back, static_cast<double>(DeltaTime), 6.));
+        }
+        Destination.Z = FMath::Max(Destination.Z, 40.);
+        if (FloorSlide > 0.)
+        {
+            FVector Slide = Position - BallCameraHeading * SlideBack;
+            Slide.Z = 40.;
+            Destination = FMath::Lerp(Destination, Slide, FMath::SmoothStep(0., 1., FloorSlide));
+        }
+        Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
+            FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
     }
     else
     {
+        ResetGlide();
         if (bRearView && !FlatForward.IsNearlyZero()) OrbitDirection = -FlatForward;
         CameraAnchor = bCameraInitialized ? FMath::VInterpTo(CameraAnchor, TargetAnchor, DeltaTime, 18.0f) : TargetAnchor;
         CameraAnchor = TargetAnchor + (CameraAnchor - TargetAnchor).GetClampedToMaxSize(64.0);

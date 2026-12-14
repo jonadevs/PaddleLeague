@@ -49,6 +49,9 @@ public:
     void ResetTo(const FTransform& Start);
     void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool IsBallCameraActive() const { return bBallCamera; }
+    // Sideways orbit of ball cam (radians) and the world side it holds, zero when the view is clear.
+    double GetBallCamGlide() const { return GlideAngle; }
+    FVector GetBallCamGlideSide() const { return GlideSide; }
     bool IsLookingBack() const { return bRearView; }
     bool IsDriving() const { return bOnDrivingSurface; }
     double GetBoostCharge() const { return BoostCharge; }
@@ -91,6 +94,8 @@ private:
     FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
         bool& bTouchingGround, double& Clearance, FVector& SurfaceTurnRate) const;
     FVector ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime);
+    FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
+    void ResetGlide();
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
     void UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput);
@@ -183,6 +188,20 @@ private:
     FVector CameraUp = FVector::UpVector;
     FVector CameraNose = FVector::ForwardVector;
     double CameraSide = 0.0;
+    // Ball cam glide: orbit angle and its rate, the held world side, and how much the car shows its underside.
+    double GlideAngle = 0.0;
+    double GlideRate = 0.0;
+    FVector GlideSide = FVector::ZeroVector;
+    double GlideSurface = 0.0;
+    // Eased swing of the ball cam heading when the ball crosses over the car: elapsed (negative when idle), length, start, direction.
+    double HeadingSwing = -1.0;
+    double SwingSeconds = 0.0;
+    double SwingStartYaw = 0.0;
+    double SwingSign = 1.0;
+    // How far the ball cam has moved from its boom to sliding back along the floor, how far back it slides, and the last ball position it framed.
+    double FloorSlide = 0.0;
+    double SlideBack = 0.0;
+    FVector LastBallPosition = FVector::ZeroVector;
     bool bOnDrivingSurface = false;
 
     UPROPERTY(VisibleAnywhere, Category = "Car")

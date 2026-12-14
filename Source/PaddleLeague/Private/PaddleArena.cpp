@@ -12,6 +12,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleVisuals.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Algo/BinarySearch.h"
 
 namespace
 {
@@ -53,16 +54,22 @@ APaddleArena::APaddleArena()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     CubeMesh = Cube.Object;
     ColorMaterial = PaddleVisuals::FindColorMaterial();
+    SightFade.SetFadeMaterial(PaddleVisuals::FindFadeMaterial());
 }
 
 void APaddleArena::PostInitializeComponents()
 {
     Super::PostInitializeComponents();
     BuildCourt();
-    Panels.Add(FWallPanel{FPlane(FVector(0, 0, RoofHeight), -FVector::UpVector), {}});
-    bBuildingPanel = true;
+    // Ceiling patches of 10 x 14 m, each with a beam across its middle and the light strips clear of the cuts.
+    FFadeGrid Ceiling;
+    for (double X = 500.0; X < HalfLength + GoalDepth + 110.0; X += 1000.0) Ceiling.Cuts[0].Append({-X, X});
+    for (double Y = 700.0; Y < HalfWidth + 85.0; Y += 1400.0) Ceiling.Cuts[1].Append({-Y, Y});
+    Ceiling.Cuts[0].Sort();
+    Ceiling.Cuts[1].Sort();
+    Grid = MoveTemp(Ceiling);
     BuildRoof();
-    bBuildingPanel = false;
+    Grid.Reset();
     BuildBoostPads();
 }
 
@@ -144,19 +151,6 @@ void APaddleArena::BuildBoostPads()
     }
 }
 
-// From outside the court, draw through the near wall. Each view has its own
-// visibility list so the physical wall and its collision stay in place.
-void APaddleArena::HideNearWalls(const FVector& Eye, TSet<FPrimitiveComponentId>& Hidden) const
-{
-    for (const FWallPanel& Panel : Panels)
-    {
-        if (Panel.Plane.PlaneDot(Eye) < 18.)
-        {
-            for (const UPrimitiveComponent* Part : Panel.Parts) Hidden.Add(Part->GetPrimitiveSceneId());
-        }
-    }
-}
-
 void APaddleArena::BuildCourt()
 {
     constexpr int32 StripeCount = 12;
@@ -208,11 +202,36 @@ void APaddleArena::BuildCourt()
         const FVector2D After = Inward(B, Next);
         const FVector2D InsetA = (Before + Inside) / (1.0 + FVector2D::DotProduct(Before, Inside));
         const FVector2D InsetB = (Inside + After) / (1.0 + FVector2D::DotProduct(Inside, After));
-        Panels.Add(FWallPanel{FPlane(FVector(A + Inside * Offset, 0), FVector(Inside, 0)), {}});
-        bBuildingPanel = true;
         AddRamp(Banks, A, B, InsetA, InsetB, true);
         const bool bGoalLine = FMath::IsNearlyEqual(FMath::Abs(A.X), X)
             && FMath::IsNearlyEqual(A.X, B.X) && A.Y * B.Y < 0.0;
+        // Fade patches two bays wide, split at the top of the goal frame and below the upper trim.
+        // Each goal end adds three columns across the goal and splits the pocket from its mouth.
+        const FVector2D Along = (B - A).GetSafeNormal();
+        const auto Position = [&](const FVector2D& Point) { return FVector2D::DotProduct(Point - A, Along); };
+        const auto AddBayCuts = [](double From, double To, TArray<double>& Cuts)
+        {
+            const int32 Bays = FMath::Max(1, FMath::RoundToInt((To - From) / 460.0));
+            for (int32 Bay = 2; Bay < Bays - 1; Bay += 2) Cuts.Add(FMath::Lerp(From, To, static_cast<double>(Bay) / Bays));
+        };
+        TArray<double> Columns;
+        if (bGoalLine)
+        {
+            const double PostA = Position(FVector2D(A.X, FMath::Sign(A.Y) * (GoalHalfWidth + 42.0)));
+            const double PostB = Position(FVector2D(B.X, FMath::Sign(B.Y) * (GoalHalfWidth + 42.0)));
+            AddBayCuts(0.0, PostA, Columns);
+            AddBayCuts(PostB, (B - A).Size(), Columns);
+            for (const double Across : {GoalHalfWidth + 46.0, GoalHalfWidth / 3.0, -GoalHalfWidth / 3.0, -GoalHalfWidth - 46.0})
+            {
+                Columns.Add(Position(FVector2D(A.X, Across)));
+            }
+        }
+        else
+        {
+            AddBayCuts(0.0, (B - A).Size(), Columns);
+        }
+        Grid = MakeWallGrid(A, B, Columns);
+        if (bGoalLine) Grid->Cuts[1] = {-640.0, -20.0};
         if (bGoalLine)
         {
             const FLinearColor Accent = A.X > 0.0 ? Copper : Mint;
@@ -231,7 +250,7 @@ void APaddleArena::BuildCourt()
             AddRamp(Banks, A, B, InsetA, InsetB);
         }
     }
-    bBuildingPanel = false;
+    Grid.Reset();
     PaddleVisuals::AddMesh(*this, Banks, ColorMaterial, FLinearColor::FromSRGBColor(FColor(19, 47, 62)), true);
 
     AddStrip(FVector2D(0, -HalfWidth * 0.91), FVector2D(0, HalfWidth * 0.91), 3, 10, 1, Chalk);
@@ -412,7 +431,8 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
     PaddleVisuals::FMesh Curves;
     AddRamp(Curves, A, B, Inward, Inward, false, GoalHeight);
     AddRamp(Curves, A, B, Inward, Inward, true, GoalHeight);
-    Panels.Last().Parts.Add(PaddleVisuals::AddMesh(*this, Curves, ColorMaterial, Pocket, true));
+    // One-sided and inward facing, so the curves never block a view from behind the goal.
+    PaddleVisuals::AddMesh(*this, Curves, ColorMaterial, Pocket, true);
 
     const double NetX = Back - Side * 6.0;
     for (int32 Line = -7; Line <= 7; ++Line)
@@ -428,6 +448,17 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
 UStaticMeshComponent* APaddleArena::AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
     const FRotator& Rotation, bool bSolid)
 {
+    if (Grid)
+    {
+        AddFadingBox(Center, Size, Color, Rotation, bSolid);
+        return nullptr;
+    }
+    return MakeBox(Center, Size, Color, Rotation, bSolid, true, bSolid);
+}
+
+UStaticMeshComponent* APaddleArena::MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const FRotator& Rotation, bool bCollision, bool bVisible, bool bShadow)
+{
     UStaticMeshComponent* Box = NewObject<UStaticMeshComponent>(this);
     AddInstanceComponent(Box);
     Box->SetupAttachment(GetRootComponent());
@@ -435,14 +466,76 @@ UStaticMeshComponent* APaddleArena::AddBox(const FVector& Center, const FVector&
     Box->SetStaticMesh(CubeMesh);
     Box->SetRelativeLocationAndRotation(Center, Rotation);
     Box->SetRelativeScale3D(Size / 100.0);
-    Box->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
+    Box->SetCollisionProfileName(bCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
     Box->SetGenerateOverlapEvents(false);
     Box->SetCanEverAffectNavigation(false);
-    Box->SetCastShadow(bSolid);
-    PaddleVisuals::SetColor(*Box, ColorMaterial, Color);
+    Box->SetCastShadow(bShadow);
+    Box->SetVisibility(bVisible);
+    if (bVisible) PaddleVisuals::SetColor(*Box, ColorMaterial, Color);
     Box->RegisterComponent();
-    if (bBuildingPanel) Panels.Last().Parts.Add(Box);
     return Box;
+}
+
+APaddleArena::FFadeGrid APaddleArena::MakeWallGrid(const FVector2D& A, const FVector2D& B, TArray<double> AlongCuts)
+{
+    // X runs along the wall, Y into the court and Z up.
+    FFadeGrid Wall;
+    Wall.Frame = FTransform(FRotationMatrix::MakeFromXZ(FVector((B - A).GetSafeNormal(), 0.0), FVector::UpVector).ToQuat(),
+        FVector(A, 0.0));
+    AlongCuts.Sort();
+    Wall.Cuts[0] = MoveTemp(AlongCuts);
+    Wall.Cuts[2] = {WallHeight, 2000.0};
+    return Wall;
+}
+
+void APaddleArena::AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const FRotator& Rotation, bool bSolid)
+{
+    // Collision stays one piece, exactly where the box was, and never renders.
+    if (bSolid) MakeBox(Center, Size, Color, Rotation, true, false, false);
+
+    // Split the visible box where a cut crosses an edge it shares with the grid. Short boxes stay whole, and
+    // no piece is shorter than half a metre, so trims and posts fade with the patch around their middle.
+    constexpr double ShortestSplit = 300.0;
+    constexpr double ShortestPiece = 50.0;
+    const FQuat Turn = Rotation.Quaternion();
+    const FVector Middle = Grid->Frame.InverseTransformPositionNoScale(Center);
+    TArray<double> Edges[3];
+    for (int32 Axis = 0; Axis < 3; ++Axis)
+    {
+        const double Half = Size[Axis] * 0.5;
+        Edges[Axis] = {-Half, Half};
+        if (Size[Axis] < ShortestSplit) continue;
+        const FVector Direction = Axis == 0 ? Turn.GetAxisX() : Axis == 1 ? Turn.GetAxisY() : Turn.GetAxisZ();
+        for (int32 GridAxis = 0; GridAxis < 3; ++GridAxis)
+        {
+            const double Dot = FVector::DotProduct(Direction, Grid->Frame.GetUnitAxis(static_cast<EAxis::Type>(GridAxis + 1)));
+            if (FMath::Abs(Dot) < 0.9999) continue;
+            for (const double Cut : Grid->Cuts[GridAxis])
+            {
+                const double Local = (Cut - Middle[GridAxis]) * FMath::Sign(Dot);
+                if (Local > -Half + ShortestPiece && Local < Half - ShortestPiece) Edges[Axis].Add(Local);
+            }
+        }
+        Edges[Axis].Sort();
+    }
+
+    for (int32 I = 0; I + 1 < Edges[0].Num(); ++I)
+    for (int32 J = 0; J + 1 < Edges[1].Num(); ++J)
+    for (int32 K = 0; K + 1 < Edges[2].Num(); ++K)
+    {
+        const FVector Low(Edges[0][I], Edges[1][J], Edges[2][K]);
+        const FVector High(Edges[0][I + 1], Edges[1][J + 1], Edges[2][K + 1]);
+        const FVector PieceCenter = Center + Turn.RotateVector((Low + High) * 0.5);
+        UStaticMeshComponent* Piece = MakeBox(PieceCenter, High - Low, Color, Rotation, false, true, bSolid);
+        const FVector InGrid = Grid->Frame.InverseTransformPositionNoScale(PieceCenter);
+        const FIntVector Cell(Algo::UpperBound(Grid->Cuts[0], InGrid.X), Algo::UpperBound(Grid->Cuts[1], InGrid.Y),
+            Algo::UpperBound(Grid->Cuts[2], InGrid.Z));
+        int32 Patch;
+        if (const int32* Found = Grid->Cells.Find(Cell)) Patch = *Found;
+        else Patch = Grid->Cells.Add(Cell, SightFade.AddPatch(Grid->Frame));
+        SightFade.AddPart(Patch, Piece);
+    }
 }
 
 void APaddleArena::AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,

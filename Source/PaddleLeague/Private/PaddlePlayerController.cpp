@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "PaddleGameMode.h"
 #include "PaddleArena.h"
+#include "PaddleBall.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerInput.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
@@ -272,7 +274,21 @@ void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation
 {
     Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (Game && Game->GetArena()) Game->GetArena()->HideNearWalls(ViewLocation, HiddenComponents);
+    if (Game && Game->GetArena()) Game->GetArena()->GetSightFade().AddHidden(HiddenComponents);
+}
+
+void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
+{
+    Super::UpdateCameraManager(DeltaSeconds);
+    APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    APaddleArena* Arena = Game ? Game->GetArena() : nullptr;
+    if (!Arena || !PlayerCameraManager) return;
+    // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
+    // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
+    TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
+    if (const APawn* Car = GetPawn()) Targets.Add({Car->GetActorLocation(), 40.0, 70.0});
+    if (const APaddleBall* Ball = Game->GetBall()) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
+    Arena->GetSightFade().Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }
 
 void APaddlePlayerController::BeginPlay()

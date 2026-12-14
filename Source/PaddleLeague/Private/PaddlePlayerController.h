@@ -97,6 +97,8 @@ public:
     APaddlePlayerController();
     bool InputKey(const FInputKeyEventArgs& Args) override;
     void FlushPressedKeys() override;
+    // After the camera moves, fade the wall and ceiling patches between it and the car or ball.
+    void UpdateCameraManager(float DeltaSeconds) override;
 
     float GetGamepadValue(EPaddleControl Control) const;
     FKey GetBinding(EPaddleControl Control) const;
@@ -124,6 +126,7 @@ private:
     friend class FPaddleVideoTest;
     friend class FPaddleControllerTest;
     friend class FPaddleControlTest;
+    friend class FPaddleWallViewTest;
 #endif
 
     void ToggleControlsMenu();

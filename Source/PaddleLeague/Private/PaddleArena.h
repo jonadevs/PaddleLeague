@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "PaddleSightFade.h"
 #include "PaddleArena.generated.h"
 
 class UMaterialInterface;
@@ -32,7 +33,9 @@ public:
 
     APaddleArena();
     void ResetBoostPads();
-    void HideNearWalls(const FVector& Eye, TSet<FPrimitiveComponentId>& Hidden) const;
+    // Walls, goals and ceiling fade locally where they block the camera. See PaddleSightFade.h.
+    FPaddleSightFade& GetSightFade() { return SightFade; }
+    const FPaddleSightFade& GetSightFade() const { return SightFade; }
     // Boost pickups for one fixed physics step, timed on the physics clock.
     void StepBoostPads(double SimTime, TArrayView<class APaddleCar* const> Cars);
 
@@ -63,14 +66,23 @@ private:
     void AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,
         double Thickness, const FLinearColor& Color, bool bSolid = false, double Overlap = 0.0);
 
-    struct FWallPanel
+    // While a grid is active, AddBox keeps solid shapes as hidden collision and splits the visible box at the
+    // grid's cuts into fading patches. Cuts are frame coordinates along the frame's X, Y and Z axes.
+    struct FFadeGrid
     {
-        FPlane Plane;
-        TArray<UPrimitiveComponent*> Parts;
+        FTransform Frame;
+        TArray<double> Cuts[3];
+        TMap<FIntVector, int32> Cells;
     };
-    TArray<FWallPanel> Panels;
-    bool bBuildingPanel = false;
+    void AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, const FRotator& Rotation, bool bSolid);
+    UStaticMeshComponent* MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+        const FRotator& Rotation, bool bCollision, bool bVisible, bool bShadow);
+    static FFadeGrid MakeWallGrid(const FVector2D& A, const FVector2D& B, TArray<double> AlongCuts);
+    TOptional<FFadeGrid> Grid;
     TArray<FBoostPad> BoostPads;
+
+    UPROPERTY()
+    FPaddleSightFade SightFade;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CubeMesh;

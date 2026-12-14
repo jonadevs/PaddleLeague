@@ -59,6 +59,14 @@ namespace PaddleVisuals
         return Material.Object;
     }
 
+    // Lit translucent counterpart of the colour material: "Color" RGB is the base colour and alpha the opacity.
+    inline UMaterialInterface* FindFadeMaterial()
+    {
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
+            TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent"));
+        return Material.Object;
+    }
+
     inline void SetColor(UMeshComponent& Mesh, UMaterialInterface* Parent, const FLinearColor& Color)
     {
         if (UMaterialInstanceDynamic* Material = Mesh.CreateDynamicMaterialInstance(0, Parent))

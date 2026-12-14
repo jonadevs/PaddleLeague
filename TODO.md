@@ -53,7 +53,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 ### 4. Camera
 
-- [ ] **Ball cam locked on the ball.** The camera always aims straight at the ball, with the car in the lower half of the screen, even for very fast balls. The existing stiffness setting only smooths switching ball cam on and off.
+- [x] **Ball cam locked on the ball.** The camera always aims straight at the ball, with the car in the lower half of the screen, even for very fast balls. The existing stiffness setting only smooths switching ball cam on and off.
 
 ### 5. Settings
 

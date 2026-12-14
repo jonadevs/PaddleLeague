@@ -20,6 +20,8 @@
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Tests/AutomationCommon.h"
 
 namespace
@@ -388,13 +390,35 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * Local.X;
                 const bool bInFrame = FMath::Abs(Local.Y) + APaddleBall::Radius < HalfWidth
                     && FMath::Abs(Local.Z) + APaddleBall::Radius < HalfWidth * 9.0 / 16.0;
-                const bool bBlocked = World->LineTraceTestByObjectType(View.Location, Game->GetBall()->GetActorLocation(),
-                    Obstructions);
-                if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked)) || FVector::Dist(View.Location, Position) < 225.0))
+                TSet<FPrimitiveComponentId> Hidden;
+                Player->BuildHiddenComponentList(View.Location, Hidden);
+                TArray<FHitResult> Hits;
+                FCollisionQueryParams Sight;
+                Sight.bReturnFaceIndex = true;
+                World->LineTraceMultiByObjectType(Hits, View.Location, Game->GetBall()->GetActorLocation(), Obstructions, Sight);
+                const bool bBlocked = Hits.ContainsByPredicate([&Hidden, &ToBall](const FHitResult& Hit)
+                {
+                    if (!Hit.GetComponent() || Hidden.Contains(Hit.GetComponent()->GetPrimitiveSceneId())) return false;
+                    // The banks collide on both sides, but only the inward faces render.
+                    if (auto* Mesh = Cast<UProceduralMeshComponent>(Hit.GetComponent()))
+                    {
+                        const FProcMeshSection* Surface = Mesh->GetProcMeshSection(0);
+                        if (Surface && Surface->ProcIndexBuffer.IsValidIndex(3 * Hit.FaceIndex) && !Mesh->GetMaterial(0)->IsTwoSided())
+                        {
+                            const int32 Index = Surface->ProcIndexBuffer[3 * Hit.FaceIndex];
+                            return FVector::DotProduct(Surface->ProcVertexBuffer[Index].Normal, ToBall) < 0;
+                        }
+                    }
+                    return true;
+                });
+                const FVector LocalCar = View.Rotation.UnrotateVector(Position - View.Location);
+                const double CarWidth = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * LocalCar.X;
+                const bool bCarVisible = FMath::Abs(LocalCar.Y) < CarWidth && LocalCar.Z < 0 && -LocalCar.Z < CarWidth * 9.0 / 16.0;
+                if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked || !bCarVisible)) || FVector::Dist(View.Location, Position) < 225.0))
                 {
                     bLost = true;
-                    AddError(FString::Printf(TEXT("Run %d lost view at %s, camera %s, local ball %s, blocked %d, FOV %.1f"),
-                        Run, *Position.ToString(), *View.Location.ToString(), *Local.ToString(), bBlocked, View.FOV));
+                    AddError(FString::Printf(TEXT("Run %d lost view at %s, camera %s, local ball %s, car %s, blocked %d, FOV %.1f"),
+                        Run, *Position.ToString(), *View.Location.ToString(), *Local.ToString(), *LocalCar.ToString(), bBlocked, View.FOV));
                 }
                 if ((Stage == EDriveStage::Approach || Stage == EDriveStage::Boost)
                     && Position.Z > 730.0 && WallGap < 85.0 && FVector::DotProduct(Up, Outward) < -0.93)
@@ -1395,6 +1419,69 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 return true;
             }));
     }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        FMinimalViewInfo View;
+        for (const int32 Stiffness : {0, 100})
+        {
+            Paddle->Preferences.BallCamStiffness = Stiffness;
+            Game->ResetPractice(*Car);
+            Ball->ResetTo(FVector(-2100, 2000, 140));
+            Car->CalcCamera(0.f, View);
+            Car->ToggleBallCamera();
+            Car->CalcCamera(0.1f, View);
+            TestEqual(TEXT("Stiffness changes switch time to chase"), View.Rotation.Vector().GetSafeNormal2D().X > 0.98, Stiffness == 100);
+            Car->CalcCamera(0.5f, View);
+            Car->ToggleBallCamera();
+            Car->CalcCamera(0.1f, View);
+            TestEqual(TEXT("Stiffness changes switch time to ball cam"), View.Rotation.Vector().Y > 0.98, Stiffness == 100);
+            Car->CalcCamera(0.5f, View);
+            Ball->ResetTo(FVector(-2100, 0, 2700));
+            Car->CalcCamera(0.016f, View);
+            const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
+            const double Height = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * 9.0 / 16.0;
+            TestTrue(TEXT("Car stays in frame under a high ball"), Local.Z < 0 && -Local.Z < Local.X * Height);
+        }
+        Paddle->Preferences = {};
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    // Check the actual rendered aim, including a fast pass between physics ticks.
+    for (int32 Stiffness : {0, 100})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this, Began = -1., AimError = 0., HighestCar = -1., LowestCar = 0.]() mutable
+            {
+                const double Now = World->GetTimeSeconds();
+                if (Began < 0)
+                {
+                    Began = Now;
+                    Paddle->Preferences.BallCamStiffness = Stiffness;
+                    Game->ResetPractice(*Car);
+                    Ball->ResetTo(FVector(-1200, -4250, 200));
+                    Ball->Launch(FVector(0, 8200, 600));
+                    return false;
+                }
+                if (Now - Began < 0.12) return false;
+                const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
+                const FVector Target = (Ball->GetActorLocation() - View.Location).GetSafeNormal();
+                AimError = FMath::Max(AimError, (View.Rotation.Vector() - Target).Size());
+                const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
+                const double Height = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * 9.0 / 16.0;
+                const double ScreenZ = Local.Z / (Height * FMath::Max(1., Local.X));
+                HighestCar = FMath::Max(HighestCar, ScreenZ);
+                LowestCar = FMath::Min(LowestCar, ScreenZ);
+                if (Now - Began < 1.) return false;
+                AddInfo(FString::Printf(TEXT("Fast pass stiffness %d aim error %.6f car %.3f to %.3f"),
+                    Stiffness, AimError, LowestCar, HighestCar));
+                TestTrue(TEXT("Ball cam tracks a fast ball exactly"), AimError < 0.0001);
+                TestTrue(TEXT("Car stays in the lower half of the frame"), LowestCar > -1 && HighestCar < 0);
+                Paddle->Preferences = {};
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+
     for (double Gap : {65., 130., 25.})
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(

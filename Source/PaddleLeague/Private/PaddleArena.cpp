@@ -59,7 +59,10 @@ void APaddleArena::PostInitializeComponents()
 {
     Super::PostInitializeComponents();
     BuildCourt();
+    Panels.Add(FWallPanel{FPlane(FVector(0, 0, RoofHeight), -FVector::UpVector), {}});
+    bBuildingPanel = true;
     BuildRoof();
+    bBuildingPanel = false;
     BuildBoostPads();
 }
 
@@ -141,6 +144,19 @@ void APaddleArena::BuildBoostPads()
     }
 }
 
+// From outside the court, draw through the near wall. Each view has its own
+// visibility list so the physical wall and its collision stay in place.
+void APaddleArena::HideNearWalls(const FVector& Eye, TSet<FPrimitiveComponentId>& Hidden) const
+{
+    for (const FWallPanel& Panel : Panels)
+    {
+        if (Panel.Plane.PlaneDot(Eye) < 18.)
+        {
+            for (const UPrimitiveComponent* Part : Panel.Parts) Hidden.Add(Part->GetPrimitiveSceneId());
+        }
+    }
+}
+
 void APaddleArena::BuildCourt()
 {
     constexpr int32 StripeCount = 12;
@@ -192,6 +208,8 @@ void APaddleArena::BuildCourt()
         const FVector2D After = Inward(B, Next);
         const FVector2D InsetA = (Before + Inside) / (1.0 + FVector2D::DotProduct(Before, Inside));
         const FVector2D InsetB = (Inside + After) / (1.0 + FVector2D::DotProduct(Inside, After));
+        Panels.Add(FWallPanel{FPlane(FVector(A + Inside * Offset, 0), FVector(Inside, 0)), {}});
+        bBuildingPanel = true;
         AddRamp(Banks, A, B, InsetA, InsetB, true);
         const bool bGoalLine = FMath::IsNearlyEqual(FMath::Abs(A.X), X)
             && FMath::IsNearlyEqual(A.X, B.X) && A.Y * B.Y < 0.0;
@@ -213,6 +231,7 @@ void APaddleArena::BuildCourt()
             AddRamp(Banks, A, B, InsetA, InsetB);
         }
     }
+    bBuildingPanel = false;
     PaddleVisuals::AddMesh(*this, Banks, ColorMaterial, FLinearColor::FromSRGBColor(FColor(19, 47, 62)), true);
 
     AddStrip(FVector2D(0, -HalfWidth * 0.91), FVector2D(0, HalfWidth * 0.91), 3, 10, 1, Chalk);
@@ -393,7 +412,7 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
     PaddleVisuals::FMesh Curves;
     AddRamp(Curves, A, B, Inward, Inward, false, GoalHeight);
     AddRamp(Curves, A, B, Inward, Inward, true, GoalHeight);
-    PaddleVisuals::AddMesh(*this, Curves, ColorMaterial, Pocket, true);
+    Panels.Last().Parts.Add(PaddleVisuals::AddMesh(*this, Curves, ColorMaterial, Pocket, true));
 
     const double NetX = Back - Side * 6.0;
     for (int32 Line = -7; Line <= 7; ++Line)
@@ -422,6 +441,7 @@ UStaticMeshComponent* APaddleArena::AddBox(const FVector& Center, const FVector&
     Box->SetCastShadow(bSolid);
     PaddleVisuals::SetColor(*Box, ColorMaterial, Color);
     Box->RegisterComponent();
+    if (bBuildingPanel) Panels.Last().Parts.Add(Box);
     return Box;
 }
 

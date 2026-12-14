@@ -38,6 +38,7 @@ public:
     double GetClock() const { return Clock; }
     double GetPhaseTime() const { return PhaseTime; }
     const APaddleArena* GetArena() const { return Arena.Get(); }
+    APaddleArena* GetArena() { return Arena.Get(); }
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
     int32 GetGoalsScored() const { return GoalsScored; }

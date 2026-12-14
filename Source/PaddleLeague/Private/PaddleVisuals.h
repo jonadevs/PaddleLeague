@@ -33,7 +33,28 @@ namespace PaddleVisuals
             Triangles.Append({First, First + 1, First + 2, First, First + 2, First + 3});
         }
 
-        void WriteTo(UProceduralMeshComponent& Component, bool bCollision) const
+        // A box of the given half sizes along the rotation's axes. Faces look outward. Without ends, the two faces
+        // across the X axis are left out, for a long strand whose ends are buried in a post.
+        void AddBox(const FVector& Center, const FQuat& Rotation, const FVector& Half, bool bEnds = true)
+        {
+            const FVector Axes[3] = {Rotation.GetAxisX(), Rotation.GetAxisY(), Rotation.GetAxisZ()};
+            for (int32 Face = 0; Face < 3; ++Face)
+            {
+                if (Face == 0 && !bEnds) continue;
+                const int32 Across = (Face + 1) % 3;
+                const int32 Up = (Face + 2) % 3;
+                for (const double Sign : {-1.0, 1.0})
+                {
+                    // Axes cycle X, Y, Z, so Across x Up points along Axes[Face] and the reverse faces the other way.
+                    const FVector First = Sign > 0.0 ? Axes[Across] * Half[Across] : Axes[Up] * Half[Up];
+                    const FVector Second = Sign > 0.0 ? Axes[Up] * Half[Up] : Axes[Across] * Half[Across];
+                    const FVector Middle = Center + Axes[Face] * (Half[Face] * Sign);
+                    AddFace(Middle - First - Second, Middle + First - Second, Middle + First + Second, Middle - First + Second);
+                }
+            }
+        }
+
+        void WriteTo(UProceduralMeshComponent& Component, bool bCollision, int32 Section = 0) const
         {
             // Unreal uses clockwise winding for the visible face of a procedural triangle.
             TArray<int32> Clockwise = Triangles;
@@ -41,7 +62,7 @@ namespace PaddleVisuals
             {
                 Clockwise.Swap(Index + 1, Index + 2);
             }
-            Component.CreateMeshSection_LinearColor(0, Vertices, Clockwise, Normals, {}, {}, {}, bCollision);
+            Component.CreateMeshSection_LinearColor(Section, Vertices, Clockwise, Normals, {}, {}, {}, bCollision);
         }
     };
 
@@ -59,9 +80,17 @@ namespace PaddleVisuals
         return Material.Object;
     }
 
-    inline void SetColor(UMeshComponent& Mesh, UMaterialInterface* Parent, const FLinearColor& Color)
+    // Lit translucent counterpart of the colour material: "Color" RGB is the base colour and alpha the opacity.
+    inline UMaterialInterface* FindFadeMaterial()
     {
-        if (UMaterialInstanceDynamic* Material = Mesh.CreateDynamicMaterialInstance(0, Parent))
+        static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
+            TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent"));
+        return Material.Object;
+    }
+
+    inline void SetColor(UMeshComponent& Mesh, UMaterialInterface* Parent, const FLinearColor& Color, int32 Slot = 0)
+    {
+        if (UMaterialInstanceDynamic* Material = Mesh.CreateDynamicMaterialInstance(Slot, Parent))
         {
             Material->SetVectorParameterValue(TEXT("Color"), Color);
         }
@@ -75,6 +104,7 @@ namespace PaddleVisuals
         Mesh->SetupAttachment(Owner.GetRootComponent());
         Mesh->SetMobility(bSolid ? EComponentMobility::Static : EComponentMobility::Movable);
         Mesh->SetCollisionProfileName(bSolid ? TEXT("BlockAll") : TEXT("NoCollision"));
+        if (!bSolid) Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
         Mesh->SetGenerateOverlapEvents(false);
         Mesh->SetCanEverAffectNavigation(false);
         Mesh->SetCastShadow(bSolid);
@@ -94,6 +124,7 @@ namespace PaddleVisuals
         Mesh->SetStaticMesh(Shape);
         Mesh->SetRelativeTransform(Transform);
         Mesh->SetCollisionProfileName(TEXT("NoCollision"));
+        Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
         Mesh->SetGenerateOverlapEvents(false);
         Mesh->SetCanEverAffectNavigation(false);
         SetColor(*Mesh, Parent, Color);

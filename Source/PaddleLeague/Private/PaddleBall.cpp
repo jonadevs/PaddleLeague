@@ -44,7 +44,7 @@ void APaddleBall::BeginPlay()
     Surface->bOverrideRestitutionCombineMode = true;
     Surface->RestitutionCombineMode = EFrictionCombineMode::Max;
     Body->SetPhysMaterialOverride(Surface);
-    Body->SetMassOverrideInKg(NAME_None, 42.0f, true);
+    Body->SetMassOverrideInKg(NAME_None, PaddlePhysics::BallMassKg, true);
     PaddlePhysics::SetSpeedLimit(Body->BodyInstance, PaddlePhysics::BallLimit);
 
     const FLinearColor Ivory = FLinearColor::FromSRGBColor(FColor(241, 238, 216));
@@ -196,10 +196,10 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     const FVector Outgoing = (Velocity * (1.0 + Extra)).GetClampedToMaxSize(PaddlePhysics::BallLimit);
     if (Extra > 0) Ball->SetV(Outgoing);
 
-    // The box nose is vertical. Redirect part of a strong bumper hit up the local
-    // surface normal, preserving Chaos' outgoing speed, side angle and spin.
+    // A rolling ball now meets the top edge of the shallow chassis. Redirect
+    // grounded bumper contacts along the pitch, keeping their speed and azimuth.
     const FVector Offset = HitterPose.InverseTransformPositionNoScale(Center);
-    if (!Hitter->IsDriving() || Offset.X < APaddleCar::HalfLength || Offset.Z < 20.0 || Offset.Z > 95.0)
+    if (!Hitter->IsDriving() || Offset.X < APaddleCar::HalfLength || FMath::Abs(Offset.Z + APaddleCar::RideHeight - Radius) > 24.0)
     {
         return;
     }
@@ -207,7 +207,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     const double Speed = Outgoing.Size();
     const double SquareHit = FMath::Abs(HitNormal.Dot(HitterPose.GetUnitAxis(EAxis::X)));
     const double Lift = FMath::Min(790.0, Change * 0.235) * FMath::SmoothStep(850.0, 2050.0, Change) * SquareHit;
-    if (Lift > 0.0 && Lift < Speed && Outgoing.Dot(Up) < Lift)
+    if (Lift < Speed && Outgoing.Dot(Up) >= 0.0)
     {
         const FVector Along = FVector::VectorPlaneProject(Outgoing, Up).GetSafeNormal();
         Ball->SetV(Along * FMath::Sqrt(Speed * Speed - Lift * Lift) + Up * Lift);
@@ -255,11 +255,11 @@ void APaddleBall::ApplyBallControl(const APaddleCar& Car, const FTransform& CarP
     // The car has to drive underneath the arc and match speed to keep it.
     if (bBoosting && LastTouchCar.Get() == &Car && StepTime - LastTouchStep < 0.35
         && CarUp.Z > 0.97 && Speed > 100 && Speed < 1000
-        && FMath::Abs(Local.X - APaddleCar::HalfLength - Radius) < 38 && FMath::Abs(Local.Y) < 56
+        && FMath::Abs(Local.X - APaddleCar::HalfLength - Radius) < 48 && FMath::Abs(Local.Y) < 56
         && FMath::Abs(Local.Z + APaddleCar::RideHeight - Radius) < 16
         && FMath::Abs(LocalVelocity.Z) < 125 && LocalVelocity.SizeSquared2D() < FMath::Square(530.0))
     {
-        const FVector Kick(318.0 - 0.075 * Speed - LocalVelocity.X, 0, 507.0 - LocalVelocity.Z);
+        const FVector Kick(347.0 - 0.075 * Speed - LocalVelocity.X, 0, 391.0 - LocalVelocity.Z);
         PaddlePhysics::AddVelocity(*Ball, CarRotation.RotateVector(Kick));
         return;
     }

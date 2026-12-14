@@ -37,9 +37,10 @@ class APaddleCar : public APawn
     GENERATED_BODY()
 
 public:
-    static constexpr double HalfLength = 126.0;
-    static constexpr double RideHeight = 49.0;
-    static constexpr double RoofHeight = 69.0;
+    static constexpr double HalfLength = 90.5;
+    static constexpr double HalfWidth = 65.0;
+    static constexpr double RideHeight = 29.0;
+    static constexpr double RoofHeight = RideHeight;
     static constexpr double MaxBoost = 100.0;
     static constexpr double StartingBoost = 50.0;
 
@@ -179,9 +180,6 @@ private:
 
     UPROPERTY()
     TObjectPtr<UPaddleAudio> CourtAudio;
-
-    UPROPERTY()
-    TObjectPtr<UBoxComponent> RoofCollision;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CubeMesh;

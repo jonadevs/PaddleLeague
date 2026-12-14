@@ -15,7 +15,7 @@
 
 namespace
 {
-    constexpr double WallHeight = 940.0;
+    constexpr double WallHeight = APaddleArena::GoalHeight + 190.0;
     constexpr double WallThickness = 120.0;
     const FLinearColor Slate = FLinearColor::FromSRGBColor(FColor(26, 40, 53));
     const FLinearColor Chalk = FLinearColor::FromSRGBColor(FColor(228, 230, 202));
@@ -115,7 +115,8 @@ void APaddleArena::BuildBoostPads()
     };
     const auto AddPad = [&](FVector2D Position, bool bLarge)
     {
-        Position *= FieldScale;
+        Position.X *= LayoutX;
+        Position.Y *= LayoutY;
         const FRotator Turn(0, 45, 0);
         const double Scale = bLarge ? 1.4 : 1.0;
         AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Base, Turn);
@@ -138,8 +139,6 @@ void APaddleArena::BuildBoostPads()
 
 void APaddleArena::BuildCourt()
 {
-    constexpr double Corner = 990.0;
-    constexpr int32 CornerSegments = 16;
     constexpr int32 StripeCount = 12;
 
     const FLinearColor Turf = FLinearColor::FromSRGBColor(FColor(11, 48, 57));
@@ -159,19 +158,16 @@ void APaddleArena::BuildCourt()
             FVector(StripeWidth, 2 * HalfWidth, 1), Index % 2 == 0 ? Turf : TurfLight);
     }
 
-    const FVector2D Corners[] = {
-        {HalfLength - Corner, -HalfWidth + Corner}, {HalfLength - Corner, HalfWidth - Corner},
-        {-HalfLength + Corner, HalfWidth - Corner}, {-HalfLength + Corner, -HalfWidth + Corner}
+    // Trace wall centre lines outside the playing area. Offset the diagonal
+    // by the same perpendicular distance so the inner bevel has the specified leg.
+    constexpr double Offset = WallThickness * 0.5;
+    constexpr double X = HalfLength + Offset;
+    constexpr double Y = HalfWidth + Offset;
+    constexpr double Cut = CornerCut + (2.0 - UE_SQRT_2) * Offset;
+    const TArray<FVector2D> Boundary = {
+        {X - Cut, -Y}, {X, -Y + Cut}, {X, Y - Cut}, {X - Cut, Y},
+        {-X + Cut, Y}, {-X, Y - Cut}, {-X, -Y + Cut}, {-X + Cut, -Y}
     };
-    TArray<FVector2D> Boundary;
-    for (int32 Quadrant = 0; Quadrant < UE_ARRAY_COUNT(Corners); ++Quadrant)
-    {
-        for (int32 Step = 0; Step <= CornerSegments; ++Step)
-        {
-            const double Angle = (Quadrant - 1 + static_cast<double>(Step) / CornerSegments) * UE_PI * 0.5;
-            Boundary.Add(Corners[Quadrant] + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Corner);
-        }
-    }
 
     const auto Inward = [](const FVector2D& A, const FVector2D& B)
     {
@@ -193,7 +189,7 @@ void APaddleArena::BuildCourt()
         const FVector2D InsetA = (Before + Inside) / (1.0 + FVector2D::DotProduct(Before, Inside));
         const FVector2D InsetB = (Inside + After) / (1.0 + FVector2D::DotProduct(Inside, After));
         AddRamp(Banks, A, B, InsetA, InsetB, true);
-        const bool bGoalLine = FMath::IsNearlyEqual(FMath::Abs(A.X), HalfLength)
+        const bool bGoalLine = FMath::IsNearlyEqual(FMath::Abs(A.X), X)
             && FMath::IsNearlyEqual(A.X, B.X) && A.Y * B.Y < 0.0;
         if (bGoalLine)
         {
@@ -226,11 +222,11 @@ void APaddleArena::BuildCourt()
         {
             AddStrip(FVector2D(Front, Side * MarkWidth), FVector2D(Back, Side * MarkWidth), 2, 10, 1, Chalk);
             const FLinearColor Team = End > 0 ? Copper : Mint;
-            AddStrip(FVector2D(End * 25, Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - 1090), Side * (HalfWidth - 690)), 2, 14, 1, Team);
-            AddStrip(FVector2D(End * (HalfLength - 1090), Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - 690), Side * (HalfWidth - 1090)), 2, 14, 1, Team);
+            AddStrip(FVector2D(End * 25, Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - CornerCut), Side * (HalfWidth - 690)), 2, 14, 1, Team);
+            AddStrip(FVector2D(End * (HalfLength - CornerCut), Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - 690), Side * (HalfWidth - CornerCut)), 2, 14, 1, Team);
             for (int32 TickIndex = 0; TickIndex < 7; ++TickIndex)
             {
-                AddBox(FVector(End * (250 + 475 * TickIndex) * FieldScale, Side * (HalfWidth - 760), 2), FVector(14, 85, 1), Team);
+                AddBox(FVector(End * (250 + 475 * TickIndex) * LayoutX, Side * (HalfWidth - 760), 2), FVector(14, 85, 1), Team);
             }
         }
     }
@@ -272,7 +268,7 @@ void APaddleArena::AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const
 {
     // Both the tires and the ball use the visible surface. No internal hull edges.
     constexpr int32 Steps = 192;
-    constexpr double Radius = 466.0;
+    constexpr double Radius = BankRadius;
     const int32 First = Mesh.Vertices.Num();
     for (int32 Step = 0; Step <= Steps; ++Step)
     {
@@ -308,7 +304,7 @@ void APaddleArena::BuildRoof()
         Ceiling, FRotator::ZeroRotator, true);
 
     // Soft reflected court light keeps the inverted car and the top of the banks visible.
-    for (const double X : {-2150.0, 2150.0})
+    for (const double X : {-HalfLength * 0.5, HalfLength * 0.5})
     {
         URectLightComponent* Bounce = NewObject<URectLightComponent>(this);
         AddInstanceComponent(Bounce);
@@ -316,16 +312,16 @@ void APaddleArena::BuildRoof()
         Bounce->SetRelativeLocationAndRotation(FVector(X, 0, 20), FRotator(90, 0, 0));
         Bounce->SetSourceWidth(3800.0f);
         Bounce->SetSourceHeight(3800.0f);
-        Bounce->SetAttenuationRadius(5300.0f);
+        Bounce->SetAttenuationRadius(8500.0f);
         Bounce->SetIntensity(165000.0f);
         Bounce->SetCastShadows(false);
         Bounce->RegisterComponent();
     }
 
-    for (const double X : {-3450.0, -1750.0, 0.0, 1750.0, 3450.0})
+    for (const double X : {-6000.0, -4000.0, -2000.0, 0.0, 2000.0, 4000.0, 6000.0})
     {
         AddBox(FVector(X, 0, RoofHeight), FVector(136, 2 * HalfWidth, 2), Beam);
-        for (const double Y : {-1350.0, 1350.0})
+        for (const double Y : {-4200.0, -1400.0, 1400.0, 4200.0})
         {
             AddBox(FVector(X, Y, RoofHeight - 1.0), FVector(80, 837, 2), Diffuser);
             URectLightComponent* Light = NewObject<URectLightComponent>(this);
@@ -336,7 +332,7 @@ void APaddleArena::BuildRoof()
             Light->SetSourceHeight(66.0f);
             Light->SetAttenuationRadius(4800.0f);
             Light->SetIntensity(106000.0f);
-            Light->SetCastShadows(FMath::Abs(X) == 1750.0);
+            Light->SetCastShadows(FMath::Abs(X) == 2000.0);
             Light->RegisterComponent();
         }
     }
@@ -358,7 +354,7 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
     const double FaceX = Mouth - Side * (WallThickness * 0.5 + 6);
-    AddBox(FVector(FaceX, 0, 1400), FVector(10, FullWidth, 1050), Slate * 0.28f);
+    AddBox(FVector(FaceX, 0, WallHeight + 340), FVector(10, FullWidth, 680), Slate * 0.28f);
     AddBox(FVector(FaceX - Side * 8, 0, 1400), FVector(12, 410, 410), Accent, FRotator(0, 0, 45));
     AddBox(FVector(FaceX - Side * 16, 0, 1400), FVector(12, 292, 292), Slate * 0.4f, FRotator(0, 0, 45));
     AddBox(FVector(FaceX - Side * 24, 0, 1400), FVector(12, 108, 108), Chalk, FRotator(0, 0, 45));
@@ -366,7 +362,7 @@ void APaddleArena::BuildGoal(double Side, const FLinearColor& Accent)
     AddBox(FVector(Mouth, 0, 3.5), FVector(20, 2 * GoalHalfWidth, 2), Accent);
     AddBox(FVector(PocketCenter, 0, GoalHeight + 21), FVector(GoalDepth, FullWidth, 42),
         Pocket, FRotator::ZeroRotator, true);
-    AddBox(FVector(Back, 0, GoalHeight * 0.5), FVector(54, FullWidth, GoalHeight),
+    AddBox(FVector(Back + Side * 27, 0, GoalHeight * 0.5), FVector(54, FullWidth, GoalHeight),
         Pocket, FRotator::ZeroRotator, true);
 
     for (const double End : {-1.0, 1.0})

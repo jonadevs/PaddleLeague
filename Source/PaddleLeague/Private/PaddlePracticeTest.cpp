@@ -2,7 +2,9 @@
 
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SphereComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -194,6 +196,29 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
         return false;
     }
 
+    const UBoxComponent* Chassis = CastChecked<UBoxComponent>(Car->GetRootComponent());
+    const USphereComponent* Sphere = CastChecked<USphereComponent>(Ball->GetRootComponent());
+    TestTrue(TEXT("Car hitbox is 181 x 130 x 58 cm"),
+        (Chassis->GetScaledBoxExtent() * 2).Equals(FVector(181, 130, 58), 0.01));
+    TestTrue(TEXT("Ball radius is 137 cm"), FMath::IsNearlyEqual(Sphere->GetScaledSphereRadius(), 137.0f));
+    TestTrue(TEXT("Ball weighs one sixth of car"), FMath::IsNearlyEqual(Chassis->GetMass(), Sphere->GetMass() * 6, 0.01f));
+
+    // Measure the inside faces. Wall thickness must not eat into playable space.
+    const auto CheckSurface = [this, World](const TCHAR* Name, FVector Start, FVector Expected)
+    {
+        FHitResult Hit;
+        const FVector End = Expected + (Expected - Start).GetSafeNormal() * 200;
+        TestTrue(Name, World->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic))
+            && Hit.ImpactPoint.Equals(Expected, 1.0));
+    };
+    CheckSurface(TEXT("Side wall"), FVector(0, 0, 800), FVector(0, 6144, 800));
+    CheckSurface(TEXT("End wall"), FVector(0, 3000, 800), FVector(7680, 3000, 800));
+    CheckSurface(TEXT("Corner bevel"), FVector(5952, 4416, 800), FVector(6816, 5280, 800));
+    CheckSurface(TEXT("Ceiling"), FVector(0, 0, 800), FVector(0, 0, 3066));
+    CheckSurface(TEXT("Goal back"), FVector(0, 0, 500), FVector(9000, 0, 500));
+    CheckSurface(TEXT("Crossbar"), FVector(7680, 0, 500), FVector(7680, 0, 964));
+    CheckSurface(TEXT("Goal post"), FVector(7680, 0, 500), FVector(7680, 1339, 500));
+
     Game->ResetPractice(*Car);
     Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(600.0, APaddleArena::HalfWidth - 770.0, APaddleCar::RideHeight)));
     const double StartedAt = World->GetTimeSeconds();
@@ -220,7 +245,7 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
         }));
 
     const FVector CornerHeading = FVector(1.0, 1.0, 0.0).GetSafeNormal();
-    const FVector CornerCenter(APaddleArena::HalfLength - 990.0, APaddleArena::HalfWidth - 990.0, 0.0);
+    const FVector CornerCenter(APaddleArena::HalfLength - APaddleArena::CornerCut, APaddleArena::HalfWidth - APaddleArena::CornerCut, 0.0);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [Ball, CornerCenter, CornerHeading]
         {
@@ -238,9 +263,9 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
             const FVector Location = Ball->GetActorLocation();
             PeakZ = FMath::Max(PeakZ, Location.Z);
             if (Location.X <= CornerCenter.X || Location.Y <= CornerCenter.Y
-                || FVector::Dist2D(CornerCenter, Location) >= 990.0)
+                || FVector::Dist2D(CornerCenter, Location) >= APaddleArena::CornerCut / UE_SQRT_2)
             {
-                AddError(TEXT("The ball leaked through the rounded corner or reset"));
+                AddError(TEXT("The ball leaked through the diagonal corner or reset"));
                 return true;
             }
             if (World->GetTimeSeconds() < CheckUntil)
@@ -317,8 +342,8 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
         const double Side = Run == Left || Run == ChaseLeft ? -1.0 : 1.0;
         const bool bTrack = Run != ChaseRight && Run != ChaseLeft;
         const FVector Outward = Run == Corner ? FVector(1, 1, 0).GetSafeNormal() : FVector(0, Side, 0);
-        const FVector Wall = Run == Corner ? FVector(APaddleArena::HalfLength - 990, APaddleArena::HalfWidth - 990, 0) + Outward * 930.0
-            : FVector(600, Side * (APaddleArena::HalfWidth - 60.0), 0);
+        const FVector Wall = Run == Corner ? FVector(APaddleArena::HalfLength - APaddleArena::CornerCut, APaddleArena::HalfWidth - APaddleArena::CornerCut, 0) + Outward * (APaddleArena::CornerCut / UE_SQRT_2)
+            : FVector(600, Side * APaddleArena::HalfWidth, 0);
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
             [=]
             {
@@ -440,12 +465,12 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                     }
                     return false;
                 }
-                if (Now - Start > 3.5)
+                if (Now - Start > 4.5)
                 {
                     SendKey(*Player, EKeys::LeftShift, IE_Released);
                     SendKey(*Player, EKeys::D, IE_Released);
                     SendKey(*Player, EKeys::W, IE_Released);
-                    AddError(FString::Printf(TEXT("Run %d failed to climb, peak %.0f"), Run, Peak));
+                    AddError(FString::Printf(TEXT("Run %d failed to climb, peak %.0f at %s up %s"), Run, Peak, *Position.ToString(), *Up.ToString()));
                     return true;
                 }
                 return false;
@@ -659,7 +684,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
             if (Began < 0)
             {
                 Car->ResetTo(FTransform(FRotationMatrix::MakeFromXZ(FVector::ForwardVector, -FVector::RightVector).ToQuat(),
-                    FVector(600, APaddleArena::HalfWidth - 60.0 - APaddleCar::RideHeight, 2000)));
+                    FVector(600, APaddleArena::HalfWidth - APaddleCar::RideHeight, 2000)));
                 TapKey(*Player, EKeys::E);
                 Began = Now;
             }
@@ -789,7 +814,7 @@ bool FPaddleRecoveryTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Free fall retains a late flip"), Spin > 8.0 && Z > 250);
                 return true;
             }
-            if (Now - Began > 6.5)
+            if (Now - Began > 8.0)
             {
                 AddError(FString::Printf(TEXT("Ceiling transition failed at %s, peak %.1f, up %s"),
                     *Car->GetActorLocation().ToString(), Peak, *Car->GetActorUpVector().ToString()));
@@ -890,13 +915,13 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     if (Run == 2) Capture(TEXT("Strike.png"));
                     if (Run == 3) Capture(TEXT("Corner.png"));
                 }
-                if (Now - Began < 1.75 && (HitAt < 0.0 || Now - HitAt < (Run == 2 ? 1.50 : 0.86))) return false;
+                if (Now - Began < 2.85 && (HitAt < 0.0 || Now - HitAt < (Run == 2 ? 2.55 : 0.86))) return false;
                 AddInfo(FString::Printf(TEXT("Ball run %d exit %s peak %.0f end %s"), Run,
                     *Exit.ToCompactString(), Peak, *Ball->GetActorLocation().ToCompactString()));
                 TestTrue(TEXT("Car makes contact"), HitAt > 0.0);
                 if (Run == 0) TestTrue(TEXT("A soft push stays low"), Peak < APaddleBall::Radius + 13 && Exit.X < 650);
                 if (Run == 1) TestTrue(TEXT("A medium strike lifts"), Peak > 180 && Peak < 290);
-                if (Run == 2) TestTrue(TEXT("A hard strike goes high and straight"), Peak > 310 && Exit.X > 3700 && FMath::Abs(Exit.Y) < 80);
+                if (Run == 2) TestTrue(TEXT("A hard strike goes high and straight"), Peak > 310 && Exit.X > PaddlePhysics::MaxSpeed && FMath::Abs(Exit.Y) < 80);
                 if (Run == 2) TestEqual(TEXT("The straight shot scores once"), Game->GetGoalsScored(), StartingGoals + 1);
                 if (Run == 3) TestTrue(TEXT("A glancing strike deflects sideways"), Exit.Y > 700 && Peak < APaddleBall::Radius + 80);
                 return true;
@@ -996,10 +1021,10 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     bLevel = true;
                     SendKey(*Player, EKeys::W, IE_Released);
                 }
-                const bool bLanded = bLevel && C.Z < 58 && Car->IsDriving() && Car->GetActorUpVector().Z > 0.95;
+                const bool bLanded = bLevel && C.Z < APaddleCar::RideHeight + 9 && Car->IsDriving() && Car->GetActorUpVector().Z > 0.95;
                 if (!bLanded && Now - Began < 6.6) return false;
-                AddInfo(FString::Printf(TEXT("Ball touch at %.0f after jump %.3f, car Z %.0f up %.2f"),
-                    Approach, Touch, C.Z, Car->GetActorUpVector().Z));
+                AddInfo(FString::Printf(TEXT("Ball touch at %.0f after jump %.3f, ball peak %.0f car Z %.0f up %.2f"),
+                    Approach, Touch, Peak, C.Z, Car->GetActorUpVector().Z));
                 SendKey(*Player, EKeys::W, IE_Released);
                 if (!bOriginalCamera) TapKey(*Player, EKeys::V);
                 TestTrue(TEXT("Car follows the ball up the wall"), Peak > 600 && Jump > 0);
@@ -1198,13 +1223,13 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Pad:
                 if (Age < 0.24) return false;
-                Bot->ResetTo(FTransform(FVector(1900 * APaddleArena::FieldScale, 1150 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+                Bot->ResetTo(FTransform(FVector(1900 * APaddleArena::LayoutX, 1150 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
                 break;
             case EStep::Bump:
                 if (Age < 0.15) return false;
                 TestTrue(TEXT("Bot can collect a pad"), Bot->GetBoostCharge() > 65);
                 Ball->ResetTo(FVector(0, -1500, APaddleBall::Radius + 1));
-                Car->ResetTo(FTransform(FVector(-470, 0, APaddleCar::RideHeight)));
+                Car->ResetTo(FTransform(FVector(-2 * APaddleCar::HalfLength - 218, 0, APaddleCar::RideHeight)));
                 Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(0, 0, APaddleCar::RideHeight)));
                 Launch(Car, FVector(1400, 0, 0));
                 break;
@@ -1399,8 +1424,8 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 }
                 const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
                 Peak = FMath::Max(Peak, Relative.Z);
-                if (Relative.X > -95 && Relative.X < 126 && FMath::Abs(Relative.Y) < 70
-                    && Relative.Z >= APaddleBall::Radius + 40 && Relative.Z <= APaddleBall::Radius + 90)
+                if (FMath::Abs(Relative.X) < APaddleCar::HalfLength && FMath::Abs(Relative.Y) < APaddleCar::HalfWidth
+                    && FMath::Abs(Relative.Z - APaddleBall::Radius - APaddleCar::RoofHeight) < 20)
                     Carry += World->GetDeltaSeconds();
                 if (Gap == 65 && Touch >= 0 && Age >= 0.75 && !bCapture)
                 {
@@ -1741,7 +1766,7 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
             return true;
         }));
 
-    const FTransform PadLocation(FVector(-1900 * APaddleArena::FieldScale, -1150 * APaddleArena::FieldScale, APaddleCar::RideHeight));
+    const FTransform PadLocation(FVector(-1900 * APaddleArena::LayoutX, -1150 * APaddleArena::LayoutY, APaddleCar::RideHeight));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.9f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Player, Car, PadLocation]
@@ -1780,7 +1805,7 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
         {
             TestEqual(TEXT("The pad recharges and respects the tank limit"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
             Game->ResetPractice(*Car);
-            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::FieldScale, 1930 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::LayoutX, 1930 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
@@ -1788,7 +1813,7 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
         [this, Car]
         {
             TestEqual(TEXT("A large pad fills the entire tank"), Car->GetBoostCharge(), APaddleCar::MaxBoost);
-            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::FieldScale, 1930 * APaddleArena::FieldScale, APaddleCar::RideHeight)));
+            Car->ResetTo(FTransform(FVector(3090 * APaddleArena::LayoutX, 1930 * APaddleArena::LayoutY, APaddleCar::RideHeight)));
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));

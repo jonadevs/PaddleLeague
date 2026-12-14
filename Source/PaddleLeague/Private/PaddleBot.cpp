@@ -20,14 +20,14 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     ReconsiderIn -= Delta;
     if (ReconsiderIn <= 0)
     {
-        ReconsiderIn = 0.10;
-        const double Lead = FMath::Clamp(Distance / 3000.0, 0.0, 0.65);
+        ReconsiderIn = Distance < 1200 ? 0.05 : 0.10;
+        const double Lead = FMath::Clamp(Distance / 3000.0, 0.0, 0.95);
         FVector Intercept = Center + Motion * Lead;
         Intercept.X = FMath::Clamp(Intercept.X, -APaddleArena::HalfLength + APaddleBall::Radius, APaddleArena::HalfLength - APaddleBall::Radius);
-        Intercept.Y = FMath::Clamp(Intercept.Y, -APaddleArena::HalfWidth + 370, APaddleArena::HalfWidth - 370);
+        Intercept.Y = FMath::Clamp(Intercept.Y, -APaddleArena::HalfWidth + APaddleArena::BankRadius, APaddleArena::HalfWidth - APaddleArena::BankRadius);
         const bool bBehindPlay = Position.X < Intercept.X - 100;
-        bDefending = bBehindPlay || (Motion.X > 600 && Intercept.X > 900);
-        if (bKickoff || PursuitTime > 5.0 || Distance < 540)
+        bDefending = bBehindPlay || (Motion.X > 600 && Intercept.X > APaddleArena::HalfLength * 0.17);
+        if (bKickoff || PursuitTime > 2.0 + APaddleArena::HalfLength / PaddlePhysics::MotorLimit || Distance < 540)
         {
             Target = Center + Motion * FMath::Min(0.17, Lead);
         }
@@ -41,8 +41,11 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
         else
         {
             const FVector Shot = (FVector(-APaddleArena::HalfLength, 0, 0) - Intercept).GetSafeNormal2D();
-            const double Approach = FMath::SmoothStep(330., 1150., Distance);
-            Target = Intercept - Shot * (520 * Approach);
+            // Set up farther behind the ball for long shots. Drive through it
+            // once aligned, without steering back toward the approach point.
+            const double Approach = FMath::SmoothStep(450., 1800., Distance);
+            const double RunUp = FMath::Min(1050.0, (APaddleArena::HalfLength + Intercept.X) * 0.18 + 520.0);
+            Target = Intercept - Shot * (RunUp * Approach);
             if (bDefending)
             {
                 // Meet an incoming shot on its path to the copper goal.
@@ -80,7 +83,8 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     const double ForwardSpeed = Forward.Dot(View.Velocity);
     const double CornerSpeed = Turn > 1.0 ? 530 : (Turn > 0.48 ? 990 : 2200);
     Throttle = ForwardSpeed > CornerSpeed + 100 ? -0.75 : CornerSpeed / 2200;
-    bBoost = Turn < 0.15 && Distance > 1400 && Speed < (bDefending ? 3500 : 2490)
+    const bool bLongRun = Distance > APaddleArena::HalfLength * 0.5;
+    bBoost = Turn < 0.15 && Distance > 1400 && Speed < (bDefending || bLongRun ? 3500 : 2490)
         && View.Up.Z > 0.94;
     // At full lock the turning circle is wider than the ball. Back up for a
     // fresh approach when the ball is alongside the doors for too long.

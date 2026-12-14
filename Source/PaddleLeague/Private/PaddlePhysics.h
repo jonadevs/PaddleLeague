@@ -7,6 +7,9 @@
 
 namespace PaddlePhysics
 {
+    constexpr float CarMassKg = 640.0f;
+    constexpr float BallMassKg = CarMassKg / 6.0f;
+
     // Scale the speed ratios to this court. Unreal uses centimetres per second.
     constexpr double MaxSpeed = 3600.0;
     constexpr double SpeedScale = MaxSpeed / 2300.0;

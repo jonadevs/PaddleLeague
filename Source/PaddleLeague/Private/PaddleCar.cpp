@@ -35,8 +35,11 @@ namespace
     constexpr double DodgeDeadZone = 0.28;
     constexpr double FlipDuration = 0.53;
     constexpr double GroundAdhesion = 420.0;
-    constexpr double WheelBaseHalf = 78.0;
-    constexpr double WidthScale = 0.89;
+    constexpr double LengthScale = APaddleCar::HalfLength / 126.0;
+    constexpr double WheelBaseHalf = 78.0 * LengthScale;
+    constexpr double WidthScale = APaddleCar::HalfWidth / 91.0;
+    constexpr double WheelRadius = 30.0 * LengthScale;
+    constexpr double CameraScale = FPaddlePreferences::CameraScale;
     constexpr double TrackHalf = 75.0 * WidthScale;
     constexpr double ExhaustOffset = 42.0 * WidthScale;
     constexpr double EmberLifetime = 0.29;
@@ -102,7 +105,7 @@ APaddleCar::APaddleCar()
     CourtAudio = CreateDefaultSubobject<UPaddleAudio>(TEXT("CourtAudio"));
     CourtAudio->SetupAttachment(Chassis);
     CourtAudio->bAutoActivate = false;
-    Chassis->InitBoxExtent(FVector(HalfLength, 83 * WidthScale, RideHeight));
+    Chassis->InitBoxExtent(FVector(HalfLength, HalfWidth, RideHeight));
     Chassis->SetCollisionProfileName(TEXT("Pawn"));
     Chassis->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     Chassis->SetCollisionObjectType(ECC_Pawn);
@@ -115,20 +118,9 @@ APaddleCar::APaddleCar()
     Chassis->SetAngularDamping(0.45f);
     Chassis->SetSimulatePhysics(true);
 
-    RoofCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("RoofCollision"));
-    RoofCollision->SetupAttachment(Chassis);
-    RoofCollision->InitBoxExtent(FVector(57, 57 * WidthScale, 10));
-    RoofCollision->SetRelativeLocation(FVector(-40, 0, RoofHeight - 10.0));
-    RoofCollision->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-    RoofCollision->SetCollisionObjectType(ECC_Pawn);
-    RoofCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-    RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-    RoofCollision->SetGenerateOverlapEvents(false);
-    RoofCollision->BodyInstance.bAutoWeld = true;
-
     BoostLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
     BoostLight->SetupAttachment(Chassis);
-    BoostLight->SetRelativeLocation(FVector(-175, 0, 2));
+    BoostLight->SetRelativeLocation(FVector(-175 * LengthScale, 0, 2));
     BoostLight->SetLightColor(FColor(68, 208, 255));
     BoostLight->SetAttenuationRadius(400.0f);
     BoostLight->SetIntensity(0.0f);
@@ -174,7 +166,7 @@ void APaddleCar::BeginPlay()
     Surface->bOverrideRestitutionCombineMode = true;
     Surface->RestitutionCombineMode = EFrictionCombineMode::Min;
     Chassis->SetPhysMaterialOverride(Surface);
-    Chassis->SetMassOverrideInKg(NAME_None, 640.0f, true);
+    Chassis->SetMassOverrideInKg(NAME_None, PaddlePhysics::CarMassKg, true);
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed);
     BuildBodywork();
     if (!bBot) CourtAudio->Start();
@@ -256,7 +248,6 @@ void APaddleCar::Tick(float DeltaSeconds)
         SetActorHiddenInGame(true);
         Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
         Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-        RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
     }
     for (const FPendingBurst& Burst : PendingBursts)
     {
@@ -327,7 +318,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     // Wheels, sound and boost effects follow the smoothed car the player sees.
     const FVector Velocity = GetVelocity();
     const double ForwardSpeed = FVector::DotProduct(Velocity, GetActorForwardVector());
-    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / 30.0));
+    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / WheelRadius));
     SteerAngle = FMath::FInterpTo(SteerAngle, (bBot ? StepControls : Controls).Steering * 28.0, DeltaSeconds, 14.0);
     for (USceneComponent* Hub : WheelHubs)
     {
@@ -646,24 +637,11 @@ void APaddleCar::Launch(const FVector& Velocity)
 
 double APaddleCar::DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const
 {
-    struct FBox { FVector Center; FVector Extent; };
-    const FBox Boxes[] = {
-        {FVector::ZeroVector, Chassis->GetUnscaledBoxExtent()},
-        {RoofCollision->GetRelativeLocation(), RoofCollision->GetUnscaledBoxExtent()}};
+    const FVector Extent = Chassis->GetUnscaledBoxExtent();
     const FVector Local = Pose.InverseTransformPositionNoScale(Point);
-    double Best = TNumericLimits<double>::Max();
-    for (const FBox& Box : Boxes)
-    {
-        const FVector Inside = Local - Box.Center;
-        const FVector Nearest = Inside.BoundToBox(-Box.Extent, Box.Extent);
-        const double Distance = FVector::Dist(Inside, Nearest);
-        if (Distance < Best)
-        {
-            Best = Distance;
-            OutNormal = Pose.TransformVectorNoScale((Inside - Nearest).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector));
-        }
-    }
-    return Best;
+    const FVector Delta = Local - Local.BoundToBox(-Extent, Extent);
+    OutNormal = Pose.TransformVectorNoScale(Delta.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector));
+    return Delta.Size();
 }
 
 void APaddleCar::QueueJump()
@@ -736,7 +714,6 @@ void APaddleCar::ResetTo(const FTransform& Start)
         SetActorHiddenInGame(false);
         Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
         Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-        RoofCollision->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
     }
     Driver = {};
     bRemovePending = false;
@@ -806,7 +783,7 @@ FVector APaddleCar::ResolveCameraPosition(const FVector& DesiredPosition, const 
     const FVector DesiredOffset = DesiredPosition - Origin;
     FVector Offset = Slide(DesiredOffset);
     const double Distance = Offset.Size();
-    const double ClearDistance = FMath::Min(570.0, (DesiredPosition - Origin).Size());
+    const double ClearDistance = FMath::Min(570.0 * CameraScale, (DesiredPosition - Origin).Size());
     double Shift = 870.0 * FMath::SmoothStep(0.0, 1.0, (ClearDistance - Distance) / 255.0);
     if (BallPosition)
     {
@@ -829,7 +806,7 @@ FVector APaddleCar::ResolveCameraPosition(const FVector& DesiredPosition, const 
         }
         Offset = Slide(Offset + Side * (CameraSide * Shift));
     }
-    else if (Distance > 610.0 && bOnDrivingSurface)
+    else if (Distance > 610.0 * CameraScale && bOnDrivingSurface)
     {
         CameraSide = 0.0;
     }
@@ -883,7 +860,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
 
     if (bRearView && !FlatForward.IsNearlyZero()) OrbitDirection = -FlatForward;
-    const FVector TargetAnchor = Position + FVector(0, 0, 96.0);
+    const FVector TargetAnchor = Position + FVector(0, 0, 96.0 * CameraScale);
     const FRotator TargetOrbit = OrbitDirection.Rotation();
     CameraAnchor = bCameraInitialized ? FMath::VInterpTo(CameraAnchor, TargetAnchor, DeltaTime, 18.0f) : TargetAnchor;
     CameraAnchor = TargetAnchor + (CameraAnchor - TargetAnchor).GetClampedToMaxSize(64.0);
@@ -892,16 +869,16 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     CameraOrbit = bCameraInitialized ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, OrbitSpeed) : TargetOrbit;
 
     const FVector Forward = CameraOrbit.Vector();
-    const double TargetHeight = Ball ? 230.0 + 330.0 * NearBall : 158.0;
+    const double TargetHeight = (Ball ? 230.0 + 330.0 * NearBall : 158.0) * CameraScale;
     CameraHeight = bCameraInitialized ? FMath::FInterpTo(CameraHeight, TargetHeight, DeltaTime, 9.0) : TargetHeight;
-    FVector Destination = CameraAnchor - Forward * Settings.Distance + FVector(0, 0, CameraHeight);
-    FVector ChaseTarget = CameraAnchor + Forward * 445.0 - FVector(0, 0, 104.0);
+    FVector Destination = CameraAnchor - Forward * Settings.CameraDistanceCm() + FVector(0, 0, CameraHeight);
+    FVector ChaseTarget = CameraAnchor + (Forward * 445.0 - FVector(0, 0, 104.0)) * CameraScale;
     if (!Ball && bOnDrivingSurface)
     {
         const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - CameraUp.Z) / 0.85);
-        const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Settings.Distance * 0.885) + CameraUp * 440.0;
+        const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Settings.CameraDistanceCm() * 0.885) + CameraUp * (440.0 * CameraScale);
         Destination = FMath::Lerp(Destination, WallView, Bank);
-        ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0), Bank);
+        ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0) * CameraScale, Bank);
     }
     OutResult.Location = ResolveCameraPosition(Destination, Ball ? &BallPosition : nullptr, DeltaTime);
 
@@ -913,7 +890,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     if (Ball)
     {
         const FVector BallAim = (BallPosition - OutResult.Location).GetSafeNormal();
-        const FVector CarAim = (Position + FVector(0, 0, 40.0) - OutResult.Location).GetSafeNormal();
+        const FVector CarAim = (Position + FVector(0, 0, 40.0 * CameraScale) - OutResult.Location).GetSafeNormal();
         // Split a wide shot between car and ball when the wall forces a side view.
         const double Separation = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(BallAim, CarAim)));
         const double Wide = FMath::SmoothStep(34.0, 70.0, Separation);
@@ -945,7 +922,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
         Trail->SetVisibility(SpeedTrailStrength > 0.02);
         const double Length = FMath::Max(0.01, 340.0 * SpeedTrailStrength);
         const double Side = FMath::Sign(Trail->GetRelativeLocation().Y);
-        Trail->SetRelativeLocation(FVector(-108.0 - Length * 0.5, Side * TrackHalf, -16));
+        Trail->SetRelativeLocation(FVector(-108.0 * LengthScale - Length * 0.5, Side * TrackHalf, -16));
         Trail->SetRelativeScale3D(FVector(0.07, 0.12, Length / 100.0));
     }
     BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bBoostActive ? 1.0 : 0.0, DeltaSeconds, 18.0);
@@ -955,7 +932,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
         const bool bCore = Index % 2 == 1;
         const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
         Plume->SetVisibility(BoostVisualStrength > 0.018);
-        Plume->SetRelativeLocation(FVector(-140.0 - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -9.0));
+        Plume->SetRelativeLocation(FVector(-140.0 * LengthScale - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, -11.5));
         const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
         Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
     }
@@ -994,7 +971,7 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive)
                 Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
                     FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
                 Ember.Life = EmberLifetime - EmberDelay;
-                Ember.Location = CarTransform.TransformPosition(FVector(-151.0, Side * ExhaustOffset, -9.0))
+                Ember.Location = CarTransform.TransformPosition(FVector(-151.0 * LengthScale, Side * ExhaustOffset, -11.5))
                     - Travel * Behind + Ember.Velocity * EmberDelay;
                 EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(0.0001));
                 bVisible = true;
@@ -1096,14 +1073,17 @@ void APaddleCar::BuildBodywork()
     const FBodySection Body[] = {{-125, 68, -21, 18}, {-111, 77, -25, 30}, {-77, 80, -26, 34},
         {69, 80, -26, 33}, {107, 75, -24, 27}, {126, 67, -19, 14}};
     const FBodySection Cabin[] = {{-108, 61, 25, 44}, {-83, 61, 27, 66}, {-19, 59, 27, 68}, {54, 53, 26, 33}};
-    const FVector BodyScale(1, WidthScale, 1);
-    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 8), ColorMaterial, Paint)->SetRelativeScale3D(BodyScale);
-    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 6), ColorMaterial, Glass)->SetRelativeScale3D(BodyScale);
+    // Fit the original loft and trim (-26 to +72) above the wheel clearance.
+    const FVector BodyScale(LengthScale, WidthScale, 0.5);
+    const FVector BodyOffset(0, 0, RoofHeight - 72 * BodyScale.Z);
+    const FTransform Shell(FQuat::Identity, BodyOffset, BodyScale);
+    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 8), ColorMaterial, Paint)->SetRelativeTransform(Shell);
+    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 6), ColorMaterial, Glass)->SetRelativeTransform(Shell);
 
-    const auto Panel = [this, BodyScale](const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const auto Panel = [this, BodyScale, BodyOffset](const FVector& Center, const FVector& Size, const FLinearColor& Color,
         const FRotator& Rotation = FRotator::ZeroRotator)
     {
-        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, Center * BodyScale, Size * BodyScale / 100.0),
+        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, BodyOffset + Center * BodyScale, Size * BodyScale / 100.0),
             ColorMaterial, Color);
     };
 
@@ -1127,8 +1107,8 @@ void APaddleCar::BuildBodywork()
         for (const bool bTailLamp : {false, true})
         {
             UStaticMeshComponent* Lens = PaddleVisuals::AddDecoration(*this, CubeMesh,
-                FTransform(FRotator::ZeroRotator, FVector(-131, Side * 50 * WidthScale, bTailLamp ? 15.0 : 8.0),
-                    FVector(0.025, 0.30 * WidthScale, bTailLamp ? 0.05 : 0.03)),
+                FTransform(FRotator::ZeroRotator, Shell.TransformPosition(FVector(-131, Side * 50, bTailLamp ? 15.0 : 8.0)),
+                    BodyScale * FVector(0.025, 0.30, bTailLamp ? 0.05 : 0.03)),
                 ColorMaterial, bTailLamp ? Red : Orange);
             Lens->SetCastShadow(false);
         }
@@ -1137,7 +1117,7 @@ void APaddleCar::BuildBodywork()
         Panel(FVector(-42, Side * 60, 49), FVector(7, 4, 33), Trim, FRotator(-9, 0, 0));
 
         UStaticMeshComponent* Trail = PaddleVisuals::AddDecoration(*this, ConeMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-108, Side * TrackHalf, -16)),
+            FTransform(FRotator(90, 0, 0), FVector(-108 * LengthScale, Side * TrackHalf, -16)),
             GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), FLinearColor(0.4f, 2.8f, 1.8f));
         Trail->SetVisibility(false);
         Trail->SetCastShadow(false);
@@ -1145,13 +1125,13 @@ void APaddleCar::BuildBodywork()
 
         // Keep the lip, bore and bumper on distinct planes even when the boost is off.
         PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-132, Side * ExhaustOffset, -9), FVector(0.23, 0.23, 0.18)), ColorMaterial, Metal);
+            FTransform(FRotator(90, 0, 0), FVector(-132 * LengthScale, Side * ExhaustOffset, -11.5), FVector(0.23, 0.23, 0.18) * LengthScale), ColorMaterial, Metal);
         PaddleVisuals::AddDecoration(*this, CylinderMesh,
-            FTransform(FRotator(90, 0, 0), FVector(-141, Side * ExhaustOffset, -9), FVector(0.17, 0.17, 0.024)), ColorMaterial, Trim);
+            FTransform(FRotator(90, 0, 0), FVector(-141 * LengthScale, Side * ExhaustOffset, -11.5), FVector(0.17, 0.17, 0.024) * LengthScale), ColorMaterial, Trim);
         for (const bool bCore : {false, true})
         {
             UStaticMeshComponent* Plume = PaddleVisuals::AddDecoration(*this, ConeMesh,
-                FTransform(FRotator(-90, 0, 0), FVector(-142, Side * ExhaustOffset, -9)),
+                FTransform(FRotator(-90, 0, 0), FVector(-142 * LengthScale, Side * ExhaustOffset, -11.5)),
                 bCore && GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),
                 bCore ? FLinearColor(0.60f, 1.80f, 2.7f) : FLinearColor(0.06f, 0.6f, 1.0f));
             Plume->SetCastShadow(false);
@@ -1162,12 +1142,13 @@ void APaddleCar::BuildBodywork()
         for (const double Axle : {-1.0, 1.0})
         {
             const FRotator WheelRotation(0, 0, 90);
-            const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, -19);
-            Panel(FVector(WheelCenter.X, Side * 75, 9), FVector(67, 24, 10), Trim);
+            const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - RideHeight);
+            Panel(FVector(Axle * 78, Side * 75, 9), FVector(67, 24, 10), Trim);
             USceneComponent* Hub = NewObject<USceneComponent>(this);
             AddInstanceComponent(Hub);
             Hub->SetupAttachment(Chassis);
             Hub->SetRelativeLocation(WheelCenter);
+            Hub->SetRelativeScale3D(FVector(LengthScale));
             Hub->RegisterComponent();
             WheelHubs.Add(Hub);
             PaddleVisuals::AddDecoration(*this, CylinderMesh,

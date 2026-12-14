@@ -45,6 +45,10 @@ struct FPaddlePreferences
     UPROPERTY()
     int32 DisplayMode = 0;
 
+    // Keep saved slider positions compatible while shrinking the camera rig.
+    static constexpr double CameraScale = 0.72;
+    double CameraDistanceCm() const { return Distance * CameraScale; }
+
     static constexpr int32 DisplayModeCount = 3;
     static const TCHAR* GetDisplayModeLabel(int32 Mode);
     void Clamp();

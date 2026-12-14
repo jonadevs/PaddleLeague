@@ -15,13 +15,20 @@ class APaddleArena : public AActor
     GENERATED_BODY()
 
 public:
-    static constexpr double FieldScale = 1.21;
-    static constexpr double HalfLength = 4500.0 * FieldScale;
-    static constexpr double HalfWidth = 3000.0 * FieldScale;
-    static constexpr double GoalHalfWidth = 1050.0 * FieldScale;
-    static constexpr double GoalHeight = 620.0 * FieldScale;
-    static constexpr double GoalDepth = 680.0 * FieldScale;
-    static constexpr double RoofHeight = 2670.0;
+
+    // Playable dimensions in cm at 1.5x, rounded to the design table.
+    static constexpr double HalfLength = 7680.0;
+    static constexpr double HalfWidth = 6144.0;
+    static constexpr double GoalHalfWidth = 1339.0;
+    static constexpr double GoalHeight = 964.0;
+    static constexpr double GoalDepth = 1320.0;
+    static constexpr double RoofHeight = 3066.0;
+    static constexpr double CornerCut = 1728.0;
+    static constexpr double BankRadius = 384.0;
+
+    // Preserve the original pad and kickoff layout as fractions of the pitch.
+    static constexpr double LayoutX = HalfLength / 4500.0;
+    static constexpr double LayoutY = HalfWidth / 3000.0;
 
     APaddleArena();
     void ResetBoostPads();

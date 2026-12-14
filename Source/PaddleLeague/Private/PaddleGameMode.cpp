@@ -203,7 +203,7 @@ void APaddleGameMode::SetUpKickoff(APaddleCar& Car)
     for (APaddleCar* Driver : {&Car, Bot.Get()})
     {
         const double Side = Driver == &Car ? -1.0 : 1.0;
-        const FVector P(Side * 2450 * APaddleArena::FieldScale, Side * Lane * APaddleArena::FieldScale, APaddleCar::RideHeight);
+        const FVector P(Side * 2450 * APaddleArena::LayoutX, Side * Lane * APaddleArena::LayoutY, APaddleCar::RideHeight);
         Driver->ResetTo(FTransform((-P).GetSafeNormal2D().Rotation(), P));
     }
     Ball->ResetTo(BallStart);

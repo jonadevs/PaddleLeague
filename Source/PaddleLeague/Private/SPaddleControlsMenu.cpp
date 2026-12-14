@@ -258,7 +258,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                     {
                         if (!Player.IsValid()) return FText::GetEmpty();
                         const FPaddlePreferences& P = Player->GetPreferences();
-                        if (Index == 0) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.Distance * 0.01));
+                        if (Index == 0) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
                         if (Index == 1) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
                         if (Index == 4) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
                         return FText::FromString(FString::Printf(TEXT("%d%%"), Index == 2 ? P.DeadZonePercent : P.BallCamStiffness));

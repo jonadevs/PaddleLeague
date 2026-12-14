@@ -6,9 +6,9 @@ Reference values come from RocketSim, an open-source simulator of the reference 
 
 ### 1. One world scale
 
-Speed and gravity already run at about 1.5× the reference game's values (gravity 980 vs 650, top speed 3600 vs 2300). The car is 2.1× the reference car, so it is too big for its own speed and the field and ball feel small. Everything moves to one scale, **S = 1.5**, in cm:
+The car, ball and court now use **S = 1.5**. All dimensions below are in centimetres.
 
-| | Reference | × 1.5 (new) | Now |
+| | Reference | × 1.5 (current) | Before |
 |---|---|---|---|
 | Car hitbox (L × W × H) | 120.5 × 86.7 × 38.7 | 181 × 130 × 58 | 252 × 148 × 98, plus a roof box |
 | Ball radius | 91.25 | 137 | 121 |
@@ -21,14 +21,14 @@ Speed and gravity already run at about 1.5× the reference game's values (gravit
 | Corner cut (45° leg) | 1152 | 1728 | |
 | Floor-to-wall curve height | 256 | 384 | |
 
-- Speeds, jump strength, boost and gravity stay as they are.
-- The camera distance and height shrink with the car, so the car looks the same on screen. The field, ball and goal look bigger.
-- Ball mass is 1/6 of the car's mass, as in the reference game. Check ours and match it.
-- Retune the bot and the tests for the bigger field.
+- [x] Keep speeds, jump strength, boost and gravity unchanged.
+- [x] Scale camera distance and height with the car. The default distance is now 4.39 m.
+- [x] Set the ball mass to one sixth of the 640 kg car mass.
+- [x] Retune the bot and the tests for the bigger field.
 
 ### 2. Car
 
-- [ ] **Single box hitbox, Octane-like.** Replace the chassis box and roof box with one box of 181 × 130 × 58 cm. Its centre sits 21 cm in front of and 31 cm above the car's centre of mass (reference offset 13.9 / 0 / 20.8). At rest the centre of mass is about 26 cm above the floor. Rebuild the visual body to fit the box, but keep it our own design. The visible body never collides.
+- [ ] **Single box hitbox, Octane-like.** The 181 × 130 × 58 cm box is in place. Move the centre of mass so the box centre sits 21 cm in front of and 31 cm above the car's centre of mass (reference offset 13.9 / 0 / 20.8). At rest the centre of mass is about 26 cm above the floor. Rebuild the visual body to fit the box, but keep it our own design. The visible body never collides.
 - [ ] **Physical flips matching the reference game exactly.**
   - A flip starts with the same jump-off speed as now (500 × speed scale, with the reference game's forward, side and backward limits).
   - For 0.65 s it applies a constant spin of 260 rad/s² for roll and 224 rad/s² for pitch, through the car's inertia. Rotation is capped at 5.5 rad/s.
@@ -45,7 +45,7 @@ Speed and gravity already run at about 1.5× the reference game's values (gravit
 
 ### 3. Arena
 
-- [ ] **Bigger field.** Use the sizes in the table. Keep our own field shape and style.
+- [x] **Bigger field.** Use the sizes in the table. Keep our own field shape and style.
 - [ ] **Ramps at the back of the goal.** The goal floor curves up into the back wall and the back wall curves into the goal roof. A car that drives in at speed rides up and around and comes back onto the field keeping its speed.
 - [ ] **Boost pads.**
   - Our own layout with the reference game's mix: 6 big pads (100 boost, back after 10 s) in the four corners and at both midfield sides, and 28 small pads (12 boost, back after 4 s) along the main lanes and in front of each goal.

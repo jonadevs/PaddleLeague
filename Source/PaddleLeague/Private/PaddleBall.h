@@ -17,7 +17,7 @@ class APaddleBall : public AActor
     GENERATED_BODY()
 
 public:
-    static constexpr double Radius = 121.0;
+    static constexpr double Radius = 137.0;
 
     APaddleBall();
     void ResetTo(const FVector& Location);

@@ -1146,52 +1146,53 @@ void APaddleCar::BuildBodywork()
     const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255, 147, 72));
     const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(255, 75, 58));
 
-    // Broad lower sill over the axles, tapered nose and inset glass canopy.
-    const FBodySection Body[] = {{-125, 68, -21, 18}, {-111, 77, -33, 30}, {-77, 80, -34, 34},
-        {69, 80, -34, 33}, {107, 75, -28, 27}, {126, 67, -19, 14}};
-    const FBodySection Cabin[] = {{-108, 61, 25, 44}, {-83, 61, 27, 66}, {-19, 59, 27, 68}, {54, 53, 26, 33}};
-    const FVector BodyScale(HalfLength / 135.0, WidthScale, 0.54);
-    const FVector BodyOffset(0, 0, RoofHeight - 72 * BodyScale.Z);
-    const FTransform Shell(FQuat::Identity, BodyOffset, BodyScale);
-    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 8), ColorMaterial, Paint)->SetRelativeTransform(Shell);
-    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 6), ColorMaterial, Glass)->SetRelativeTransform(Shell);
+    // Shell coordinates are centimetres relative to the unchanged collision box.
+    // The full track stays visible outside the waist and the tapered canopy.
+    const FBodySection Body[] = {
+        {-88, 39, -23, -5}, {-76, 44, -28, 1}, {-48, 42, -28, 3},
+        {-12, 39, -27, 0}, {36, 41, -26, -6}, {68, 43, -26, -9}, {88, 37, -23, -13}
+    };
+    const FBodySection Cabin[] = {
+        {-66, 32, -2, 6}, {-42, 30, -1, 25}, {-7, 28, -3, 26}, {32, 34, -9, -1}
+    };
+    PaddleVisuals::AddMesh(*this, BuildLoft(Body, 4), ColorMaterial, Paint);
+    PaddleVisuals::AddMesh(*this, BuildLoft(Cabin, 3), ColorMaterial, Glass);
 
-    const auto Panel = [this, BodyScale, BodyOffset](const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const auto Panel = [this](const FVector& Center, const FVector& Size, const FLinearColor& Color,
         const FRotator& Rotation = FRotator::ZeroRotator)
     {
-        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, BodyOffset + Center * BodyScale, Size * BodyScale / 100.0),
-            ColorMaterial, Color);
+        PaddleVisuals::AddDecoration(*this, CubeMesh, FTransform(Rotation, Center, Size / 100.0), ColorMaterial, Color);
     };
 
-    Panel(FVector(-51, 0, 68), FVector(74, 108, 5), Roof);
-    Panel(FVector(-51, 0, 70.7), FVector(74, 28, 1), Paint);
-    Panel(FVector(-51, 0, 71.4), FVector(74, 6, 1), Orange);
-    Panel(FVector(-111, 0, 36), FVector(15, 151, 5), Trim, FRotator(7, 0, 0));
-    Panel(FVector(-104, 0, 54), FVector(25, 120, 6), Trim, FRotator(4, 0, 0));
-    Panel(FVector(-103, 0, 58), FVector(13, 118, 2), Paint, FRotator(4, 0, 0));
-    Panel(FVector(124, 0, -13), FVector(18, 132, 15), Trim);
-    Panel(FVector(-121, 0, -14), FVector(16, 129, 15), Trim);
-    Panel(FVector(125, 0, 6), FVector(5, 65, 16), Trim);
-    Panel(FVector(-126, 0, 5), FVector(4, 40, 13), Trim);
-    Panel(FVector(80, 0, 32), FVector(36, 38, 4), Trim, FRotator(-7, 0, 0));
-    Panel(FVector(-128, 0, 5), FVector(2, 22, 6), Roof);
+    // Floating wing, centre racing stripe and recessed rear valance.
+    Panel(FVector(-24, 0, 26), FVector(39, 52, 3), Roof, FRotator(1.5, 0, 0));
+    Panel(FVector(-24, 0, 27.6), FVector(39, 13, 0.6), Paint, FRotator(1.5, 0, 0));
+    Panel(FVector(-24, 0, 28), FVector(39, 3, 0.5), Orange, FRotator(1.5, 0, 0));
+    Panel(FVector(-78, 0, 14), FVector(14, 96, 3), Trim, FRotator(-7, 0, 0));
+    Panel(FVector(-78, 0, 15.5), FVector(11, 92, 1), Paint, FRotator(-7, 0, 0));
+    Panel(FVector(-86, 0, -19), FVector(8, 77, 12), Trim);
+    Panel(FVector(-89, 0, -12), FVector(2, 36, 8), Trim);
+    Panel(FVector(-90, 0, -11), FVector(0.7, 22, 2), Orange);
 
+    Panel(FVector(86, 0, -24), FVector(9, 81, 5), Trim);
+    Panel(FVector(88, 0, -17), FVector(3, 39, 8), Trim);
+    Panel(FVector(51, 0, -7), FVector(31, 14, 1), Trim, FRotator(-5, 0, 0));
+    for (double X : {42., 49., 56.})
+        Panel(FVector(X, 0, -6 + (51 - X) * 0.09), FVector(2, 12, 1), Metal);
+
+    PaddleVisuals::FMesh Arches;
+    PaddleVisuals::FMesh Lips;
     for (const double Side : {-1.0, 1.0})
     {
-        Panel(FVector(119, Side * 48, 13), FVector(13, 30, 8), Roof, FRotator(0, Side * 10, 0));
-        Panel(FVector(-127, Side * 50, 12), FVector(6, 34, 15), Trim);
-        Panel(FVector(-110, Side * 55, 43), FVector(10, 5, 21), Trim);
-        for (const bool bTailLamp : {false, true})
-        {
-            UStaticMeshComponent* Lens = PaddleVisuals::AddDecoration(*this, CubeMesh,
-                FTransform(FRotator::ZeroRotator, Shell.TransformPosition(FVector(-131, Side * 50, bTailLamp ? 15.0 : 8.0)),
-                    BodyScale * FVector(0.025, 0.30, bTailLamp ? 0.05 : 0.03)),
-                ColorMaterial, bTailLamp ? Red : Orange);
-            Lens->SetCastShadow(false);
-        }
-        Panel(FVector(-2, Side * 77, -27), FVector(111, 12, 16), Trim);
-        Panel(FVector(-3, Side * 79, 19), FVector(94, 6, 4), Orange);
-        Panel(FVector(-42, Side * 60, 49), FVector(7, 4, 33), Trim, FRotator(-9, 0, 0));
+        Panel(FVector(-77, Side * 28, 6), FVector(5, 4, 17), Trim, FRotator(12, 0, 0));
+        Panel(FVector(-78, Side * 47, 14), FVector(16, 2, 8), Paint, FRotator(-7, 0, 0));
+        Panel(FVector(-87, Side * 28, -6), FVector(5, 20, 7), Trim);
+        Panel(FVector(-89.5, Side * 28, -5), FVector(1, 17, 3), Red);
+        Panel(FVector(87, Side * 29, -14), FVector(5, 16, 5), Roof, FRotator(0, -Side * 14, 0));
+        Panel(FVector(-22, Side * 30, 12), FVector(4, 3, 25), Paint, FRotator(-9, 0, 0));
+        Panel(FVector(0, Side * 41, -23), FVector(55, 9, 9), Trim);
+        Panel(FVector(0, Side * 45, -19), FVector(52, 2, 2), Orange);
+        Panel(FVector(-12, Side * 41, -10), FVector(19, 5, 10), Trim, FRotator(13, 0, 0));
 
         UStaticMeshComponent* Trail = PaddleVisuals::AddDecoration(*this, ConeMesh,
             FTransform(FRotator(90, 0, 0), FVector(-108 * LengthScale, Side * TrackHalf, -16)),
@@ -1220,8 +1221,26 @@ void APaddleCar::BuildBodywork()
         {
             const FRotator WheelRotation(0, 0, 90);
             const FVector WheelCenter(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - RideHeight);
-            Panel(FVector(Axle * 84, Side * 75, 11), FVector(74, 26, 10), Trim);
-            Panel(FVector(Axle * 84, Side * 86, 17), FVector(64, 4, 3), Paint);
+            // Separate curved fenders leave the spinning wheel assembly untouched.
+            const auto Arc = [&](double Angle, double Radius, double Y)
+            {
+                return FVector(WheelCenter.X + Radius * FMath::Cos(Angle), Y,
+                    WheelCenter.Z + Radius * FMath::Sin(Angle));
+            };
+            const double Inner = Side * 36;
+            const double Outer = Side * (HalfWidth - 1);
+            for (int32 Segment = 0; Segment < 16; ++Segment)
+            {
+                const double A = Segment * UE_DOUBLE_PI / 16;
+                const double B = (Segment + 1) * UE_DOUBLE_PI / 16;
+                const double Left = FMath::Min(Inner, Outer);
+                const double Right = FMath::Max(Inner, Outer);
+                Arches.AddFace(Arc(A, 31, Left), Arc(A, 31, Right), Arc(B, 31, Right), Arc(B, 31, Left));
+                Lips.AddFace(Arc(A, 27, Right), Arc(A, 27, Left), Arc(B, 27, Left), Arc(B, 27, Right));
+                const double Start = Side > 0 ? A : B;
+                const double End = Side > 0 ? B : A;
+                Lips.AddFace(Arc(Start, 27, Outer), Arc(End, 27, Outer), Arc(End, 31, Outer), Arc(Start, 31, Outer));
+            }
             USceneComponent* Hub = NewObject<USceneComponent>(this);
             AddInstanceComponent(Hub);
             Hub->SetupAttachment(Chassis);
@@ -1250,4 +1269,6 @@ void APaddleCar::BuildBodywork()
             Disc(WheelRadius * 0.2, 0.12 * HalfWidthOnAxle, 0.94 * HalfWidthOnAxle, Roof);
         }
     }
+    PaddleVisuals::AddMesh(*this, Arches, ColorMaterial, Paint);
+    PaddleVisuals::AddMesh(*this, Lips, ColorMaterial, Trim);
 }

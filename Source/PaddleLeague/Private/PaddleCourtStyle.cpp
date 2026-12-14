@@ -1,0 +1,590 @@
+#include "PaddleCourtStyle.h"
+
+#include "Algo/BinarySearch.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
+#include "PaddleArena.h"
+#include "PaddleVisuals.h"
+#include "UObject/ConstructorHelpers.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPaddleStyle, Log, All);
+
+namespace
+{
+    using namespace PaddleCourtGeometry;
+    constexpr double HalfLength = APaddleArena::HalfLength;
+    constexpr double HalfWidth = APaddleArena::HalfWidth;
+    constexpr double GoalHalfWidth = APaddleArena::GoalHalfWidth;
+    constexpr double GoalHeight = APaddleArena::GoalHeight;
+    constexpr double GoalDepth = APaddleArena::GoalDepth;
+    constexpr double RoofHeight = APaddleArena::RoofHeight;
+    constexpr double CornerCut = APaddleArena::CornerCut;
+}
+
+const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)
+{
+    switch (Style)
+    {
+    case EPaddleVisualStyle::Stadium: return TEXT("Stadium");
+    case EPaddleVisualStyle::Classic: return TEXT("Classic");
+    case EPaddleVisualStyle::AlpineDusk: return TEXT("Alpine Dusk");
+    default: return TEXT("Unknown");
+    }
+}
+
+bool PaddleStyle::Parse(const FString& Text, EPaddleVisualStyle& OutStyle)
+{
+    const FString Name = Text.TrimStartAndEnd().Replace(TEXT(" "), TEXT(""));
+    if (Name.Equals(TEXT("Stadium"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Stadium;
+    else if (Name.Equals(TEXT("Classic"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Classic;
+    else if (Name.Equals(TEXT("AlpineDusk"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Alpine"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::AlpineDusk;
+    else return false;
+    return true;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+FSoftObjectPath APaddleCourtStyle::ForcedMissingAsset;
+#endif
+
+APaddleCourtStyle::APaddleCourtStyle()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickGroup = TG_PostPhysics;
+
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("StyleOrigin")));
+    GetRootComponent()->SetMobility(EComponentMobility::Static);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    CubeMesh = Cube.Object;
+    ColorMaterial = PaddleVisuals::FindColorMaterial();
+    GlowMaterial = PaddleVisuals::FindGlowMaterial();
+    SightFade.SetFadeMaterial(PaddleVisuals::FindFadeMaterial());
+}
+
+TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle Style)
+{
+    switch (Style)
+    {
+    case EPaddleVisualStyle::Classic: return APaddleStyleClassic::StaticClass();
+    // Stadium and Alpine Dusk arrive with phase (b) of Planung/VisualStyles.md.
+    default: return nullptr;
+    }
+}
+
+bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail& Detail)
+{
+    SetActorHiddenInGame(true);
+    TArray<FSoftObjectPath> Assets = RequiredAssets();
+#if WITH_DEV_AUTOMATION_TESTS
+    if (ForcedMissingAsset.IsValid()) Assets.Add(ForcedMissingAsset);
+#endif
+    for (const FSoftObjectPath& Path : Assets)
+    {
+        // Check the package first, so a missing asset is a clean failure rather than a loader warning.
+        if (!FPackageName::DoesPackageExist(Path.GetLongPackageName()) || !Path.TryLoad())
+        {
+            UE_LOG(LogPaddleStyle, Warning, TEXT("Couldn't load %s for the %s style"), *Path.ToString(), PaddleStyle::GetName(GetStyle()));
+            return false;
+        }
+    }
+    Court = &InCourt;
+    GraphicsDetail = Detail;
+    BuildLighting();
+    BuildCourt();
+    BuildVenue();
+    BuildPads();
+    SyncPads();
+    return true;
+}
+
+void APaddleCourtStyle::Activate()
+{
+    SetActorHiddenInGame(false);
+}
+
+void APaddleCourtStyle::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    SyncPads();
+}
+
+void APaddleCourtStyle::SyncPads()
+{
+    if (!Court) return;
+    for (int32 Index = 0; Index < PadIndicators.Num() && Index < Court->NumBoostPads(); ++Index)
+    {
+        PadIndicators[Index]->SetVisibility(Court->IsPadAvailable(Index));
+    }
+}
+
+void APaddleCourtStyle::BuildPads()
+{
+    const auto AddPad = [&](const FVector2D& Position, bool bLarge)
+    {
+        const FRotator Turn(0, 45, 0);
+        const double Scale = bLarge ? 1.4 : 1.0;
+        AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Palette.PadBase, Turn);
+        AddBox(FVector(Position, 5.0), FVector(176 * Scale, 176 * Scale, 3), Palette.PadEdge, Turn);
+        const FRotator Rotation = bLarge ? FRotator(35.26, 45, 0) : Turn;
+        const FVector Size = bLarge ? FVector(92, 92, 92) : FVector(134, 134, 5);
+        PadIndicators.Add(AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation));
+    };
+    for (const FPadSpot& Spot : BoostPadLayout()) AddPad(Spot.Position, Spot.bLarge);
+}
+
+void APaddleCourtStyle::BuildCourt()
+{
+    constexpr int32 StripeCount = 12;
+    const FPaddleStylePalette& P = Palette;
+
+    // The apron: the floor beyond the cables out to the recessed walls (and past them, so no edge is ever seen).
+    // It sits a centimetre under the turf, so the turf covers it everywhere inside.
+    AddBox(FVector(0, 0, -31), FVector(2 * (APaddleArena::RecessHalfLength + 200), 2 * (APaddleArena::RecessHalfWidth + 200), 60), P.Apron);
+    // The turf follows the playing outline, so no turf shows in the corners beyond the diagonal walls.
+    {
+        const TArray<FHalfPlane> Outline = CourtPlanes();
+        const auto Floor = [&](PaddleVisuals::FMesh& Mesh, const TArray<FVector2D>& Polygon, double Height)
+        {
+            for (int32 Index = 1; Index + 1 < Polygon.Num(); ++Index)
+            {
+                Mesh.AddTriangle(FVector(Polygon[0], Height), FVector(Polygon[Index], Height), FVector(Polygon[Index + 1], Height));
+            }
+        };
+        PaddleVisuals::FMesh Base, Light;
+        Floor(Base, ClipPolygon({{-HalfLength, -HalfWidth}, {HalfLength, -HalfWidth}, {HalfLength, HalfWidth}, {-HalfLength, HalfWidth}}, Outline), 0.0);
+        for (const double End : {-1.0, 1.0})
+        {
+            const double Near = End > 0.0 ? HalfLength : -HalfLength - GoalDepth;
+            const double Far = End > 0.0 ? HalfLength + GoalDepth : -HalfLength;
+            Floor(Base, {{Near, -PocketHalfWidth}, {Far, -PocketHalfWidth}, {Far, PocketHalfWidth}, {Near, PocketHalfWidth}}, 0.0);
+        }
+        // Polygons run counter clockwise seen from above, so the faces look up.
+        const double StripeSpan = 2 * HalfLength / StripeCount;
+        for (int32 Index = 1; Index < StripeCount; Index += 2)
+        {
+            const double From = -HalfLength + Index * StripeSpan;
+            Floor(Light, ClipPolygon({{From, -HalfWidth}, {From + StripeSpan, -HalfWidth}, {From + StripeSpan, HalfWidth}, {From, HalfWidth}}, Outline), 1.0);
+        }
+        PaddleVisuals::AddMesh(*this, Base, ColorMaterial, P.Turf);
+        PaddleVisuals::AddMesh(*this, Light, ColorMaterial, P.TurfLight);
+    }
+
+    PaddleVisuals::FMesh RailLine, CopperLine, MintLine, BankTicks;
+    for (const FWallSegment& Wall : WallSegments())
+    {
+        const FVector2D& A = Wall.A;
+        const FVector2D& B = Wall.B;
+        // Fade patches two bays wide, split at the top of the goal frame and below the upper trim.
+        // Each goal end adds three columns across the goal and splits the pocket from its mouth.
+        const FVector2D Along = (B - A).GetSafeNormal();
+        const auto Position = [&](const FVector2D& Point) { return FVector2D::DotProduct(Point - A, Along); };
+        const auto AddBayCuts = [](double From, double To, TArray<double>& Cuts)
+        {
+            const int32 Bays = FMath::Max(1, FMath::RoundToInt((To - From) / 460.0));
+            for (int32 Bay = 2; Bay < Bays - 1; Bay += 2) Cuts.Add(FMath::Lerp(From, To, static_cast<double>(Bay) / Bays));
+        };
+        TArray<double> Columns;
+        if (Wall.bGoalLine)
+        {
+            AddBayCuts(0.0, Position(Wall.PostA), Columns);
+            AddBayCuts(Position(Wall.PostB), (B - A).Size(), Columns);
+            for (const double Across : {GoalHalfWidth + 46.0, GoalHalfWidth / 3.0, -GoalHalfWidth / 3.0, -GoalHalfWidth - 46.0})
+            {
+                Columns.Add(Position(FVector2D(A.X, Across)));
+            }
+        }
+        else
+        {
+            AddBayCuts(0.0, (B - A).Size(), Columns);
+        }
+        Grid = MakeWallGrid(A, B, Columns);
+        if (Wall.bGoalLine) Grid->Cuts[1] = {-640.0, -20.0};
+
+        // Where the cable plane stands: a few centimetres into the wall, mitred like the banks.
+        const auto Plane = [](const FVector2D& Point, const FVector2D& Mitre) { return Point + Mitre * (WallThickness * 0.5 - CableSetback); };
+        const FLinearColor& Trim = Wall.bGoalLine ? (A.X > 0.0 ? P.Copper : P.Mint) : P.Rail;
+        PaddleVisuals::FMesh& LineMesh = Wall.bGoalLine ? (A.X > 0.0 ? CopperLine : MintLine) : RailLine;
+        // The line along the bank and its distance marks, on the ceiling bank and the floor bank.
+        AddBankLine(LineMesh, BankTicks, A, B, Wall.InsetA, Wall.InsetB, true);
+        if (Wall.bGoalLine)
+        {
+            AddBankLine(LineMesh, BankTicks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
+            AddBankLine(LineMesh, BankTicks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
+            AddCableWall(Plane(A, Wall.InsetA), Plane(Wall.PostA, Wall.Inside), 0.0, RoofHeight, Trim, true);
+            AddCableWall(Plane(Wall.PostB, Wall.Inside), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
+            // Above the goal opening the cables start at the top of the goal frame.
+            AddCableWall(Plane(Wall.PostA, Wall.Inside), Plane(Wall.PostB, Wall.Inside), WallHeight, RoofHeight, Trim, true);
+            BuildGoal(FMath::Sign(A.X), Trim);
+        }
+        else
+        {
+            AddBankLine(LineMesh, BankTicks, A, B, Wall.InsetA, Wall.InsetB, false);
+            AddCableWall(Plane(A, Wall.InsetA), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
+        }
+    }
+    Grid.Reset();
+    // The banks the cars drive on: the arena's collision mesh, drawn here.
+    PaddleVisuals::AddMesh(*this, BankMesh(), ColorMaterial, P.Bank, PaddleVisuals::EMeshRole::Shaded);
+    // Glowing lines along the banks, so the boundary reads from anywhere, and the distance marks across them.
+    const auto Glow = [&](const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
+    {
+        PaddleVisuals::AddMesh(*this, Mesh, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Color * P.LineGlow);
+    };
+    Glow(RailLine, P.Rail);
+    Glow(CopperLine, P.Copper);
+    Glow(MintLine, P.Mint);
+    Glow(BankTicks, P.BankMarks);
+
+    AddStrip(FVector2D(0, -HalfWidth * 0.91), FVector2D(0, HalfWidth * 0.91), 3, 10, 1, P.Chalk);
+    for (const double End : {-1.0, 1.0})
+    {
+        const double Front = End * (HalfLength - 1110.0);
+        const double Back = End * (HalfLength - 115.0);
+        constexpr double MarkWidth = GoalHalfWidth + 340.0;
+        AddStrip(FVector2D(Front, -MarkWidth), FVector2D(Front, MarkWidth), 2, 10, 1, P.Chalk);
+        for (const double Side : {-1.0, 1.0})
+        {
+            AddStrip(FVector2D(Front, Side * MarkWidth), FVector2D(Back, Side * MarkWidth), 2, 10, 1, P.Chalk);
+            const FLinearColor Team = End > 0 ? P.Copper : P.Mint;
+            AddStrip(FVector2D(End * 25, Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - CornerCut), Side * (HalfWidth - 690)), 2, 14, 1, Team);
+            AddStrip(FVector2D(End * (HalfLength - CornerCut), Side * (HalfWidth - 690)), FVector2D(End * (HalfLength - 690), Side * (HalfWidth - CornerCut)), 2, 14, 1, Team);
+            for (int32 TickIndex = 0; TickIndex < 7; ++TickIndex)
+            {
+                AddBox(FVector(End * (250 + 475 * TickIndex) * APaddleArena::LayoutX, Side * (HalfWidth - 760), 2), FVector(14, 85, 1), Team);
+            }
+        }
+    }
+
+    constexpr int32 CircleSegments = 36;
+    constexpr double CircleRadius = 515.0;
+    for (int32 Index = 0; Index < CircleSegments; ++Index)
+    {
+        const double StartAngle = 2.0 * UE_PI * Index / CircleSegments;
+        const double EndAngle = 2.0 * UE_PI * (Index + 1) / CircleSegments;
+        const FVector2D A(FMath::Cos(StartAngle), FMath::Sin(StartAngle));
+        const FVector2D B(FMath::Cos(EndAngle), FMath::Sin(EndAngle));
+        AddStrip(A * CircleRadius, B * CircleRadius, 4, 12, 1, P.Chalk, false, 2);
+        AddStrip(A * 565, B * 565, 3, 21, 1, (A.X + B.X > 0 ? P.Copper : P.Mint) * 0.62f);
+    }
+}
+
+void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
+{
+    constexpr double PostWidth = GoalPostWidth;
+    const FLinearColor& Slate = Palette.Slate;
+    const double Mouth = Side * HalfLength;
+    const double Back = Side * (HalfLength + GoalDepth);
+    const double PocketCenter = (Mouth + Back) * 0.5;
+    const double FullWidth = (GoalHalfWidth + PostWidth) * 2.0;
+    const FLinearColor Pocket = FMath::Lerp(Slate, Accent, 0.045f);
+    const FLinearColor NetLine = FMath::Lerp(Slate, Accent, 0.45f);
+
+    // The frame and the wall above it stand where their collision is, and cast shadows like solid shapes.
+    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(153, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
+    AddBox(FVector(Mouth, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
+        FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
+    AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
+    const double FaceX = Mouth - Side * (WallThickness * 0.5 + 6);
+    AddBox(FVector(FaceX, 0, WallHeight + 340), FVector(10, FullWidth, 680), Slate * 0.28f);
+    AddBox(FVector(FaceX - Side * 8, 0, 1400), FVector(12, 410, 410), Accent, FRotator(0, 0, 45));
+    AddBox(FVector(FaceX - Side * 16, 0, 1400), FVector(12, 292, 292), Slate * 0.4f, FRotator(0, 0, 45));
+    AddBox(FVector(FaceX - Side * 24, 0, 1400), FVector(12, 108, 108), Palette.Chalk, FRotator(0, 0, 45));
+    AddBox(FVector(PocketCenter, 0, 1.5), FVector(GoalDepth, 2 * GoalHalfWidth, 3), Pocket);
+    AddBox(FVector(Mouth, 0, 3.5), FVector(20, 2 * GoalHalfWidth, 2), Accent);
+
+    for (const double End : {-1.0, 1.0})
+    {
+        const double PostY = End * (GoalHalfWidth + PostWidth * 0.5);
+        for (int32 Line = 0; Line < 3; ++Line)
+        {
+            const double Width = Line == 1 ? 600 : 430;
+            AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
+                FVector(10, Width, 28), Accent);
+        }
+        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(153, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
+    }
+
+    // Cable panels on the pocket's inner faces: the back, both sides and the roof. They stand a few centimetres
+    // into the collision, like the walls'. The curved back bank and the net stay in front of them.
+    {
+        // Half the pocket's width between the side slabs' inner faces, and where the panels start behind the frame.
+        const double Wide = GoalHalfWidth + PostWidth * 0.5 - PostWidth * 0.75 * 0.5;
+        const double Start = Side * 76.5;
+        FCableSpec Spec;
+        Spec.Rail = Accent * 0.7f;
+        Spec.bEndPost = true;
+        Spec.bTopRail = true;
+        Spec.Pitch = 100.0;
+        Spec.StrandWidth = 8.0;
+        Spec.StrandDepth = 4.0;
+        Spec.PostWidth = 20.0;
+        Spec.PostDepth = 24.0;
+        Spec.RailWidth = 12.0;
+        Spec.RailDepth = 18.0;
+        // Back: across the pocket, from the floor to the roof.
+        Spec.Origin = FVector(Back + Side * CableSetback, -Wide, 0.0);
+        Spec.U = FVector::RightVector;
+        Spec.V = FVector::UpVector;
+        Spec.UCuts = {0.0, Wide, 2.0 * Wide};
+        Spec.VCuts = {0.0, GoalHeight};
+        AddCablePanel(Spec);
+        // Sides, from the goal frame to the back.
+        const double Run = GoalDepth - 76.5;
+        for (const double End : {-1.0, 1.0})
+        {
+            Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), 0.0);
+            Spec.U = FVector(Side, 0, 0);
+            Spec.UCuts = {0.0, Run};
+            Spec.VCuts = {0.0, GoalHeight};
+            AddCablePanel(Spec);
+        }
+        // Roof, between the sides.
+        Spec.Origin = FVector(Mouth + Start, -Wide, GoalHeight + CableSetback);
+        Spec.U = FVector(Side, 0, 0);
+        Spec.V = FVector::RightVector;
+        Spec.UCuts = {0.0, Run};
+        Spec.VCuts = {0.0, Wide, 2.0 * Wide};
+        AddCablePanel(Spec);
+    }
+    // The curves at the back: the arena's collision mesh, drawn here. One-sided and inward facing, so the curves
+    // never block a view from behind the goal.
+    PaddleVisuals::AddMesh(*this, GoalCurves(Side), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Shaded);
+
+    const double NetX = Back - Side * 6.0;
+    for (int32 Line = -7; Line <= 7; ++Line)
+    {
+        AddBox(FVector(NetX, Line * (GoalHalfWidth / 8.0), GoalHeight * 0.5), FVector(5, 9, GoalHeight), NetLine);
+    }
+    for (int32 Line = 1; Line < 5; ++Line)
+    {
+        AddBox(FVector(NetX, 0, Line * (GoalHeight / 5.0)), FVector(5, 2 * GoalHalfWidth, 9), NetLine);
+    }
+}
+
+void APaddleCourtStyle::AddCablePanel(const FCableSpec& Spec)
+{
+    // Panel (u, v) maps to patch-local X and Z, and the patch's Y is the depth of the lattice.
+    const FQuat Turn = FRotationMatrix::MakeFromXZ(Spec.U, Spec.V).ToQuat();
+    for (int32 I = 0; I + 1 < Spec.UCuts.Num(); ++I)
+    for (int32 J = 0; J + 1 < Spec.VCuts.Num(); ++J)
+    {
+        const double U0 = Spec.UCuts[I], U1 = Spec.UCuts[I + 1], V0 = Spec.VCuts[J], V1 = Spec.VCuts[J + 1];
+        TArray<FHalfPlane> Inside = Spec.Region;
+        Inside.Append({{1, 0, U1}, {-1, 0, -U0}, {0, 1, V1}, {0, -1, -V0}});
+
+        PaddleVisuals::FMesh Strands, Posts, Rails;
+        // A prism between two panel points, clipped to the region, as part of the mesh. Depth runs through the panel.
+        const auto Emit = [&](PaddleVisuals::FMesh& Mesh, const FVector2D& From, const FVector2D& To, double Width, double Depth,
+            double Offset, TConstArrayView<FHalfPlane> Region, bool bEnds)
+        {
+            double T0, T1;
+            if (!ClipToRegion(From, To, Region, T0, T1)) return;
+            const FVector2D Start = From + (To - From) * T0;
+            const FVector2D End = From + (To - From) * T1;
+            const double Length = (End - Start).Size();
+            if (Length < 8.0) return;
+            const FVector2D Along = (End - Start) / Length;
+            const FVector2D Middle = (Start + End) * 0.5;
+            const FQuat Orientation = FRotationMatrix::MakeFromXY(FVector(Along.X, 0, Along.Y), FVector(-Along.Y, 0, Along.X)).ToQuat();
+            Mesh.AddBox(FVector(Middle.X - U0, Offset, Middle.Y - V0), Orientation, FVector(Length, Width, Depth) * 0.5, bEnds);
+        };
+
+        // The lattice: strands along u and along v, at steps of the pitch in panel coordinates so patches match up.
+        // One family sits in front of the other, so no faces share a plane. Square, because a level view
+        // keeps rows and columns of pixels and a diagonal weave aliases into moire at distance.
+        for (const bool bAcross : {false, true})
+        {
+            const double Low = bAcross ? U0 : V0;
+            const double High = bAcross ? U1 : V1;
+            for (double C = FMath::CeilToDouble(Low / Spec.Pitch) * Spec.Pitch; C <= High; C += Spec.Pitch)
+            {
+                const FVector2D From = bAcross ? FVector2D(C, V0 - 1.0) : FVector2D(U0 - 1.0, C);
+                const FVector2D To = bAcross ? FVector2D(C, V1 + 1.0) : FVector2D(U1 + 1.0, C);
+                Emit(Strands, From, To, Spec.StrandWidth, Spec.StrandDepth, bAcross ? Spec.StrandDepth * 0.5 : -Spec.StrandDepth * 0.5, Inside, false);
+            }
+        }
+
+        // Posts on the left border of each patch, and one more at the end of the panel.
+        Emit(Posts, FVector2D(U0, V0), FVector2D(U0, V1), Spec.PostWidth, Spec.PostDepth, 0.0, Spec.Region, true);
+        if (Spec.bEndPost && I + 2 == Spec.UCuts.Num()) Emit(Posts, FVector2D(U1, V0), FVector2D(U1, V1), Spec.PostWidth, Spec.PostDepth, 0.0, Spec.Region, true);
+        // Rails along the bottom of each tier and, if asked, the top of the panel. Keep the one on the floor above it.
+        const double RailLow = FMath::Max(V0, Spec.RailWidth * 0.5);
+        Emit(Rails, FVector2D(U0, RailLow), FVector2D(U1, RailLow), Spec.RailWidth, Spec.RailDepth, 0.0, Spec.Region, true);
+        if (Spec.bTopRail && J + 2 == Spec.VCuts.Num())
+        {
+            Emit(Rails, FVector2D(U0, V1 + 1.0), FVector2D(U1, V1 + 1.0), Spec.RailWidth, Spec.RailDepth, 0.0, Spec.Region, true);
+        }
+        if (Strands.Vertices.IsEmpty() && Posts.Vertices.IsEmpty() && Rails.Vertices.IsEmpty()) continue;
+
+        const FTransform Frame(Turn, Spec.Origin + Spec.U * U0 + Spec.V * V0);
+        UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this);
+        AddInstanceComponent(Mesh);
+        Mesh->SetupAttachment(GetRootComponent());
+        Mesh->SetMobility(EComponentMobility::Movable);
+        Mesh->SetRelativeTransform(Frame);
+        Mesh->SetCollisionProfileName(TEXT("NoCollision"));
+        Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Mesh->SetGenerateOverlapEvents(false);
+        Mesh->SetCanEverAffectNavigation(false);
+        Mesh->SetCastShadow(false);
+        int32 Section = 0;
+        const auto Add = [&](const PaddleVisuals::FMesh& Source, const FLinearColor& Color)
+        {
+            if (Source.Vertices.IsEmpty()) return;
+            Source.WriteTo(*Mesh, false, Section);
+            PaddleVisuals::SetColor(*Mesh, ColorMaterial, Color, Section);
+            ++Section;
+        };
+        Add(Strands, Palette.Strand);
+        Add(Posts, Palette.Post);
+        Add(Rails, Spec.Rail);
+        Mesh->RegisterComponent();
+        SightFade.AddPart(SightFade.AddPatch(Frame), Mesh);
+    }
+}
+
+void APaddleCourtStyle::AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost)
+{
+    const double Length = (Q - P).Size();
+    const FVector2D Along = (Q - P) / Length;
+    FCableSpec Spec;
+    Spec.Origin = FVector(P, 0.0);
+    Spec.U = FVector(Along, 0.0);
+    Spec.V = FVector::UpVector;
+    Spec.Rail = Rail * 0.7f;
+    Spec.bEndPost = bEndPost;
+    Spec.bTopRail = true;
+    // Two bays across and tiers of about 8 m.
+    const int32 Patches = FMath::Max(1, FMath::RoundToInt(FMath::Max(1, FMath::RoundToInt(Length / 460.0)) * 0.5));
+    for (int32 Index = 0; Index <= Patches; ++Index) Spec.UCuts.Add(Length * Index / Patches);
+    const int32 Tiers = FMath::Max(1, FMath::RoundToInt((High - Low) / PatchTier));
+    for (int32 Index = 0; Index <= Tiers; ++Index) Spec.VCuts.Add(FMath::Lerp(Low, High, static_cast<double>(Index) / Tiers));
+    AddCablePanel(Spec);
+}
+
+void APaddleCourtStyle::BuildCableLid()
+{
+    // Across the whole playable ceiling, cut like the beams above it and clipped to the court's outline.
+    FCableSpec Spec;
+    Spec.Origin = FVector(0, 0, LidHeight);
+    Spec.U = FVector::ForwardVector;
+    Spec.V = FVector::RightVector;
+    Spec.Rail = Palette.LidRail;
+    // The lid is mostly seen at a grazing angle, where a fine weave beats against the pixels. Sparse and chunky.
+    Spec.Pitch = 200.0;
+    Spec.StrandWidth = 14.0;
+    Spec.StrandDepth = 6.0;
+    Spec.PostWidth = Spec.RailWidth = 10.0;
+    Spec.PostDepth = Spec.RailDepth = 12.0;
+    Spec.Region = CourtPlanes();
+    Spec.UCuts.Add(-HalfLength);
+    for (double X = 500.0; X < HalfLength; X += 1000.0) Spec.UCuts.Append({-X, X});
+    Spec.UCuts.Add(HalfLength);
+    Spec.UCuts.Sort();
+    Spec.VCuts.Add(-HalfWidth);
+    for (double Y = 700.0; Y < HalfWidth; Y += 1400.0) Spec.VCuts.Append({-Y, Y});
+    Spec.VCuts.Add(HalfWidth);
+    Spec.VCuts.Sort();
+    AddCablePanel(Spec);
+}
+
+UStaticMeshComponent* APaddleCourtStyle::AddBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const FRotator& Rotation, bool bShadow)
+{
+    if (Grid)
+    {
+        AddFadingBox(Center, Size, Color, Rotation, bShadow);
+        return nullptr;
+    }
+    return MakeBox(Center, Size, Color, Rotation, bShadow);
+}
+
+void APaddleCourtStyle::AddStrip(const FVector2D& From, const FVector2D& To, double Height, double Width,
+    double Thickness, const FLinearColor& Color, bool bShadow, double Overlap)
+{
+    const FVector2D Center = (From + To) * 0.5;
+    const FVector2D Delta = To - From;
+    const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X));
+    AddBox(FVector(Center.X, Center.Y, Height), FVector(Delta.Size() + Overlap, Width, Thickness), Color, FRotator(0, Yaw, 0), bShadow);
+}
+
+UStaticMeshComponent* APaddleCourtStyle::MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const FRotator& Rotation, bool bShadow)
+{
+    UStaticMeshComponent* Box = NewObject<UStaticMeshComponent>(this);
+    AddInstanceComponent(Box);
+    Box->SetupAttachment(GetRootComponent());
+    Box->SetMobility(EComponentMobility::Static);
+    Box->SetStaticMesh(CubeMesh);
+    Box->SetRelativeLocationAndRotation(Center, Rotation);
+    Box->SetRelativeScale3D(Size / 100.0);
+    Box->SetCollisionProfileName(TEXT("NoCollision"));
+    Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Box->SetGenerateOverlapEvents(false);
+    Box->SetCanEverAffectNavigation(false);
+    Box->SetCastShadow(bShadow);
+    PaddleVisuals::SetColor(*Box, ColorMaterial, Color);
+    Box->RegisterComponent();
+    return Box;
+}
+
+APaddleCourtStyle::FFadeGrid APaddleCourtStyle::MakeWallGrid(const FVector2D& A, const FVector2D& B, TArray<double> AlongCuts)
+{
+    // X runs along the wall, Y into the court and Z up.
+    FFadeGrid Wall;
+    Wall.Frame = FTransform(FRotationMatrix::MakeFromXZ(FVector((B - A).GetSafeNormal(), 0.0), FVector::UpVector).ToQuat(),
+        FVector(A, 0.0));
+    AlongCuts.Sort();
+    Wall.Cuts[0] = MoveTemp(AlongCuts);
+    Wall.Cuts[2] = {WallHeight, 2000.0};
+    return Wall;
+}
+
+void APaddleCourtStyle::AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
+    const FRotator& Rotation, bool bShadow)
+{
+    // Split the visible box where a cut crosses an edge it shares with the grid. Short boxes stay whole, and
+    // no piece is shorter than half a metre, so trims and posts fade with the patch around their middle.
+    constexpr double ShortestSplit = 300.0;
+    constexpr double ShortestPiece = 50.0;
+    const FQuat Turn = Rotation.Quaternion();
+    const FVector Middle = Grid->Frame.InverseTransformPositionNoScale(Center);
+    TArray<double> Edges[3];
+    for (int32 Axis = 0; Axis < 3; ++Axis)
+    {
+        const double Half = Size[Axis] * 0.5;
+        Edges[Axis] = {-Half, Half};
+        if (Size[Axis] < ShortestSplit) continue;
+        const FVector Direction = Axis == 0 ? Turn.GetAxisX() : Axis == 1 ? Turn.GetAxisY() : Turn.GetAxisZ();
+        for (int32 GridAxis = 0; GridAxis < 3; ++GridAxis)
+        {
+            const double Dot = FVector::DotProduct(Direction, Grid->Frame.GetUnitAxis(static_cast<EAxis::Type>(GridAxis + 1)));
+            if (FMath::Abs(Dot) < 0.9999) continue;
+            for (const double Cut : Grid->Cuts[GridAxis])
+            {
+                const double Local = (Cut - Middle[GridAxis]) * FMath::Sign(Dot);
+                if (Local > -Half + ShortestPiece && Local < Half - ShortestPiece) Edges[Axis].Add(Local);
+            }
+        }
+        Edges[Axis].Sort();
+    }
+
+    for (int32 I = 0; I + 1 < Edges[0].Num(); ++I)
+    for (int32 J = 0; J + 1 < Edges[1].Num(); ++J)
+    for (int32 K = 0; K + 1 < Edges[2].Num(); ++K)
+    {
+        const FVector Low(Edges[0][I], Edges[1][J], Edges[2][K]);
+        const FVector High(Edges[0][I + 1], Edges[1][J + 1], Edges[2][K + 1]);
+        const FVector PieceCenter = Center + Turn.RotateVector((Low + High) * 0.5);
+        UStaticMeshComponent* Piece = MakeBox(PieceCenter, High - Low, Color, Rotation, bShadow);
+        const FVector InGrid = Grid->Frame.InverseTransformPositionNoScale(PieceCenter);
+        const FIntVector Cell(Algo::UpperBound(Grid->Cuts[0], InGrid.X), Algo::UpperBound(Grid->Cuts[1], InGrid.Y),
+            Algo::UpperBound(Grid->Cuts[2], InGrid.Z));
+        int32 Patch;
+        if (const int32* Found = Grid->Cells.Find(Cell)) Patch = *Found;
+        else Patch = Grid->Cells.Add(Cell, SightFade.AddPatch(Grid->Frame));
+        SightFade.AddPart(Patch, Piece);
+    }
+}

@@ -7,6 +7,7 @@
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "EngineUtils.h"
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -19,6 +20,7 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
@@ -69,7 +71,7 @@ namespace
         double End = -1;
     };
 
-    // Whether an arena patch that is still at least half opaque crosses the line from the eye to a point.
+    // Whether a court patch that is still at least half opaque crosses the line from the eye to a point.
     bool PatchBlocks(const FPaddleSightFade& Fade, const FVector& Eye, const FVector& Point)
     {
         for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch)
@@ -428,13 +430,16 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 Sight.bReturnFaceIndex = true;
                 World->LineTraceMultiByObjectType(Hits, View.Location, Game->GetBall()->GetActorLocation(), Obstructions, Sight);
                 // Solid walls and the ceiling collide through hidden shapes and draw as fading patches.
-                const bool bBlocked = PatchBlocks(Game->GetArena()->GetSightFade(), View.Location, Game->GetBall()->GetActorLocation())
+                const bool bBlocked = PatchBlocks(Game->GetStyle()->GetSightFade(), View.Location, Game->GetBall()->GetActorLocation())
                     || Hits.ContainsByPredicate([&Hidden, &ToBall](const FHitResult& Hit)
                 {
-                    if (!Hit.GetComponent() || !Hit.GetComponent()->IsVisible()
+                    // The banks and goal curves are hidden collision meshes that the style draws as identical
+                    // copies, so they count as drawn.
+                    auto* Mesh = Cast<UProceduralMeshComponent>(Hit.GetComponent());
+                    if (!Hit.GetComponent() || (!Hit.GetComponent()->IsVisible() && !Mesh)
                         || Hidden.Contains(Hit.GetComponent()->GetPrimitiveSceneId())) return false;
                     // The banks collide on both sides, but only the inward faces render.
-                    if (auto* Mesh = Cast<UProceduralMeshComponent>(Hit.GetComponent()))
+                    if (Mesh)
                     {
                         const FProcMeshSection* Surface = Mesh->GetProcMeshSection(0);
                         if (Surface && Surface->ProcIndexBuffer.IsValidIndex(3 * Hit.FaceIndex) && !Mesh->GetMaterial(0)->IsTwoSided())
@@ -3863,8 +3868,9 @@ namespace
     };
 
     void TrackWallView(FWallViewTrack& Track, const FMinimalViewInfo& View, const APaddleCar& Car, const APaddleBall& Ball,
-        const FPaddleSightFade& Fade, double DeltaSeconds, const FVector& Face, const FVector& Outward)
+        const APaddleCourtStyle& Style, double DeltaSeconds, const FVector& Face, const FVector& Outward)
     {
+        const FPaddleSightFade& Fade = Style.GetSightFade();
         const FVector Eye = View.Location;
         const FVector BallAt = Ball.GetActorLocation();
         const FVector CarAt = Car.GetActorLocation();
@@ -3874,7 +3880,7 @@ namespace
         Track.MaxY = FMath::Max(Track.MaxY, FMath::Abs(Eye.Y));
         Track.MaxDiagonal = FMath::Max(Track.MaxDiagonal, (FMath::Abs(Eye.X) + FMath::Abs(Eye.Y)) / UE_SQRT_2);
         Track.MaxZ = FMath::Max(Track.MaxZ, Eye.Z);
-        Track.MinMargin = FMath::Min(Track.MinMargin, APaddleArena::RecessMargin(Eye));
+        Track.MinMargin = FMath::Min(Track.MinMargin, Style.ViewMargin(Eye));
         Track.AimError = FMath::Max(Track.AimError,
             FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, (BallAt - Eye).GetSafeNormal()), -1.0, 1.0))));
         Track.Roll = FMath::Max(Track.Roll, FMath::Abs(View.Rotation.Roll));
@@ -3962,14 +3968,15 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
     APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
     APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
-    if (!Car || !Game || !Game->GetBall() || !Game->GetArena())
+    if (!Car || !Game || !Game->GetBall() || !Game->GetStyle())
     {
-        AddError(TEXT("Wall view test needs a practice car, arena and ball"));
+        AddError(TEXT("Wall view test needs a practice car, a court style and ball"));
         return false;
     }
     APaddleBall* Ball = Game->GetBall();
     APaddlePlayerController* Paddle = CastChecked<APaddlePlayerController>(Player);
-    const FPaddleSightFade* Fade = &Game->GetArena()->GetSightFade();
+    const APaddleCourtStyle* Style = Game->GetStyle();
+    const FPaddleSightFade* Fade = &Style->GetSightFade();
     const FPaddlePreferences SavedPreferences = Paddle->Preferences;
     const bool bOriginalCamera = Car->IsBallCameraActive();
     const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("WallViewScreens"));
@@ -4049,7 +4056,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                 };
                 if (Track.Stage < 3 && Age > 0.1)
                 {
-                    TrackWallView(Track, Player->PlayerCameraManager->GetCameraCacheView(), *Car, *Ball, *Fade,
+                    TrackWallView(Track, Player->PlayerCameraManager->GetCameraCacheView(), *Car, *Ball, *Style,
                         World->GetDeltaSeconds(), Face, Outward);
                 }
                 if (Run == ERun::Dribble && Track.Stage < 3)
@@ -4237,12 +4244,13 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     UWorld* World = AutomationCommon::GetAnyGameWorld();
     APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     APaddleArena* Arena = Game ? Game->GetArena() : nullptr;
-    if (!Arena)
+    APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr;
+    if (!Arena || !Style)
     {
-        AddError(TEXT("Local fade test needs the arena"));
+        AddError(TEXT("Local fade test needs the arena and a court style"));
         return false;
     }
-    FPaddleSightFade& Fade = Arena->GetSightFade();
+    FPaddleSightFade& Fade = Style->GetSightFade();
     Fade.Restore();
 
     // The fade material: translucent, with opacity from the alpha of its Color parameter.
@@ -4274,8 +4282,14 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         for (const UMeshComponent* Part : Parts) FadeParts.Add(Part);
     }
     int32 Proxies = 0, Solid = 0, BadParts = 0;
+    // The court is the arena's collision and the style's visuals.
     TArray<UPrimitiveComponent*> Primitives;
     Arena->GetComponents(Primitives);
+    {
+        TArray<UPrimitiveComponent*> Visuals;
+        Style->GetComponents(Visuals);
+        Primitives.Append(Visuals);
+    }
     for (const UPrimitiveComponent* Primitive : Primitives)
     {
         const bool bCollides = Primitive->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
@@ -4319,7 +4333,7 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
             }
             else Meshes += Primitive->IsA<UStaticMeshComponent>();
         }
-        AddInfo(FString::Printf(TEXT("Arena visuals (no collision): %d of %d primitives; %d static meshes, %d procedural meshes with %d sections, %d procedural triangles"),
+        AddInfo(FString::Printf(TEXT("Court visuals (no collision): %d of %d primitives; %d static meshes, %d procedural meshes with %d sections, %d procedural triangles"),
             Meshes + Procedural, Primitives.Num(), Meshes, Procedural, Sections, Triangles));
     }
     TestEqual(TEXT("Fading parts have no collision"), BadParts, 0);
@@ -4446,17 +4460,24 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     UWorld* World = AutomationCommon::GetAnyGameWorld();
     APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     APaddleArena* Arena = Game ? Game->GetArena() : nullptr;
-    if (!Arena)
+    APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr;
+    if (!Arena || !Style)
     {
-        AddError(TEXT("Enclosure test needs the arena"));
+        AddError(TEXT("Enclosure test needs the arena and a court style"));
         return false;
     }
-    FPaddleSightFade& Fade = Arena->GetSightFade();
+    FPaddleSightFade& Fade = Style->GetSightFade();
     Fade.Restore();
 
-    // Every cable part is visual only, ignores every trace and is built from a few sections.
+    // Every cable part is visual only, ignores every trace and is built from a few sections. The court is the
+    // arena's collision and the style's visuals.
     TArray<UPrimitiveComponent*> Primitives;
     Arena->GetComponents(Primitives);
+    {
+        TArray<UPrimitiveComponent*> Visuals;
+        Style->GetComponents(Visuals);
+        Primitives.Append(Visuals);
+    }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
@@ -4508,7 +4529,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         }
         Fingerprint += Hash;
         ++Shapes;
-        TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible() && !Primitive->IsA<UProceduralMeshComponent>());
+        TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible());
+        TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
     TestTrue(FString::Printf(TEXT("Collision shapes are unchanged (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
         Shapes == 33 && Fingerprint == 264075078u);
@@ -4557,13 +4579,14 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 500)));
     TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 900, Diagonal * 0.5 + 900, 1500)));
 
-    // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows.
+    // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows. The
+    // style measures the camera's room as its view margin.
     const TArray<FVector> Edge = {FVector(600, APaddleArena::HalfWidth, 1500), FVector(600, -APaddleArena::HalfWidth, 1500),
         FVector(Back, 0, 500), FVector(-Back, 0, 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
         FVector(0, 0, APaddleArena::RoofHeight), FVector(0, 0, 0)};
     for (const FVector& Point : Edge)
     {
-        const double Margin = APaddleArena::RecessMargin(Point);
+        const double Margin = Style->ViewMargin(Point);
         TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
             Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
     }
@@ -5166,6 +5189,290 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         if (Car->IsBallCameraActive() != bOriginalCamera) TapKey(*Player, EKeys::V);
         return true;
     }));
+    return true;
+}
+
+namespace
+{
+    // Everything a style swap must leave exactly as it was: bodies, boost, pads, the match and the clock.
+    struct FSwapSnapshot
+    {
+        TArray<FTransform> Poses;
+        TArray<FVector> Velocities;
+        TArray<FVector> Spins;
+        TArray<double> Masses;
+        TArray<FVector> Centres;
+        TArray<FVector> Inertias;
+        TArray<double> Boost;
+        TArray<double> PadReady;
+        TArray<bool> PadAvailable;
+        double Clock = 0.0;
+        double PhaseTime = 0.0;
+        double WorldTime = 0.0;
+        int32 Phase = 0;
+        int32 PlayerGoals = 0;
+        int32 BotGoals = 0;
+        bool bOvertime = false;
+    };
+
+    bool SameTransform(const FTransform& A, const FTransform& B)
+    {
+        return A.GetTranslation() == B.GetTranslation() && A.GetRotation() == B.GetRotation() && A.GetScale3D() == B.GetScale3D();
+    }
+
+    // Every registered component in the world, to catch a swap that leaves anything behind.
+    int32 CountRegisteredComponents(const UWorld* World)
+    {
+        int32 Count = 0;
+        for (TObjectIterator<UActorComponent> It; It; ++It)
+        {
+            Count += It->GetWorld() == World && It->IsRegistered() && IsValid(*It);
+        }
+        return Count;
+    }
+
+    int32 CountStyles(UWorld* World)
+    {
+        int32 Count = 0;
+        for (TActorIterator<APaddleCourtStyle> It(World); It; ++It) Count += IsValid(*It);
+        return Count;
+    }
+
+    int32 CountComponents(const AActor* Actor)
+    {
+        TInlineComponentArray<UActorComponent*> Components(Actor);
+        return Components.Num();
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStyleSwapTest, "PaddleLeague.Style.Swap",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || !Game->GetBall() || !Game->GetArena() || !Game->GetStyle())
+    {
+        AddError(TEXT("Style swap test needs a practice car, the arena, the ball and a court style"));
+        return false;
+    }
+    APaddleBall* Ball = Game->GetBall();
+    APaddleArena* Arena = Game->GetArena();
+    // The forced load failure below logs this once.
+    AddExpectedMessage(TEXT("Couldn't load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+
+    if (Game->IsDuel()) Game->ReturnToTraining();
+    TapKey(*Player, EKeys::Enter);
+    APaddleCar* Bot = Game->GetBot();
+    if (!TestNotNull(TEXT("The duel has a bot"), Bot)) return false;
+
+    const auto Snapshot = [Game, Arena, World](const TArray<AActor*>& Bodies)
+    {
+        FSwapSnapshot State;
+        for (const AActor* Actor : Bodies)
+        {
+            const UPrimitiveComponent* Root = CastChecked<UPrimitiveComponent>(Actor->GetRootComponent());
+            State.Poses.Add(Root->GetComponentTransform());
+            State.Velocities.Add(Root->GetPhysicsLinearVelocity());
+            State.Spins.Add(Root->GetPhysicsAngularVelocityInRadians());
+            State.Masses.Add(Root->GetMass());
+            State.Centres.Add(Root->GetCenterOfMass());
+            State.Inertias.Add(Root->GetInertiaTensor());
+            if (const APaddleCar* Driver = Cast<APaddleCar>(Actor)) State.Boost.Add(Driver->GetBoostCharge());
+        }
+        for (const APaddleArena::FBoostPad& Pad : Arena->BoostPads)
+        {
+            State.PadReady.Add(Pad.ReadyAt);
+            State.PadAvailable.Add(Pad.bAvailable);
+        }
+        State.Clock = Game->GetClock();
+        State.PhaseTime = Game->GetPhaseTime();
+        State.WorldTime = World->GetTimeSeconds();
+        State.Phase = static_cast<int32>(Game->GetPhase());
+        State.PlayerGoals = Game->GetPlayerGoals();
+        State.BotGoals = Game->GetBotGoals();
+        State.bOvertime = Game->IsOvertime();
+        return State;
+    };
+    const auto Compare = [this](const FSwapSnapshot& A, const FSwapSnapshot& B, const TCHAR* When)
+    {
+        bool bSame = A.Poses.Num() == B.Poses.Num();
+        for (int32 Index = 0; bSame && Index < A.Poses.Num(); ++Index)
+        {
+            const bool bBody = SameTransform(A.Poses[Index], B.Poses[Index]) && A.Velocities[Index] == B.Velocities[Index]
+                && A.Spins[Index] == B.Spins[Index];
+            const bool bMass = A.Masses[Index] == B.Masses[Index] && A.Centres[Index] == B.Centres[Index] && A.Inertias[Index] == B.Inertias[Index];
+            TestTrue(FString::Printf(TEXT("%s: body %d keeps its pose and velocities bit for bit"), When, Index), bBody);
+            TestTrue(FString::Printf(TEXT("%s: body %d keeps its mass, centre of mass and inertia"), When, Index), bMass);
+            bSame &= bBody && bMass;
+        }
+        TestTrue(FString::Printf(TEXT("%s: boost is unchanged"), When), A.Boost == B.Boost);
+        TestTrue(FString::Printf(TEXT("%s: pad timers are unchanged"), When), A.PadReady == B.PadReady && A.PadAvailable == B.PadAvailable);
+        TestTrue(FString::Printf(TEXT("%s: clock, phase, score and world time are unchanged"), When),
+            A.Clock == B.Clock && A.PhaseTime == B.PhaseTime && A.WorldTime == B.WorldTime && A.Phase == B.Phase
+            && A.PlayerGoals == B.PlayerGoals && A.BotGoals == B.BotGoals && A.bOvertime == B.bOvertime);
+    };
+
+    // Count channels a primitive blocks or overlaps, and whether it collides at all.
+    const auto CheckVisualOnly = [this](const TArray<UPrimitiveComponent*>& Parts, const TCHAR* What)
+    {
+        int32 Collides = 0, Responds = 0;
+        for (const UPrimitiveComponent* Part : Parts)
+        {
+            Collides += Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision || Part->IsCollisionEnabled();
+            for (int32 Channel = 0; Channel < ECC_MAX; ++Channel)
+            {
+                Responds += Part->GetCollisionResponseToChannel(static_cast<ECollisionChannel>(Channel)) != ECR_Ignore;
+            }
+        }
+        AddInfo(FString::Printf(TEXT("%s: %d parts, %d collide, %d channel responses"), What, Parts.Num(), Collides, Responds));
+        TestTrue(FString::Printf(TEXT("%s exist"), What), Parts.Num() > 0);
+        TestEqual(FString::Printf(TEXT("%s collide with nothing"), What), Collides, 0);
+        TestEqual(FString::Printf(TEXT("%s respond to no channel"), What), Responds, 0);
+    };
+    const auto SkinParts = [](const AActor& Actor, USceneComponent* Root, const TArray<TObjectPtr<USceneComponent>>* Hubs)
+    {
+        // GetChildrenComponents empties its output, so collect per parent.
+        TArray<USceneComponent*> Parents = {Root};
+        if (Hubs) for (USceneComponent* Hub : *Hubs) Parents.Add(Hub);
+        TArray<UPrimitiveComponent*> Parts;
+        for (const USceneComponent* Parent : Parents)
+        {
+            TArray<USceneComponent*> Children;
+            Parent->GetChildrenComponents(true, Children);
+            for (USceneComponent* Child : Children)
+            {
+                if (UPrimitiveComponent* Part = Cast<UPrimitiveComponent>(Child)) Parts.Add(Part);
+            }
+        }
+        return Parts;
+    };
+
+    enum class EStep { Kickoff, SmallPad, LargePad, Launch, Pause, Swap, Resume, Done };
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Step = EStep::Kickoff, Since = World->GetTimeSeconds(), Frames = 0, Boost = 0.0]() mutable
+        {
+            const double Age = World->GetTimeSeconds() - Since;
+            if (Age > 8.0 && Step != EStep::Done)
+            {
+                AddError(FString::Printf(TEXT("Style swap step %d stalled in phase %d"), int32(Step), int32(Game->GetPhase())));
+                if (World->IsPaused()) TapKey(*Player, EKeys::F1);
+                Game->ReturnToTraining();
+                return true;
+            }
+            switch (Step)
+            {
+            case EStep::Kickoff:
+                // Pads only count once the cars may drive.
+                if (Game->GetPhase() != EDuelPhase::Kickoff && Game->GetPhase() != EDuelPhase::Playing) return false;
+                Car->ResetTo(FTransform(FVector(-3240, -2350, APaddleCar::RideHeight)));
+                Boost = Car->GetBoostCharge();
+                break;
+            case EStep::SmallPad:
+                if (Age < 0.2) return false;
+                TestTrue(TEXT("The car picks up a small pad"), Car->GetBoostCharge() > Boost);
+                Boost = Car->GetBoostCharge();
+                Car->ResetTo(FTransform(FVector(0, -5270, APaddleCar::RideHeight)));
+                break;
+            case EStep::LargePad:
+                if (Age < 0.2) return false;
+                TestTrue(TEXT("The car picks up a large pad"), Car->GetBoostCharge() > Boost);
+                Car->Launch(FVector(300, 150, 900));
+                break;
+            case EStep::Launch:
+                if (Age < 0.3) return false;
+                TestTrue(TEXT("The car is airborne"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 100.0);
+                TapKey(*Player, EKeys::F1);
+                Frames = 0;
+                break;
+            case EStep::Pause:
+                if (++Frames < 5) return false;
+                TestTrue(TEXT("The settings menu pauses the duel"), World->IsPaused());
+                break;
+            case EStep::Swap:
+            {
+                const TArray<AActor*> Bodies = {Car, Bot, Ball};
+                const FSwapSnapshot Before = Snapshot(Bodies);
+                int32 PadsUsed = 0;
+                for (const bool bAvailable : Before.PadAvailable) PadsUsed += !bAvailable;
+                TestTrue(FString::Printf(TEXT("Pads are in use (%d)"), PadsUsed), PadsUsed >= 2);
+                const int32 Registered = CountRegisteredComponents(World);
+                const int32 CarComponents = CountComponents(Car);
+                const int32 BotComponents = CountComponents(Bot);
+                const int32 BallComponents = CountComponents(Ball);
+                const int32 StyleComponents = CountComponents(Game->GetStyle());
+                const int32 CarSkin = SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()).Num();
+                const int32 BallSkin = SkinParts(*Ball, Ball->GetSkinRoot(), nullptr).Num();
+                TestEqual(TEXT("One style before the swaps"), CountStyles(World), 1);
+
+                for (int32 Swap = 1; Swap <= 3; ++Swap)
+                {
+                    TWeakObjectPtr<APaddleCourtStyle> Old = Game->GetStyle();
+                    TestTrue(FString::Printf(TEXT("Swap %d: Classic to Classic succeeds"), Swap), Game->SetVisualStyle(EPaddleVisualStyle::Classic));
+                    APaddleCourtStyle* New = Game->GetStyle();
+                    TestTrue(FString::Printf(TEXT("Swap %d: a new style replaces the old one, which is gone"), Swap),
+                        New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == EPaddleVisualStyle::Classic);
+                    TestTrue(FString::Printf(TEXT("Swap %d: the controller's fade is the new style's"), Swap), Game->GetSightFade() == &New->GetSightFade());
+                    Compare(Before, Snapshot(Bodies), *FString::Printf(TEXT("Swap %d"), Swap));
+                }
+                APaddleCourtStyle* Style = Game->GetStyle();
+                Compare(Before, Snapshot(Bodies), TEXT("After three swaps"));
+                TestEqual(TEXT("One style after the swaps"), CountStyles(World), 1);
+                TestEqual(TEXT("No component leaks in the world"), CountRegisteredComponents(World), Registered);
+                TestEqual(TEXT("The car has as many components as before"), CountComponents(Car), CarComponents);
+                TestEqual(TEXT("The bot has as many components as before"), CountComponents(Bot), BotComponents);
+                TestEqual(TEXT("The ball has as many components as before"), CountComponents(Ball), BallComponents);
+                TestEqual(TEXT("The style has as many components as before"), CountComponents(Style), StyleComponents);
+                TestEqual(TEXT("The car's skin is rebuilt in full"), SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()).Num(), CarSkin);
+                TestEqual(TEXT("The ball's skin is rebuilt in full"), SkinParts(*Ball, Ball->GetSkinRoot(), nullptr).Num(), BallSkin);
+                AddInfo(FString::Printf(TEXT("Swap: %d registered components, style %d, car %d (skin %d), bot %d, ball %d (skin %d), %d pads used"),
+                    Registered, StyleComponents, CarComponents, CarSkin, BotComponents, BallComponents, BallSkin, PadsUsed));
+
+                // The new style shows the paused pads as they are, and nothing it or the skins add collides.
+                int32 PadMismatch = 0;
+                for (int32 Index = 0; Index < Arena->NumBoostPads(); ++Index)
+                {
+                    PadMismatch += Style->PadIndicators[Index]->IsVisible() != Arena->IsPadAvailable(Index);
+                }
+                TestEqual(TEXT("The new style shows every pad's state"), PadMismatch, 0);
+                TArray<UPrimitiveComponent*> StyleParts;
+                Style->GetComponents(StyleParts);
+                CheckVisualOnly(StyleParts, TEXT("Style parts"));
+                CheckVisualOnly(SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()), TEXT("Car skin parts"));
+                CheckVisualOnly(SkinParts(*Bot, Bot->GetSkinRoot(), &Bot->GetWheelHubs()), TEXT("Bot skin parts"));
+                CheckVisualOnly(SkinParts(*Ball, Ball->GetSkinRoot(), nullptr), TEXT("Ball skin parts"));
+
+                // A style that can't load keeps the current one, untouched.
+                APaddleCourtStyle::ForcedMissingAsset = FSoftObjectPath(TEXT("/Game/PaddleLeague/Styles/Missing.Missing"));
+                const bool bLoaded = Game->SetVisualStyle(EPaddleVisualStyle::Classic);
+                APaddleCourtStyle::ForcedMissingAsset.Reset();
+                TestFalse(TEXT("A missing asset fails the swap"), bLoaded);
+                TestTrue(TEXT("Stadium isn't built yet, so asking for it fails"), !Game->SetVisualStyle(EPaddleVisualStyle::Stadium));
+                TestTrue(TEXT("A failed swap keeps the current style"), Game->GetStyle() == Style && IsValid(Style)
+                    && Game->GetSightFade() == &Style->GetSightFade());
+                TestEqual(TEXT("A failed swap leaves one style"), CountStyles(World), 1);
+                TestEqual(TEXT("A failed swap leaves no components behind"), CountRegisteredComponents(World), Registered);
+                Compare(Before, Snapshot(Bodies), TEXT("After a failed swap"));
+                TestTrue(TEXT("Still paused"), World->IsPaused());
+                TapKey(*Player, EKeys::F1);
+                break;
+            }
+            case EStep::Resume:
+                if (Age < 0.3) return false;
+                TestFalse(TEXT("The duel resumes"), World->IsPaused());
+                TestTrue(TEXT("The car moves on after the swaps"), Car->GetVelocity().Size() > 1.0);
+                break;
+            case EStep::Done:
+                Game->ReturnToTraining();
+                return true;
+            }
+            Step = static_cast<EStep>(static_cast<int32>(Step) + 1);
+            Since = World->GetTimeSeconds();
+            return false;
+        }));
     return true;
 }
 

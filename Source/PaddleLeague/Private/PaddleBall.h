@@ -10,6 +10,7 @@ class UProceduralMeshComponent;
 class USphereComponent;
 class UStaticMesh;
 class APaddleCar;
+struct FPaddleBallSkin;
 
 UCLASS()
 class APaddleBall : public AActor
@@ -48,6 +49,10 @@ public:
     static constexpr double MarkerSampleRadii[MarkerRadii] = {19.0, 31.0, 43.0, 55.0, 65.0};
 
     APaddleBall();
+    // Replaces the ball's look and the marker's colours (PaddleSkins.h). The sphere and the marker meshes stay;
+    // only visual-only parts change, so this is safe at any time, also in a paused match.
+    void ApplySkin(const FPaddleBallSkin& Skin);
+    USceneComponent* GetSkinRoot() const { return SkinRoot; }
     // A fresh reading from the ball's current position. Only fixed court geometry counts, never cars or scenery.
     FHeightCue MeasureHeightCue() const;
     // The reading the marker last showed, with the spread actually drawn.
@@ -106,6 +111,10 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Ball")
     TObjectPtr<USphereComponent> Body;
+
+    // The skin's parts hang here, at the ball's centre, turning with it.
+    UPROPERTY()
+    TObjectPtr<USceneComponent> SkinRoot;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> SphereMesh;

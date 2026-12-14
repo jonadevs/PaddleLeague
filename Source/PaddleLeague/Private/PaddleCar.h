@@ -15,6 +15,7 @@ class UPaddleAudio;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
+struct FPaddleCarSkin;
 
 // Controls a car reads in one physics step. Presses are counted, so each one is used by exactly
 // one step however frames and steps line up.
@@ -44,8 +45,22 @@ public:
     static FVector MassOffset() { return FVector(-21, 0, -31); }
     static constexpr double MaxBoost = 100.0;
     static constexpr double StartingBoost = 50.0;
+    // Where skins put the wheels and exhausts (cm, relative to the chassis). The wheel probes use the same spots.
+    static constexpr double LengthScale = HalfLength / 126.0;
+    static constexpr double WidthScale = HalfWidth / 91.0;
+    static constexpr double WheelBaseHalf = 78.0 * LengthScale;
+    static constexpr double TrackHalf = 75.0 * WidthScale;
+    static constexpr double WheelRadius = 25.0;
+    static constexpr double ExhaustX = -HalfLength + 1.0;
+    static constexpr double ExhaustOffset = 42.0 * WidthScale;
+    static constexpr double ExhaustZ = -11.5;
 
     APaddleCar();
+    // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
+    // visual-only parts change, so this is safe at any time, also in a paused match.
+    void ApplySkin(const FPaddleCarSkin& Skin);
+    USceneComponent* GetSkinRoot() const { return SkinRoot; }
+    const TArray<TObjectPtr<USceneComponent>>& GetWheelHubs() const { return WheelHubs; }
     void ResetTo(const FTransform& Start);
     void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool IsBallCameraActive() const { return bBallCamera; }
@@ -103,8 +118,10 @@ private:
     bool bRemovePending = false;
     PaddlePhysics::FPendingMove Pending;
     double RespawnAt = 0;
-    void BuildBodywork();
+    // The effect pools and the wheel hubs. Built once; skins come and go around them.
+    void BuildEffects();
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
+    void UpdatePlumes();
     void UpdateSpeedTrails();
     void ClearSpeedTrails();
 #if WITH_DEV_AUTOMATION_TESTS
@@ -239,6 +256,10 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Car")
     TObjectPtr<UBoxComponent> Chassis;
+
+    // The skin's body parts hang here, at the chassis.
+    UPROPERTY()
+    TObjectPtr<USceneComponent> SkinRoot;
 
     UPROPERTY()
     TObjectPtr<UPaddleAudio> CourtAudio;

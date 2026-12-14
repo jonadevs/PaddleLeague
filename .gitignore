@@ -3,6 +3,8 @@
 /DerivedDataCache/
 /Intermediate/
 /Saved/
+/Build/Windows/
+/Build/*.zip
 /Plugins/*/Binaries/
 /Plugins/*/Intermediate/
 

@@ -61,7 +61,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 - [x] **VSync** on/off. Off by default.
 - [x] **Lower limit in menus and in the background.** Cap the frame rate (60 FPS by default) in menus and when the window isn't focused.
 - [x] **FPS display.** Show the current frame rate in the upper right. Off by default.
-- [ ] **Resolution and render scale.** Add **Resolution** (the monitor's supported modes, native by default) and **Render scale** (the 3D scene drawn at a lower resolution and upscaled, with the HUD kept sharp at native resolution) under **Settings → Video**. Target on Jona's 4K screen: Low graphics holds 200 FPS, High at least 60 FPS. Today the game always renders at the desktop resolution, about 160 FPS at 4K.
+- [ ] **Resolution and render scale.** Add **Resolution** (the monitor's supported modes, native by default) and **Render scale** (the 3D scene drawn at a lower resolution and upscaled, with the HUD kept sharp at native resolution) under **Settings → Video**. Target on Jona's 4K screen: Low graphics holds 200 FPS, High at least 60 FPS. Today the game always renders at the desktop resolution, about 160 FPS at 4K. **Built (render scale 50 to 100% through TSR, resolution list, both saved); the 4K FPS targets still need measuring on Jona's PC in item 10.**
 
 ## Next playtest · 14 December 2026
 

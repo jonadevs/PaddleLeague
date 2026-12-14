@@ -3312,6 +3312,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
 
     const FPaddlePreferences Original = Player->Preferences;
     const FString OriginalSlot = Player->BindingsSlot;
+    const TArray<FIntPoint> OriginalModes = Player->ModeOverride;
     const bool bFocused = Player->bFocused;
     const int32 Section = Player->MenuSection;
     const int32 Row = Player->SelectedRow;
@@ -3322,6 +3323,9 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Menu default"), P.FrameLimit(144, true, true), 60);
     TestEqual(TEXT("Background default"), P.FrameLimit(144, false, false), 60);
     TestFalse(TEXT("VSync and counter default to off"), P.bVSync || P.bShowFPS);
+    TestTrue(TEXT("Resolution defaults to native"), P.ResolutionX == 0 && P.ResolutionY == 0);
+    TestEqual(TEXT("Render scale defaults to 100%"), P.RenderScale, 100);
+    TestEqual(TEXT("Native fullscreen label"), Player->GetResolutionLabel().Left(7), FString(TEXT("Native ")));
     P.GameFPS = 30;
     TestEqual(TEXT("Menu never raises a lower cap"), P.FrameLimit(144, true, true), 30);
     P.GameFPS = FPaddlePreferences::MatchMonitor;
@@ -3335,6 +3339,16 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     P.IdleFPS = 999;
     P.Clamp();
     TestTrue(TEXT("Invalid caps revert to defaults"), P.GameFPS == 200 && P.IdleFPS == 60);
+    P.RenderScale = 42;
+    P.ResolutionX = 1280;
+    P.ResolutionY = 0;
+    P.Clamp();
+    TestTrue(TEXT("Invalid scale and half a resolution revert"), P.RenderScale == 100 && P.ResolutionX == 0 && P.ResolutionY == 0);
+    const FIntPoint Desktop = GEngine->GetGameUserSettings()->GetDesktopResolution();
+    const TArray<FIntPoint> Listed = FPaddlePreferences::MakeResolutionOptions({{1280, 720}, {1024, 768}, {1280, 720},
+        {800, 600}, {99999, 99999}, Desktop, {1920, 1080}}, {1920, 1080});
+    TestTrue(TEXT("Options: native first, sorted, deduplicated, no desktop, no tiny or oversize modes"),
+        Listed == TArray<FIntPoint>({{0, 0}, {1280, 720}, {1024, 768}}));
 
     const bool bLive = Player->CanApplyVideo();
     Player->OnFocusChanged(true);
@@ -3347,8 +3361,98 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Tab opens video"), Player->MenuSection, 3);
     TapKey(*Player, EKeys::Up);
     TapKey(*Player, EKeys::Down);
-    TestEqual(TEXT("Footer wraps to display mode"), Player->SelectedRow, APaddlePlayerController::FirstVideo);
+    TestEqual(TEXT("Footer wraps to display mode"), Player->SelectedRow, APaddlePlayerController::DisplayModeRow);
+
+    // Resolution and render scale. Fixed modes keep the test independent of the monitor.
+    const bool bRoomy = Desktop.X >= 1920 && Desktop.Y >= 1080;
+    Player->ModeOverride = {{1280, 720}, {1024, 768}, {800, 600}, {1280, 720}};
+    float CapBefore = GEngine->GetMaxFPS();
+    const bool bVSyncBefore = GEngine->GetGameUserSettings()->IsVSyncEnabled();
+    const FIntPoint ViewportBefore = GEngine->GameViewport && GEngine->GameViewport->Viewport
+        ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+    const FPaddlePreferences Before = P;
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Down reaches resolution"), Player->SelectedRow, APaddlePlayerController::ResolutionRow);
+    if (bRoomy)
+    {
+        TestEqual(TEXT("Options available"), Player->GetResolutionOptions().Num(), 3);
+        for (const FIntPoint Size : {FIntPoint(1280, 720), FIntPoint(1024, 768), FIntPoint(0, 0)})
+        {
+            TapKey(*Player, EKeys::Right);
+            TestEqual(TEXT("Resolution cycles forward"), FIntPoint(P.ResolutionX, P.ResolutionY), Size);
+        }
+        for (const FIntPoint Size : {FIntPoint(1024, 768), FIntPoint(1280, 720)})
+        {
+            TapKey(*Player, EKeys::Left);
+            TestEqual(TEXT("Resolution cycles back"), FIntPoint(P.ResolutionX, P.ResolutionY), Size);
+        }
+        TestEqual(TEXT("Chosen fullscreen label"), Player->GetResolutionLabel(), FString(TEXT("1280x720")));
+        P.DisplayMode = 2;
+        TestEqual(TEXT("A chosen size that fits becomes the window size"), Player->GetOutputResolution(), FIntPoint(1280, 720));
+        P.DisplayMode = 1;
+        TestTrue(TEXT("Borderless fixes the row"), Player->IsResolutionFixed());
+        TestEqual(TEXT("Borderless output is the desktop"), Player->GetOutputResolution(), Desktop);
+        TestEqual(TEXT("Borderless label"), Player->GetResolutionLabel().Left(8), FString(TEXT("Desktop ")));
+        Player->AdjustPreference(APaddlePlayerController::ResolutionRow, 1);
+        TestEqual(TEXT("Borderless ignores the row"), FIntPoint(P.ResolutionX, P.ResolutionY), FIntPoint(1280, 720));
+        TestFalse(TEXT("Borderless explains why"), Player->GetMenuFeedback().IsEmpty());
+        P.DisplayMode = 2;
+        P.ResolutionX = P.ResolutionY = 0;
+        TestTrue(TEXT("Native window stays below the desktop"), Player->GetOutputResolution().X < Desktop.X);
+        P.ResolutionX = 1280;
+        P.ResolutionY = 720;
+        P.DisplayMode = 0;
+    }
+    // A saved size the monitor no longer offers falls back to native.
+    P.ResolutionX = 1234;
+    P.ResolutionY = 777;
+    Player->ValidateResolution();
+    TestTrue(TEXT("Unknown resolution falls back to native"), P.ResolutionX == 0 && P.ResolutionY == 0);
+    if (bRoomy)
+    {
+        P.ResolutionX = 1280;
+        P.ResolutionY = 720;
+        Player->ValidateResolution();
+        TestEqual(TEXT("A listed resolution is kept"), P.ResolutionX, 1280);
+    }
+
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Down reaches render scale"), Player->SelectedRow, APaddlePlayerController::RenderScaleRow);
+    IConsoleVariable* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+    if (TestNotNull(TEXT("r.ScreenPercentage exists"), ScreenPercentage))
+    {
+        for (int32 Scale : {50, 60, 67, 75, 85, 100})
+        {
+            TapKey(*Player, EKeys::Right);
+            TestEqual(TEXT("Render scale cycles forward"), P.RenderScale, Scale);
+            TestEqual(TEXT("The renderer receives the scale"), ScreenPercentage->GetFloat(), static_cast<float>(Scale));
+        }
+        for (int32 Scale : {85, 75})
+        {
+            TapKey(*Player, EKeys::Left);
+            TestEqual(TEXT("Render scale cycles back"), P.RenderScale, Scale);
+            TestEqual(TEXT("The renderer follows"), ScreenPercentage->GetFloat(), static_cast<float>(Scale));
+        }
+        float Normalized = 0, Value = 0, MinValue = 0, MaxValue = 0;
+        GEngine->GetGameUserSettings()->GetResolutionScaleInformationEx(Normalized, Value, MinValue, MaxValue);
+        TestEqual(TEXT("User settings keep the scale"), Value, 75.0f);
+        // Re-applying settings must not undo it.
+        Player->ApplyVideo(false);
+        TestEqual(TEXT("Applying video again keeps the scale"), ScreenPercentage->GetFloat(), 75.0f);
+        TestEqual(TEXT("Anti-aliasing is TSR"), IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"))->GetInt(), 4);
+    }
+    TestEqual(TEXT("Scale label names the internal size"), Player->GetRenderScaleLabel().Left(4), FString(TEXT("75% ")));
+    TestEqual(TEXT("Frame cap untouched by the new rows"), GEngine->GetMaxFPS(), CapBefore);
+    TestEqual(TEXT("VSync untouched by the new rows"), GEngine->GetGameUserSettings()->IsVSyncEnabled(), bVSyncBefore);
+    TestTrue(TEXT("Other video settings untouched"), P.DisplayMode == Before.DisplayMode && P.GameFPS == Before.GameFPS
+        && P.IdleFPS == Before.IdleFPS && P.bVSync == Before.bVSync && P.bShowFPS == Before.bShowFPS);
+    const FIntPoint ViewportAfter = GEngine->GameViewport && GEngine->GameViewport->Viewport
+        ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+    TestEqual(TEXT("The viewport, and so the HUD, keeps its size"), ViewportAfter, ViewportBefore);
+    TestFalse(TEXT("The menu text is not scaled"), Player->GetRowDescription(APaddlePlayerController::RenderScaleRow).IsEmpty());
+
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Down reaches the frame limit"), Player->SelectedRow, APaddlePlayerController::GameFpsRow);
     for (int32 Rate : {240, 360, -1, 0, 30, 60, 120, 144, 165, 200, 240})
     {
         TapKey(*Player, EKeys::Right);
@@ -3365,6 +3469,29 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Gameplay limit persists"), Saved->Preferences.GameFPS, 240);
         TestEqual(TEXT("Idle cap persists"), Saved->Preferences.IdleFPS, 120);
         TestTrue(TEXT("Toggles persist"), Saved->Preferences.bVSync && Saved->Preferences.bShowFPS);
+        TestEqual(TEXT("Render scale persists"), Saved->Preferences.RenderScale, 75);
+        TestEqual(TEXT("Resolution persists"), FIntPoint(Saved->Preferences.ResolutionX, Saved->Preferences.ResolutionY),
+            bRoomy ? FIntPoint(1280, 720) : FIntPoint(0, 0));
+        // The saved values load back after a restart. An older save has no such fields and keeps the defaults.
+        P = {};
+        Player->LoadSettings();
+        TestEqual(TEXT("Saved scale loads"), P.RenderScale, 75);
+        TestEqual(TEXT("Saved resolution loads"), P.ResolutionX, bRoomy ? 1280 : 0);
+        TestEqual(TEXT("Saved limit loads"), P.GameFPS, 240);
+        auto* Old = NewObject<UPaddleControllerSave>();
+        Old->Preferences.FieldOfView = 90;
+        UGameplayStatics::SaveGameToSlot(Old, Player->BindingsSlot, 0);
+        Player->LoadSettings();
+        TestTrue(TEXT("A save without the new fields loads native at 100%"),
+            P.ResolutionX == 0 && P.ResolutionY == 0 && P.RenderScale == 100 && P.FieldOfView == 90);
+        auto* Stale = NewObject<UPaddleControllerSave>();
+        Stale->Preferences.ResolutionX = 3000;
+        Stale->Preferences.ResolutionY = 1999;
+        Stale->Preferences.RenderScale = 77;
+        UGameplayStatics::SaveGameToSlot(Stale, Player->BindingsSlot, 0);
+        Player->LoadSettings();
+        TestTrue(TEXT("A save from another monitor or build falls back"), P.ResolutionX == 0 && P.RenderScale == 100);
+        P = Saved->Preferences;
     }
     if (bLive)
     {
@@ -3374,11 +3501,17 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     Player->SelectMenuSection(2);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
     TestEqual(TEXT("View reset preserves video"), P.GameFPS, 240);
+    TestEqual(TEXT("View reset preserves render scale"), P.RenderScale, 75);
     P.FieldOfView = 94;
     Player->SelectMenuSection(3);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
     TestEqual(TEXT("Video reset preserves view"), P.FieldOfView, 94);
     TestTrue(TEXT("Video reset restores defaults"), P.GameFPS == 200 && P.IdleFPS == 60 && !P.bVSync && !P.bShowFPS);
+    TestTrue(TEXT("Video reset restores native and 100%"), P.ResolutionX == 0 && P.ResolutionY == 0 && P.RenderScale == 100);
+    if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+    {
+        TestEqual(TEXT("Video reset reaches the renderer"), Variable->GetFloat(), 100.0f);
+    }
     Player->SelectMenuSection(3);
     if (FParse::Param(FCommandLine::Get(), TEXT("VideoScreens")))
     {
@@ -3416,6 +3549,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     {
         UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
         Player->BindingsSlot = OriginalSlot;
+        Player->ModeOverride = OriginalModes;
         Player->Preferences = Original;
         Player->MenuSection = Section;
         Player->SelectedRow = Row;

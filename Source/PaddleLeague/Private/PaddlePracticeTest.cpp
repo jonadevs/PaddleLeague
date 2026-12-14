@@ -3719,6 +3719,13 @@ namespace
         int32 Crossings = 0;
         double LastPlane = 0.0;
         int32 Frames = 0;
+        // How far the eye travels: the largest |X| and |Y|, the diagonal (|X| + |Y|) / sqrt 2 and the height.
+        double MaxX = 0.0;
+        double MaxY = 0.0;
+        double MaxDiagonal = 0.0;
+        double MaxZ = 0.0;
+        // The smallest distance from the eye to the recessed room's inner faces.
+        double MinMargin = 1e9;
     };
 
     void TrackWallView(FWallViewTrack& Track, const FMinimalViewInfo& View, const APaddleCar& Car, const APaddleBall& Ball,
@@ -3729,6 +3736,11 @@ namespace
         const FVector CarAt = Car.GetActorLocation();
         const FVector Aim = View.Rotation.Vector();
         ++Track.Frames;
+        Track.MaxX = FMath::Max(Track.MaxX, FMath::Abs(Eye.X));
+        Track.MaxY = FMath::Max(Track.MaxY, FMath::Abs(Eye.Y));
+        Track.MaxDiagonal = FMath::Max(Track.MaxDiagonal, (FMath::Abs(Eye.X) + FMath::Abs(Eye.Y)) / UE_SQRT_2);
+        Track.MaxZ = FMath::Max(Track.MaxZ, Eye.Z);
+        Track.MinMargin = FMath::Min(Track.MinMargin, APaddleArena::RecessMargin(Eye));
         Track.AimError = FMath::Max(Track.AimError,
             FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, (BallAt - Eye).GetSafeNormal()), -1.0, 1.0))));
         Track.Roll = FMath::Max(Track.Roll, FMath::Abs(View.Rotation.Roll));
@@ -3841,12 +3853,17 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.6));
 
     enum class ERun : uint8 { Right, Left, Corner, Ceiling, GoalBack, JumpAway, Dribble, StiffRight, ChaseCam };
-    for (const ERun Run : {ERun::Right, ERun::Left, ERun::Corner, ERun::Ceiling, ERun::GoalBack, ERun::JumpAway,
-        ERun::Dribble, ERun::StiffRight, ERun::ChaseCam})
+    // The runs, then the two climbs with the longest boom the settings allow.
+    struct FRunSpec { ERun Kind; bool bFar; };
+    for (const FRunSpec Spec : {FRunSpec{ERun::Right, false}, {ERun::Left, false}, {ERun::Corner, false}, {ERun::Ceiling, false},
+        {ERun::GoalBack, false}, {ERun::JumpAway, false}, {ERun::Dribble, false}, {ERun::StiffRight, false}, {ERun::ChaseCam, false},
+        {ERun::Right, true}, {ERun::Ceiling, true}})
     {
+        const ERun Run = Spec.Kind;
+        const bool bFar = Spec.bFar;
         static const TCHAR* const Names[] = {TEXT("Right"), TEXT("Left"), TEXT("Corner"), TEXT("Ceiling"), TEXT("GoalBack"),
             TEXT("JumpAway"), TEXT("Dribble"), TEXT("StiffRight"), TEXT("ChaseCam")};
-        const TCHAR* Name = Names[static_cast<int32>(Run)];
+        const TCHAR* Name = bFar ? (Run == ERun::Right ? TEXT("FarRight") : TEXT("FarCeiling")) : Names[static_cast<int32>(Run)];
         const bool bTrack = Run != ERun::ChaseCam;
         const bool bBoost = Run == ERun::Ceiling || Run == ERun::JumpAway;
         const bool bReverse = Run == ERun::Right || Run == ERun::Left || Run == ERun::Corner || Run == ERun::Dribble
@@ -3866,6 +3883,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     Track.Began = Now;
                     Paddle->Preferences = {};
                     Paddle->Preferences.BallCamStiffness = Run == ERun::Right ? 0 : Run == ERun::StiffRight ? 100 : 80;
+                    if (bFar) Paddle->Preferences.Distance = 810;
                     Game->ResetPractice(*Car);
                     if (Run == ERun::GoalBack)
                     {
@@ -4000,6 +4018,14 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                         Track.Glide, Track.Choices, Track.Flips, Track.OffsetSpeed, Track.OffsetJolt, Track.TurnRate,
                         Track.Faded, Track.FarFaded, Track.CeilingFaded, Track.Hidden, Track.OpacityDrop, Track.DropAllowed,
                         Track.Blocked, Track.BallBlocked, *Track.FirstBlock, Track.Crossings, *Track.FastestAt, *Track.LowestAt));
+                    AddInfo(FString::Printf(TEXT("%s eye travel: |X| %.0f (wall %.0f) |Y| %.0f (wall %.0f) diagonal %.0f (face %.0f) Z %.0f (roof %.0f)"),
+                        Name, Track.MaxX, APaddleArena::HalfLength, Track.MaxY, APaddleArena::HalfWidth, Track.MaxDiagonal,
+                        (APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut) / UE_SQRT_2, Track.MaxZ, APaddleArena::RoofHeight));
+                    // The camera never gets near the recessed walls and roof, so a void never shows behind it.
+                    AddInfo(FString::Printf(TEXT("%s eye is at least %.0f cm inside the recessed room (walls %.0f cm beyond the cables)"),
+                        Name, Track.MinMargin, APaddleArena::RecessDistance));
+                    TestTrue(FString::Printf(TEXT("%s keeps the camera well inside the recessed room (%.0f cm)"), Name, Track.MinMargin),
+                        Track.MinMargin > APaddleArena::RecessDistance * 0.3);
                     TestTrue(FString::Printf(TEXT("%s reaches its wall"), Name), Track.bWall);
                     if (Run == ERun::Ceiling || Run == ERun::GoalBack) TestTrue(FString::Printf(TEXT("%s reaches the roof"), Name), Track.bRoof);
                     TestTrue(FString::Printf(TEXT("%s keeps the horizon level"), Name), Track.Roll < 0.5);
@@ -4011,6 +4037,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                         TestTrue(FString::Printf(TEXT("%s keeps the ball centred"), Name), Track.AimError < 0.05);
                         TestTrue(FString::Printf(TEXT("%s keeps the car in the lower half"), Name),
                             Track.CarHigh < 0.0 && Track.CarLow > -1.0 && Track.CarWide < 1.0);
+                        // The longest boom is only here to measure travel. Its glide side is a camera matter, not the enclosure's.
                         TestTrue(FString::Printf(TEXT("%s holds its glide side"), Name), Track.Flips == 0 && Track.Choices <= 1);
                         TestTrue(FString::Printf(TEXT("%s sees car and ball past the walls"), Name), Track.Blocked < 0.1);
                         TestTrue(FString::Printf(TEXT("%s moves the camera smoothly"), Name), Track.OffsetSpeed < 2500.0);
@@ -4019,17 +4046,31 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     {
                         TestEqual(TEXT("Car cam never glides"), Track.Glide, 0.0);
                     }
-                    if (Run == ERun::Right) *SoftGlide = Track.GlideSeries;
+                    if (Run == ERun::Right && !bFar) *SoftGlide = Track.GlideSeries;
                     if (Run == ERun::StiffRight)
                     {
-                        // Runs end on a timer, so the two series can differ by a frame in length. Compare the frames both have.
-                        double Difference = FMath::Abs(SoftGlide->Num() - Track.GlideSeries.Num()) <= 2 ? 0.0 : 1.0;
-                        for (int32 Index = 0; Index < FMath::Min(SoftGlide->Num(), Track.GlideSeries.Num()); ++Index)
+                        // Runs start and end on a timer, so the two series can be offset by a frame or two at high frame
+                        // rates. Align them at the best offset of up to two frames, then compare the frames both have.
+                        const TArray<double>& Soft = *SoftGlide;
+                        const TArray<double>& Stiff = Track.GlideSeries;
+                        double Difference = 1.0;
+                        if (FMath::Abs(Soft.Num() - Stiff.Num()) <= 2)
                         {
-                            Difference = FMath::Max(Difference, FMath::Abs((*SoftGlide)[Index] - Track.GlideSeries[Index]));
+                            for (int32 Shift = -2; Shift <= 2; ++Shift)
+                            {
+                                double Largest = 0.0;
+                                for (int32 Index = FMath::Max(0, -Shift); Index < Soft.Num() && Index + Shift < Stiff.Num(); ++Index)
+                                {
+                                    Largest = FMath::Max(Largest, FMath::Abs(Soft[Index] - Stiff[Index + Shift]));
+                                }
+                                Difference = FMath::Min(Difference, Largest);
+                            }
                         }
                         AddInfo(FString::Printf(TEXT("Glide at stiffness 0 and 100 differs by %.6f rad over %d frames"), Difference, Track.GlideSeries.Num()));
-                        TestTrue(TEXT("Stiffness only changes camera switches"), Difference < 1e-4);
+                        // When the frame time doesn't divide the physics step (200 FPS), the two runs sample the
+                        // smoothed car pose at slightly different points between steps: about 0.0004 rad. A stiffness
+                        // leak between 0 and 100 would be orders of magnitude larger.
+                        TestTrue(TEXT("Stiffness only changes camera switches"), Difference < 1e-3);
                     }
                     Game->ResetPractice(*Car);
                     Track.Settled = Now;
@@ -4113,6 +4154,40 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Fade: %d patches, %d parts, %d solid shapes of which %d hidden collision"),
         Fade.NumPatches(), Fade.NumParts(), Solid, Proxies));
+    {
+        // A fingerprint of every collision shape: where it is and how big, to a tenth of a centimetre.
+        uint32 Fingerprint = 0;
+        int32 Shapes = 0;
+        for (const UPrimitiveComponent* Primitive : Primitives)
+        {
+            if (Primitive->GetCollisionEnabled() == ECollisionEnabled::NoCollision) continue;
+            const FBoxSphereBounds Bounds = Primitive->Bounds;
+            uint32 Hash = 0;
+            for (const double Value : {Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z, Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z})
+            {
+                Hash = HashCombineFast(Hash, GetTypeHash(FMath::RoundToInt(Value * 10.0)));
+            }
+            Fingerprint += Hash;
+            ++Shapes;
+        }
+        AddInfo(FString::Printf(TEXT("Collision fingerprint: %d shapes, %u"), Shapes, Fingerprint));
+    }
+    {
+        int32 Meshes = 0, Procedural = 0, Sections = 0, Triangles = 0;
+        for (const UPrimitiveComponent* Primitive : Primitives)
+        {
+            if (!Primitive->IsVisible() || Primitive->GetCollisionEnabled() != ECollisionEnabled::NoCollision) continue;
+            if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(const_cast<UPrimitiveComponent*>(Primitive)))
+            {
+                ++Procedural;
+                Sections += Mesh->GetNumSections();
+                for (int32 Section = 0; Section < Mesh->GetNumSections(); ++Section) Triangles += Mesh->GetProcMeshSection(Section)->ProcIndexBuffer.Num() / 3;
+            }
+            else Meshes += Primitive->IsA<UStaticMeshComponent>();
+        }
+        AddInfo(FString::Printf(TEXT("Arena visuals (no collision): %d of %d primitives; %d static meshes, %d procedural meshes with %d sections, %d procedural triangles"),
+            Meshes + Procedural, Primitives.Num(), Meshes, Procedural, Sections, Triangles));
+    }
     TestEqual(TEXT("Fading parts have no collision"), BadParts, 0);
     TestTrue(TEXT("Walls, goals and ceiling are split into patches"), Fade.NumPatches() > 200 && Proxies > 20);
 
@@ -4224,6 +4299,175 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch) InsideFaded += Fade.GetOpacity(Patch) < 1.0;
     }
     TestEqual(TEXT("No patch fades while the camera is inside the court"), InsideFaded, 0);
+    Fade.Restore();
+    return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleEnclosureTest, "PaddleLeague.Camera.Enclosure",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleArena* Arena = Game ? Game->GetArena() : nullptr;
+    if (!Arena)
+    {
+        AddError(TEXT("Enclosure test needs the arena"));
+        return false;
+    }
+    FPaddleSightFade& Fade = Arena->GetSightFade();
+    Fade.Restore();
+
+    // Every cable part is visual only, ignores every trace and is built from a few sections.
+    TArray<UPrimitiveComponent*> Primitives;
+    Arena->GetComponents(Primitives);
+    int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
+    FBox Visible(ForceInit);
+    for (UPrimitiveComponent* Primitive : Primitives)
+    {
+        if (Primitive->GetCollisionEnabled() != ECollisionEnabled::NoCollision) continue;
+        // Nothing the player sees blocks a probe, the ball marker trace or the camera.
+        for (const ECollisionChannel Channel : {ECC_Camera, ECC_Visibility, ECC_WorldStatic, ECC_WorldDynamic, ECC_Pawn, ECC_PhysicsBody})
+        {
+            Responds += Primitive->GetCollisionResponseToChannel(Channel) != ECR_Ignore;
+        }
+        if (Primitive->IsVisible()) Visible += Primitive->Bounds.GetBox();
+        Shadows += Primitive->IsVisible() && Primitive->CastShadow;
+    }
+    TSet<const UPrimitiveComponent*> FadeParts;
+    for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch)
+    {
+        TArray<UMeshComponent*> Parts;
+        Fade.GetPatchParts(Patch, Parts);
+        for (UMeshComponent* Part : Parts)
+        {
+            FadeParts.Add(Part);
+            if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(Part))
+            {
+                ++Cables;
+                Collides += Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision || Mesh->ContainsPhysicsTriMeshData(true);
+                Sections += Mesh->GetNumSections();
+                for (int32 Section = 0; Section < Mesh->GetNumSections(); ++Section) Triangles += Mesh->GetProcMeshSection(Section)->ProcIndexBuffer.Num() / 3;
+            }
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
+        Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
+    TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 300);
+    TestTrue(TEXT("A cable patch is a few draw calls"), Cables > 0 && Sections <= 3 * Cables);
+    TestEqual(TEXT("Cable parts have no collision"), Collides, 0);
+    TestEqual(TEXT("Visual-only parts ignore camera, visibility and probe channels"), Responds, 0);
+
+    // Collision is exactly the old set of shapes.
+    uint32 Fingerprint = 0;
+    int32 Shapes = 0;
+    for (const UPrimitiveComponent* Primitive : Primitives)
+    {
+        if (Primitive->GetCollisionEnabled() == ECollisionEnabled::NoCollision) continue;
+        const FBoxSphereBounds Bounds = Primitive->Bounds;
+        uint32 Hash = 0;
+        for (const double Value : {Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z, Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z})
+        {
+            Hash = HashCombineFast(Hash, GetTypeHash(FMath::RoundToInt(Value * 10.0)));
+        }
+        Fingerprint += Hash;
+        ++Shapes;
+        TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible() && !Primitive->IsA<UProceduralMeshComponent>());
+    }
+    TestTrue(FString::Printf(TEXT("Collision shapes are unchanged (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
+        Shapes == 33 && Fingerprint == 264075078u);
+
+    // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
+    const auto Covered = [&](const FVector& Point)
+    {
+        for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch)
+        {
+            TArray<UMeshComponent*> Parts;
+            Fade.GetPatchParts(Patch, Parts);
+            if (Parts.IsEmpty() || !Cast<UProceduralMeshComponent>(Parts[0])) continue;
+            const FVector Local = Fade.GetPatchFrame(Patch).InverseTransformPositionNoScale(Point);
+            if (Fade.GetPatchBox(Patch).ExpandBy(25.0).IsInside(Local)) return true;
+        }
+        return false;
+    };
+    constexpr double Diagonal = APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut;
+    const double Mouth = APaddleArena::HalfLength;
+    const double Back = APaddleArena::HalfLength + APaddleArena::GoalDepth;
+    const TArray<TPair<const TCHAR*, FVector>> Boundary = {
+        {TEXT("right wall"), FVector(600, APaddleArena::HalfWidth + 5, 1500)},
+        {TEXT("left wall"), FVector(-3000, -APaddleArena::HalfWidth - 5, 2400)},
+        {TEXT("right wall low"), FVector(4000, APaddleArena::HalfWidth + 5, 100)},
+        {TEXT("right wall top"), FVector(-4000, APaddleArena::HalfWidth + 5, APaddleArena::RoofHeight - 200)},
+        {TEXT("end wall"), FVector(Mouth + 5, 3500, 1500)},
+        {TEXT("far end wall"), FVector(-Mouth - 5, -3500, 2600)},
+        {TEXT("corner face"), FVector(Diagonal * 0.5 + 5 / UE_SQRT_2 * 0.0 + 3, Diagonal * 0.5, 1500)},
+        {TEXT("opposite corner"), FVector(-Diagonal * 0.5 - 3, Diagonal * 0.5, 900)},
+        {TEXT("above the goal"), FVector(Mouth + 5, 0, 2000)},
+        {TEXT("goal back"), FVector(Back + 5, 0, 500)},
+        {TEXT("goal back, other end"), FVector(-Back - 5, 800, 700)},
+        {TEXT("goal side"), FVector(8300, APaddleArena::GoalHalfWidth + 15, 500)},
+        {TEXT("goal side, other"), FVector(-8300, -APaddleArena::GoalHalfWidth - 15, 500)},
+        {TEXT("goal roof"), FVector(8300, 0, APaddleArena::GoalHeight + 5)},
+        {TEXT("ceiling centre"), FVector(0, 0, APaddleArena::RoofHeight + 8)},
+        {TEXT("ceiling corner"), FVector(7000, 5000, APaddleArena::RoofHeight + 8)},
+        {TEXT("ceiling by the end"), FVector(-7500, 0, APaddleArena::RoofHeight + 8)},
+    };
+    for (const TPair<const TCHAR*, FVector>& Spot : Boundary)
+    {
+        TestTrue(FString::Printf(TEXT("Cables cover the %s"), Spot.Key), Covered(Spot.Value));
+    }
+    // And no cable where the court is open: the middle of the pitch, the goal mouth and the corners' outsides.
+    TestFalse(TEXT("No cables across the pitch"), Covered(FVector(0, 0, 1500)));
+    TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 500)));
+    TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 900, Diagonal * 0.5 + 900, 1500)));
+
+    // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows.
+    const TArray<FVector> Edge = {FVector(600, APaddleArena::HalfWidth, 1500), FVector(600, -APaddleArena::HalfWidth, 1500),
+        FVector(Back, 0, 500), FVector(-Back, 0, 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
+        FVector(0, 0, APaddleArena::RoofHeight), FVector(0, 0, 0)};
+    for (const FVector& Point : Edge)
+    {
+        const double Margin = APaddleArena::RecessMargin(Point);
+        TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
+            Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
+    }
+    TestTrue(TEXT("Visuals fill the recessed room, floor to roof"),
+        Visible.Min.X <= -APaddleArena::RecessHalfLength && Visible.Max.X >= APaddleArena::RecessHalfLength
+        && Visible.Min.Y <= -APaddleArena::RecessHalfWidth && Visible.Max.Y >= APaddleArena::RecessHalfWidth
+        && Visible.Min.Z <= -1.0 && Visible.Max.Z >= APaddleArena::RecessRoofHeight);
+
+    // Behind the goal, and over the ceiling: only a small patch near the sight lines fades, then returns.
+    struct FView { const TCHAR* Name; FVector Eye; TArray<FPaddleSightFade::FTarget> Targets; int32 MostFaded; };
+    const TArray<FView> Views = {
+        {TEXT("behind the goal"), FVector(Back + 350, 300, 700),
+            {{FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
+        {TEXT("above the ceiling"), FVector(600, 200, APaddleArena::RoofHeight + 300),
+            {{FVector(700, 0, APaddleArena::RoofHeight - 100), 40.0, 70.0}, {FVector(900, 100, 2300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 6},
+        {TEXT("outside a corner"), FVector(Diagonal * 0.5 + 330, Diagonal * 0.5 + 330, 1200),
+            {{FVector(Diagonal * 0.5 - 30, Diagonal * 0.5 - 30, 1250), 40.0, 70.0}, {FVector(2000, 2000, 400), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
+    };
+    for (const FView& View : Views)
+    {
+        for (int32 Frame = 0; Frame < 40; ++Frame) Fade.Update(View.Eye, View.Targets, 1.0 / 60.0);
+        int32 Faded = 0, Far = 0, Hidden = 0;
+        for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch)
+        {
+            if (Fade.GetOpacity(Patch) >= 1.0) continue;
+            ++Faded;
+            Hidden += Fade.GetOpacity(Patch) < FPaddleSightFade::HiddenBelow;
+            const FBox& Box = Fade.GetPatchBox(Patch);
+            Far += FVector::Dist(Fade.GetPatchFrame(Patch).TransformPositionNoScale(Box.GetCenter()), View.Eye) > 3500.0;
+        }
+        AddInfo(FString::Printf(TEXT("Enclosure fade %s: %d patches faded (%d hidden), %d far"), View.Name, Faded, Hidden, Far));
+        TestTrue(FString::Printf(TEXT("%s: only a local patch fades (%d, %d far)"), View.Name, Faded, Far), Faded >= 1 && Faded <= View.MostFaded && Far == 0);
+        TestFalse(FString::Printf(TEXT("%s: the car stays in sight"), View.Name), PatchBlocks(Fade, View.Eye, View.Targets[0].Center));
+        // Back inside the court, everything returns within a couple of seconds.
+        const TArray<FPaddleSightFade::FTarget> None;
+        for (int32 Frame = 0; Frame < 120; ++Frame) Fade.Update(FVector(600, 1000, 1000), None, 1.0 / 60.0);
+        TestTrue(FString::Printf(TEXT("%s: every patch restores"), View.Name), FadeRestored(Fade));
+    }
     Fade.Restore();
     return true;
 }

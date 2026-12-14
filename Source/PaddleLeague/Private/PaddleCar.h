@@ -193,6 +193,9 @@ private:
     double GlideRate = 0.0;
     FVector GlideSide = FVector::ZeroVector;
     double GlideSurface = 0.0;
+    // The side last released, kept for a short while so a view that clears briefly mid-climb returns to it.
+    FVector RecentGlideSide = FVector::ZeroVector;
+    double RecentGlideAge = 0.0;
     // Eased swing of the ball cam heading when the ball crosses over the car: elapsed (negative when idle), length, start, direction.
     double HeadingSwing = -1.0;
     double SwingSeconds = 0.0;

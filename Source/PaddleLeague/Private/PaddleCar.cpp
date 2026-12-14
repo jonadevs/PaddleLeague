@@ -901,6 +901,8 @@ void APaddleCar::ResetGlide()
     GlideRate = 0.0;
     GlideSide = FVector::ZeroVector;
     GlideSurface = 0.0;
+    RecentGlideSide = FVector::ZeroVector;
+    RecentGlideAge = 0.0;
     HeadingSwing = -1.0;
 }
 
@@ -995,12 +997,24 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     }
     else
     {
+        // A side released moments ago is still the player's side: an obstruction that returns within the hold
+        // time, as when the view clears briefly during a long climb, goes back to it instead of choosing again.
+        constexpr double SideMemory = 2.0;
+        RecentGlideAge += DeltaTime;
+        if (RecentGlideAge > SideMemory) RecentGlideSide = FVector::ZeroVector;
         const double Right = Needed(1.0);
         const double Left = Needed(-1.0);
         if (FMath::Max(Right, Left) > 0.0)
         {
-            const double Centre = FVector::DotProduct(Axis, -FVector(Position.X, Position.Y, 0.0));
-            Side = FMath::Abs(Right - Left) > 0.05 ? (Right < Left ? 1.0 : -1.0) : (Centre < 0.0 ? -1.0 : 1.0);
+            if (!RecentGlideSide.IsNearlyZero())
+            {
+                Side = FVector::DotProduct(RecentGlideSide, Axis) >= 0.0 ? 1.0 : -1.0;
+            }
+            else
+            {
+                const double Centre = FVector::DotProduct(Axis, -FVector(Position.X, Position.Y, 0.0));
+                Side = FMath::Abs(Right - Left) > 0.05 ? (Right < Left ? 1.0 : -1.0) : (Centre < 0.0 ? -1.0 : 1.0);
+            }
             Target = Side > 0.0 ? Right : Left;
         }
     }
@@ -1018,7 +1032,12 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     if (Side != 0.0) GlideSide = Axis * Side;
     if (Target <= 0.0 && GlideAngle < 0.005 && FMath::Abs(GlideRate) < 0.05)
     {
-        // Clear and back in place: the next obstruction may pick either side again.
+        // Clear and back in place: after the hold time the next obstruction may pick either side again.
+        if (!GlideSide.IsNearlyZero())
+        {
+            RecentGlideSide = GlideSide;
+            RecentGlideAge = 0.0;
+        }
         GlideSide = FVector::ZeroVector;
         GlideAngle = GlideRate = 0.0;
         return Offset;

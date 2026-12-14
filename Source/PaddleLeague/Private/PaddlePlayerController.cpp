@@ -12,6 +12,12 @@
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
 #include "Widgets/SViewport.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/App.h"
+#include "Widgets/SWindow.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace
 {
@@ -132,12 +138,57 @@ namespace
     }
 }
 
+namespace
+{
+    constexpr int32 GameRates[] = {30, 60, 120, 144, 165, 200, 240, 360, FPaddlePreferences::MatchMonitor, 0};
+    constexpr int32 IdleRates[] = {30, 60, 120, 0};
+
+    int32 CycleRate(TConstArrayView<int32> Rates, int32 Rate, int32 Step)
+    {
+        const int32 Current = Rates.IndexOfByKey(Rate);
+        return Rates[(Current + Rates.Num() + Step) % Rates.Num()];
+    }
+
+    int32 MonitorRefreshRate()
+    {
+#if PLATFORM_WINDOWS
+        const TSharedPtr<SWindow> Window = GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+        if (Window && Window->GetNativeWindow())
+        {
+            const HWND Handle = static_cast<HWND>(Window->GetNativeWindow()->GetOSWindowHandle());
+            MONITORINFOEXW Display{};
+            Display.cbSize = sizeof(Display);
+            DEVMODEW Mode{};
+            Mode.dmSize = sizeof(Mode);
+            if (GetMonitorInfoW(MonitorFromWindow(Handle, MONITOR_DEFAULTTONEAREST), &Display)
+                && EnumDisplaySettingsW(Display.szDevice, ENUM_CURRENT_SETTINGS, &Mode) && Mode.dmDisplayFrequency > 1)
+            {
+                return Mode.dmDisplayFrequency;
+            }
+        }
+#endif
+        return FPlatformMisc::GetMaxRefreshRate();
+    }
+}
+
+int32 FPaddlePreferences::FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const
+{
+    const int32 Playing = GameFPS == MatchMonitor ? RefreshHz : GameFPS;
+    if ((bMenu || !bActive) && IdleFPS > 0)
+    {
+        return Playing > 0 ? FMath::Min(Playing, IdleFPS) : IdleFPS;
+    }
+    return Playing;
+}
+
 void FPaddlePreferences::Clamp()
 {
     Distance = FMath::Clamp(Distance, 460, 810);
     FieldOfView = FMath::Clamp(FieldOfView, 74, 110);
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
     BallCamStiffness = FMath::Clamp(BallCamStiffness, 0, 100);
+    if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
+    if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
     DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
 }
 
@@ -145,6 +196,50 @@ const TCHAR* FPaddlePreferences::GetDisplayModeLabel(int32 Mode)
 {
     static const TCHAR* Labels[] = {TEXT("Fullscreen"), TEXT("Borderless"), TEXT("Windowed")};
     return Labels[FMath::Clamp(Mode, 0, DisplayModeCount - 1)];
+}
+
+bool APaddlePlayerController::CanApplyVideo() const
+{
+    // Do not change the editor's window or override an explicitly fixed frame clock.
+    return GEngine && GetLocalPlayer() && GetWorld()->WorldType == EWorldType::Game && !FApp::UseFixedTimeStep();
+}
+
+void APaddlePlayerController::RefreshFrameLimit()
+{
+    if (!CanApplyVideo()) return;
+    const int32 Refresh = Preferences.GameFPS == FPaddlePreferences::MatchMonitor ? MonitorRefreshRate() : 0;
+    // Keep the temporary menu/background cap out of the saved gameplay limit.
+    GEngine->SetMaxFPS(Preferences.FrameLimit(Refresh, bControlsMenuOpen, bFocused));
+}
+
+void APaddlePlayerController::OnFocusChanged(bool bActive)
+{
+    bFocused = bActive;
+    RefreshFrameLimit();
+}
+
+void APaddlePlayerController::OnWindowMoved(TSharedRef<SWindow> Window)
+{
+    if (Preferences.GameFPS == FPaddlePreferences::MatchMonitor) RefreshFrameLimit();
+}
+
+void APaddlePlayerController::ApplyVideo(bool bResize)
+{
+    if (!CanApplyVideo()) return;
+    UGameUserSettings* Settings = GEngine->GetGameUserSettings();
+    if (!Settings) return;
+    Settings->SetVSyncEnabled(Preferences.bVSync);
+    Settings->SetFrameRateLimit(Preferences.GameFPS == FPaddlePreferences::MatchMonitor
+        ? MonitorRefreshRate() : Preferences.GameFPS);
+    if (bResize)
+    {
+        ApplyDisplayMode();
+    }
+    else
+    {
+        Settings->ApplyNonResolutionSettings();
+    }
+    RefreshFrameLimit();
 }
 
 void APaddlePlayerController::ApplyDisplayMode()
@@ -223,7 +318,14 @@ void APaddlePlayerController::BeginPlay()
             }
         }
     }
-    ApplyDisplayMode();
+    if (CanApplyVideo() && FSlateApplication::IsInitialized())
+    {
+        FSlateApplication& App = FSlateApplication::Get();
+        bFocused = App.IsActive();
+        App.OnApplicationActivationStateChanged().AddUObject(this, &APaddlePlayerController::OnFocusChanged);
+        App.OnRegularWindowMovedOrResized().AddUObject(this, &APaddlePlayerController::OnWindowMoved);
+    }
+    ApplyVideo(true);
 }
 
 FKey APaddlePlayerController::GetBinding(EPaddleControl Control) const
@@ -384,11 +486,17 @@ void APaddlePlayerController::ToggleControlsMenu()
         Super::FlushPressedKeys();
         AxesAwaitingNeutral = DeflectedAxes;
         SetMenuVisible(bOpening);
+        RefreshFrameLimit();
     }
 }
 
 void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (FSlateApplication::IsInitialized())
+    {
+        FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
+        FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
+    }
     SetMenuVisible(false);
     Super::EndPlay(EndPlayReason);
 }
@@ -429,7 +537,7 @@ void APaddlePlayerController::SelectMenuRow(int32 Row)
     }
     else if (Row >= FirstPreference)
     {
-        MenuSection = 2;
+        MenuSection = Row < FirstVideo ? 2 : 3;
     }
 }
 
@@ -437,7 +545,7 @@ void APaddlePlayerController::SelectMenuSection(int32 Section)
 {
     bCapturingBinding = false;
     MenuFeedback.Reset();
-    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : FirstPreference);
+    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : Section == 2 ? FirstPreference : FirstVideo);
 }
 
 void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
@@ -448,23 +556,27 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == FirstPreference + 1) Preferences.FieldOfView += Direction * 2;
     if (Row == FirstPreference + 2) Preferences.DeadZonePercent += Direction * 2;
     if (Row == FirstPreference + 3) Preferences.BallCamStiffness += Direction * 5;
-    if (Row == FirstPreference + 4)
+    if (Row == FirstVideo)
     {
         Preferences.DisplayMode = (Preferences.DisplayMode + Direction + FPaddlePreferences::DisplayModeCount)
             % FPaddlePreferences::DisplayModeCount;
     }
+    if (Row == FirstVideo + 1) Preferences.GameFPS = CycleRate(GameRates, Preferences.GameFPS, Direction);
+    if (Row == FirstVideo + 2) Preferences.bVSync = !Preferences.bVSync;
+    if (Row == FirstVideo + 3) Preferences.IdleFPS = CycleRate(IdleRates, Preferences.IdleFPS, Direction);
+    if (Row == FirstVideo + 4) Preferences.bShowFPS = !Preferences.bShowFPS;
     Preferences.Clamp();
     MenuFeedback.Reset();
     if (!SaveBindings(Bindings))
     {
         Preferences = Previous;
     }
-    else if (Row == FirstPreference + 4)
+    else if (Row >= FirstVideo && Row < FirstVideo + 4)
     {
-        ApplyDisplayMode();
+        ApplyVideo(Row == FirstVideo);
         if (GetWorld()->WorldType != EWorldType::Game)
         {
-            MenuFeedback = TEXT("Saved. Display mode applies when the game runs on its own, not inside the editor.");
+            MenuFeedback = TEXT("Saved. Video settings apply in standalone play.");
         }
     }
 }
@@ -481,12 +593,31 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     {
         AdjustPreference(Row, 1);
     }
-    else if (Row == ControlCount && MenuSection == 2)
+    else if (Row == ControlCount && MenuSection >= 2)
     {
         const FPaddlePreferences Previous = Preferences;
-        Preferences = {};
+        const FPaddlePreferences Defaults;
+        if (MenuSection == 2)
+        {
+            Preferences.Distance = Defaults.Distance;
+            Preferences.FieldOfView = Defaults.FieldOfView;
+            Preferences.DeadZonePercent = Defaults.DeadZonePercent;
+            Preferences.BallCamStiffness = Defaults.BallCamStiffness;
+        }
+        else
+        {
+            Preferences.DisplayMode = Defaults.DisplayMode;
+            Preferences.GameFPS = Defaults.GameFPS;
+            Preferences.IdleFPS = Defaults.IdleFPS;
+            Preferences.bVSync = Defaults.bVSync;
+            Preferences.bShowFPS = Defaults.bShowFPS;
+        }
         if (!SaveBindings(Bindings)) Preferences = Previous;
-        else if (Previous.DisplayMode != Preferences.DisplayMode) ApplyDisplayMode();
+        else
+        {
+            if (MenuSection == 3) ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode);
+            MenuFeedback = TEXT("Defaults restored");
+        }
     }
     else if (Row == ControlCount)
     {
@@ -549,11 +680,14 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     const int32 RowCount = FirstPreference;
     const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-    if (MenuSection == 2 && (bUp || bDown))
+    if (MenuSection >= 2 && (bUp || bDown))
     {
-        // The settings and the two shared footer actions wrap together.
-        constexpr int32 Rows = PreferenceCount + 2;
-        SelectMenuRow(ControlCount + (SelectedRow - ControlCount + (bDown ? 1 : Rows - 1)) % Rows);
+        // Only wrap through this tab and the two shared footer actions.
+        const int32 First = MenuSection == 2 ? FirstPreference : FirstVideo;
+        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : VideoCount;
+        const int32 Local = SelectedRow >= First ? SelectedRow - First : Count + SelectedRow - ControlCount;
+        const int32 Next = (Local + (bDown ? 1 : Count + 1)) % (Count + 2);
+        SelectMenuRow(Next < Count ? First + Next : ControlCount + Next - Count);
     }
     else if (bUp)
     {
@@ -567,11 +701,11 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     {
         const int32 Direction = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1;
         if (SelectedRow >= FirstPreference) AdjustPreference(SelectedRow, Direction);
-        else SelectMenuSection((MenuSection + Direction + 3) % 3);
+        else SelectMenuSection((MenuSection + Direction + SectionCount) % SectionCount);
     }
     else if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Tab)
     {
-        SelectMenuSection((MenuSection + (Key == EKeys::Gamepad_LeftShoulder ? 2 : 1)) % 3);
+        SelectMenuSection((MenuSection + (Key == EKeys::Gamepad_LeftShoulder ? SectionCount - 1 : 1)) % SectionCount);
     }
     else if (Key == EKeys::Delete || Key == EKeys::Gamepad_FaceButton_Top)
     {

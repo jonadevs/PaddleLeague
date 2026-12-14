@@ -7,12 +7,14 @@
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 
+extern ENGINE_API float GAverageFPS;
+
 void APaddleControlsHUD::DrawHUD()
 {
     Super::DrawHUD();
 
     const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetOwningPlayerController());
-    if (!Canvas || !Player || Player->IsControlsMenuOpen())
+    if (!Canvas || !Player)
     {
         return;
     }
@@ -26,6 +28,14 @@ void APaddleControlsHUD::DrawHUD()
     {
         DrawText(Value, Color, X, Y, Font, Size * Scale);
     };
+
+    if (Player->GetPreferences().bShowFPS)
+    {
+        const float X = Canvas->ClipX - 106.f * Scale;
+        DrawRect(Panel, X, 16.f * Scale, 84.f * Scale, 27.f * Scale);
+        Label(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(GAverageFPS)), X + 10.f * Scale, 21.f * Scale, 0.9f, Cyan);
+    }
+    if (Player->IsControlsMenuOpen()) return;
 
     const APaddleCar* Car = Cast<APaddleCar>(Player->GetPawn());
     const bool bBallCamera = Car && Car->IsBallCameraActive();

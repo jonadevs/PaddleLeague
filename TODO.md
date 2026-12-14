@@ -57,10 +57,10 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 ### 5. Settings
 
-- [ ] **Frame rate limit.** Options: 30, 60, 120, 144, 165, 240, 360, match monitor refresh, uncapped.
-- [ ] **VSync** on/off.
-- [ ] **Lower limit in menus and in the background.** Cap the frame rate (for example at 60) in menus and when the window isn't focused.
-- [ ] **FPS display.** A toggle that shows the current frame rate in a corner of the screen.
+- [x] **Frame rate limit.** Options: 30, 60, 120, 144, 165, 200 (default), 240, 360, match monitor refresh, uncapped.
+- [x] **VSync** on/off. Off by default.
+- [x] **Lower limit in menus and in the background.** Cap the frame rate (60 FPS by default) in menus and when the window isn't focused.
+- [x] **FPS display.** Show the current frame rate in the upper right. Off by default.
 
 ## Later
 

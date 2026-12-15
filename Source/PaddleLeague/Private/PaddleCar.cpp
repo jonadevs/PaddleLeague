@@ -683,14 +683,15 @@ void APaddleCar::UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, d
         bWorldWheels |= Wheel.bWorld;
         if (!Wheel.bContact) continue;
         NormalSum += Wheel.Normal;
-        // The reference feeds its friction curves with the share of the hard point's slip that runs along the
-        // wheel's rolling direction (as cast this step, before the new steering angle).
-        const FVector Rolling = FQuat(Up, Index < 2 ? CastSteer : 0.0).RotateVector(Rotation.GetForwardVector());
-        const FVector Across = FVector::CrossProduct(Rolling, Wheel.Normal);
+        // The reference feeds its friction curves with the share of the hard point's slip that runs sideways,
+        // along the wheel's axle (its wheel basis column 1 is the axle: the vehicle's right axis is index 1),
+        // as cast this step, before the new steering angle.
+        const FVector Axle = FQuat(Up, Index < 2 ? CastSteer : 0.0).RotateVector(Rotation.GetRightVector());
+        const FVector Rolling = FVector::CrossProduct(Axle, Wheel.Normal);
         const FVector HardPoint = Center + Rotation.RotateVector(WheelSpecs[Index].Connection);
         const FVector Slip = PaddlePhysics::PointVelocity(Body, HardPoint - Center);
-        const double Along = FMath::Abs(Slip.Dot(Rolling));
-        const double Input = Along > 5.0 ? Along / (FMath::Abs(Slip.Dot(Across)) + Along) : 0.0;
+        const double Sideways = FMath::Abs(Slip.Dot(Axle));
+        const double Input = Sideways > 5.0 ? Sideways / (FMath::Abs(Slip.Dot(Rolling)) + Sideways) : 0.0;
         double Lat = PaddlePhysics::Curve(LatFrictionCurve, Input);
         double Long = 1.0;
         if (Handbrake > 0.0)

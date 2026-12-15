@@ -2311,7 +2311,8 @@ bool FPaddleJumpTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Player, Car]
         {
-            TestTrue(TEXT("A quick tap lifts the car"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 70.0);
+            // A tap holds the jump for its 0.025 s minimum: about 314 cm/s up, 65 cm high after 0.3 s.
+            TestTrue(TEXT("A quick tap lifts the car"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 50.0);
             TapKey(*Player, EKeys::E);
             return true;
         }));
@@ -2347,7 +2348,8 @@ bool FPaddleJumpTest::RunTest(const FString& Parameters)
                 Car->GetActorLocation().Z > APaddleCar::RideHeight + 150.0);
             return true;
         }));
-    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 3.35));
+    // A full held jump is in the air for about 1.75 s at native scale.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForWorldTime(World, StartedAt + 4.10));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, Player, Car, Game]
         {

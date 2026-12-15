@@ -75,6 +75,25 @@ namespace PaddleReference
         return 0.0;
     }
 
+    // STEER_ANGLE_FROM_SPEED_CURVE and POWERSLIDE_STEER_ANGLE_FROM_SPEED_CURVE, radians.
+    inline double PiecewiseCurve(std::initializer_list<TPair<double, double>> Points, double X)
+    {
+        const TPair<double, double>* Previous = nullptr;
+        for (const TPair<double, double>& Point : Points)
+        {
+            if (X <= Point.Key) return Previous ? FMath::Lerp(Previous->Value, Point.Value, (X - Previous->Key) / (Point.Key - Previous->Key)) : Point.Value;
+            Previous = &Point;
+        }
+        return Previous->Value;
+    }
+    inline double SteerAngle(double Speed)
+    {
+        return PiecewiseCurve({{0, 0.53356}, {500, 0.31930}, {1000, 0.18203}, {1500, 0.10570}, {1750, 0.08507}, {3000, 0.03454}}, FMath::Abs(Speed));
+    }
+    inline double SlideSteerAngle(double Speed) { return PiecewiseCurve({{0, 0.39235}, {2500, 0.12610}}, FMath::Abs(Speed)); }
+    // Octane wheel connection points along the car (front 51.25, rear -33.75 from the centre of mass).
+    constexpr double Wheelbase = 51.25 + 33.75;
+
     // Bump curves (BUMP_VEL_AMOUNT_*), by speed towards the other car.
     inline double Lerp3(double Speed, double A, double B, double C)
     {

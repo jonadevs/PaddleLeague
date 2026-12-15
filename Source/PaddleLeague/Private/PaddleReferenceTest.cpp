@@ -374,6 +374,66 @@ bool FPaddleRefDriveTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefTurnTest, "PaddleLeague.Reference.Turning",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefTurnTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    // Full steering at 1400 cm/s, where the motor holds the speed: with grip, then powersliding.
+    constexpr double Speed = 1400.0;
+    auto Results = MakeShared<TArray<double>>();
+    for (const bool bSlide : {false, true})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 150;
+        Script->Setup = [](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-1500, -2500, Ref::CarRestHeight), FRotator::ZeroRotator, FVector(Speed, 0, 0));
+            PlaceBall(Ball, BallParking);
+        };
+        Script->Player = [bSlide](int64, const FPaddleTraceRow*)
+        {
+            FPaddleControls Controls;
+            Controls.Throttle = 1.0;
+            Controls.Steering = 1.0;
+            Controls.bPowerslide = bSlide;
+            return Controls;
+        };
+        RunScript(*this, W, Script, [this, bSlide, Results](const FPaddleScript& S)
+        {
+            const FPaddleCarSnapshot& Early = S.Trace[59].Car;
+            const FPaddleCarSnapshot& Late = S.Trace[119].Car;
+            const double Yaw = FMath::RadiansToDegrees(Early.Rotation.GetForwardVector().HeadingAngle());
+            const double Rate = Late.Spin.Z;
+            const double Ground = FVector(Late.Velocity.X, Late.Velocity.Y, 0.0).Size();
+            const double Slip = FMath::Abs(Late.Velocity.Dot(Late.Rotation.GetRightVector()));
+            AddInfo(FString::Printf(TEXT("Turn %s: heading %.1f deg after 0.5 s, yaw rate %.3f rad/s at 1 s, speed %.0f, side slip %.0f"),
+                bSlide ? TEXT("powerslide") : TEXT("grip"), Yaw, Rate, Ground, Slip));
+            Results->Add(Rate);
+            Results->Add(Yaw);
+            if (!bSlide)
+            {
+                // A wheel that doesn't slip turns the car at v tan(steer) / wheelbase. Tyres slip a little.
+                const double Kinematic = Ground * FMath::Tan(Ref::SteerAngle(Ground)) / Ref::Wheelbase;
+                TestTrue(FString::Printf(TEXT("Grip turn near the no-slip rate (analytic; %s)"), *Show(Rate, Kinematic)), Near(Rate, Kinematic, 0.15));
+                TestTrue(FString::Printf(TEXT("Grip turn keeps the tyres gripping (side slip %.0f cm/s)"), Slip), Slip < 150.0);
+                TestEqual(TEXT("Grip turn stays on four wheels"), Late.WheelContacts, 4);
+            }
+            else
+            {
+                TestTrue(FString::Printf(TEXT("Powerslide turns faster than grip (%.1f vs %.1f degrees after 0.5 s)"), Yaw, (*Results)[1]), Yaw > (*Results)[1] + 5.0);
+                TestTrue(FString::Printf(TEXT("Powerslide slides (side slip %.0f cm/s)"), Slip), Slip > 150.0);
+                TestTrue(TEXT("Handbrake is fully on"), Late.Handbrake > 0.999);
+            }
+        });
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefJumpTest, "PaddleLeague.Reference.Jumps",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

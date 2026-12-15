@@ -37,8 +37,9 @@ public:
     static constexpr double PushHeightScale = 0.35;
     static constexpr double PushForwardScale = 0.65;
     static constexpr double PushMaxSpeed = 4600.0;   // cm/s of relative speed
-    // Bullet reports a contact until the shapes are this far apart (its contact breaking threshold).
-    static constexpr double PushTouchGap = 1.0;
+    // A contact counts as a touch when the shapes meet at the end of the step, or are left less than this apart
+    // (a resting contact that Chaos holds just open). Bullet finds the touch with the shapes already overlapping.
+    static constexpr double PushTouchGap = 0.1;
     // s for a relative speed in cm/s: 0.65 up to 500, 0.55 at 2300, 0.30 at 4600.
     static double PushScale(double RelativeSpeed);
 

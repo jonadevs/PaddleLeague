@@ -881,6 +881,92 @@ bool FPaddleRefRecoveryTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefTouchTest, "PaddleLeague.Reference.BallTouch",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefTouchTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    // A car at a steady speed meets a resting ball square on, or a little to the side. The reference (Arena.cpp
+    // _OnHit) adds an extra push once per touch, at most every other step: from the relative speed, by a curve,
+    // along the line between the centres with its height and forward part reduced.
+    struct FTouch
+    {
+        double Speed;
+        double Offset;
+    };
+    const FTouch Touches[] = {{500, 0}, {1000, 0}, {1400, 0}, {1400, 3}, {1400, 67}, {2300, 0}, {2300, 107}};
+    for (const FTouch& Touch : Touches)
+    {
+        auto Pushes = MakeShared<TArray<FVector>>();
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 60;
+        Script->Setup = [Touch](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            // A gap that isn't a whole number of steps' travel, different per case.
+            const double Start = APaddleCar::HalfLength + Ref::BallRadius + 30.0 + Touch.Offset * 0.37 + Touch.Speed / 997.0 - APaddleCar::MassOffset().X;
+            PlaceCar(Car, FVector(-Start, LaneY, Ref::CarRestHeight), FRotator::ZeroRotator, FVector(Touch.Speed, 0, 0));
+            PlaceBall(Ball, FVector(0, LaneY + Touch.Offset, Ref::BallRadius));
+        };
+        // Hold the car's speed until it meets the ball.
+        Script->Act = [Touch, Pushes](int64 Step, APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            Pushes->Add(Ball.GetLastPush());
+            if (Step < 1) return;
+            PaddlePhysics::FBody* Body = Car.GetStepBody();
+            const PaddlePhysics::FBody* BallBody = Ball.GetStepBody();
+            if (Body && BallBody && FVector(BallBody->V()).Size() < 1.0) Body->SetV(FVector(Touch.Speed, 0, 0));
+        };
+        RunScript(*this, W, Script, [this, Touch, Pushes](const FPaddleScript& S)
+        {
+            int32 First = INDEX_NONE;
+            for (int32 Row = 0; Row < S.Trace.Num(); ++Row)
+            {
+                if (S.Trace[Row].BallVelocity.Size() > 1.0)
+                {
+                    First = Row;
+                    break;
+                }
+            }
+            if (!TestTrue(TEXT("The car touches the ball"), First != INDEX_NONE)) return;
+            int32 PushCount = 0;
+            FString Steps;
+            for (int32 Row = First; Row < FMath::Min(First + 6, S.Trace.Num()); ++Row)
+            {
+                const FVector Push = Row + 1 < Pushes->Num() ? (*Pushes)[Row + 1] : FVector::ZeroVector;
+                Steps += FString::Printf(TEXT(" [%d ball %s push %s]"), Row - First, *S.Trace[Row].BallVelocity.ToCompactString(), *Push.ToCompactString());
+            }
+            const FVector Exit = S.Trace[FMath::Min(First + 10, S.Trace.Num() - 1)].BallVelocity;
+            AddInfo(FString::Printf(TEXT("Touch %.0f offset %.0f: exit %s ratio %.2f;%s"), Touch.Speed, Touch.Offset, *Exit.ToCompactString(),
+                Exit.Size() / Touch.Speed, *Steps));
+            // The analytic square hit (PaddleHitTest's reference): the bumper's top edge carries the ball with the car
+            // along its normal, less what the ball's mass takes, plus the push. Glancing hits only need the push.
+            if (Touch.Offset < 10.0)
+            {
+                const double Rest = Ref::BallRadius;
+                const double Top = Ref::CarRestHeight - APaddleCar::MassOffset().Z + APaddleCar::RoofHeight;
+                const double Sine = FMath::Clamp((Rest - Top) / Ref::BallRadius, 0.0, 1.0);
+                const double Cosine = FMath::Sqrt(1.0 - Sine * Sine);
+                const FVector Contact = FVector(Cosine, 0.0, Sine) * (Cosine * 180.0 / 210.0);
+                const FVector Centre = FVector(APaddleCar::HalfLength + Ref::BallRadius * Cosine, 0.0, Rest - Top + APaddleCar::RoofHeight)
+                    - APaddleCar::MassOffset();
+                FVector Push = (Centre * FVector(1.0, 1.0, 0.35)).GetSafeNormal();
+                Push = (Push - FVector::ForwardVector * (Push.X * 0.35)).GetSafeNormal();
+                const double Scale = Ref::PiecewiseCurve({{0, 0.65}, {500, 0.65}, {2300, 0.55}, {4600, 0.30}}, Touch.Speed);
+                const double Expected = (Contact + Push * Scale).Size();
+                TestTrue(FString::Printf(TEXT("Touch %.0f square: exit speed ratio (analytic; %s)"), Touch.Speed, *Show(Exit.Size() / Touch.Speed, Expected)),
+                    Near(Exit.Size() / Touch.Speed, Expected, 0.08));
+            }
+            const bool bPushed = Pushes->ContainsByPredicate([](const FVector& Push) { return !Push.IsNearlyZero(); });
+            TestTrue(FString::Printf(TEXT("Touch %.0f offset %.0f: the touch pushes"), Touch.Speed, Touch.Offset), bPushed);
+        });
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefCarsTest, "PaddleLeague.Reference.BumpsAndDemolitions",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

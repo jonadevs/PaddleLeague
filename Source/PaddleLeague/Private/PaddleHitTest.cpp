@@ -136,6 +136,7 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("Hit %-18s car %5.0f exit %5.0f ratio %.2f elevation %5.1f azimuth %5.1f (square reference %.2f at %.1f, push %.2f)"),
                     Case.Name, Result.CarSpeed, Result.Exit.Size(), Result.Ratio(), Result.Elevation(), Result.Azimuth(),
                     Reference.Size(), ElevationOf(Reference), APaddleBall::PushScale(Result.CarSpeed)));
+                AddInfo(FString::Printf(TEXT("   now %s, last push %s"), *Ball->GetVelocity().ToCompactString(), *Ball->GetLastPush().ToCompactString()));
                 return true;
             }));
     }

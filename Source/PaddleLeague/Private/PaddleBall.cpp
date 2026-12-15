@@ -429,6 +429,9 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
 
         if (Pair.GetNumContacts() <= 0) continue;
         const int32 Deepest = Pair.GetDeepestContactIndex();
+        // Chaos finds contacts at the bodies' predicted end-of-step poses, before its solve: one that is still apart
+        // there doesn't touch this step, and pushing for it would spend the push a step before the impact. One that
+        // meets touches now, and the velocities here are still the impact's, as in the reference.
         if (Pair.GetSeparation(Deepest) > PushTouchGap) continue;
         FPushTurn* Turn = PushTurns.FindByPredicate([Hitter](const FPushTurn& Entry) { return Entry.Car == Hitter; });
         if (!Turn)

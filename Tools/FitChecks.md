@@ -24,7 +24,9 @@ The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests ar
    FAIL  Wheel left front clearance to the body through steering | expected >= 0.00 cm at -28..28 deg | actual -12.23 cm at 28 deg, nearest body point (59.11, -42.44, -22.00) on ProceduralMeshComponent_44
    ```
 
-   `-FitStrict` turns every failed check of the live car and ball into a test error. Without it, `PaddleLeague.Fit.Current` reports failures as warnings, because the Classic car predates these rules (see below). Use `-FitStrict` for the new assets.
+   `-FitStrict` turns every failed check of the live car and ball into a test error. So is every **required** check that could not be measured: missing CPU mesh data, unmarked exhausts, an unreadable tyre or shell, or a report with no checks at all. A strict run therefore never passes without measuring. Each error names the check, what it needs and how to fix it. Only checks that genuinely don't apply are **optional**: today, uniform scale on wheels built from engine primitives. The report marks gaps `N/A (required)` or `N/A (optional)`.
+
+   Without `-FitStrict`, `PaddleLeague.Fit.Current` reports failures as warnings and only logs unmeasured checks. That is because the Classic car predates these rules (see below), and because packaged builds normally have no CPU mesh data. Use `-FitStrict` for the new assets, in the editor. `PaddleLeague.Fit.Strict` proves these rules with synthetic reports.
 4. Look at the result: `.\Tools\CaptureStyle.ps1 -Mode Fit` renders seven previews at 2560 × 1440 offscreen into `Saved/StyleRuns/<run>/`: front, side, rear, elevated, the front-left wheel at tyre height, the ball on the roof and the ball on the ground. Add `-Style Stadium` once Stadium exists. It runs without a desktop and takes about half a minute.
 
 ## What is checked

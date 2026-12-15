@@ -262,8 +262,15 @@ bool FPaddleFitChecksTest::RunTest(const FString& Parameters)
         Expect(TEXT("Unmarked exhausts"), Report, {});
         const TArray<const FPaddleFitCheck*> Exhaust = Report.Find(TEXT("Exhaust outlets"));
         TestTrue(TEXT("Unmarked exhausts are reported unavailable, never passed"),
-            Exhaust.Num() == 1 && Exhaust[0]->Status == EPaddleFitStatus::Unavailable);
+            Exhaust.Num() == 1 && Exhaust[0]->Status == EPaddleFitStatus::Unavailable && Exhaust[0]->bRequired);
+        // Strict validation can't pass a car whose exhausts can't be measured; the normal report stays quiet.
+        const PaddleFit::FVerdict Strict = PaddleFit::Judge(Report, TEXT("Fixture car"), true);
+        TestTrue(TEXT("Strict: unmarked exhausts are an error naming the fix"), Strict.Errors.Num() == 1
+            && Strict.Errors[0].Contains(TEXT("Exhaust outlets")) && Strict.Errors[0].Contains(TEXT("Exhaust_L")));
+        const PaddleFit::FVerdict Normal = PaddleFit::Judge(Report, TEXT("Fixture car"), false);
+        TestTrue(TEXT("Not strict: unmarked exhausts raise no error or warning"), Normal.Errors.IsEmpty() && Normal.Warnings.IsEmpty());
     }
+    TestTrue(TEXT("Strict: a car built to the rules has no errors"), PaddleFit::Judge(Good, TEXT("Fixture car"), true).Errors.IsEmpty());
     // An offset skin root: the pivot check and every part measured through it notice.
     {
         Car->ApplySkin(PaddleFitFixtures::Car(EFault::None, Assets));
@@ -301,6 +308,40 @@ bool FPaddleFitChecksTest::RunTest(const FString& Parameters)
 }
 #endif // WITH_EDITOR
 
+// How a report turns into errors and warnings, from synthetic reports, so it runs in packaged builds too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFitStrictTest, "PaddleLeague.Fit.Strict",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFitStrictTest::RunTest(const FString& Parameters)
+{
+    FPaddleFitReport Report;
+    Report.Add(TEXT("Wheel left front radius"), true, TEXT("25 cm"), TEXT("25 cm"));
+    Report.Add(TEXT("Body roof against the collision box"), false, TEXT("within 2 cm"), TEXT("3 cm out"));
+    Report.AddUnavailable(TEXT("Body geometry"), TEXT("readable body vertices"), TEXT("no CPU copy of any body mesh (run in the editor, or enable Allow CPU Access)"));
+    Report.AddUnavailable(TEXT("Wheel left front uniform scale"), TEXT("uniform scale on imported meshes"), TEXT("engine primitives"), false);
+    TestEqual(TEXT("One required check is unmeasured"), Report.MissingRequired().Num(), 1);
+    TestTrue(TEXT("The text marks required and optional gaps"), Report.ToText().Contains(TEXT("N/A (required)  Body geometry"))
+        && Report.ToText().Contains(TEXT("N/A (optional)  Wheel left front uniform scale")));
+
+    const PaddleFit::FVerdict Normal = PaddleFit::Judge(Report, TEXT("Test car"), false);
+    TestTrue(TEXT("Not strict: the miss is a warning, nothing is an error"), Normal.Errors.IsEmpty() && Normal.Warnings.Num() == 1
+        && Normal.Warnings[0].Contains(TEXT("Body roof")));
+    const PaddleFit::FVerdict Strict = PaddleFit::Judge(Report, TEXT("Test car"), true);
+    TestTrue(TEXT("Strict: the miss and the unmeasured required check are errors"), Strict.Warnings.IsEmpty() && Strict.Errors.Num() == 2);
+    TestTrue(TEXT("Strict: the unmeasured error says what is missing and how to fix it"), Strict.Errors.ContainsByPredicate([](const FString& Error)
+        { return Error.Contains(TEXT("Test car Body geometry could not be measured")) && Error.Contains(TEXT("Allow CPU Access")); }));
+    TestFalse(TEXT("Strict: an optional check that doesn't apply is never an error"), Strict.Errors.ContainsByPredicate([](const FString& Error)
+        { return Error.Contains(TEXT("uniform scale")); }));
+
+    FPaddleFitReport OnlyOptional;
+    OnlyOptional.Add(TEXT("Ball shell radius"), true, TEXT("91.25 cm"), TEXT("91.25 cm"));
+    OnlyOptional.AddUnavailable(TEXT("Wheel right rear uniform scale"), TEXT("uniform scale on imported meshes"), TEXT("engine primitives"), false);
+    TestTrue(TEXT("Strict: passing checks plus optional gaps pass"), PaddleFit::Judge(OnlyOptional, TEXT("Test car"), true).Errors.IsEmpty());
+    TestEqual(TEXT("Strict: an empty report is an error, not a pass"), PaddleFit::Judge(FPaddleFitReport(), TEXT("Test car"), true).Errors.Num(), 1);
+    TestTrue(TEXT("Not strict: an empty report is only reported"), PaddleFit::Judge(FPaddleFitReport(), TEXT("Test car"), false).Errors.IsEmpty());
+    return true;
+}
+
 // Measures the live car, bot and ball of the style on screen, and logs every measurement with expected and actual
 // values. Run it with the new car and ball to see exactly what is off.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFitCurrentTest, "PaddleLeague.Fit.Current",
@@ -321,20 +362,22 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     PaddleFitFixtures::Log(*FString::Printf(TEXT("%s ball"), *Style), BallReport);
     // Classic predates the fit rules, so by default a miss is a visible warning. Pass -FitStrict when checking the
     // new car and ball: then every miss fails the test.
+    // In strict mode a required check that could not be measured (no CPU mesh data, no exhaust marks, ...) is an
+    // error too, so strict validation never passes without measuring. Packaged builds normally run without
+    // -FitStrict: there missing CPU data is expected and only logged.
     const bool bStrict = FParse::Param(FCommandLine::Get(), TEXT("FitStrict"));
-    int32 Misses = 0;
-    for (const FPaddleFitReport* Report : {&CarReport, &BallReport})
+    int32 Misses = 0, Unmeasured = 0;
+    for (const TPair<const FPaddleFitReport*, const TCHAR*>& Part : {TPair<const FPaddleFitReport*, const TCHAR*>(&CarReport, TEXT("car")),
+        TPair<const FPaddleFitReport*, const TCHAR*>(&BallReport, TEXT("ball"))})
     {
-        for (const FPaddleFitCheck& Check : Report->Checks)
-        {
-            if (Check.Status != EPaddleFitStatus::Fail) continue;
-            ++Misses;
-            const FString Message = FString::Printf(TEXT("%s %s: expected %s, actual %s"), *Style, *Check.Name, *Check.Expected, *Check.Actual);
-            if (bStrict) AddError(Message);
-            else AddWarning(Message);
-        }
+        const PaddleFit::FVerdict Verdict = PaddleFit::Judge(*Part.Key, FString::Printf(TEXT("%s %s"), *Style, Part.Value), bStrict);
+        for (const FString& Message : Verdict.Errors) AddError(Message);
+        for (const FString& Message : Verdict.Warnings) AddWarning(Message);
+        Misses += Part.Key->Count(EPaddleFitStatus::Fail);
+        Unmeasured += Part.Key->MissingRequired().Num();
     }
-    UE_LOG(LogPaddleFit, Display, TEXT("Fit.Current %s: %d checks missed (%s)"), *Style, Misses, bStrict ? TEXT("strict: errors") : TEXT("report only; -FitStrict makes them errors"));
+    UE_LOG(LogPaddleFit, Display, TEXT("Fit.Current %s: %d checks missed, %d required checks not measured (%s)"), *Style, Misses, Unmeasured,
+        bStrict ? TEXT("strict: both are errors") : TEXT("report only; -FitStrict makes them errors"));
     return true;
 }
 

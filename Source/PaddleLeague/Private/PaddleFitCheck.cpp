@@ -119,9 +119,19 @@ void FPaddleFitReport::Add(const FString& Name, bool bPass, const FString& Expec
     Checks.Add({Name, Expected, Actual, bPass ? EPaddleFitStatus::Pass : EPaddleFitStatus::Fail});
 }
 
-void FPaddleFitReport::AddUnavailable(const FString& Name, const FString& Expected, const FString& Why)
+void FPaddleFitReport::AddUnavailable(const FString& Name, const FString& Expected, const FString& Why, bool bRequired)
 {
-    Checks.Add({Name, Expected, Why, EPaddleFitStatus::Unavailable});
+    Checks.Add({Name, Expected, Why, EPaddleFitStatus::Unavailable, bRequired});
+}
+
+TArray<const FPaddleFitCheck*> FPaddleFitReport::MissingRequired() const
+{
+    TArray<const FPaddleFitCheck*> Missing;
+    for (const FPaddleFitCheck& Check : Checks)
+    {
+        if (Check.Status == EPaddleFitStatus::Unavailable && Check.bRequired) Missing.Add(&Check);
+    }
+    return Missing;
 }
 
 TArray<const FPaddleFitCheck*> FPaddleFitReport::Find(const FString& Prefix) const
@@ -146,7 +156,7 @@ FString FPaddleFitReport::ToText() const
     for (const FPaddleFitCheck& Check : Checks)
     {
         const TCHAR* Status = Check.Status == EPaddleFitStatus::Pass ? TEXT("PASS")
-            : Check.Status == EPaddleFitStatus::Fail ? TEXT("FAIL") : TEXT("N/A ");
+            : Check.Status == EPaddleFitStatus::Fail ? TEXT("FAIL") : Check.bRequired ? TEXT("N/A (required)") : TEXT("N/A (optional)");
         Text += FString::Printf(TEXT("  %s  %s | expected %s | actual %s\n"), Status, *Check.Name, *Check.Expected, *Check.Actual);
     }
     return Text;
@@ -368,7 +378,7 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         if (Primitives == Parts.Num())
         {
             Report.AddUnavailable(Name + TEXT(" uniform scale"), TEXT("uniform scale on imported meshes"),
-                FString::Printf(TEXT("%d engine primitives, shaped by scale; roundness checks the result"), Primitives));
+                FString::Printf(TEXT("%d engine primitives, shaped by scale; roundness checks the result"), Primitives), false);
         }
         else
         {
@@ -443,13 +453,16 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
     }
     if (BodyParts.IsEmpty() || Body.Vertices.IsEmpty())
     {
-        Report.AddUnavailable(TEXT("Body geometry"), TEXT("readable body vertices"), TEXT("no readable body parts"));
+        Report.AddUnavailable(TEXT("Body geometry"), TEXT("readable body vertices"), BodyParts.IsEmpty()
+            ? TEXT("nothing attached to the skin root besides the wheels; contact faces and steering clearance not measured")
+            : TEXT("no CPU copy of any body mesh (run in the editor, or enable Allow CPU Access); contact faces and steering clearance not measured"));
     }
     else
     {
         if (!Unreadable.IsEmpty())
         {
-            Report.AddUnavailable(TEXT("Body geometry (some parts)"), TEXT("every body part readable"), FString::Join(Unreadable, TEXT(", ")));
+            Report.AddUnavailable(TEXT("Body geometry (some parts)"), TEXT("every body part readable"),
+                FString::Printf(TEXT("no CPU copy of %s (run in the editor, or enable Allow CPU Access); contact and clearance ignore them"), *FString::Join(Unreadable, TEXT(", "))));
         }
         const FBox Extent(Body.Vertices);
         const auto Contact = [&](const TCHAR* Name, double Actual, double Target)
@@ -472,8 +485,13 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         // 5. Steering clearance: the body never cuts into a tyre at any steering angle or spin.
         for (int32 Index = 0; Index < Tyres.Num(); ++Index)
         {
-            if (!Tyres[Index].bValid) continue;
             const bool bFront = HubRest[Index].X > 0;
+            if (!Tyres[Index].bValid)
+            {
+                Report.AddUnavailable(FString::Printf(TEXT("Wheel %s clearance to the body%s"), HubNames[Index], bFront ? TEXT(" through steering") : TEXT("")),
+                    FString::Printf(TEXT(">= %s"), *Cm(Tol.SteeringClearance)), FString::Printf(TEXT("tyre not measured: see Wheel %s geometry or parts"), HubNames[Index]));
+                continue;
+            }
             // Only body points that a tyre could reach at any steering angle.
             const double Reach = FVector2D(Tyres[Index].Radius, FMath::Max(FMath::Abs(Tyres[Index].AxleMin), FMath::Abs(Tyres[Index].AxleMax))).Size() + 10.0;
             TArray<FVector> Near;
@@ -563,6 +581,25 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
     CheckVisualOnly(TEXT("Car"), All, Report);
 }
 
+PaddleFit::FVerdict PaddleFit::Judge(const FPaddleFitReport& Report, const FString& Subject, bool bStrict)
+{
+    FVerdict Verdict;
+    if (bStrict && Report.Checks.IsEmpty()) Verdict.Errors.Add(FString::Printf(TEXT("%s: no fit checks ran"), *Subject));
+    for (const FPaddleFitCheck& Check : Report.Checks)
+    {
+        if (Check.Status == EPaddleFitStatus::Fail)
+        {
+            const FString Message = FString::Printf(TEXT("%s %s: expected %s, actual %s"), *Subject, *Check.Name, *Check.Expected, *Check.Actual);
+            (bStrict ? Verdict.Errors : Verdict.Warnings).Add(Message);
+        }
+        else if (Check.Status == EPaddleFitStatus::Unavailable && Check.bRequired && bStrict)
+        {
+            Verdict.Errors.Add(FString::Printf(TEXT("%s %s could not be measured (needs %s): %s"), *Subject, *Check.Name, *Check.Expected, *Check.Actual));
+        }
+    }
+    return Verdict;
+}
+
 void PaddleFit::CheckBall(const APaddleBall& Ball, FPaddleFitReport& Report, const FPaddleFitTolerances& Tol)
 {
     const auto* Sphere = Cast<USphereComponent>(Ball.GetRootComponent());
@@ -592,7 +629,8 @@ void PaddleFit::CheckBall(const APaddleBall& Ball, FPaddleFitReport& Report, con
     if (!Shape.bValid)
     {
         Report.AddUnavailable(TEXT("Ball shell geometry"), TEXT("readable shell vertices in most directions"),
-            FString::Printf(TEXT("%d of %d directions; unreadable: %s"), Shape.FilledBins, Shape.Bins, *FString::Join(Unreadable, TEXT(", "))));
+            FString::Printf(TEXT("%d of %d directions%s"), Shape.FilledBins, Shape.Bins, Unreadable.IsEmpty() ? TEXT("; the shell mesh has too few vertices")
+                : *FString::Printf(TEXT("; no CPU copy of %s (run in the editor, or enable Allow CPU Access)"), *FString::Join(Unreadable, TEXT(", ")))));
     }
     else
     {

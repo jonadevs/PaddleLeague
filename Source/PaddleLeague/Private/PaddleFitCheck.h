@@ -33,6 +33,9 @@ struct FPaddleFitCheck
     FString Expected;
     FString Actual;
     EPaddleFitStatus Status = EPaddleFitStatus::Pass;
+    // False only for checks that genuinely don't apply to some skins (uniform scale on engine primitives). An
+    // unavailable required check means the fit could not be proven: strict validation treats it as an error.
+    bool bRequired = true;
 };
 
 struct FPaddleFitReport
@@ -40,10 +43,12 @@ struct FPaddleFitReport
     TArray<FPaddleFitCheck> Checks;
 
     void Add(const FString& Name, bool bPass, const FString& Expected, const FString& Actual);
-    void AddUnavailable(const FString& Name, const FString& Expected, const FString& Why);
+    void AddUnavailable(const FString& Name, const FString& Expected, const FString& Why, bool bRequired = true);
     // Checks whose name starts with Prefix.
     TArray<const FPaddleFitCheck*> Find(const FString& Prefix) const;
     int32 Count(EPaddleFitStatus Status) const;
+    // Required checks that could not be measured.
+    TArray<const FPaddleFitCheck*> MissingRequired() const;
     // One line per check: status, name, expected, actual.
     FString ToText() const;
 };
@@ -122,6 +127,16 @@ namespace PaddleFit
     void CheckBall(const APaddleBall& Ball, FPaddleFitReport& Report, const FPaddleFitTolerances& Tolerances = {});
     // Visual-only parts must never collide, overlap, simulate or affect navigation.
     void CheckVisualOnly(const FString& Prefix, TConstArrayView<UPrimitiveComponent*> Parts, FPaddleFitReport& Report);
+
+    // What a fit run should report for Subject ("Classic car"). Not strict (the default for reports): a missed
+    // check is a warning and unmeasured checks are only logged, so builds without CPU mesh data still pass. Strict
+    // (-FitStrict, for new assets in the editor): a missed check and an unmeasured required check are errors.
+    struct FVerdict
+    {
+        TArray<FString> Errors;
+        TArray<FString> Warnings;
+    };
+    FVerdict Judge(const FPaddleFitReport& Report, const FString& Subject, bool bStrict);
 }
 
 #endif

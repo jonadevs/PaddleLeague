@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
+#include "PaddleGraphics.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -63,6 +64,18 @@ struct FPaddlePreferences
     bool bVSync = false;
     UPROPERTY()
     bool bShowFPS = false;
+    // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
+    // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
+    // (APaddleGameMode::DefaultVisualStyle). Change 16 adds the selector and makes Stadium that default.
+    static constexpr int32 NoStyleChosen = -1;
+    UPROPERTY()
+    int32 VisualStyle = NoStyleChosen;
+    // Graphics quality, one entry per style in EPaddleVisualStyle order (Stadium, Classic, Alpine Dusk). Each style
+    // keeps its own preset and overrides. Older saves have no entries and load as Quality for every style.
+    UPROPERTY()
+    TArray<FPaddleGraphicsChoice> Graphics = {FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()};
+    FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style);
+    const FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style) const;
     int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;
 
     // Keep saved slider positions compatible while shrinking the camera rig.
@@ -149,6 +162,11 @@ public:
     FString GetRowDescription(int32 Row) const;
     // In Borderless the output is always the desktop size, so the Resolution row is fixed.
     bool IsResolutionFixed() const { return Preferences.DisplayMode == 1; }
+    // The style on screen, whose graphics choice is applied. Before a game mode exists, the build's default.
+    EPaddleVisualStyle GetActiveVisualStyle() const;
+    // Saves one style's graphics choice (repaired by FPaddleGraphicsChoice::Clamp) and applies it if that style is
+    // on screen. False, with nothing changed, if the save fails. Settings > Video calls this from change 16.
+    bool SetGraphicsChoice(EPaddleVisualStyle Style, const FPaddleGraphicsChoice& Choice);
 
 protected:
     void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
@@ -158,6 +176,8 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleVideoTest;
+    friend class FPaddleGraphicsTest;
+    friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
     friend class FPaddleControlTest;
     friend class FPaddleWallViewTest;
@@ -172,6 +192,9 @@ private:
     void CaptureBinding(const FInputKeyEventArgs& Args);
     bool SaveBindings(TArray<FKey> NewBindings);
     bool CanApplyVideo() const;
+    bool CanApplyGraphics() const;
+    // Applies the active style's graphics choice: the style's own detail, then the engine quality levels.
+    void ApplyGraphics();
     void ApplyVideo(bool bResize);
     void RefreshFrameLimit();
     void OnFocusChanged(bool bActive);

@@ -211,11 +211,11 @@ The box measures the chassis. The tyres extend 28 cm below it. Never stretch the
 The new `UPROPERTY`s are appended to `FPaddlePreferences` in the same save slot. Tagged serialisation loads old saves with these defaults:
 
 ```cpp
-UPROPERTY() int32 VisualStyle = 0;                    // Stadium
-UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per style: base preset (Quality) + detail overrides
+UPROPERTY() int32 VisualStyle = NoStyleChosen;        // -1: use APaddleGameMode::DefaultVisualStyle
+UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per EPaddleVisualStyle: Preset (Quality), Grass and Environment (-1 = follow the preset)
 ```
 
-Initialise only missing graphics fields on migration. `Clamp()` repairs invalid ranges and missing entries. Restart twice with a pre-update save to verify that a later choice sticks. Preserve all unrelated settings, including bindings, camera, display mode, resolution, render scale, both caps, VSync and the FPS counter.
+These are the defaults as built in change 15. `NoStyleChosen`, rather than 0, keeps today’s Classic start for old saves. Change 16 makes the default Stadium, and old saves follow it without a second migration. The array is indexed by `EPaddleVisualStyle`, so never renumber that enum. Initialise only missing graphics fields on migration. `Clamp()` repairs invalid ranges and missing entries. Restart twice with a pre-update save to verify that a later choice sticks. Preserve all unrelated settings, including bindings, camera, display mode, resolution, render scale, both caps, VSync and the FPS counter.
 
 **Video → Restore defaults** keeps the selected style and every other style’s saved quality. Set the current style to Quality and restore fullscreen, native resolution, 100% render scale, 200 FPS in play, 60 FPS in menus and background, VSync off and FPS display off.
 
@@ -249,11 +249,17 @@ Keep these overrides independent. Flat grass removes blade motion and clippings 
 
 **Readability floor at every level:** ball marker, cable boundaries and bank lines, pad states, trails, chevrons and boost plumes. These sit outside the groups.
 
-`sg.AntiAliasingQuality`, `sg.TextureQuality` and `sg.ShadingQuality` follow the preset (1/2/3) and are not offered under Customize. Resolution scale is not touched. The distances are starting points to be measured in phase (e).
+Change 15 builds this mapping in `PaddleGraphics::ToQualityLevels`:
+- Low, Medium and High are engine levels 1, 2 and 3, never 0.
+- Shadows set `sg.ShadowQuality` and reflections set `sg.ReflectionQuality`.
+- Grass sets `sg.FoliageQuality` and environment detail sets `sg.ViewDistanceQuality`.
+- Effects set both `sg.EffectsQuality` and `sg.PostProcessQuality`.
+
+`FPaddleGraphicsDetail` splits the old Scenery level into `Grass` and `Environment`, so the two overrides stay independent. `sg.AntiAliasingQuality`, `sg.TextureQuality`, `sg.ShadingQuality`, `sg.GlobalIlluminationQuality` and `sg.LandscapeQuality` follow the preset (1/2/3) and are not offered under Customize. Resolution scale is not touched. The distances are starting points to be measured in phase (e).
 
 ### 3.4 Applying
 
-- `PaddleGraphics::Resolve(Preset, Detail)` is a pure function returning `Scalability::FQualityLevels` plus a short cvar list. It is unit-tested like `FPaddlePreferences::FrameLimit`.
+- `PaddleGraphics::Resolve(Choice, Style)` is a pure function that returns the style’s detail levels. `ToQualityLevels(Choice, Style, Current)` returns `Scalability::FQualityLevels` and copies the render scale from `Current`. `Settings.GraphicsModel` unit-tests both. Per-style cvars such as `r.ReflectionMethod` arrive with the Stadium and Alpine visuals. Classic needs none.
 - `ApplyVideo` writes these levels into `UGameUserSettings` **before** `ApplySettings`/`ApplyNonResolutionSettings`. Otherwise `ApplyDisplayMode` re-applies stale scalability. The frame rate limit is set from `Preferences` in the same function, and `RefreshFrameLimit` runs last, so quality can't move the FPS cap. A test checks `GEngine->GetMaxFPS()` and `GetFrameRateLimit()` across all presets.
 - A new `CanApplyGraphics()` behaves like `CanApplyVideo` but is allowed under `-UseFixedTimeStep`, because it doesn't touch frame timing. This lets screenshot and frame runs set presets. In the editor (PIE) only the style detail applies, so the editor viewport is left alone.
 - `Style->ApplyDetail()` toggles visibility, instance counts and light shadow flags. Update blade instances independently of environment detail.
@@ -274,7 +280,20 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 ## 4. Phased plan
 
-**Next up is 03, the plain car fit.** Each numbered change has one result to demonstrate. Aim for one small pull request per change, splitting further when useful. Update the checkbox and link the evidence when it passes. The numbers below are work order, independent of GitHub PR numbers. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+### Option C · Balanced first playable version
+
+**Decision · 15 December 2026.** Give the Modern Rally car, the ball and realistic Stadium the most development time. Aim for a playable visual overhaul in two development days after work resumes. This is a stretch goal. Keep the numbered changes below as the longer-term checklist and group related work into playable builds. Check off each item only when its own tests pass.
+
+| Priority | First playable scope |
+|---|---|
+| 1 · Car and ball | Begin with the plain body and independent wheels in Classic (03). Prioritize the silhouette, tinted glass, team colours, twin exhausts, round wheels and ball visibility. Keep all existing hitboxes and handling. |
+| 2 · Stadium | Focus on the golden-hour light, Alpine skyline, striped turf, readable cable walls and ceiling. Start with simple stands and spectators. Keep the shared outdoor sample review after 08. |
+| 3 · Style choices | Reuse the outdoor layout for an illustrated Alpine Dusk with painted mountains and cel shading. Keep the existing Classic venue with the shared car and ball. Connect simple style and preset controls when the styles work. |
+| 4 · Menu and release | Deliver a simpler pitch-side menu with the parked car, Free Play, 1v1, Settings and Quit. Check the packaged build on Windows. |
+
+If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
+
+**Progress.** Changes 01–02, 15 and 21a are complete. Change 03 is the first pending task. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -314,8 +333,16 @@ Phase (c) proceeds in the agreed order. Work from the approved samples.
 
 ### Milestone 5 · Ship the style selector and verify performance
 
-- [ ] **15 · Save graphics choices.** Implement phase (d)’s preset mapping, per-style memory and two overrides from [section 3](#3-graphics-settings). Test an old save and two restarts before exposing the UI. Keep existing preferences and the current startup path intact during this change.
-- [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Enable Stadium Quality for first launch and saves without style data. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
+- [x] **15 · Save graphics choices.** Built as described in [section 3](#3-graphics-settings), without UI.
+  - `PaddleGraphics.h` holds the presets, the per-style choice with the Grass and Environment detail overrides, Custom, the repair of bad data and the mapping to engine scalability.
+  - `FPaddlePreferences` saves the chosen style and one choice per style in the existing slot.
+  - `APaddlePlayerController::SetGraphicsChoice` saves and applies a choice. `ApplyGraphics` sets the active style’s detail and scalability before the display settings are applied.
+  - `PaddleLeague.Settings.GraphicsModel` and `Settings.Graphics` cover presets, overrides, invalid data, Restore defaults and frame caps. They also load a real save written by the build before this change.
+  - `Tools/TestGraphicsRestarts.ps1` checks two real restarts in separate game processes.
+  - Quality maps to engine level 3 in every group, as the game used before, so Classic looks the same.
+  - The session still starts in `APaddleGameMode::DefaultVisualStyle` (Classic). The saved style is stored but not yet used at startup.
+- [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Set `FPaddlePreferences::VisualStyle` when the player picks a style and call `SetGraphicsChoice` from the rows. Start the session in the saved style. Make `DefaultVisualStyle` Stadium, so first launch and saves without style data (`NoStyleChosen`) get Stadium Quality. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
+  - When changing the default, update `PaddleLeague.Settings.GraphicsRestart` to test a second style distinct from the active one. It currently uses Classic as the active style and Stadium as the second. Preserve the numeric order of `EPaddleVisualStyle` so existing graphics choices stay with their styles. Check HUD legibility at native 4K with 150% Windows scaling before changing the current HUD scale cap.
 - [ ] **17 · Verify all styles.** In phase (e), test all nine style and preset pairs plus Stadium Quality with flat grass and low environment detail. Swap while paused, restart and compare the same plays. Publish the performance table, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS. Record any target misses at native resolution.
 
 ### Milestone 6 · Add the menu and Windows build
@@ -327,6 +354,12 @@ These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gamep
 - [ ] **20 · Finish the presentation.** Add orbit and return, camera transitions, ambient audio and the floodlight reveal. Verify the 60 FPS default menu cap, no music and a full bot countdown. Check all three styles, including switching while parked.
 - [x] **21a · Windows packaging infrastructure.** [`Tools/PackageWindows.ps1`](../Tools/PackageWindows.ps1) runs `RunUAT BuildCookRun` for Win64 Shipping (default) or Development and archives into `Build/Windows/<configuration>/`. It checks the engine version, a closed editor, Git LFS content and free space, logs to `Saved/Logs/Package-*.log`, rejects staged `DevProbe` assets and can add a desktop shortcut or zip. [`Tools/SmokeTestPackage.ps1`](../Tools/SmokeTestPackage.ps1) drives the packaged game with real keyboard input and an isolated test profile. Verified on 15 December 2026: a clean GitHub clone with LFS content packaged from a path with spaces; all 29 automation tests passed inside the packaged Development build; the Shipping build ran Free Play, a 1v1 with boost and Settings with the editor closed, kept a changed setting across a restart, loaded a save from the 14 December build and quit with exit code 0. Packaging also exposed that the game ignored desktop scaling, so Native fullscreen on Jona's 150% 4K desktop drew 2560 × 1440 into one corner. `bAllowHighDPIInGameMode=True` in `DefaultEngine.ini` fixes it. Details in the [README](../README.md#package-a-windows-build).
 - [ ] **21b · Release check.** Follow the [Windows release check](#5-from-art-review-to-the-pitch-side-menu) once the menu and styles exist. Package from a clean checkout, then check a cold launch, a migrated save, all three styles loading with the editor closed, packaged Quit from the menu and real frame times at native 4K on the target PC.
+
+### Handover checks · 15 December 2026
+
+[Windows packaging (PR 16)](https://github.com/jonadevs/PaddleLeague/pull/16) and [graphics persistence (PR 17)](https://github.com/jonadevs/PaddleLeague/pull/17) were tested together at `a29e18a`. Both staged file lists passed the DevProbe check. The packaged Development build passed 32/32 tests, including `Style.Swap`. The graphics migration script passed all three steps across two restarts. The editor passed 32/32 on repeat after one intermittent [wall-camera check](../TODO.md#8-keep-the-pitch-visible-through-wall-dribbles).
+
+The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. Testing the future menu’s Quit action remains part of 21b.
 
 ### Evidence for each change
 

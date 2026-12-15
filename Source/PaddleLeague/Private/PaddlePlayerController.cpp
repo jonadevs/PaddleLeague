@@ -7,6 +7,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "PaddleCar.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddleSightFade.h"
@@ -472,7 +473,7 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
     // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
     // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
     TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
-    if (const APawn* Car = GetPawn()) Targets.Add({Car->GetActorLocation(), 40.0, 70.0});
+    if (const APaddleCar* Car = Cast<APaddleCar>(GetPawn())) Targets.Add({Car->GetViewPose().GetLocation(), 40.0, 70.0});
     if (const APaddleBall* Ball = Game->GetBall()) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
     Fade->Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }

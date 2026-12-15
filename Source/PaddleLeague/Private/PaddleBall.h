@@ -68,9 +68,10 @@ public:
     // Set the velocity from inside the next physics step, after any pending reset has arrived.
     void Launch(const FVector& Velocity);
     void ApplyPendingMove();
+    // From inside the step: to a kickoff spot at rest, hidden until the shown ball has arrived there.
+    void ResetInStep(const FVector& Location);
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
-    bool TouchedFloorSince(double Time) const;
-    bool HasKickoffTouch() const { return LastTouchTime >= 0.0; }
+    bool HasKickoffTouch() const { return LastTouchStep >= 0.0; }
     // Called inside the fixed physics step with the car's step state, while the car is on its wheels.
     void ApplyBallControl(const APaddleCar& Car, const FTransform& CarPose, const FVector& CarVelocity, bool bBoosting);
     // Car contact rules for one fixed physics step: BeginStep runs before the cars step, EndStep after.
@@ -80,12 +81,9 @@ public:
 protected:
     void BeginPlay() override;
     void Tick(float DeltaSeconds) override;
-    void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
-        bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 
 private:
     double LastCarHit = -1.0;
-    double LastFloorHit = -1.0;
     // Presentation only. Snapshot the team so a despawn cannot change the colour of the last touch.
     TWeakObjectPtr<UMaterialInstanceDynamic> InlayMaterial;
     FLinearColor InlayColor = FLinearColor::Black;
@@ -105,6 +103,9 @@ private:
     // The car whose roof supports the ball in the current step, found once for all cars in BeginStep.
     const APaddleCar* RoofCar = nullptr;
     PaddlePhysics::FPendingMove Pending;
+    bool bShowPending = false;
+    FVector ShowTarget = FVector::ZeroVector;
+    void ClearTouches();
 
     void RebuildHeightMarker(double Spread);
     // Height of the surface straight below a marker plane point, from the last samples (zero on flat ground).

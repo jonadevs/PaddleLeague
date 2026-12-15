@@ -338,7 +338,7 @@ The first two open Free Play individually. The last runs all three styles in sep
 
 Stadium loses blue body detail in the roof carry and the sparse grass has dark triangular tips at wheel height. Try softer fill and tune blade lighting before extending the turf. Alpine Dusk separates the car from the pitch more clearly, though the distant ball overlaps a bright cloud and cable grid. Review both in motion. No style has been approved in engine yet.
 
-Run `Tools/ReviewOutdoor.command Checks` for the pending camera, collision and paused-swap tests. This uses a fixed simulation clock, without measuring performance. Keep the 4K comparisons on the gaming PC.
+**Mac regression results · 15 December 2026.** All 12 checks passed with `Tools/ReviewOutdoor.command Checks` on commit `c99b953`. Enclosure, LocalFade, WallView and Swap passed from Classic, Stadium and Alpine Dusk. These headless tests use a fixed simulation clock. The motion review remains open. Keep the 4K comparisons on the gaming PC.
 
 **One design review in Unreal.** Show the comparisons and timings to Jona together. Record approval or requested revisions here before expanding either venue. This review checks the actual result in motion. The concept images are already approved.
 

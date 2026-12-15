@@ -295,7 +295,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
 
-**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The two outdoor samples (07–08) await in-engine review. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The outdoor samples (07–08) passed screenshot review. The motion check is still open. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -336,7 +336,7 @@ The first two open Free Play individually. The last runs all three styles in sep
 
 **Mac capture results · 15 December 2026.** The Terminal launch passed `PaddleLeague.Style.Samples` for all three styles. All 24 PNGs were verified at 2560 × 1440. The runs in `Saved/StyleRuns` are Classic `20261215T140655Z_61BB2FCB`, Stadium `20261215T140817Z_4DDE74ED` and Alpine Dusk `20261215T140925Z_62D93801`. The local comparison is in `Saved/StyleRuns/CourtReview.html`.
 
-Stadium loses blue body detail in the roof carry and the sparse grass has dark triangular tips at wheel height. Try softer fill and tune blade lighting before extending the turf. Alpine Dusk separates the car from the pitch more clearly, though the distant ball overlaps a bright cloud and cable grid. Review both in motion. No style has been approved in engine yet.
+Stadium loses blue body detail in the roof carry and the sparse grass has dark triangular tips at wheel height. Try softer fill and tune blade lighting before extending the turf. Alpine Dusk separates the car from the pitch more clearly, though the distant ball overlaps a bright cloud and cable grid. Review both in motion. Jona approved the visual direction and current level of detail from the Unreal screenshots on 15 December 2026 for the hobby version.
 
 **Mac regression results · 15 December 2026.** All 12 checks passed with `Tools/ReviewOutdoor.command Checks` on commit `c99b953`. Enclosure, LocalFade, WallView and Swap passed from Classic, Stadium and Alpine Dusk. These headless tests use a fixed simulation clock. The motion review remains open. Keep the 4K comparisons on the gaming PC.
 

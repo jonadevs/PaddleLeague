@@ -358,6 +358,7 @@ void APaddleBall::ClearTouches()
     FlashTime = -1.0;
     UpdateInlays();
     LastCarHitStep = -1.0;
+    LastBounceStep = -1.0;
     LastTouchStep = -1.0;
     bHasExpectedVelocity = false;
     StepAcceleration = FVector::ZeroVector;
@@ -494,7 +495,20 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
             HitNormal = Normal;
         }
     }
-    if (!Hitter) return;
+    if (!Hitter)
+    {
+        // No car near: a firm velocity change is the ball bouncing off the floor, a wall or the ceiling.
+        // Resting and rolling contacts change it by a few cm/s a step, far below this.
+        if (Impulse.Size() > 250.0 && SimTime - LastBounceStep > 0.08)
+        {
+            LastBounceStep = SimTime;
+            for (const APaddleCar* Car : Cars)
+            {
+                if (Car && !Car->IsBotDriver()) Car->PlayBounce(Impulse.Size(), Center);
+            }
+        }
+        return;
+    }
 
     // The ball rests on a roof when it touches the top face or its rim, gravity holds it there and it
     // isn't bouncing. Only the nearest car can carry it, so a contested ball gets at most one push.

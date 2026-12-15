@@ -166,6 +166,30 @@ All game audio is **synthesised at runtime** in one `USynthComponent` (`PaddleAu
 
   The current synth can stay as a fallback, or for UI blips.
 
+### Implemented (15 December 2026): what the synth can do without samples
+
+Recorded samples are still the real fix. Choosing a library and its licence is Jona's call, and downloading needs his OK. These changes improve the mix in the meantime (`PaddleAudio.cpp`):
+
+- **Hit variation:** each car hit is pitched up to 5 % either way and 2 dB louder or quieter, so repeats don't sound identical.
+- **Crack layer:** hard hits (above 55 % strength) add a 30 ms bright crack over the thump.
+- **Ball bounces off the floor, walls and ceiling are audible now.** Before, they were silent. Each bounce is a duller knock than a car hit, scaled by impact and halved in level 25 m away. `APaddleBall::BeginStep` detects a velocity change above 2.5 m/s with no car near, at most once every 0.08 s.
+- **Ducking:** the engine dips by up to 40 % under a hard hit and 35 % under the goal fanfare, and recovers over about half a second.
+- **Hall echo:** a small Schroeder reverb (four damped delays of 50–69 ms, two allpasses, 1.3 s tail) on hits, bounces and the goal, never on the engine.
+- **Preview:** `-HitPreview` renders `Saved/Hits.wav`. Segment peaks are:
+
+  | Sound | Peak |
+  |---|---|
+  | Cruise | 0.10 |
+  | Soft hit | 0.20 |
+  | Medium hit | 0.36 |
+  | Hard hit | 0.60 |
+  | Soft bounce | 0.14 |
+  | Firm bounce | 0.27 |
+  | Goal | 0.36 |
+
+  Nothing clips.
+- **Still open:** the bot's car is not positioned in 3D (its hits play at 45 % volume), and there are no sample layers.
+
 ## 4. Car gets stuck on its side or balanced on its wheels
 
 ### What RL does (RocketSim `Car.cpp`)

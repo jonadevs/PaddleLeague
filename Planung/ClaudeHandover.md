@@ -6,7 +6,7 @@ This is the work on the Option C backlog from the night of 15 December 2026. Mai
 
 | # | Task | State | PR |
 |---|---|---|---|
-| 1 | Car and ball fit validation | Done; needs a one-line fix so `Fit.Checks` stays out of packaged runs (see Final session) | [#18](https://github.com/jonadevs/PaddleLeague/pull/18) |
+| 1 | Car and ball fit validation | Done; packaged-build fix added in the final session | [#18](https://github.com/jonadevs/PaddleLeague/pull/18) |
 | 2 | Performance comparison and Classic cost investigation | Done | [#19](https://github.com/jonadevs/PaddleLeague/pull/19) |
 | 3 | Intermittent `Camera.WallView` failure at 120 FPS | Investigated within the timebox; not reproduced; documented, no code change | This branch (TODO.md item 8) |
 | 4 | Graphics settings tests for any active style | Done | [#20](https://github.com/jonadevs/PaddleLeague/pull/20) |
@@ -156,57 +156,102 @@ Every pair merges cleanly except #18 with #19 (checked with `git merge-tree`). A
 3. Decide the Low and Medium presets using the performance report, starting with TSR quality and render scale, then confirm with `-Mode Fullscreen` and `CompareStylePerformance.ps1`.
 4. Codex's new car and ball: mark the exhaust sockets and run `PaddleLeague.Fit` with `-FitStrict`.
 
-## Final session (15 December, 08:43–09:00)
+## Final session (15 December, 08:43–09:20)
+
+The user allowed this session to run past the 09:00 reset to finish this task.
 
 ### Changes since the previous handover
 
-- **#21:** `tools/validate-project` gained one commit: `-Level Full` (and so `-Level Release`) also runs the whole suite at **200 FPS**, the default frame cap. The README table says so. The PR description still lists only 120, 60 and 240.
-- **Local branch:** `local/integration-check` now merges #18, #19, #20 and #21, including that commit. It stays local only, not pushed.
-- Nothing else changed: no lighting, graphics, rendering or gameplay code.
+- **#18:** new commit `b881dc5`. `PaddleLeague.Fit.Checks` is compiled only `WITH_EDITOR`, and `Tools/FitChecks.md` explains why.
+  - *Reason:* combined release validation showed it failing in the packaged game. Its fixtures are engine basic shapes, and cooked games keep no CPU vertex copy of them, so every geometry check was "unavailable".
+  - *Why not `EditorContext`:* that flag would also drop the test from our `-game` editor runs.
+  - *Packaged builds:* `Fit.Current` still runs there, as a report.
+- **#21:** new commit. `-Level Full` (and `-Level Release`) also runs the whole suite at **200 FPS**, the default frame cap. The README table says so.
+- **PR comments:** #18 and #21 each have a comment describing the new commit.
+- **Local branch:** `local/integration-check` merges #18 (with the fix), #19, #20 and #21. It stays local, not pushed.
+- **Unchanged:** lighting, graphics, rendering defaults and gameplay. The lighting experiments below used console variables in temporary profile runs only.
 
 ### Combined release validation (all four PRs, `-Level Release`)
 
-**13 passed, 1 failed, 1 skipped (interactive)**, run 08:44–08:52. Summary in `Saved\Validate\20261215-084426\Summary.md`.
+| Run | Result |
+|---|---|
+| 08:44, before the #18 fix | 13 passed, **1 failed**: the packaged suite 33/34, with `Fit.Checks` failing as described above |
+| 08:56, with the #18 fix (`Saved\Validate\20261215-085601\Summary.md`) | **14 passed, 0 failed, 1 skipped** (interactive checks) |
 
-- **Editor:** focused tests 7/7. **Full suite 34/34 at 60, 120, 200 and 240 FPS.** Graphics restarts and the asset probe passed.
-- **200 FPS:** all 34 tests pass, including `Camera.WallView`.
-- **Packaging:** Development and Shipping both packaged into `Saved\ValidateBuild`. Shipping layout correct, **no DevProbe files** in either build (staging check plus file scan). `Build\Windows` was not touched.
-- **Packaged Development suite: 33/34.** `PaddleLeague.Fit.Current` ran; **`PaddleLeague.Fit.Checks` failed**:
-  - *Cause:* cooked static meshes do not keep CPU-readable vertex data unless Allow CPU Access is set. In the packaged game the fixture geometry is therefore "unavailable", so the fixture test's "nothing unavailable" check fails and the fault fixtures cannot fail their own checks. This is the packaged-build limitation noted in #18, now confirmed. It is not a problem in the fit logic, nor in any of the other three PRs.
-  - *Fix for #18 (not done, out of time):* either make `Fit.Checks` editor-only (`EAutomationTestFlags::EditorContext`), or have it skip with a clear message when `FPlatformProperties::RequiresCookedData()`. The fit checks are meant for authoring in the editor, so editor-only is the simpler choice. Then rerun `-Level Release`.
-- **Settings:** one editor preferences file (`EditorPerProjectUserSettings.ini`) was rewritten by the editor build and put back from the backup.
+**Details of the passing run**
+- **Editor:** focused tests 7/7. Full suite **34/34 at each of 60, 120, 200 and 240 FPS**. Both `Fit.Checks` and `Fit.Current` pass, and so does `Camera.WallView` at every rate. Graphics restarts and the asset probe passed.
+- **200 FPS:** all 34 tests pass, in both combined runs.
+- **Packaging:** Development and Shipping packaged into `Saved\ValidateBuild`. Shipping layout correct. **No DevProbe files** in either build (the staging check plus a file scan).
+- **Packaged Development suite: 33/33.** That includes `Fit.Current`; `Fit.Checks` no longer exists in cooked builds, by design.
+- **Untouched:** `Build\Windows`.
+- **Settings:** the editor build rewrites `EditorPerProjectUserSettings.ini`; the script put it back.
 
-### Roof lighting (no new profiling)
+### Roof lighting: measured
 
-The validation used the GPU and the project for most of the session, and a profiling run alongside it would have spoiled both. So this section draws only on the overnight profile (`PerformanceReport.md`) and on `APaddleStyleClassic::BuildVenue` in `PaddleStyleClassic.cpp`. Codex should confirm with `CaptureStyle.ps1 -Mode Profile -ExtraCommands ...`.
+**Method**
+- Temporary `CaptureStyle.ps1 -Mode Profile -ExtraCommands ...` runs on the combined branch. Logs are in `Saved\PerformanceReports\ClassicProfile\Lighting\`. Nothing was saved to config.
+- Each figure comes from one profiled frame. Run-to-run noise on the whole frame is about ±0.2 ms.
+- Classic 4K offscreen, Kickoff view (GPU frame 11.99 ms). Grass is within 0.1 ms of Kickoff on lighting; Wall uses about 1.6 ms less.
 
-- **What the 3.7 ms is:** direct lighting in the deferred pass, 29 light passes in the Kickoff view:
-  - the **26 roof strip rect lights**: 820 × 66 cm source, 4,800 cm attenuation radius, intensity 106,000. The 8 strips in the rows at |X| = 2000 cast shadows;
-  - **2 bounce rect lights**: 3,800 × 3,800 cm source, 8,500 cm radius;
-  - the **sun**, without shadows.
-- **Cost split:** batched unshadowed lights take 1.83 ms, about 0.09 ms each at 4K. Shadowed lights take 1.88 ms, about 0.24 ms each, with roughly 0.3 ms of each spent on shadow projection. The shadow depth pass itself is cheap (0.20 ms; the shadow maps are cached).
-- **Why it is expensive:** deferred lighting costs per pixel and per light. A 48 m radius from a roof light reaches most of the pitch, so nearly every floor pixel is shaded by many strips. Rect lights are also one of the dearer light types to evaluate. The Wall view costs about 1.6 ms less, because fewer of its pixels are in range.
-- **Emissive materials:** they would keep the look of the strips, but in this project (no Lumen, no baked GI) emissive surfaces light nothing else. They can replace the visible strips, not the light those strips cast. A good split: emissive diffuser strips for the look, plus a few larger rect lights per roof bay for the illumination.
-- **Static lighting:** this doesn't fit easily. The venue is built in C++ at runtime with movable lights, and baked lightmaps need lights placed in a level and a lighting build. Cars and ball are dynamic and would still need dynamic shadows. Changing this is an architecture decision, not a quick win.
-- **Likely to keep the look:** these are untested, so measure each with a Profile run and compare screenshots.
-  1. **Fewer shadowed lights:** 8 → 2–4, or shadows only from the strips over the ball's area. About 0.24 ms per light; car and ball keep contact shadows.
-  2. **A smaller attenuation radius** on the strips (for example 4,800 → 2,500–3,000 cm), so each floor pixel is in range of fewer lights. Nothing changes on screen if the floor brightness is kept with intensity.
-  3. **Merging strips:** for example one wider rect light per pair of strips (26 → 13), with emissive geometry keeping the visible strip pattern.
-  4. **Bounce lights:** the 2 large unshadowed bounce lights could become a sky light or ambient term if they cost noticeably. This was not measured on its own.
-- **Stadium (outdoor, daytime):** the cost does **not** carry over automatically. A daytime outdoor venue normally needs one shadowed directional sun plus the sky light, which costs very differently from 26 roof lights (cascaded shadow maps instead of per-light projection). It **does** carry over to any floodlit or night variant, such as Alpine Dusk with floodlights. Budget about 0.09 ms per unshadowed and 0.24 ms per shadowed light at 4K, and prefer a few large lights with emissive fixtures for the look.
+**Where the 3.76 ms of direct lighting goes (Kickoff)**
+
+| Part | Cost | How measured |
+|---|---|---|
+| Lighting from the 21 unshadowed lights (sun, 2 bounce lights, 18 strips) | 1.86 ms | `BatchedLights` |
+| Lighting from the 8 shadowed strips, without their shadows | about 0.77 ms | With shadows off, the batch grows to 2.63 ms |
+| **Shadow overhead of those 8 strips** (projection, a separate pass per light) | **about 1.13 ms** | Unbatched 1.89 ms minus the 0.77 ms |
+| Shadow depth rendering (cached) | 0.20 ms | `ShadowDepths` (outside the 3.76 ms) |
+
+**Per light**
+- The cost follows **screen coverage**, not light count. Five batched lights cost 0.17–0.25 ms each (about 1.07 ms together); the other 16 cost 0–0.06 ms each (about 0.6 ms).
+- Two of the 8 shadowed strips cost about 0.57 ms each, half of it shadow projection (`OnePassPointLightProjection`: rect-light shadows are cube shadow maps). The other six cost 0.08–0.18 ms each.
+- The profiler names every light after its actor (`PaddleStyleClassic_0`), so which light is which is inferred, not measured. The expensive batched lights are almost certainly:
+  - the sun, which covers the whole screen;
+  - the two bounce lights: their 8,500 cm radius covers the whole arena, and the deferred pass shades every pixel inside that sphere even where the upward-facing rect light adds nothing;
+  - the strips nearest the camera.
+
+**Experiments (Kickoff / Grass / Wall, change in GPU frame)**
+
+| Experiment | Lights pass | Frame | Look |
+|---|---|---|---|
+| `r.ShadowQuality 2` (cheaper shadow filtering, shadows kept) | −0.65 / −0.73 / −0.20 ms | −0.5 / −0.8 / −0.45 ms | Harder, less smooth shadow edges |
+| `r.ShadowQuality 0` (no shadows) | −1.13 / −1.03 / −0.44 ms | −1.35 / −1.34 / −0.77 ms | Car and ball lose roof-light contact shadows |
+| `r.UseClusteredDeferredShading 1` | no change | within noise | The renderer kept the batched path; no gain in this setup |
+| Clustered + `r.ShadowQuality 2` | the same as `ShadowQuality 2` | | |
+
+**Answers to the questions**
+- **Which lights and features cost the time:** shadow projection from the 8 shadowed strips (about 1.1 ms), then a handful of screen-filling lights (sun, the 2 bounce lights, the nearest strips, about 1.1 ms). The 16 distant unshadowed strips cost only about 0.6 ms together. The light grid (0.08 ms) and shadow depths (0.2 ms) are minor.
+- **Emissive replacement:**
+  - *Good for the look, poor for light.* Without Lumen or baked GI, emissive surfaces light nothing.
+  - *Best candidates:* the 16 distant unshadowed strips. They are cheap (about 0.6 ms) but contribute little lighting each: make them emissive diffusers and raise the intensity of a few remaining lights.
+  - *Bounce lights:* likely the second-best target. They pay full-screen cost for fill light that the existing real-time sky light (or a small sky-light intensity increase) could approximate. This was not measured on its own and needs a code experiment with screenshots.
+- **Static lighting:** the venue and its lights are spawned in C++ at runtime, so nothing can be baked without moving the venue into a level and building lighting. Cars and ball would still need dynamic shadows. It is not recommended as a quick win.
+- **Fewer shadowed lights:** the biggest single lever that keeps shadows. Two lights carry half the shadow cost because they cover the most screen. Options:
+  - shadows from 2–4 strips instead of 8;
+  - or one shadowed key light over the pitch centre;
+  - plus `r.ShadowQuality 2` on lower presets.
+  This keeps ball and car contact shadows, which matter for reading ball height.
+- **Stadium (outdoor, day):** the strip and bounce cost should not carry over. A daytime outdoor venue needs one shadowed sun (cascaded shadow maps: a full-screen projection plus cascade depth passes over a bigger venue) and the sky light. Expect roughly the cost of one or two of the big lights here plus shadow depths, not 3.8 ms; this is an estimate. Floodlit or night variants (Alpine Dusk, if lit by floodlights) inherit the per-light costs. Budget about 0.1–0.25 ms per unshadowed and 0.3–0.6 ms per shadowed light that covers much of the screen at 4K.
+- **Optimisations most likely to keep the look:**
+  1. **Shadows on 2–4 strips instead of 8:** keeps the contact shadows. Measure.
+  2. **`r.ShadowQuality 2`** on Performance and Balanced: −0.5 to −0.8 ms, shadows kept.
+  3. **Distant strips:** emissive diffusers plus slightly brighter remaining lights. Compare screenshots.
+  4. **Bounce fill:** sky-light intensity instead of the bounce lights, or a much smaller bounce radius. Compare inverted-car and upper-bank screenshots.
+
+  Items 1, 3 and 4 need code changes in `PaddleStyleClassic.cpp`, so they belong to Codex's art work; nothing was changed here.
 
 ### Pull request readiness
 
 | PR | Ready? | Notes |
 |---|---|---|
-| [#18](https://github.com/jonadevs/PaddleLeague/pull/18) fit checks | **Not yet: one small fix** | Make `Fit.Checks` editor-only (see above). Otherwise the packaged Development suite fails. Everything else passed in the editor at all four frame rates |
-| [#19](https://github.com/jonadevs/PaddleLeague/pull/19) performance | Ready, after #18 | Resolve the one `CaptureStyle.ps1` line (keep `Fit` and `Profile`). All capture changes sit behind `-StyleProfile` |
-| [#20](https://github.com/jonadevs/PaddleLeague/pull/20) graphics tests | Ready | Test code only. Passes in the editor and in the packaged build |
-| [#21](https://github.com/jonadevs/PaddleLeague/pull/21) validation | Ready | Now includes 200 FPS. It is the tool that found the #18 packaged failure |
+| [#18](https://github.com/jonadevs/PaddleLeague/pull/18) fit checks | **Ready** (with `b881dc5`) | Review the tolerances and the warning-only `Fit.Current` |
+| [#19](https://github.com/jonadevs/PaddleLeague/pull/19) performance | Ready, **after #18** | Resolve the one `CaptureStyle.ps1` line (keep `Fit` and `Profile`). Capture changes sit behind `-StyleProfile` |
+| [#20](https://github.com/jonadevs/PaddleLeague/pull/20) graphics tests | Ready | Test code only; passes in the editor and in the packaged game |
+| [#21](https://github.com/jonadevs/PaddleLeague/pull/21) validation | Ready | Now covers 200 FPS; found the #18 packaged failure |
 
 ### Remaining concerns
 
-- **WallView:** the 120 FPS Dribble divergence remains unexplained (see TODO.md item 8); it did not recur in any run during this work.
-- **Roof lighting:** the lighting recommendations above are reasoned, not measured.
-- **Interactive checks:** none have been done on the combined build; `-Level Release` lists them.
-- **Packaged `Fit.Checks`:** it fails until #18 gets the editor-only fix.
+- **WallView:** the earlier 120 FPS Dribble divergence is still unexplained (TODO.md item 8). It did not recur in any run tonight, including the combined runs at 60, 120, 200 and 240 FPS.
+- **Lighting figures:** single profiled frames, offscreen. Which light is which is inferred from coverage, because every light carries the actor's name. Clustered deferred shading may need a startup setting rather than a console change; it was not pursued.
+- **Interactive checks:** none done; `-Level Release` lists them.
+- **`PerformanceReport.md` (#19):** it does not have these lighting results yet. Copy them in when merging, or after.

@@ -66,10 +66,13 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
         LastPosition = Position;
         StuckTime = 0;
     }
-    if (StuckTime > 1.65 && EscapeTime <= 0)
+    // Pushing a parked car sideways still makes progress, at a crawl: its tires hold the bot to about 230 cm/s.
+    // Full throttle reaches 500 cm/s in a fraction of a second, so a long crawl at full throttle means blocked.
+    BlockedTime = View.bDriving && Throttle >= 0.99 && Speed < 500 ? BlockedTime + Delta : 0;
+    if ((StuckTime > 1.65 || BlockedTime > 1.5) && EscapeTime <= 0)
     {
         EscapeTime = 1.25;
-        StuckTime = 0;
+        StuckTime = BlockedTime = 0;
     }
     const FVector Aim = (Target - Position).GetSafeNormal2D();
     double Angle = FMath::Atan2(Forward.Cross(Aim).Z, Forward.Dot(Aim));

@@ -169,6 +169,25 @@ All game audio is **synthesised at runtime** in one `USynthComponent` (`PaddleAu
 3. Add a sticky force while wheels touch (0.5 g, up to 1.5 g with throttle or speed) and compare it with our current adhesion and support.
 4. Build a reproduction first: place the car on its side, on its nose, and balanced on two wheels, on the floor, the bank and against the goal frame. Assert that it reaches its wheels or roof within about 1.5 s with throttle, and can always auto-flip from the roof with jump. Jona, a screenshot of a stuck pose would help pin the exact case.
 
+### Implemented (15 December 2026)
+
+`PaddleLeague.Practice.StuckRecovery` drops the car in 13 poses (both sides, tilted 60° and 70°, side plus nose, nose, tail, nose down 60°, roof, roof tilted, and three side poses on the bank). It tries each with no input, throttle, reverse and a jump press.
+
+| Pose | Before (throttle) | After (throttle / reverse) | No input, before → after |
+|---|---|---|---|
+| Either side | 0.35 s | 0.24 / 0.25 s | stuck → tips over in 0.87 s |
+| Side and nose | 0.34 s | 0.24 / 0.24 s | stuck → 0.92 s |
+| Nose | 2.09 s | 0.36 / 0.35 s | 1.13 s (falls over) |
+| Tail | 0.43 s | 0.25 / 0.31 s | stays balanced on the tail |
+| Roof | 0.65 s | 0.66 / 0.68 s | stays (jump flips it in 0.68 s) |
+| Side on the bank | not tested | lands on its wheels by itself | |
+
+- **Auto-roll:** while throttle or reverse is held and the body rests on a surface, the car rolls and pitches toward that surface. Each part fades as it lines up, and the car is pressed into the surface at 100 uu/s² (×1.5 for our scale). This replaces the old fixed roll rate, which only helped with the side down. Reverse now also turns the car off its roof.
+- **The no-throttle roll damping is gone**, so a car on its side tips onto its wheels by itself, as in RL.
+- **Not changed:** the 57° wheel filter, the sticky force and the chassis angular damping. Partial wheel contact already counts as grounded, where the tilt correction aligns the car to the surface. Our adhesion (420 cm/s² plus the support term) is already close to RL's 0.5 g sticky force at our scale. Lowering the angular damping would change air control, which already matches.
+- **Side effects:** a car sliding on its side now tips onto its wheels and rolls on instead of grinding to a stop (`PaddleLeague.Practice.Chassis` checks this now). The bot-vs-bot match scored its first goal at 140 s instead of 57 s, so `PaddleLeague.Duel.RepeatableMatch` now uses a 180 s clock.
+- The bank poses all landed on their wheels during the drop, so the bank isn't a trap in these spots. Jona, if you see the car stuck again, a screenshot of the pose would show the case these tests miss.
+
 ## Suggested order
 
 1. **Ball hits.** Biggest feel change, self-contained, easy to measure.

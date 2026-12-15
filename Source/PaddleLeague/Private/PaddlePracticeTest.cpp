@@ -2082,9 +2082,10 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
     if (!Car || !Game || Game->IsDuel()) return false;
 
-    // 60 s on the clock, compared over the first 75 s of match steps: goals, kickoffs and the final whistle.
-    constexpr double MatchClock = 60.0;
-    constexpr int64 CompareSteps = 75 * PaddlePhysics::StepsPerSecond;
+    // 180 s on the clock, compared over the first 195 s of match steps: goals, kickoffs and the final whistle. The bots'
+    // first goal moves with any physics change (140 s after the stuck-car recovery), so the clock leaves room.
+    constexpr double MatchClock = 180.0;
+    constexpr int64 CompareSteps = 195 * PaddlePhysics::StepsPerSecond;
     // Frame lengths that never line up with the 1/120 s steps: from several steps per frame to none.
     static constexpr double Uneven[] = {1 / 37.0, 1 / 240.0, 1 / 90.0, 1 / 16.0, 1 / 200.0, 1 / 144.0, 1 / 60.0, 1 / 333.0, 1 / 75.0};
     const double EvenDelta = FApp::GetFixedDeltaTime();
@@ -3057,7 +3058,15 @@ bool FPaddleChassisTest::RunTest(const FString& Parameters)
             if (Age < 2.15) return false;
             AddInfo(FString::Printf(TEXT("Slide %.0f stopped %.2fs speed %.1f up %.2f"), Roll, Stopped,
                 Car->GetVelocity().Size2D(), Car->GetActorUpVector().Z));
-            TestTrue(TEXT("Body slide stops in about two seconds"), Stopped > 1.6 && Stopped < 2.1);
+            if (Roll == 180)
+            {
+                TestTrue(TEXT("Roof slide stops in about two seconds"), Stopped > 1.6 && Stopped < 2.1);
+            }
+            else
+            {
+                // Nothing holds a car on its flank: it tips onto its wheels and rolls on, as in the reference game.
+                TestTrue(TEXT("A car sliding on its side tips onto its wheels"), Car->GetActorUpVector().Z > 0.95);
+            }
             return true;
         }));
     }

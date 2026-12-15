@@ -31,6 +31,8 @@ struct FPaddleBot
 
 private:
     double StuckTime = 0;
+    // Seconds of full throttle on the wheels without getting up to speed, as when shoving a car sideways.
+    double BlockedTime = 0;
     FVector LastPosition = FVector::ZeroVector;
     double EscapeTime = 0;
     double ReverseTime = 0;

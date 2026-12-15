@@ -1,5 +1,7 @@
 # Research: matching Rocket League's feel
 
+**Follow-up review of main at `07b9a2a`.** See [Physics comparison](PhysicsComparison.md) for the current behaviour, source revisions and measured versus calculated differences. The sections below preserve the original before-and-after notes.
+
 15 December 2026. Jona wants hits, ball cam and car recovery to feel like Rocket League (RL). Names, art and sounds stay original.
 
 **How this was researched.** Claude can't watch gameplay video. RL's behaviour below comes from:
@@ -9,7 +11,7 @@
 - **Psyonix developer comments.**
 - **Camera-settings guides.**
 
-Each finding is compared with our code. Units: RL uses uu (1 uu ≈ 1 cm). Our world is RL × 1.5 for lengths and × 1.565 for speeds (`PaddlePhysics::SpeedScale`). Gravity (−980 cm/s²) already matches RL's −650 uu/s² × 1.5.
+Each finding is compared with our code. RL uses uu (1 uu ≈ 1 cm). Our field uses ×1.5 for lengths and our speed caps use ×1.565 (`PaddlePhysics::SpeedScale`). Default gravity is −980 cm/s², close to the scaled −975 cm/s².
 
 ## 1. Hitting the ball: too weak and inconsistent
 

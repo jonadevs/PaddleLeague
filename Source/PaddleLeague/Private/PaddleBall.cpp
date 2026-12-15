@@ -64,6 +64,7 @@ void APaddleBall::BeginPlay()
     Body->SetMassOverrideInKg(NAME_None, PaddlePhysics::BallMassKg, true);
     // The limit itself is applied after the solve; this only stops a runaway inside it.
     PaddlePhysics::SetSpeedLimit(Body->BodyInstance, PaddlePhysics::BallLimit * 2.0);
+    PaddlePhysics::NeverSleep(Body->BodyInstance);
 
     // Height marker: a fixed footprint ring, two outer arcs that spread with height and a fixed notch
     // at normal carry height. All three lie flat on the surface below the ball. The meshes have no

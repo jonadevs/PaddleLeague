@@ -1,4 +1,5 @@
 #include "PaddleCar.h"
+#include "PaddleScript.h"
 
 #include "Camera/CameraTypes.h"
 #include "Components/BoxComponent.h"
@@ -65,8 +66,9 @@ APaddleCar::APaddleCar()
     Chassis->SetGenerateOverlapEvents(false);
     Chassis->BodyInstance.bUseCCD = true;
     Chassis->SetNotifyRigidBodyCollision(true);
-    Chassis->SetLinearDamping(0.01f);
-    Chassis->SetAngularDamping(0.45f);
+    // The reference car has no damping of its own; air control damps its spin (UpdateAirTorque).
+    Chassis->SetLinearDamping(0.0f);
+    Chassis->SetAngularDamping(0.0f);
     Chassis->SetSimulatePhysics(true);
 
     // Not a primitive, so it can never weld to the chassis or change its mass.
@@ -124,16 +126,20 @@ void APaddleCar::BeginPlay()
     Super::BeginPlay();
 
     UPhysicalMaterial* Surface = NewObject<UPhysicalMaterial>(this);
-    Surface->Friction = 0.02f;
+    // The reference's chassis against the court: friction 0.3, restitution 0.3 (the lower friction and the higher
+    // restitution win against the court's 0.6 and 0.3). Car–car and car–ball pairs are set per contact.
+    Surface->Friction = 0.3f;
     Surface->bOverrideFrictionCombineMode = true;
     Surface->FrictionCombineMode = EFrictionCombineMode::Min;
-    Surface->Restitution = 0.0f;
+    Surface->Restitution = 0.3f;
     Surface->bOverrideRestitutionCombineMode = true;
-    Surface->RestitutionCombineMode = EFrictionCombineMode::Min;
+    Surface->RestitutionCombineMode = EFrictionCombineMode::Max;
     Chassis->SetPhysMaterialOverride(Surface);
     Chassis->SetMassOverrideInKg(NAME_None, PaddlePhysics::CarMassKg, true);
     Chassis->SetCenterOfMass(MassOffset());
-    PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed);
+    // The limit itself is applied after the solve (FinishStep); this only stops a runaway inside it.
+    PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed * 2.0);
+    PaddlePhysics::NeverSleep(Chassis->BodyInstance);
     BuildEffects();
     // The active style skins the car. Without the game mode (another level), use the Classic look.
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -460,6 +466,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         Pedal = 0.0;
         return;
     }
+    EnforceReferenceInertia(*Body);
     const FTransform Pose = PaddlePhysics::Pose(*Body);
     // Keep the suspension working while input is locked during a countdown.
     if (!bCanDrive)
@@ -468,7 +475,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         StepControls = {};
         StepControls.JumpPresses = JumpPressesUsed;
     }
-    else if (bBot && Ball)
+    else if (bBot && Ball && !bScriptDriven)
     {
         DriveBot(*Body, Pose, *Ball, bKickoff, DeltaSeconds);
     }
@@ -499,6 +506,21 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     bWorldContact = false;
     ApplySuspensionAndFriction(*Body, DeltaSeconds);
     UpdateBoost(*Body, DeltaSeconds);
+}
+
+void APaddleCar::EnforceReferenceInertia(PaddlePhysics::FBody& Body)
+{
+    // The reference takes the hitbox's own inertia about the centre of mass, with no shift for the offset (Bullet's
+    // compound shape uses its bounding box). Chaos adds the shift, which also tilts the principal axes, so the box
+    // values are set here, in the body's own axes.
+    const FVector Half(HalfLength, HalfWidth, RoofHeight);
+    const double Scale = PaddlePhysics::CarMassKg / 3.0;
+    const Chaos::TVec3<Chaos::FRealSingle> Inertia(
+        Scale * (Half.Y * Half.Y + Half.Z * Half.Z), Scale * (Half.X * Half.X + Half.Z * Half.Z), Scale * (Half.X * Half.X + Half.Y * Half.Y));
+    if (FVector(Body.I()).Equals(FVector(Inertia), 1.0) && FQuat(Body.RotationOfMass()).Equals(FQuat::Identity, 1e-6)) return;
+    Body.SetI(Inertia);
+    Body.SetInvI(Chaos::TVec3<Chaos::FRealSingle>(1.0f / Inertia.X, 1.0f / Inertia.Y, 1.0f / Inertia.Z));
+    Body.SetRotationOfMass(Chaos::FRotation3::Identity);
 }
 
 void APaddleCar::CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery& Court,
@@ -956,6 +978,50 @@ void APaddleCar::UpdateBoost(PaddlePhysics::FBody& Body, double DeltaSeconds)
     BoostCharge = FMath::Min(BoostCharge, MaxBoost);
 }
 
+void APaddleCar::SetScriptedControls(const FPaddleControls& Scripted)
+{
+    bScriptDriven = true;
+    StepControls = Scripted;
+    StepControls.JumpPresses = JumpPressesUsed + (Scripted.bJumpHeld && !bScriptJumpHeld ? 1 : 0);
+    bScriptJumpHeld = Scripted.bJumpHeld;
+}
+
+void APaddleCar::EndScript()
+{
+    bScriptDriven = false;
+    bScriptJumpHeld = false;
+    StepControls = {};
+    JumpPressesUsed = bBot ? 0 : Controls.JumpPresses;
+}
+
+FPaddleCarSnapshot APaddleCar::Snapshot() const
+{
+    FPaddleCarSnapshot Shot;
+    Shot.bOut = IsOut();
+    if (const PaddlePhysics::FBody* Body = GetStepBody())
+    {
+        Shot.Position = PaddlePhysics::MassCenter(*Body);
+        Shot.Rotation = FQuat(Body->R());
+        Shot.Velocity = Body->V();
+        Shot.Spin = Body->W();
+    }
+    Shot.WheelContacts = WheelContacts;
+    for (int32 Index = 0; Index < 4; ++Index) Shot.bWheelContact[Index] = Wheels[Index].bContact;
+    Shot.bOnGround = bOnGround;
+    Shot.bJumping = bJumping;
+    Shot.bHasJumped = bHasJumped;
+    Shot.bHasDoubleJumped = bHasDoubleJumped;
+    Shot.bHasFlipped = bHasFlipped;
+    Shot.bFlipping = bFlipping;
+    Shot.bAutoFlipping = bAutoFlipping;
+    Shot.bSupersonic = bSupersonic;
+    Shot.bBoosting = bBoostActive;
+    Shot.Boost = BoostCharge;
+    Shot.Handbrake = Handbrake;
+    Shot.AirTimeSinceJump = AirTimeSinceJump;
+    return Shot;
+}
+
 void APaddleCar::FinishStep(double DeltaSeconds)
 {
     PaddlePhysics::FBody* Body = GetStepBody();
@@ -1099,6 +1165,7 @@ void APaddleCar::ResetDrivingState()
     VelocityCache = FVector::ZeroVector;
     BumpedCar = nullptr;
     BumpCooldown = 0.0;
+    bScriptJumpHeld = false;
 }
 
 void APaddleCar::ResetPresentation()

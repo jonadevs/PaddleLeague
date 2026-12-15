@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleScript.h"
 
 #include "Chaos/ContactModification.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
@@ -196,9 +197,18 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
         if (Car) Car->ApplyPendingMove();
     }
     if (StepBall) StepBall->ApplyPendingMove();
+    StepScript(Cars[0], Cars[1], StepBall);
     // The rules judge the state the last step left, so this step already plays by their outcome.
     if (IsDuel() && Cars[0] && Cars[1] && StepBall) StepDuel(*Cars[0], *Cars[1], *StepBall);
-    else ++RuleSteps;
+    else
+    {
+        ++RuleSteps;
+        // Outside a duel a demolished car still comes back after the respawn delay.
+        for (APaddleCar* Car : Cars)
+        {
+            if (Car && Car->IsOut()) StepRespawn(*Car);
+        }
+    }
     const bool bCanDrive = CanDrive();
     const bool bKickoff = Phase == EDuelPhase::Kickoff;
     const double RuleTime = RuleSteps * PaddlePhysics::StepSeconds;
@@ -257,6 +267,93 @@ void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
             }
         }
     }
+}
+
+bool APaddleGameMode::IsBallScored(const FVector& Location)
+{
+    return IsBallInGoal(Location);
+}
+
+FTransform APaddleGameMode::KickoffPlacement(int32 Index, bool bOrange)
+{
+    return SpotFor(KickoffSpots[Index], bOrange, APaddleCar::RestMassHeight);
+}
+
+FTransform APaddleGameMode::RespawnPlacement(int32 Index, bool bOrange)
+{
+    return SpotFor(RespawnSpots[Index], bOrange, APaddleCar::RespawnMassHeight);
+}
+
+void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
+{
+    FScopeLock Lock(&ScriptLock);
+    PendingScript = Script;
+}
+
+APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start)
+{
+    if (!IsValid(Bot))
+    {
+        Bot = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
+            nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+        if (!Bot) return nullptr;
+        Bot->SetBotDriver();
+        Bot->FinishSpawning(Start);
+    }
+    else
+    {
+        Bot->ResetTo(Start);
+    }
+    return Bot.Get();
+}
+
+void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall* StepBall)
+{
+    {
+        FScopeLock Lock(&ScriptLock);
+        if (PendingScript)
+        {
+            ActiveScript = MoveTemp(PendingScript);
+            PendingScript.Reset();
+        }
+    }
+    FPaddleScript* Script = ActiveScript.Get();
+    if (!Script || !Car || !StepBall) return;
+    if (Script->Step >= 0)
+    {
+        // The state the last step left, after its solve and its velocity caches.
+        FPaddleTraceRow& Row = Script->Trace.AddDefaulted_GetRef();
+        Row.Step = Script->Step;
+        Row.Car = Car->Snapshot();
+        if (Rival) Row.Rival = Rival->Snapshot();
+        if (const PaddlePhysics::FBody* Body = StepBall->GetStepBody())
+        {
+            Row.BallPosition = Body->X();
+            Row.BallVelocity = Body->V();
+            Row.BallSpin = Body->W();
+        }
+        if (IsValid(Arena))
+        {
+            for (int32 Index = 0; Index < Arena->NumBoostPads(); ++Index) Row.AvailablePads += Arena->IsPadAvailable(Index);
+        }
+        if (++Script->Step >= Script->Steps)
+        {
+            Car->EndScript();
+            if (Rival) Rival->EndScript();
+            ActiveScript.Reset();
+            Script->bDone = true;
+            return;
+        }
+    }
+    else
+    {
+        if (Script->Setup) Script->Setup(*this, *Car, Rival, *StepBall);
+        Script->Step = 0;
+    }
+    if (Script->Act) Script->Act(Script->Step, *this, *Car, Rival, *StepBall);
+    const FPaddleTraceRow* Last = Script->Trace.IsEmpty() ? nullptr : &Script->Trace.Last();
+    Car->SetScriptedControls(Script->Player ? Script->Player(Script->Step, Last) : FPaddleControls());
+    if (Rival) Rival->SetScriptedControls(Script->Rival ? Script->Rival(Script->Step, Last) : FPaddleControls());
 }
 
 void APaddleGameMode::FinishStep(double DeltaTime)

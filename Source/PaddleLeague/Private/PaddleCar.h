@@ -178,6 +178,12 @@ public:
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
     // Take the car out of play on this step, back after the respawn delay. From inside the step only.
     void Demolish();
+    // Scripted controls for the current step (PaddleScript.h), in place of the player's or the bot's. A held jump
+    // counts as a press on the step it goes down. EndScript hands the car back.
+    void SetScriptedControls(const FPaddleControls& Scripted);
+    void EndScript();
+    // The step state in the reference's terms, for traces.
+    struct FPaddleCarSnapshot Snapshot() const;
     // Distance from a point to the chassis at the given pose, and the outward direction.
     double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
 
@@ -233,6 +239,7 @@ private:
     void UpdateAutoFlip(PaddlePhysics::FBody& Body, bool bJumpPressed, double DeltaSeconds);
     void UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPressed, double ForwardSpeed, double DeltaSeconds);
     void UpdateAutoRoll(PaddlePhysics::FBody& Body);
+    void EnforceReferenceInertia(PaddlePhysics::FBody& Body);
     void ApplySuspensionAndFriction(PaddlePhysics::FBody& Body, double DeltaSeconds);
     void UpdateBoost(PaddlePhysics::FBody& Body, double DeltaSeconds);
     void ResetPractice();
@@ -332,8 +339,10 @@ private:
     FVector VelocityCache = FVector::ZeroVector;
     const APaddleCar* BumpedCar = nullptr;
     double BumpCooldown = 0.0;
-    // Demolished in the contact pass; FinishStep takes the body out.
+    // Demolished in the contact pass; the next step takes the body out.
     bool bDemolishPending = false;
+    bool bScriptDriven = false;
+    bool bScriptJumpHeld = false;
     // Rear-wheel trails: recent points per side and the wheel positions of the last recorded frame.
     // After any frame not on a surface, the next point starts a new run.
     TArray<FTrailPoint> TrailPoints[2];

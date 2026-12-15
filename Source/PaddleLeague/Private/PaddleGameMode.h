@@ -82,6 +82,17 @@ public:
     // Kickoff spots and respawn spots are drawn from this seed, so a match with the same inputs plays the same way.
     void SetMatchSeed(int32 Seed) { MatchSeed = Seed; }
     static constexpr int32 DefaultMatchSeed = 7841;
+    // The scoring rule, the five kickoff spots and the four respawn spots (actor transforms), for checks.
+    static bool IsBallScored(const FVector& Location);
+    static FTransform KickoffPlacement(int32 Index, bool bOrange);
+    static FTransform RespawnPlacement(int32 Index, bool bOrange);
+    static constexpr int32 KickoffCount = 5;
+    static constexpr int32 RespawnCount = 4;
+    const FPaddleCourtQuery& GetCourt() const { return Court; }
+    // Runs a scripted scenario from the next physics step on (PaddleScript.h). Tests only.
+    void RunScript(const TSharedRef<struct FPaddleScript>& Script);
+    // A second car for scripted scenarios, outside a duel. Removed again by ReturnToTraining.
+    APaddleCar* SpawnRival(const FTransform& Start);
     const FPaddleMatchTrace& GetMatchTrace() const { return Trace; }
 
 protected:
@@ -141,5 +152,10 @@ private:
     TObjectPtr<APaddleCourtStyle> Style;
 
     FPaddleCourtQuery Court;
+    FCriticalSection ScriptLock;
+    TSharedPtr<struct FPaddleScript> PendingScript;
+    TSharedPtr<struct FPaddleScript> ActiveScript;
+    // Inside the step: hands over a new script, records the last step and gives this step's controls.
+    void StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall* StepBall);
     FPaddleStepCallback* StepCallback = nullptr;
 };

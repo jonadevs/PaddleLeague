@@ -44,6 +44,15 @@ namespace PaddlePhysics
         });
     }
 
+    // The reference's bodies never sleep: a car resting on its roof still needs its court contact to flip back.
+    inline void NeverSleep(FBodyInstance& Body)
+    {
+        FPhysicsCommand::ExecuteWrite(Body.GetPhysicsActor(), [](const FPhysicsActorHandle& Actor)
+        {
+            Actor->GetGameThreadAPI().SetSleepType(Chaos::ESleepType::NeverSleep);
+        });
+    }
+
     // Inside the fixed step, bodies are read and pushed through their physics-thread handle.
     // The game-thread component functions only see the interpolated, slightly older state.
     using FBody = Chaos::FRigidBodyHandle_Internal;

@@ -268,7 +268,7 @@ From now on, Claude handles technical development and Codex handles art, the vis
 | [#21](https://github.com/jonadevs/PaddleLeague/pull/21) | `6c1f1a8` | **A. Test runs:** pass only if Unreal's log shows the queue finished (`Found N`, `Queue Empty M`), N = M = results, no test started without completing, and exit code 0. Empty, malformed and missing logs fail. **B. LFS:** fails on missing tracked files, pointer files (marked `-` by git, or by content), a failed listing, or LFS rules with nothing listed; no Git LFS is Unavailable. **C. Debug files:** counted by extension. Windows PowerShell 5.1 ignores `-Include` with `-LiteralPath`, so all 29 Shipping files were counted; the real count is **0**. **D.** The PR description now lists 200 FPS and these fixes. Checks are in `Tools/ValidateProject.Checks.ps1`; `Tools/TestValidateProject.ps1` proves them with 23 synthetic cases |
 | [#20](https://github.com/jonadevs/PaddleLeague/pull/20) | none | No changes |
 
-Branch heads: #18 `c517d8e`, #19 `96c1fcf`, #20 `ca34424`, #21 `6c1f1a8`. Each PR has a comment describing its new commit.
+Branch heads: #18 `e161078` (`c517d8e` plus a test-label fix: a synthetic `Fit.Strict` report used 91.25 cm instead of the real 137 cm ball radius; rebuilt, and `PaddleLeague.Fit` 3/3 passed), #19 `96c1fcf`, #20 `ca34424`, #21 `6c1f1a8`. Each PR has a comment describing its new commit.
 
 ### Test results
 
@@ -292,7 +292,6 @@ Branch heads: #18 `c517d8e`, #19 `96c1fcf`, #20 `ca34424`, #21 `6c1f1a8`. Each P
 - **#19 then #18:** #19 still conflicts with #18 on one line in `CaptureStyle.ps1`; resolve it as above.
 - **Light identities:** per-light lighting costs are measured, but which light is which is inferred from coverage, because every light is named after its actor.
 - **WallView:** the one-off Dribble divergence (TODO.md item 8) never recurred, including 4 × 35-test combined runs.
-- **Synthetic test labels:** a synthetic label in `Fit.Strict` uses "91.25 cm" as an example ball value. It is only test text, but the real ball radius is 137 cm.
 
 ### Ready for Codex
 

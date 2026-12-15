@@ -11,7 +11,7 @@ Fetch the binaries with `git lfs pull` and build `PaddleLeagueEditor Win64 Devel
 .\Tools\CaptureStyle.ps1 -Mode Screens
 ```
 
-The first command launches the game with the Python Editor Script Plugin disabled, loads the two Unreal packages, checks the mesh bounds and material binding, waits for shader compilation and saves a 2560 × 1440 image under `Saved/StyleRuns/<run>/Style_Classic_Probe.png`. Look for a blue block with a sloping nose on the left. The second command produces the usual five [Classic reference views](../../Planung/ClassicBaseline/README.md) with no probe. Neither command calls Blender or uses an FBX.
+The first command launches the game with Python execution disabled, loads the two Unreal packages, checks the mesh bounds and material binding, waits for shader compilation and saves a 2560 × 1440 image under `Saved/StyleRuns/<run>/Style_Classic_Probe.png`. Look for a blue block with a sloping nose on the left. The second command produces the usual five [Classic reference views](../../Planung/ClassicBaseline/README.md) with no probe. Neither command calls Blender or uses an FBX.
 
 ## Regenerate the two assets
 

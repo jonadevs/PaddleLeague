@@ -18,7 +18,7 @@ $test = 'PaddleLeague.Style.'
 if ($Mode -in 'Screens','Probe') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
-    if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePlugins=PythonScriptPlugin' }
+    if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
 } else {
     $test += 'FrameTimes'
     $options = '-StyleFrames','-ResX=3840','-ResY=2160'
@@ -36,6 +36,9 @@ Write-Output "Running $test ($Style, $Mode). Log: $log"
 $code = $LASTEXITCODE
 $lines = Get-Content -LiteralPath $log
 $success = $lines -match ('Test Completed\. Result=\{Success\}.*Path=\{' + [regex]::Escape($test) + '\}')
+if ($Mode -eq 'Probe' -and ($lines -match 'LogPython: (Python enabled|Using Python)')) {
+    throw "Python unexpectedly active during the runtime probe. Check $log"
+}
 if ($code -ne 0 -or !$success) {
     $lines | Select-String 'Error:|Fatal error' | Select-Object -Last 10
     throw "Capture failed. Check $log"

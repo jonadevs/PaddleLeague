@@ -188,6 +188,8 @@ The [development probe](../Tools/Art/README.md) establishes the FBX settings and
 
 Use [PaddleCar.h](../Source/PaddleLeague/Private/PaddleCar.h) and [the hub transforms](../Source/PaddleLeague/Private/PaddleCar.cpp) as the source of truth. Check the imported result in Unreal centimetres with +X forward, +Y right and +Z up.
 
+**Automated fit checks.** [Tools/FitChecks.md](../Tools/FitChecks.md) measures the table below against the live skin: hubs, wheel radius, roundness and ground contact, steering clearance, body against the box, exhausts, ball shell and visual-only flags. Run `PaddleLeague.Fit` with `-FitStrict` for the new car and ball, and `Tools/CaptureStyle.ps1 -Mode Fit` for front, side, rear, elevated, wheel and roof-carry previews. Mark the two exhaust outlets with `Exhaust*` sockets or `PaddleExhaust` tags so the outlet check can run.
+
 | Feature | Target in chassis space | Visual check |
 |---|---|---|
 | Body origin | Centre of the 181 × 130 × 58 cm collision box, half extents (90.5, 65, 29) | Match bumper, roof and side contacts at gameplay distance. The chassis centre sits 57 cm above level ground at ride height. |

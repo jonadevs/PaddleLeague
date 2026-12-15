@@ -65,11 +65,25 @@ namespace PaddleBaseline
         return Actor;
     }
 
-    static TArray<FPose> Poses(bool bTiming, bool bProbe)
+    static TArray<FPose> Poses(bool bTiming, bool bProbe, bool bFit = false)
     {
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start(-2100, 0, H);
+        if (bFit)
+        {
+            // Car and ball fit previews (Tools/FitChecks.md): the parked car from each side, a wheel at tyre height,
+            // the ball resting on the roof and on the ground. The ball waits at the centre spot for the car views.
+            const FVector Carry(4600, 4050, H), Ball(0, 0, R);
+            const FVector Wheel = Start + FVector(APaddleCar::WheelBaseHalf, -APaddleCar::TrackHalf, APaddleCar::WheelRadius - H);
+            return {{TEXT("FitFront"), Start, Ball, Start + FVector(320, 0, 40), Start},
+                {TEXT("FitSide"), Start, Ball, Start + FVector(0, -350, 15), Start},
+                {TEXT("FitRear"), Start, Ball, Start + FVector(-320, 0, 40), Start},
+                {TEXT("FitElevated"), Start, Ball, Start + FVector(-190, -220, 230), Start},
+                {TEXT("FitFrontWheel"), Start, Ball, Wheel + FVector(70, -150, 5), Wheel},
+                {TEXT("FitRoofCarry"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight + R + 0.5), Carry + FVector(0, -620, 150), Carry + FVector(0, 0, 110)},
+                {TEXT("FitBallGround"), Start, Ball, Ball + FVector(0, -430, -100), Ball + FVector(0, 0, -60)}};
+        }
         if (bProbe)
         {
             return {{TEXT("Probe"), Start, {0, 0, R},
@@ -151,7 +165,7 @@ namespace PaddleBaseline
 
     public:
         FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames, AStaticMeshActor* InProbe)
-            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(bFrames, InProbe != nullptr)),
+            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
               Style(FString(PaddleStyle::GetName(Game.GetStyle()->GetStyle())).Replace(TEXT(" "), TEXT("")))
         {
             Game.ResetPractice(Car);

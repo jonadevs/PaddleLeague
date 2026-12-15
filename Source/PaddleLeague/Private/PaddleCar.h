@@ -61,6 +61,8 @@ public:
     void ApplySkin(const FPaddleCarSkin& Skin);
     USceneComponent* GetSkinRoot() const { return SkinRoot; }
     const TArray<TObjectPtr<USceneComponent>>& GetWheelHubs() const { return WheelHubs; }
+    // The skin's boost plumes (outer, core on the left, then the right), for the fit checks in PaddleFitCheck.h.
+    const TArray<TObjectPtr<UStaticMeshComponent>>& GetBoostPlumes() const { return BoostPlumes; }
     void ResetTo(const FTransform& Start);
     void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
     bool IsBallCameraActive() const { return bBallCamera; }

@@ -32,3 +32,16 @@ Omit `-VerifyReimports` for one pass. Each pass starts a factory background Blen
 | Material | One slot named `M_ProbeBlue` bound to the imported instance. Blender Principled BSDF Base Color maps to linear DiffuseColor (0.035, 0.28, 0.83). |
 
 Commit the scripts as text and the two Unreal packages through Git LFS as configured in [the repository attributes](../../.gitattributes). Keep intermediate exports in Saved. Reimports can change timestamps and package hashes. Compare the checks above and the rendered result.
+
+## Verification
+
+On 15 December 2026, an import and two fresh-process reimports passed every check above. A fresh GitHub clone pulled the two LFS packages and built the Development editor target at `b814f25`. All 29 gameplay and style tests passed. After the preview command was updated to `490cff0`, run `20261215T012017Z_9FDC423F` rendered the saved probe below. Unreal logged Python disabled via `-DisablePython`. No Blender process or intermediate FBX was needed.
+
+![Blue scale probe on the Classic court, rendered from the clean checkout](ScaleProbe.png)
+
+The five ordinary Classic captures had no visible change on inspection. They varied slightly from the reference, as did a repeat before adding the probe. Each cell below is the mean absolute difference over all RGB channels and pixels on a 0–255 scale against [the change 01 reference](../../Planung/ClassicBaseline/README.md). Lower is closer.
+
+| Run | Kickoff | Low dribble | Wall | Ball against sky | Ball shadow |
+|---|---:|---:|---:|---:|---:|
+| Earlier Classic repeat `20261215T010104Z_F1C061B3` | 0.656 | 0.472 | 0.453 | 1.063 | 0.464 |
+| Clean checkout `20261215T011901Z_63FA1EEA` | 0.607 | 0.436 | 0.412 | 0.834 | 0.402 |

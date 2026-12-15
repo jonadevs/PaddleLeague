@@ -108,7 +108,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 **Direction.** Study [how the grass looks at tire height](https://www.gamesradar.com/games/sports/rocket-league-is-the-first-game-shown-off-in-unreal-engine-6-and-its-as-shiny-as-youd-expect/) and [how light reflects off the cars](https://www.pushsquare.com/news/2026/05/is-this-our-first-glimpse-of-ps6-rocket-league-for-unreal-engine-6-surprise-teased). The official previews to review together are [A New Era](https://www.youtube.com/watch?v=1t9IMJrEe-8) and [Unreal Engine 6 — Tested By The Pros](https://www.youtube.com/watch?v=wni1ef73fOU). Explore this direction in the current UE5.9 project, with our own scenery, car and field markings. The cars stay blue and orange.
 
-**Implementation order for items 10 and 11.** Follow the [21 small changes and their tests](Planung/VisualStyles.md#4-phased-plan). [Classic baseline](Planung/ClassicBaseline/README.md) captured in change 01. Use this TODO for feature requirements and the linked plan for progress on individual changes.
+**Implementation order for items 10 and 11.** Follow the [21 small changes and their tests](Planung/VisualStyles.md#4-phased-plan). Milestone 1 is complete with the [Classic baseline](Planung/ClassicBaseline/README.md) and [verified asset workflow](Tools/Art/README.md#verification). Next is change 03, fitting the plain car and wheels. Use this TODO for feature requirements and the linked plan for progress on individual changes.
 
 | Milestone | Changes | Result |
 |---|---|---|

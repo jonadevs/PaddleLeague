@@ -40,6 +40,9 @@ namespace
     constexpr double DodgeDeadZone = 0.28;
     constexpr double WheelTravel = 33.0;
     constexpr double GroundAdhesion = 420.0;
+    // Auto-roll on a surface the body lies on: rad/s^2 at full misalignment, and the press into the surface.
+    constexpr double AutoRollTorque = 80.0;
+    constexpr double AutoRollForce = 100.0 * 1.5;
     constexpr double CameraScale = FPaddlePreferences::CameraScale;
     constexpr double EmberLifetime = 0.29;
     constexpr double EmberInterval = 0.016;
@@ -771,7 +774,7 @@ bool APaddleCar::StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& P
         PaddlePhysics::AddVelocity(Body, -Slide.GetClampedToMaxSize(750.0 * DeltaSeconds));
         const double RollAngle = FMath::Atan2(-Right.Dot(Hit.Normal), Up.Dot(Hit.Normal));
         if (Hit.Normal.Z > UE_DOUBLE_INV_SQRT_2 && FMath::Abs(RollAngle) > FMath::DegreesToRadians(160.0)
-            && (bJumpPressed || StepControls.Throttle > 0))
+            && (bJumpPressed || StepControls.Throttle != 0))
         {
             TurnOverRemaining = 0.4 * FMath::Abs(RollAngle) / UE_DOUBLE_PI;
             TurnOverSign = FMath::Sign(RollAngle);
@@ -780,18 +783,22 @@ bool APaddleCar::StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& P
             JumpHoldRemaining = 0.0;
             FlipStep = PitchLockSteps;
         }
-        else
+        else if (StepControls.Throttle != 0 && FlipStep >= PitchLockSteps)
         {
-            const double Side = Right.Dot(Hit.Normal);
-            if (FMath::Abs(Side) > 0.45 && FlipStep >= PitchLockSteps)
-            {
-                // A sliding flank resists rolling about its contact edge. Throttle
-                // releases this resistance and helps the low mass tip onto the tires.
-                const double Roll = StepControls.Throttle > 0 ? -Side * 32.0 : -Forward.Dot(Body.W()) * 40.0;
-                PaddlePhysics::AddAngularAcceleration(Body, Forward * Roll);
-            }
-            return false;
+            // Auto-roll, as in the reference game (Planung/RLFeelResearch.md): while throttle is held either way,
+            // roll and pitch the car toward the surface its body lies on and press it against that surface. Each
+            // part fades as that axis lines up with the surface, so the car settles onto its wheels.
+            const FVector SurfaceUp = Hit.Normal;
+            const FVector AcrossRight = FVector::CrossProduct(SurfaceUp, Forward);
+            const FVector AcrossForward = FVector::CrossProduct(-SurfaceUp, AcrossRight);
+            const double RollShare = 1.0 - FMath::Clamp(Right.Dot(AcrossRight), 0.0, 1.0);
+            const double PitchShare = 1.0 - FMath::Clamp(Forward.Dot(AcrossForward), 0.0, 1.0);
+            const FVector RollAxis = Forward * (Right.Dot(SurfaceUp) >= 0.0 ? -1.0 : 1.0);
+            const FVector PitchAxis = Right * (Forward.Dot(SurfaceUp) >= 0.0 ? 1.0 : -1.0);
+            PaddlePhysics::AddAngularAcceleration(Body, (RollAxis * RollShare + PitchAxis * PitchShare) * AutoRollTorque);
+            PaddlePhysics::AddAcceleration(Body, -SurfaceUp * AutoRollForce);
         }
+        return false;
     }
 
     const double Portion = FMath::Min(TurnOverRemaining, DeltaSeconds) / DeltaSeconds;

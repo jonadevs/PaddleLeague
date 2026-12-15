@@ -140,7 +140,7 @@ Drive up a wall and follow the curve onto the ceiling. Release **W** once upside
 
 For a **half-flip**, jump, then backflip with **S + E**. As the car turns upside down, hold **W** through the end of the flip torque and use **Q** or **C** to roll onto the wheels facing the other way.
 
-If you land on your roof on level ground, tap **Jump** or hold accelerate to turn over. Hold accelerate on your side to roll back onto the wheels.
+If you land on your roof on level ground, tap **Jump** or hold accelerate or reverse to turn over. Hold accelerate or reverse on your side, nose or tail to roll back onto the wheels. Without input, a car on its side tips over by itself.
 
 On the ground, hold **Powerslide** and steer to turn with less lateral grip. In the air, hold the **Air roll modifier** to roll with steering, or use either **Directional air roll** button while pitching and turning independently. Toggle **Ball camera** to follow the ball with the camera. The ring marks the ball's position on the surface below it. The two amber arcs beside it spread as the ball rises, finely over the first metre and more slowly for high balls. When the arc ends meet the pink notches, the ball is at normal carrying height on a roof.
 
@@ -196,7 +196,7 @@ Use `PaddleLeague.Camera` for the view during wall play. The playable boundary i
 
 Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-free at full speed on the floor and checks that the 3% pullback takes 0.2 s, that the state holds for the grace period after a small dip and ends at once after hard braking, that sliding sideways and travelling backwards count, and that repeated threshold crossings never jump the camera. It also checks that the trails sit behind the car, record only on a surface, stay frozen in the air through a jump with a half turn and never join a landing to the point before takeoff, that a reset clears them, that the pullback gives way for a high ball and on a wall, and that the bot draws trails but gets no camera response. Add `-SupersonicScreens` with rendering enabled to capture the ground, wall and spin views with the HUD chevrons. The trails are recorded in `APaddleCar::UpdateSpeedTrails`, the pullback is in `CalcCamera` and the chevrons are drawn in `PaddleControlsHUD.cpp`.
 
-Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
+Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.StuckRecovery` drops the car on its sides, nose, tail, roof and on the side bank, and checks that throttle or reverse rights it within a second and that a jump turns it off the roof. The auto-roll lives in `APaddleCar::StepBodyContact`. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
 Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second acceleration and boost sample to `Saved/Motor.wav`.
 

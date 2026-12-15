@@ -334,7 +334,7 @@ bool FPaddleFitStrictTest::RunTest(const FString& Parameters)
         { return Error.Contains(TEXT("uniform scale")); }));
 
     FPaddleFitReport OnlyOptional;
-    OnlyOptional.Add(TEXT("Ball shell radius"), true, TEXT("91.25 cm"), TEXT("91.25 cm"));
+    OnlyOptional.Add(TEXT("Ball shell radius"), true, TEXT("137 cm"), TEXT("137 cm"));
     OnlyOptional.AddUnavailable(TEXT("Wheel right rear uniform scale"), TEXT("uniform scale on imported meshes"), TEXT("engine primitives"), false);
     TestTrue(TEXT("Strict: passing checks plus optional gaps pass"), PaddleFit::Judge(OnlyOptional, TEXT("Test car"), true).Errors.IsEmpty());
     TestEqual(TEXT("Strict: an empty report is an error, not a pass"), PaddleFit::Judge(FPaddleFitReport(), TEXT("Test car"), true).Errors.Num(), 1);

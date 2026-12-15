@@ -175,7 +175,7 @@ private:
 
     // One per pad, in the arena's order: shown while the pad is available.
     UPROPERTY()
-    TArray<TObjectPtr<UStaticMeshComponent>> PadIndicators;
+    TArray<TObjectPtr<UProceduralMeshComponent>> PadIndicators;
 
     UPROPERTY()
     FPaddleSightFade SightFade;

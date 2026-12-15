@@ -40,6 +40,8 @@ namespace PaddleBaseline
         bool bWall = false;
         double Lock = 0.0;
         bool bRollingBoost = false;
+        int32 PadIndex = INDEX_NONE;
+        bool bCollectPad = false;
     };
 
     static const FVector ProbeOrigin(500, 500, 0);
@@ -116,6 +118,22 @@ namespace PaddleBaseline
         {
             const FVector Wheel = Start + FVector(APaddleCar::WheelBaseHalf, -APaddleCar::TrackHalf, APaddleCar::WheelRadius - H);
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + FVector(70,-150,5), Wheel});
+            // Drive the real pickup state for matched views. Move the car back
+            // behind the camera before capture, well inside the recharge time.
+            const auto Pads = PaddleCourtGeometry::BoostPadLayout();
+            for (const bool bLarge : {false,true})
+            {
+                const int32 Pad = Pads.IndexOfByPredicate([bLarge](const auto& Spot) { return Spot.bLarge == bLarge; });
+                if (Pad == INDEX_NONE) continue;
+                const FVector P(Pads[Pad].Position,0.);
+                for (const bool bEmpty : {false,true})
+                {
+                    const TCHAR* Name = bLarge ? (bEmpty ? TEXT("LargeEmpty") : TEXT("LargeReady"))
+                        : (bEmpty ? TEXT("SmallEmpty") : TEXT("SmallReady"));
+                    Shots.Add({Name, P+FVector(-620,-190,H), {0,0,R}, P+FVector(-410,-155,240),
+                        P+FVector(0,0,45), false, 0., false, Pad, bEmpty});
+                }
+            }
             for (const TCHAR* Name : {TEXT("Blue"), TEXT("Orange")})
                 Shots.Add({Name, Start, {0, 0, R}, Start + FVector(221,-183,74), Start});
             for (const TCHAR* Name : {TEXT("GrandstandHigh"), TEXT("GrandstandLow")})
@@ -245,7 +263,9 @@ namespace PaddleBaseline
                 SettleFrames = 0;
             }
             // Pin the subjects, including during wall and airborne shots, while the world keeps ticking.
-            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : Pose.bRollingBoost ? 42 : 0), Pose.Car));
+            const FVector CarPosition = Pose.bCollectPad && SettleFrames < 8
+                ? FVector(Pose.Aim.X, Pose.Aim.Y, APaddleCar::RideHeight) : Pose.Car;
+            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : Pose.bRollingBoost ? 42 : 0), CarPosition));
             // Pose only the visible parts after ResetTo, without applying steering or thrust.
             if (Pose.Lock != 0.0)
             {
@@ -261,6 +281,8 @@ namespace PaddleBaseline
 
             ++SettleFrames;
             if (bTiming ? Now - Entered < 2.0 : SettleFrames < 60) return false;
+            if (Pose.PadIndex != INDEX_NONE && Game.GetArena()->IsPadAvailable(Pose.PadIndex) == Pose.bCollectPad)
+                return Finish(TEXT("Unexpected pad state in boost pad review"));
             const FMinimalViewInfo& View = Player.PlayerCameraManager->GetCameraCacheView();
             if (!View.Location.Equals(Pose.Eye, 0.1) || !View.Rotation.Equals((Pose.Aim - Pose.Eye).Rotation(), 0.1))
             {

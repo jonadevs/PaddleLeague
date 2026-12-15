@@ -2,7 +2,6 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Components/PostProcessComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -189,19 +188,6 @@ void APaddleOutdoorSample::BuildLighting()
     Bounce->SetSpecularScale(.15f);
     Bounce->RegisterComponent();
 
-    auto* Exposure = NewObject<UPostProcessComponent>(this);
-    Attach(Exposure);
-    Exposure->bUnbound = true;
-    auto& Settings = Exposure->Settings;
-    Settings.bOverride_AutoExposureMethod = true;
-    Settings.AutoExposureMethod = AEM_Manual;
-    Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-    Settings.AutoExposureApplyPhysicalCameraExposure = false;
-    Settings.bOverride_AutoExposureBias = true;
-    Settings.AutoExposureBias = 0;
-    Settings.bOverride_BloomIntensity = true;
-    Settings.BloomIntensity = .18f;
-    Exposure->RegisterComponent();
 }
 
 namespace
@@ -758,9 +744,15 @@ void APaddleOutdoorSample::BuildVenue()
             const double X = 1580.*Bay;
             const double Height = 3270. + 140.*FMath::Cos(Bay*UE_PI);
             AddBox({X,Side*StandCenter,Height*.5},{28,32,Height},Palette.Post);
+            // Adjacent summits differ in height. Meet at a shared saddle so the
+            // ends connect even when viewed from the wall or from above.
+            const FVector Peak(X,Side*StandCenter,Height);
             for (double S : {-1.,1.})
-                AddBox({X+395*S,Side*StandCenter,Height-141},{848,26,22},Palette.Post,
-                    FRotator(-S*19.65,0,0));
+            {
+                const FVector Valley(X+790*S,Side*StandCenter,2850.);
+                const FVector Span = Valley-Peak;
+                AddBox((Peak+Valley)*.5,{Span.Size()+8.,26,22},Palette.Post,Span.Rotation());
+            }
         }
     }
     BuildLampHaze();

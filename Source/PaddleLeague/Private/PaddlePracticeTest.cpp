@@ -5,6 +5,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -4228,6 +4229,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         Primitives.Append(Visuals);
     }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
+    int32 LidPatches = 0, OversizedLidPatches = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
     {
@@ -4251,6 +4253,14 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
             if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(Part))
             {
                 ++Cables;
+                if (FMath::IsNearlyEqual(Fade.GetPatchFrame(Patch).GetLocation().Z, PaddleCourtGeometry::LidHeight, .01))
+                {
+                    ++LidPatches;
+                    // A rail accidentally clamped to midfield stretches its local fade
+                    // bounds across several 14 m rows on the negative side of the court.
+                    const FBox Bounds = Fade.GetPatchBox(Patch);
+                    if (Bounds.Min.Z < -20. || Bounds.Max.Z > 1420.) ++OversizedLidPatches;
+                }
                 Collides += Mesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision || Mesh->ContainsPhysicsTriMeshData(true);
                 Sections += Mesh->GetNumSections();
                 for (int32 Section = 0; Section < Mesh->GetNumSections(); ++Section) Triangles += Mesh->GetProcMeshSection(Section)->ProcIndexBuffer.Num() / 3;
@@ -4260,6 +4270,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
     TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
+    TestTrue(TEXT("Ceiling is split into local cable patches"), LidPatches > 0);
+    TestEqual(TEXT("Each ceiling rail stays inside its own row"), OversizedLidPatches, 0);
     TestTrue(TEXT("A cable patch is a few draw calls"), Cables > 0 && Sections <= 3 * Cables);
     TestEqual(TEXT("Cable parts have no collision"), Collides, 0);
     TestEqual(TEXT("Visual-only parts ignore camera, visibility and probe channels"), Responds, 0);
@@ -5005,6 +5017,19 @@ namespace
     void CheckCourtLights(FAutomationTestBase& Test, APaddleCourtStyle& Style)
     {
         const bool bOutdoor = Style.GetStyle() != EPaddleVisualStyle::Classic;
+        const auto* Post = Style.FindComponentByClass<UPostProcessComponent>();
+        if (Test.TestNotNull(TEXT("Court has post-processing settings"), Post))
+        {
+            const auto& S = Post->Settings;
+            Test.TestTrue(TEXT("Subtle bloom and faint lens flare"), Post->bUnbound &&
+                S.bOverride_BloomIntensity && S.BloomIntensity <= .2f &&
+                S.bOverride_LensFlareIntensity && S.LensFlareIntensity <= .05f);
+            Test.TestTrue(TEXT("No film grain or gameplay focus blur"),
+                S.bOverride_FilmGrainIntensity && S.FilmGrainIntensity == 0.f &&
+                S.bOverride_DepthOfFieldFocalDistance && S.DepthOfFieldFocalDistance == 0.f);
+            if (bOutdoor) Test.TestTrue(TEXT("Outdoor exposure stays fixed"),
+                S.bOverride_AutoExposureMethod && S.AutoExposureMethod == AEM_Manual);
+        }
         int32 Lights = 0, Suns = 0;
         for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
         {
@@ -5210,6 +5235,16 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                     TestTrue(Label + TEXT(" switches the fade"), Game->GetSightFade() == &New->GetSightFade());
                     CheckCourtLights(*this, *New);
                     Compare(Before, Snapshot(Bodies), *Label);
+                    TestEqual(Label + TEXT(" has one charge per pad"), New->PadIndicators.Num(), Arena->NumBoostPads());
+                    for (int32 Pad = 0; Pad < FMath::Min(New->PadIndicators.Num(), Arena->NumBoostPads()); ++Pad)
+                    {
+                        const auto* Charge = New->PadIndicators[Pad].Get();
+                        const auto& Spot = Arena->BoostPads[Pad];
+                        TestEqual(Label + TEXT(" preserves pad visibility"), Charge->IsVisible(), Spot.bAvailable);
+                        TestTrue(TEXT("Pad art stays on the pickup"), FVector2D(Charge->Bounds.Origin).Equals(Spot.Position, .1));
+                        TestEqual(TEXT("Only large pads have raised crystals"), Charge->Bounds.GetBox().Max.Z > 50., Spot.bLarge);
+                        TestFalse(TEXT("Charges cannot collide"), Charge->IsCollisionEnabled());
+                    }
                     if (Target != EPaddleVisualStyle::Classic)
                     {
                         TArray<UPrimitiveComponent*> Parts;
@@ -5219,8 +5254,6 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                         CheckVisualOnly(SkinParts(*Bot, Bot->GetSkinRoot(), &Bot->GetWheelHubs()), TEXT("Orange skin"));
                         CheckVisualOnly(SkinParts(*Ball, Ball->GetSkinRoot(), nullptr), TEXT("Orbit skin"));
                         TestTrue(Label + TEXT(" preserves inlays"), BallLight(*Ball).Equals(BeforeLight));
-                        for (int32 Pad = 0; Pad < Arena->NumBoostPads(); ++Pad)
-                            TestEqual(Label + TEXT(" preserves pad visibility"), New->PadIndicators[Pad]->IsVisible(), Arena->IsPadAvailable(Pad));
                     }
                 }
                 APaddleCourtStyle* Style = Game->GetStyle();

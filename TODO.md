@@ -192,6 +192,15 @@ Use Claude Code for implementation. Start most tasks with **Claude Sonnet 5.5** 
 - [ ] **Future car idea · [C · Electric](Planung/Concepts/C-electric.png).** Revisit this futuristic hatchback as an optional second body. Keep its continuous light strips, dark floating roof and turbine wheels. Item 10 stays focused on Modern Rally.
 - [ ] **Refine roof dribbling.** The carry from item 6 works but isn't final. Revisit it once the list above is done, using the item 6 playtest notes. Known points: roof friction makes the effective dead zone about 2 cm instead of 0.5 cm. The ball's weight tips the car slightly nose down, so a centred ball at speed with no input lasts about 3 s. The tuning constants `RoofSpread`, `RoofPushLimit` and `RoofDeadZone` are in [PaddleBall.h](Source/PaddleLeague/Private/PaddleBall.h).
 - [ ] **Roof tests in rendered runs.** With `-RenderOffscreen`, the `PaddleLeague.Practice.RoofDribble` tests sometimes fail depending on run order. The car or ball placed by the test seems to land on a different physics step. The normal `-NullRHI` runs pass every time. Fix this before relying on rendered runs for anything beyond screenshots.
+  *Not reproduced on 15 December 2026.* All four roof tests passed in 16 rendered runs (`-RenderOffscreen -UseFixedTimeStep`):
+  - the full suite at 60, 120 and 240 FPS;
+  - all practice tests at 120 FPS: twice at 1280 × 720 (once with `-PaddleBallScreens`) and once at 2560 × 1440;
+  - the roof group on its own at 60, 120 (twice) and 200 FPS at 1280 × 720, and at 120 (twice) and 240 FPS at 2560 × 1440;
+  - SteeredCarry and UncorrectedRollOff on their own at 120 FPS;
+  - BallPlay followed by the roof group with `-PaddleBallScreens`.
+
+  The suspected cause was that the car and ball resets and launches (`FPendingMove`) are written on the game thread and read inside the physics step without going through the step input, so they could land on a different step when the threads run at different speeds. A temporary log of all 127 resets and launches in the roof tests showed each one take effect exactly one step after it was requested, with the same velocities, in a `-NullRHI` run and in rendered runs at both sizes. The race is possible in the code but didn't happen. The roof tests and physics code are unchanged since this note was written. **If it fails again:** record the exact command line and test order, and check whether a reset's teleport took more than the 8 waiting steps in `FPendingMove::Apply`. If it did, pass resets and launches through `FPaddleStepInput` with a sequence number, as the controls already are.
+  - The only rendered failure in these runs was `PaddleLeague.Camera.WallView` "Dribble moves the camera smoothly", once, in the full suite at 120 FPS. This is the one-off camera divergence from item 8, now seen in a rendered run.
 
 ## Open from fixed-rate physics
 

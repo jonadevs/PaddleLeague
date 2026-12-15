@@ -1,0 +1,256 @@
+<#
+.SYNOPSIS
+    Builds, cooks, stages and archives Paddle League for Windows 64-bit.
+
+.DESCRIPTION
+    Runs Unreal's RunUAT BuildCookRun with the project's packaging settings (pak files,
+    IoStore, compression and prerequisites from Config/DefaultGame.ini). The finished game
+    goes to <OutputDir>\<Configuration>\PaddleLeague.exe, by default
+    Build\Windows\Shipping\PaddleLeague.exe. A previous build of the same configuration is
+    replaced only after the new one has been archived and checked.
+
+    Run it from any folder with Windows PowerShell 5.1 or PowerShell 7. Close Unreal Editor
+    first, because the editor module is rebuilt for cooking.
+
+.EXAMPLE
+    .\Tools\PackageWindows.ps1
+    Packages a Shipping build into Build\Windows\Shipping.
+
+.EXAMPLE
+    .\Tools\PackageWindows.ps1 -Configuration Development -Shortcut -Zip
+    Packages a Development build, adds a desktop shortcut and writes a zip next to it.
+#>
+[CmdletBinding()]
+param(
+    # Shipping is the release configuration. Development keeps logging, the console and the
+    # automation tests, so it can run the test suite from cooked content.
+    [ValidateSet('Shipping', 'Development')]
+    [string]$Configuration = 'Shipping',
+
+    # The Unreal Engine install, either its root (...\UE_5.9) or its Engine folder.
+    [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'),
+
+    # Where packaged builds go. Each configuration gets its own subfolder.
+    [string]$OutputDir,
+
+    # Rebuild the game and cook all content from scratch instead of incrementally.
+    [switch]$Clean,
+
+    # Also write <OutputDir>\PaddleLeague-<version>-Win64-<Configuration>.zip.
+    [switch]$Zip,
+
+    # Create or update a desktop shortcut to the packaged game.
+    [switch]$Shortcut,
+
+    # Keep Saved\StagedBuilds after archiving. By default it is removed to save disk space.
+    [switch]$KeepStaging,
+
+    # Refuse to start with less free space than this on the project or output drive.
+    [int]$MinFreeGB = 15
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$root = Split-Path -Parent $PSScriptRoot
+$project = Join-Path $root 'PaddleLeague.uproject'
+if (-not $OutputDir) { $OutputDir = Join-Path $root 'Build\Windows' }
+$OutputDir = [IO.Path]::GetFullPath($OutputDir)
+$final = Join-Path $OutputDir $Configuration
+$archive = Join-Path $OutputDir ".$Configuration-incoming"
+$staging = Join-Path $root 'Saved\StagedBuilds'
+$logDir = Join-Path $root 'Saved\Logs'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$log = Join-Path $logDir "Package-$Configuration-$stamp.log"
+$started = Get-Date
+
+function Write-Step([string]$Text) {
+    $elapsed = (Get-Date) - $started
+    Write-Host ('[{0:hh\:mm\:ss}] {1}' -f $elapsed, $Text)
+}
+
+function Stop-Package([string]$Text) {
+    Write-Host ''
+    Write-Host "Packaging failed: $Text" -ForegroundColor Red
+    if (Test-Path -LiteralPath $log) { Write-Host "Log: $log" }
+    exit 1
+}
+
+function Get-FreeGB([string]$Path) {
+    $drive = [IO.Path]::GetPathRoot($Path)
+    return [math]::Round((New-Object IO.DriveInfo $drive).AvailableFreeSpace / 1GB, 1)
+}
+
+# ---------------------------------------------------------------- prerequisites
+Write-Step "Paddle League Win64 $Configuration package"
+
+if (-not (Test-Path -LiteralPath $project)) { Stop-Package "Project file not found at $project." }
+
+$engineDir = $Engine
+if (Test-Path -LiteralPath (Join-Path $Engine 'Engine\Build\BatchFiles\RunUAT.bat')) {
+    $engineDir = Join-Path $Engine 'Engine'
+}
+$runUat = Join-Path $engineDir 'Build\BatchFiles\RunUAT.bat'
+if (-not (Test-Path -LiteralPath $runUat)) {
+    Stop-Package "RunUAT.bat not found under '$Engine'. Pass -Engine with the Unreal Engine 5.9 folder."
+}
+
+$versionFile = Join-Path $engineDir 'Build\Build.version'
+$association = (Get-Content -LiteralPath $project -Raw | ConvertFrom-Json).EngineAssociation
+if (Test-Path -LiteralPath $versionFile) {
+    $version = Get-Content -LiteralPath $versionFile -Raw | ConvertFrom-Json
+    $engineVersion = "$($version.MajorVersion).$($version.MinorVersion)"
+    if ($association -and $engineVersion -ne $association) {
+        Stop-Package "The engine at '$engineDir' is $engineVersion, but the project uses $association."
+    }
+    Write-Step "Engine $engineVersion.$($version.PatchVersion) (changelist $($version.Changelist)) at $engineDir"
+}
+
+# The editor module is rebuilt for the cook, which fails while an editor has it loaded.
+$editors = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like '*PaddleLeague.uproject*' })
+if ($editors.Count -gt 0) {
+    Stop-Package "Unreal Editor is running with this project (process $($editors[0].ProcessId)). Close it and run the script again."
+}
+$running = @(Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($final, [StringComparison]::OrdinalIgnoreCase) })
+if ($running.Count -gt 0) {
+    Stop-Package "The packaged game in '$final' is still running. Close it first."
+}
+
+# Content binaries come from Git LFS. An LFS pointer file would cook as a broken package.
+$pointers = @(Get-ChildItem -LiteralPath (Join-Path $root 'Content') -Recurse -File -Include *.uasset, *.umap -ErrorAction SilentlyContinue |
+    Where-Object {
+        $stream = [IO.File]::OpenRead($_.FullName)
+        try {
+            $buffer = New-Object byte[] 24
+            $read = $stream.Read($buffer, 0, $buffer.Length)
+            [Text.Encoding]::ASCII.GetString($buffer, 0, $read) -like 'version https://git-lfs*'
+        } finally { $stream.Dispose() }
+    })
+if ($pointers.Count -gt 0) {
+    Stop-Package "$($pointers.Count) Content file(s) are Git LFS pointers, for example $($pointers[0].FullName). Run 'git lfs pull' first."
+}
+
+foreach ($path in @($root, $OutputDir)) {
+    $free = Get-FreeGB $path
+    if ($free -lt $MinFreeGB) {
+        Stop-Package "Only $free GB free on $([IO.Path]::GetPathRoot($path)); at least $MinFreeGB GB is needed."
+    }
+}
+Write-Step "Free space: $(Get-FreeGB $root) GB on $([IO.Path]::GetPathRoot($root))"
+
+New-Item -ItemType Directory -Force -Path $logDir, $OutputDir | Out-Null
+if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Recurse -Force }
+
+# ---------------------------------------------------------------- RunUAT
+$uatArgs = @(
+    'BuildCookRun',
+    "-project=$project",
+    '-noP4',
+    '-platform=Win64',
+    "-clientconfig=$Configuration",
+    '-build', '-cook', '-stage', '-pak', '-iostore', '-compressed', '-prereqs',
+    '-nodebuginfo',
+    '-archive', "-archivedirectory=$archive",
+    "-stagingdirectory=$staging",
+    '-utf8output', '-unattended'
+)
+if ($Clean) { $uatArgs += '-clean' }
+
+Write-Step "Log: $log"
+Write-Step 'Running RunUAT BuildCookRun (build, cook, stage, archive). A clean run takes several minutes.'
+
+$writer = New-Object IO.StreamWriter($log, $false, (New-Object Text.UTF8Encoding $false))
+$errors = New-Object Collections.Generic.List[string]
+try {
+    $writer.WriteLine("RunUAT: $runUat")
+    $writer.WriteLine("Arguments: $($uatArgs -join ' ')")
+    $writer.Flush()
+    & $runUat @uatArgs 2>&1 | ForEach-Object {
+        $line = "$_"
+        $writer.WriteLine($line)
+        if ($line -match '\*{5,}\s+(\w+) COMMAND (STARTED|COMPLETED)') {
+            $step = $Matches[1].Substring(0, 1) + $Matches[1].Substring(1).ToLower()
+            Write-Step "$step $($Matches[2].ToLower())"
+        } elseif ($line -match 'LogCook: Display: Cooked packages (\d+)') {
+            Write-Step "  Cooked $($Matches[1]) packages"
+        } elseif ($line -cmatch ': error [A-Z]*\d+:|\bError: |\bERROR: |Fatal error') {
+            $errors.Add($line)
+            if ($errors.Count -le 10) { Write-Host "  $line" -ForegroundColor Yellow }
+        }
+    }
+    $code = $LASTEXITCODE
+} finally {
+    $writer.Dispose()
+}
+
+if ($code -ne 0) {
+    if ($errors.Count -gt 10) { Write-Host "  ... $($errors.Count - 10) more error lines in the log" }
+    Stop-Package "RunUAT exited with code $code."
+}
+
+# ---------------------------------------------------------------- check and publish
+# UAT archives into a platform subfolder.
+$incoming = Join-Path $archive 'Windows'
+if (-not (Test-Path -LiteralPath $incoming)) { $incoming = $archive }
+$exe = Join-Path $incoming 'PaddleLeague.exe'
+$binary = if ($Configuration -eq 'Shipping') { 'PaddleLeague-Win64-Shipping.exe' } else { 'PaddleLeague.exe' }
+$gameExe = Join-Path $incoming "PaddleLeague\Binaries\Win64\$binary"
+foreach ($required in @($exe, $gameExe)) {
+    if (-not (Test-Path -LiteralPath $required)) { Stop-Package "The archive is missing $required." }
+}
+$containers = @(Get-ChildItem -LiteralPath (Join-Path $incoming 'PaddleLeague\Content\Paks') -File -ErrorAction SilentlyContinue)
+if (-not ($containers | Where-Object Extension -eq '.utoc')) { Stop-Package 'The archive has no IoStore container (.utoc).' }
+
+# Development-only assets must never ship.
+$manifest = Join-Path $incoming 'Manifest_UFSFiles_Win64.txt'
+if (Test-Path -LiteralPath $manifest) {
+    $leaks = @(Select-String -LiteralPath $manifest -Pattern '/DevProbe/|\\DevProbe\\' -SimpleMatch:$false)
+    if ($leaks.Count -gt 0) { Stop-Package "Development-only DevProbe files were staged: $($leaks[0].Line)" }
+    Write-Step 'Checked the staged file list: no DevProbe assets.'
+} else {
+    Write-Step 'No staged file list was archived, so the DevProbe check was skipped.'
+}
+
+$readme = Join-Path $PSScriptRoot 'Packaging\README.txt'
+if (Test-Path -LiteralPath $readme) { Copy-Item -LiteralPath $readme -Destination (Join-Path $incoming 'README.txt') -Force }
+
+if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Recurse -Force }
+Move-Item -LiteralPath $incoming -Destination $final
+if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Recurse -Force }
+
+if (-not $KeepStaging -and (Test-Path -LiteralPath (Join-Path $staging 'Windows'))) {
+    Remove-Item -LiteralPath (Join-Path $staging 'Windows') -Recurse -Force
+}
+
+$size = (Get-ChildItem -LiteralPath $final -Recurse -File | Measure-Object Length -Sum).Sum
+Write-Step ('Packaged {0:N0} MB into {1}' -f ($size / 1MB), $final)
+
+$gameIni = Get-Content -LiteralPath (Join-Path $root 'Config\DefaultGame.ini')
+$projectVersion = ($gameIni | Where-Object { $_ -match '^ProjectVersion=' } | Select-Object -First 1) -replace '^ProjectVersion=', ''
+if (-not $projectVersion) { $projectVersion = '0.0.0' }
+
+if ($Zip) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zipPath = Join-Path $OutputDir "PaddleLeague-$projectVersion-Win64-$Configuration.zip"
+    if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+    [IO.Compression.ZipFile]::CreateFromDirectory($final, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
+    Write-Step ('Zip: {0} ({1:N0} MB)' -f $zipPath, ((Get-Item -LiteralPath $zipPath).Length / 1MB))
+}
+
+if ($Shortcut) {
+    $name = if ($Configuration -eq 'Shipping') { 'Paddle League.lnk' } else { "Paddle League ($Configuration).lnk" }
+    $link = Join-Path ([Environment]::GetFolderPath('Desktop')) $name
+    $shell = New-Object -ComObject WScript.Shell
+    $item = $shell.CreateShortcut($link)
+    $item.TargetPath = Join-Path $final 'PaddleLeague.exe'
+    $item.WorkingDirectory = $final
+    $item.IconLocation = (Join-Path $final 'PaddleLeague.exe') + ',0'
+    $item.Description = "Paddle League $projectVersion ($Configuration)"
+    $item.Save()
+    Write-Step "Shortcut: $link"
+}
+
+Write-Host ''
+Write-Host "Done. Start the game with: $(Join-Path $final 'PaddleLeague.exe')" -ForegroundColor Green

@@ -23,11 +23,12 @@ namespace PaddleStyle
     bool Parse(const FString& Text, EPaddleVisualStyle& OutStyle);
 }
 
-// Graphics quality (phase (d) adds the presets, the settings rows and the mapping to scalability).
+// Graphics quality (Planung/VisualStyles.md section 3). PaddleGraphics.h holds the preset table, the saved
+// per-style choice and the mapping to engine scalability; Settings > Video gets its rows in change 16.
 //
 // A style reads these levels when it builds and in ApplyDetail. They cover the style's own art: shadows,
-// reflections, grass and scenery, effects. Never part of graphics quality, for any style or preset: the display
-// mode, the output resolution, the render scale (sg.ResolutionQuality, which only
+// reflections, grass, environment detail and effects. Never part of graphics quality, for any style or preset: the
+// display mode, the output resolution, the render scale (sg.ResolutionQuality, which only
 // APaddlePlayerController::ApplyRenderScale writes, from Settings > Video), the frame limits, VSync and the FPS
 // counter. A preset must not write those, and a style must not touch them.
 enum class EPaddleGraphicsPreset : uint8
@@ -35,16 +36,25 @@ enum class EPaddleGraphicsPreset : uint8
     Performance,
     Balanced,
     Quality,
+    // Shown when a Customize override differs from the base preset. Never saved as a base preset.
     Custom
 };
 
-// 0 Low, 1 Medium, 2 High.
+// Every level is 0 Low, 1 Medium, 2 High. Grass reads 0 Flat (striped turf, no blades), 1 Sparse, 2 Dense.
 struct FPaddleGraphicsDetail
 {
     uint8 Shadows = 2;
     uint8 Reflections = 2;
-    uint8 Scenery = 2;
+    uint8 Grass = 2;
+    // Crowd, flags, clouds, birds, haze and distant scenery layers.
+    uint8 Environment = 2;
     uint8 Effects = 2;
+
+    bool operator==(const FPaddleGraphicsDetail& Other) const
+    {
+        return Shadows == Other.Shadows && Reflections == Other.Reflections && Grass == Other.Grass
+            && Environment == Other.Environment && Effects == Other.Effects;
+    }
 };
 
 // Colours the shared court builders of APaddleCourtStyle use. A style fills one in its constructor.

@@ -211,11 +211,11 @@ The box measures the chassis. The tyres extend 28 cm below it. Never stretch the
 The new `UPROPERTY`s are appended to `FPaddlePreferences` in the same save slot. Tagged serialisation loads old saves with these defaults:
 
 ```cpp
-UPROPERTY() int32 VisualStyle = 0;                    // Stadium
-UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per style: base preset (Quality) + detail overrides
+UPROPERTY() int32 VisualStyle = NoStyleChosen;        // -1: use APaddleGameMode::DefaultVisualStyle
+UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per EPaddleVisualStyle: Preset (Quality), Grass and Environment (-1 = follow the preset)
 ```
 
-Initialise only missing graphics fields on migration. `Clamp()` repairs invalid ranges and missing entries. Restart twice with a pre-update save to verify that a later choice sticks. Preserve all unrelated settings, including bindings, camera, display mode, resolution, render scale, both caps, VSync and the FPS counter.
+These are the defaults as built in change 15. `NoStyleChosen`, rather than 0, keeps today’s Classic start for old saves. Change 16 makes the default Stadium, and old saves follow it without a second migration. The array is indexed by `EPaddleVisualStyle`, so never renumber that enum. Initialise only missing graphics fields on migration. `Clamp()` repairs invalid ranges and missing entries. Restart twice with a pre-update save to verify that a later choice sticks. Preserve all unrelated settings, including bindings, camera, display mode, resolution, render scale, both caps, VSync and the FPS counter.
 
 **Video → Restore defaults** keeps the selected style and every other style’s saved quality. Set the current style to Quality and restore fullscreen, native resolution, 100% render scale, 200 FPS in play, 60 FPS in menus and background, VSync off and FPS display off.
 
@@ -249,11 +249,17 @@ Keep these overrides independent. Flat grass removes blade motion and clippings 
 
 **Readability floor at every level:** ball marker, cable boundaries and bank lines, pad states, trails, chevrons and boost plumes. These sit outside the groups.
 
-`sg.AntiAliasingQuality`, `sg.TextureQuality` and `sg.ShadingQuality` follow the preset (1/2/3) and are not offered under Customize. Resolution scale is not touched. The distances are starting points to be measured in phase (e).
+Change 15 builds this mapping in `PaddleGraphics::ToQualityLevels`:
+- Low, Medium and High are engine levels 1, 2 and 3, never 0.
+- Shadows set `sg.ShadowQuality` and reflections set `sg.ReflectionQuality`.
+- Grass sets `sg.FoliageQuality` and environment detail sets `sg.ViewDistanceQuality`.
+- Effects set both `sg.EffectsQuality` and `sg.PostProcessQuality`.
+
+`FPaddleGraphicsDetail` splits the old Scenery level into `Grass` and `Environment`, so the two overrides stay independent. `sg.AntiAliasingQuality`, `sg.TextureQuality`, `sg.ShadingQuality`, `sg.GlobalIlluminationQuality` and `sg.LandscapeQuality` follow the preset (1/2/3) and are not offered under Customize. Resolution scale is not touched. The distances are starting points to be measured in phase (e).
 
 ### 3.4 Applying
 
-- `PaddleGraphics::Resolve(Preset, Detail)` is a pure function returning `Scalability::FQualityLevels` plus a short cvar list. It is unit-tested like `FPaddlePreferences::FrameLimit`.
+- `PaddleGraphics::Resolve(Choice, Style)` is a pure function that returns the style’s detail levels. `ToQualityLevels(Choice, Style, Current)` returns `Scalability::FQualityLevels` and copies the render scale from `Current`. `Settings.GraphicsModel` unit-tests both. Per-style cvars such as `r.ReflectionMethod` arrive with the Stadium and Alpine visuals. Classic needs none.
 - `ApplyVideo` writes these levels into `UGameUserSettings` **before** `ApplySettings`/`ApplyNonResolutionSettings`. Otherwise `ApplyDisplayMode` re-applies stale scalability. The frame rate limit is set from `Preferences` in the same function, and `RefreshFrameLimit` runs last, so quality can't move the FPS cap. A test checks `GEngine->GetMaxFPS()` and `GetFrameRateLimit()` across all presets.
 - A new `CanApplyGraphics()` behaves like `CanApplyVideo` but is allowed under `-UseFixedTimeStep`, because it doesn't touch frame timing. This lets screenshot and frame runs set presets. In the editor (PIE) only the style detail applies, so the editor viewport is left alone.
 - `Style->ApplyDetail()` toggles visibility, instance counts and light shadow flags. Update blade instances independently of environment detail.
@@ -314,8 +320,15 @@ Phase (c) proceeds in the agreed order. Work from the approved samples.
 
 ### Milestone 5 · Ship the style selector and verify performance
 
-- [ ] **15 · Save graphics choices.** Implement phase (d)’s preset mapping, per-style memory and two overrides from [section 3](#3-graphics-settings). Test an old save and two restarts before exposing the UI. Keep existing preferences and the current startup path intact during this change.
-- [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Enable Stadium Quality for first launch and saves without style data. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
+- [x] **15 · Save graphics choices.** Built as described in [section 3](#3-graphics-settings), without UI.
+  - `PaddleGraphics.h` holds the presets, the per-style choice with the Grass and Environment detail overrides, Custom, the repair of bad data and the mapping to engine scalability.
+  - `FPaddlePreferences` saves the chosen style and one choice per style in the existing slot.
+  - `APaddlePlayerController::SetGraphicsChoice` saves and applies a choice. `ApplyGraphics` sets the active style’s detail and scalability before the display settings are applied.
+  - `PaddleLeague.Settings.GraphicsModel` and `Settings.Graphics` cover presets, overrides, invalid data, Restore defaults and frame caps. They also load a real save written by the build before this change.
+  - `Tools/TestGraphicsRestarts.ps1` checks two real restarts in separate game processes.
+  - Quality maps to engine level 3 in every group, as the game used before, so Classic looks the same.
+  - The session still starts in `APaddleGameMode::DefaultVisualStyle` (Classic). The saved style is stored but not yet used at startup.
+- [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Set `FPaddlePreferences::VisualStyle` when the player picks a style and call `SetGraphicsChoice` from the rows. Start the session in the saved style. Make `DefaultVisualStyle` Stadium, so first launch and saves without style data (`NoStyleChosen`) get Stadium Quality. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
 - [ ] **17 · Verify all styles.** In phase (e), test all nine style and preset pairs plus Stadium Quality with flat grass and low environment detail. Swap while paused, restart and compare the same plays. Publish the performance table, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS. Record any target misses at native resolution.
 
 ### Milestone 6 · Add the menu and Windows build

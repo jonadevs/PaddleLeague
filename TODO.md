@@ -139,6 +139,8 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 #### Simple graphics settings
 
+- [x] **Saved graphics choices (change 15).** The preset mapping, a remembered quality choice per style, the Grass and Environment detail overrides, Custom and Video → Restore defaults are saved and applied, and old saves migrate without loss. There is no UI yet. The game still starts in Classic at Quality, which matches the earlier look. Tested with a save from the previous build and with two real restarts (`Tools/TestGraphicsRestarts.ps1`).
+
 - [ ] **First launch and migration.** Once full venues ship, start new players and saves without style fields in **Stadium · Quality**. Preserve all existing controls, camera and video preferences. Later launches restore the player’s choice.
 - [ ] Add two selectors under **Settings → Video**. **Visual style** switches between Stadium, Alpine Dusk and Classic in Free Play and 1v1 without changing the match. **Graphics quality** changes the level of detail. Remember the quality selection separately for each style. Preview changes on the parked car or paused scene. Support mouse, keyboard and controller, with a short description of the highlighted preset.
 - [ ] Offer three presets. **Performance** favors frame rate. **Balanced** keeps nearby detail and cuts distant scenery, shadow range and reflection cost first. **Quality** uses the richest lighting and materials. Keep car and ball sun shadows even on Performance.

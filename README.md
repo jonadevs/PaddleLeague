@@ -127,6 +127,8 @@ See the [Classic reference and capture instructions](Planung/ClassicBaseline/REA
 
 Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car in the air and pads used, it swaps Classic for Classic three times and checks that bodies, velocities, mass, boost, pad timers, clock and score stay bit for bit, that no style or skin part collides with anything, that no components are left behind, and that a style that can't load keeps the current one.
 
+Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` for graphics quality. They cover the presets, the per-style choice, the Grass and Environment detail overrides, repairs of bad saved data, Video → Restore defaults, the frame caps, and migration from a save written by the build before graphics settings. Run `.\Tools\TestGraphicsRestarts.ps1` to check that the choices survive two real restarts. The model lives in `PaddleGraphics.h`.
+
 The game starts in the Classic look. Add `-PaddleStyle=Classic` to choose a style by name (`Stadium` and `AlpineDusk` are planned; until they exist the game falls back to Classic with a warning). Styles change only what you see, see `Planung/VisualStyles.md`.
 
 The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The sound generator is in `PaddleAudio.cpp`.

@@ -7,6 +7,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddleSightFade.h"
 #include "PaddleBall.h"
@@ -197,6 +198,31 @@ void FPaddlePreferences::Clamp()
     if (!MakeArrayView(RenderScales).Contains(RenderScale)) RenderScale = FPaddlePreferences{}.RenderScale;
     // A resolution needs both sides. The controller checks it against the monitor's modes.
     if (ResolutionX <= 0 || ResolutionY <= 0) ResolutionX = ResolutionY = 0;
+    if (VisualStyle < 0 || VisualStyle >= PaddleGraphics::StyleCount) VisualStyle = NoStyleChosen;
+    // Saves from before graphics settings have no entries, and a damaged one may have too few or too many.
+    // Missing styles start at Quality; the styles that were saved keep their choice.
+    Graphics.SetNum(PaddleGraphics::StyleCount);
+    for (int32 Index = 0; Index < PaddleGraphics::StyleCount; ++Index)
+    {
+        Graphics[Index].Clamp(static_cast<EPaddleVisualStyle>(Index));
+    }
+}
+
+// FPaddlePreferences::Graphics starts with one Quality entry per style; add one there when a style is added.
+static_assert(PaddleGraphics::StyleCount == 3, "Update the default Graphics entries in FPaddlePreferences");
+
+FPaddleGraphicsChoice& FPaddlePreferences::GetGraphics(EPaddleVisualStyle Style)
+{
+    // Callers pass a real style (SetGraphicsChoice refuses others), so the clamp only guards against a crash.
+    if (Graphics.Num() < PaddleGraphics::StyleCount) Graphics.SetNum(PaddleGraphics::StyleCount);
+    return Graphics[FMath::Clamp(static_cast<int32>(Style), 0, PaddleGraphics::StyleCount - 1)];
+}
+
+const FPaddleGraphicsChoice& FPaddlePreferences::GetGraphics(EPaddleVisualStyle Style) const
+{
+    static const FPaddleGraphicsChoice Default;
+    const int32 Index = static_cast<int32>(Style);
+    return Graphics.IsValidIndex(Index) ? Graphics[Index] : Default;
 }
 
 TArray<FIntPoint> FPaddlePreferences::MakeResolutionOptions(const TArray<FIntPoint>& Modes, FIntPoint Desktop)
@@ -245,10 +271,64 @@ void APaddlePlayerController::OnWindowMoved(TSharedRef<SWindow> Window)
     if (Preferences.GameFPS == FPaddlePreferences::MatchMonitor) RefreshFrameLimit();
 }
 
+bool APaddlePlayerController::CanApplyGraphics() const
+{
+    // Like CanApplyVideo, but also under a fixed clock: quality levels don't touch frame timing, so screenshot and
+    // frame runs can set them. In the editor only the style's own detail changes, never the editor's scalability.
+    return GEngine && IsLocalController() && GetWorld()->WorldType == EWorldType::Game;
+}
+
+EPaddleVisualStyle APaddlePlayerController::GetActiveVisualStyle() const
+{
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr;
+    return Style ? Style->GetStyle() : APaddleGameMode::DefaultVisualStyle;
+}
+
+void APaddlePlayerController::ApplyGraphics()
+{
+    const EPaddleVisualStyle Active = GetActiveVisualStyle();
+    const FPaddleGraphicsChoice& Choice = Preferences.GetGraphics(Active);
+    APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
+    {
+        Style->ApplyDetail(PaddleGraphics::Resolve(Choice, Active));
+    }
+    if (!CanApplyGraphics()) return;
+    // Keeps the render scale that ApplyRenderScale set. The levels go into the user settings too, because
+    // ApplySettings and ApplyNonResolutionSettings re-apply scalability from there.
+    const Scalability::FQualityLevels Levels = PaddleGraphics::ToQualityLevels(Choice, Active, Scalability::GetQualityLevels());
+    Scalability::SetQualityLevels(Levels);
+    if (UGameUserSettings* Settings = GEngine->GetGameUserSettings())
+    {
+        const float Scale = Settings->ScalabilityQuality.ResolutionQuality;
+        Settings->ScalabilityQuality = Levels;
+        Settings->ScalabilityQuality.ResolutionQuality = Scale;
+    }
+}
+
+bool APaddlePlayerController::SetGraphicsChoice(EPaddleVisualStyle Style, const FPaddleGraphicsChoice& Choice)
+{
+    if (static_cast<int32>(Style) < 0 || static_cast<int32>(Style) >= PaddleGraphics::StyleCount) return false;
+    const FPaddlePreferences Previous = Preferences;
+    FPaddleGraphicsChoice& Saved = Preferences.GetGraphics(Style);
+    Saved = Choice;
+    Saved.Clamp(Style);
+    if (!SaveBindings(Bindings))
+    {
+        Preferences = Previous;
+        return false;
+    }
+    // Another style's choice is only remembered; it applies when that style is shown.
+    if (Style == GetActiveVisualStyle()) ApplyVideo(false);
+    return true;
+}
+
 void APaddlePlayerController::ApplyVideo(bool bResize)
 {
-    // The scale is the one setting that also applies under a fixed clock, so tests can read it back.
+    // The scale and the quality levels also apply under a fixed clock, so tests can read them back.
     ApplyRenderScale();
+    ApplyGraphics();
     if (!CanApplyVideo()) return;
     UGameUserSettings* Settings = GEngine->GetGameUserSettings();
     if (!Settings) return;
@@ -781,6 +861,8 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.IdleFPS = Defaults.IdleFPS;
             Preferences.bVSync = Defaults.bVSync;
             Preferences.bShowFPS = Defaults.bShowFPS;
+            // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
+            Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
         }
         if (!SaveBindings(Bindings)) Preferences = Previous;
         else

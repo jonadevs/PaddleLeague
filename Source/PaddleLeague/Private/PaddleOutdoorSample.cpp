@@ -19,7 +19,7 @@
 #include "Materials/Material.h"
 #if WITH_EDITOR
 #include "UObject/SavePackage.h"
-#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -212,10 +212,37 @@ namespace
         FSampleGraph Graph(TEXT("M_AlpineSky"));
         Graph.Material->bIsSky = true;
         Graph.Material->TwoSided = true;
-        auto* Panorama = Graph.Node<UMaterialExpressionTextureSampleParameter2D>();
-        Panorama->ParameterName = TEXT("SkyMap");
-        Panorama->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
-        Graph.Output(MP_EmissiveColor, TEXT("return Landscape.rgb * 1.28;"), {{TEXT("Landscape"),Panorama}});
+        const auto Map = [&Graph](FName Name)
+        {
+            auto* Texture = Graph.Node<UMaterialExpressionTextureObjectParameter>();
+            Texture->ParameterName = Name;
+            Texture->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+            return Texture;
+        };
+        Graph.Output(MP_EmissiveColor, TEXT(R"(
+            float4 land = Texture2DSample(Horizon, HorizonSampler, SkyUV);
+            float2 uv = SkyUV - float2(Clock * Drift.x, 0.);
+            float4 bank = Texture2DSample(Clouds, CloudsSampler, uv);
+            return lerp(land.rgb, bank.rgb, land.a * bank.a) * 1.28;
+        )"), {{TEXT("Horizon"), Map(TEXT("SkyMap"))}, {TEXT("Clouds"), Map(TEXT("CloudMap"))},
+            {TEXT("SkyUV"), Graph.UV(0)}, {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()},
+            {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
+        return Graph.Finish();
+    }
+
+    UMaterial* HazeSurface()
+    {
+        FSampleGraph Graph(TEXT("M_LampHaze"));
+        Graph.Material->TwoSided = true;
+        Graph.Material->BlendMode = BLEND_Additive;
+        Graph.Output(MP_EmissiveColor, TEXT(R"(
+            float x = Cone.x / (.54 + .46 * Cone.y);
+            float edge = saturate(1. - x*x);
+            float falloff = smoothstep(0., .08, Cone.y) * pow(saturate(1. - Cone.y), 2.);
+            float power = saturate(Lamps.x * 1.65 - Bay.x * .1);
+            return float3(1., .64, .31) * power * Lamps.y * falloff * edge * edge;
+        )"), {{TEXT("Cone"), Graph.UV(0)}, {TEXT("Bay"), Graph.UV(1)},
+            {TEXT("Lamps"), Graph.Parameter(TEXT("Lamps"))}});
         return Graph.Finish();
     }
 #endif
@@ -224,19 +251,21 @@ namespace
 void APaddleOutdoorSample::BuildSky()
 {
     using namespace PaddleAlpineSky;
-    // Two immutable panoramas, reused while toggling styles. The material instance keeps its map alive.
-    static TWeakObjectPtr<UTexture2D> Maps[2];
-    auto& Cached = Maps[IsDusk() ? 1 : 0];
-    if (!Cached.IsValid())
+    // Keep only weak references outside the active material so unused maps can be reclaimed.
+    static TWeakObjectPtr<UTexture2D> Maps[2], Clouds[2];
+    const int32 Index = IsDusk() ? 1 : 0;
+    auto MakeMap = [](int32 W, int32 H, const std::vector<Pixel>& Pixels)
     {
-        auto Pixels = Paint(IsDusk());
-        auto* Texture = UTexture2D::CreateTransient(Width, Height, PF_R8G8B8A8, NAME_None,
+        auto* Texture = UTexture2D::CreateTransient(W, H, PF_R8G8B8A8, NAME_None,
             TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.data()), Pixels.size()*sizeof(Pixel)));
         Texture->SRGB = true;
+        Texture->AddressX = TA_Wrap;
         Texture->AddressY = TA_Clamp;
         Texture->UpdateResource();
-        Cached = Texture;
-    }
+        return Texture;
+    };
+    if (!Maps[Index].IsValid()) Maps[Index] = MakeMap(Width, Height, Paint(IsDusk()));
+    if (!Clouds[Index].IsValid()) Clouds[Index] = MakeMap(CloudWidth, CloudHeight, PaintClouds(IsDusk()));
 #if WITH_EDITOR
     auto* SkyMaterial = PreviewSurface<SkySurface>();
 #else
@@ -268,8 +297,93 @@ void APaddleOutdoorSample::BuildSky()
     }
     auto* Dome = PaddleVisuals::AddMesh(*this, {}, SkyMaterial, FLinearColor::White);
     Dome->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,{},{},false);
-    auto* SkyInstance = Dome->CreateDynamicMaterialInstance(0, SkyMaterial);
-    SkyInstance->SetTextureParameterValue(TEXT("SkyMap"), Cached.Get());
+    SkyInstance = Dome->CreateDynamicMaterialInstance(0, SkyMaterial);
+    SkyInstance->SetTextureParameterValue(TEXT("SkyMap"), Maps[Index].Get());
+    SkyInstance->SetTextureParameterValue(TEXT("CloudMap"), Clouds[Index].Get());
+}
+
+void APaddleOutdoorSample::BuildLampHaze()
+{
+#if WITH_EDITOR
+    auto* Surface = PreviewSurface<HazeSurface>();
+#else
+    auto* Surface = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_LampHaze")));
+#endif
+    // All 28 banks share one additive mesh. The soft cones end outside the
+    // camera recess and follow the same staggered reveal as their five lamps.
+    TArray<FVector> Vertices;
+    TArray<FVector2D> UV, Bays;
+    TArray<int32> Indices;
+    for (double Side : {-1.,1.})
+    for (double End : {-1.,1.})
+    for (int32 Bay=-3; Bay<=3; ++Bay)
+    {
+        const int32 K = Vertices.Num();
+        const FVector Top(End*(2780+Bay*820), Side*(StandCenter-480), 1164);
+        const FVector Bottom = Top + FVector(0,-Side*200,-475);
+        const FVector Half(330,0,0);
+        Vertices.Append({Top-Half, Top+Half, Bottom+Half, Bottom-Half});
+        UV.Append({{-1,0},{1,0},{1,1},{-1,1}});
+        for (int32 I=0; I<4; ++I) Bays.Emplace(Bay+3,0);
+        Indices.Append({K,K+1,K+2,K,K+2,K+3});
+    }
+    LampHaze = PaddleVisuals::AddMesh(*this, {}, Surface, FLinearColor::White);
+    LampHaze->CreateMeshSection_LinearColor(0,Vertices,Indices,{},UV,Bays,{},{},{},{},false);
+    HazeMaterial = LampHaze->CreateDynamicMaterialInstance(0,Surface);
+}
+
+void APaddleOutdoorSample::UpdateBirds(double Time)
+{
+    // Alternate distant touchlines. A short crossing every minute keeps the
+    // flock out of the goal sightline. Simulation time stops in the pause menu.
+    const double T = FMath::Fmod(Time, 60.);
+    if (GetDetail().Environment < 2 || T <= 0. || T >= 20.)
+    {
+        if (Birds && Birds->IsVisible()) Birds->SetVisibility(false);
+        return;
+    }
+    const double Side = FMath::Fmod(Time, 120.) < 60. ? 1. : -1.;
+    const double Scale = FMath::SmoothStep(0., 2., FMath::Min(T,20.-T));
+    // AddMesh initially registers an empty section. Populate its indices on the
+    // first crossing, then only the positions and normals need to change.
+    const bool bFirstFrame = Flock.Vertices.IsEmpty();
+    Flock.Vertices.Reset();
+    Flock.Normals.Reset();
+    Flock.Triangles.Reset();
+    const auto Panel = [this](FVector A, FVector B, FVector C)
+    {
+        Flock.AddTriangle(A,B,C);
+        Flock.AddTriangle(A,C,B);
+    };
+    for (int32 I=0; I<5; ++I)
+    {
+        const double Phase = T*.82 + I*1.7;
+        const FVector Center(Side*((T-10.)*1580.-I*450.), Side*(22800.+I*320.+650.*FMath::Sin(Phase*.3)),
+            6450.+I*105.+180.*FMath::Sin(Phase*.5));
+        const FVector Forward = FVector(Side,0,0)*Scale;
+        const FVector Up = FVector::UpVector*Scale;
+        const FVector Across = FVector(0,Side,0)*Scale;
+        // A brief series of wingbeats followed by a longer banked glide.
+        const double Beat = FMath::Sin(T*14.+I*2.)*FMath::Max(0.,FMath::Sin(Phase));
+        const double Bank = .38*FMath::Sin(Phase*.62);
+        Panel(Center+Forward*46., Center-Forward*58.+Up*7., Center-Up*14.);
+        for (double Wing : {-1.,1.})
+        {
+            const double Angle = .23 + Wing*Bank + Beat*.74;
+            const FVector Elbow = Center + Across*(Wing*FMath::Cos(Angle)*53.) + Up*(FMath::Sin(Angle)*53.);
+            const FVector Tip = Elbow + Across*(Wing*FMath::Cos(Angle-.36)*61.)
+                + Up*(FMath::Sin(Angle-.36)*61.) - Forward*38.;
+            const FVector Lead = Elbow + Forward*17., Trail = Elbow - Forward*21.;
+            Panel(Center+Forward*21., Lead, Trail);
+            Panel(Center+Forward*21., Trail, Center-Forward*29.);
+            Panel(Lead, Tip, Trail);
+        }
+    }
+    if (bFirstFrame)
+        Flock.WriteTo(*Birds, false);
+    else
+        Birds->UpdateMeshSection_LinearColor(0, Flock.Vertices, Flock.Normals, {}, {}, {});
+    if (!Birds->IsVisible()) Birds->SetVisibility(true);
 }
 
 void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
@@ -378,6 +492,7 @@ void APaddleOutdoorSample::RevealLamps(float Amount)
 {
     if (FMath::IsNearlyEqual(Amount,LastReveal)) return;
     LastReveal = Amount;
+    HazeMaterial->SetVectorParameterValue(TEXT("Lamps"), FLinearColor(Amount, GetDetail().Environment * .085f, 0));
     for (int32 Index = 0; Index < Lamps.Num(); ++Index)
     {
         const float Intensity = FMath::Clamp(Amount * 1.65f - (Index / 5 % 7) * .1f, 0.f, 1.f);
@@ -608,6 +723,7 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         for (int32 I = 0; I < Crowd.Num(); ++I)
             Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + I / 5)));
         UpdateFlags(Time);
+        UpdateBirds(Time);
     }
     if (!Grass || !GetDetail().Grass) return;
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -647,9 +763,12 @@ void APaddleOutdoorSample::BuildVenue()
                     FRotator(-S*19.65,0,0));
         }
     }
+    BuildLampHaze();
     RevealLamps(1);
     BuildTreeLine();
     BuildSky();
+    Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
+    Birds->SetVisibility(false);
     if (IsDusk())
     {
 #if WITH_EDITOR
@@ -693,12 +812,16 @@ void APaddleOutdoorSample::PositionGrass(const FVector& Position)
 void APaddleOutdoorSample::ApplyDetail(const FPaddleGraphicsDetail& Detail)
 {
     Super::ApplyDetail(Detail);
+    SkyInstance->SetVectorParameterValue(TEXT("Drift"), FLinearColor(Detail.Environment * .00048f,0,0));
+    LampHaze->SetVisibility(Detail.Environment > 0);
+    HazeMaterial->SetVectorParameterValue(TEXT("Lamps"), FLinearColor(LastReveal, Detail.Environment * .085f, 0));
     for (UPrimitiveComponent* Part : Crowd)
     {
         Part->SetVisibility(Detail.Environment > 0);
         if (Detail.Environment < 2) Part->SetRelativeLocation(FVector::ZeroVector);
     }
     UpdateFlags(Detail.Environment == 2 ? GetWorld()->GetTimeSeconds() : 0.);
+    UpdateBirds(GetWorld()->GetTimeSeconds());
     for (int32 I=0; I<Forest.Num(); ++I) Forest[I]->SetVisibility(I<=Detail.Environment);
     if (Grass)
     {
@@ -719,6 +842,7 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     TArray<FSoftObjectPath> Paths;
 #if !WITH_EDITOR
     Paths.Emplace(OutdoorPath(TEXT("M_AlpineSky")));
+    Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
     {
         Paths.Emplace(OutdoorPath(TEXT("M_DuskPaint")));
@@ -733,7 +857,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     TGuardValue<bool> Cooking(bCookingCourts,true);
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&GrassSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface})
     {
         UMaterial* Mat = Make();
         const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),

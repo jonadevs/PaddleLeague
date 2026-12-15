@@ -278,6 +278,17 @@ private:
     void PositionGrass(const FVector& Position);
     void SetGrassContact(FName Name, const AActor* Actor, double Height, FName Axis = NAME_None);
     void BuildSky();
+    void BuildLampHaze();
+    void UpdateBirds(double Time);
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> SkyInstance;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> HazeMaterial;
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> LampHaze;
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> Birds;
+    PaddleVisuals::FMesh Flock;
     bool IsDusk() const { return GetStyle() == EPaddleVisualStyle::AlpineDusk; }
 
     UPROPERTY(Transient)

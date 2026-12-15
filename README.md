@@ -8,6 +8,8 @@ Choose **Free Play**, **Play 1v1**, **Settings** or **Quit**. Navigate with the 
 
 In **Settings → Video**, change court and graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
+On both outdoor courts, **Environment detail** controls the activity around the pitch. Low keeps the sky and stands still. Medium adds drifting clouds, soft haze beneath the floodlights and spectators. High adds waving flags, crowd movement and occasional birds. In Stadium, select Sparse or Dense grass to see blades bend under the tires. Medium and High environment detail also add wind and powerslide clippings.
+
 ### On a Mac with the editor module built
 
 From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. The no-argument command still captures all three styles. Pass `Classic`, `Stadium` or `AlpineDusk` to go straight to Free Play.

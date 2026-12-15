@@ -118,6 +118,8 @@ namespace PaddleBaseline
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + FVector(70,-150,5), Wheel});
             for (const TCHAR* Name : {TEXT("Blue"), TEXT("Orange")})
                 Shots.Add({Name, Start, {0, 0, R}, Start + FVector(221,-183,74), Start});
+            for (const TCHAR* Name : {TEXT("GrandstandHigh"), TEXT("GrandstandLow")})
+                Shots.Add({Name, Start, {0, 0, R}, {-2100, 1850, 490}, {-2100, 6900, 1280}});
         }
         return Shots;
     }
@@ -159,13 +161,15 @@ namespace PaddleBaseline
         FString PendingImage, Rows;
         FTimes Frame, GameThread, RenderThread, GPU;
 
-        // Change just the tint on the parked body. The last review shot uses the
+        // Change just the tint on the parked body. The orange review shot uses the
         // opponent's colour without entering a duel, changing input or spawning a bot.
         TWeakObjectPtr<UMaterialInstanceDynamic> Repainted;
+        TOptional<FPaddleGraphicsDetail> OriginalDetail;
 
         bool Finish(const TCHAR* Error = nullptr)
         {
             if (Error) Test.AddError(Error);
+            if (OriginalDetail.IsSet()) Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
             if (Repainted.IsValid()) Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(false));
             Player.SetViewTarget(&Car);
             Camera->Destroy();
@@ -214,6 +218,14 @@ namespace PaddleBaseline
             if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
             if (Entered == 0)
             {
+                const bool bHigh = FCString::Strcmp(Pose.Name, TEXT("GrandstandHigh")) == 0;
+                if (bHigh || FCString::Strcmp(Pose.Name, TEXT("GrandstandLow")) == 0)
+                {
+                    if (!OriginalDetail.IsSet()) OriginalDetail = Game.GetStyle()->GetDetail();
+                    auto Detail = OriginalDetail.GetValue();
+                    Detail.Environment = bHigh ? 2 : 0;
+                    Game.GetStyle()->ApplyDetail(Detail);
+                }
                 if (FCString::Strcmp(Pose.Name, TEXT("Orange")) == 0)
                 {
                     for (USceneComponent* Child : Car.GetSkinRoot()->GetAttachChildren())

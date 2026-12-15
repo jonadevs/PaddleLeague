@@ -5898,9 +5898,36 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Preset applied to the active court"),
                 Player->Preferences.GetGraphics(Active).GetPreset() == Preset
                 && Game->GetStyle()->GetDetail() == PaddleGraphics::GetPresetDetail(Preset));
-            if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()); Outdoor && Outdoor->Grass)
+            if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
             {
                 const auto Detail = Outdoor->GetDetail();
+                TestEqual(TEXT("Low detail hides lamp haze"), Outdoor->LampHaze->IsVisible(), Detail.Environment > 0);
+                TestFalse(TEXT("Lamp haze has no collision"), Outdoor->LampHaze->IsCollisionEnabled());
+                FLinearColor Drift, Lamps;
+                TestTrue(TEXT("Cloud speed follows environment detail"),
+                    Outdoor->SkyInstance->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Drift")), Drift)
+                    && Drift.R == Detail.Environment * .00048f);
+                Outdoor->RevealLamps(0.f);
+                TestTrue(TEXT("Unlit lamps have no haze"),
+                    Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
+                    && Lamps.R == 0.f);
+                Outdoor->RevealLamps(1.f);
+                TestTrue(TEXT("Haze follows lamp reveal and environment detail"),
+                    Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
+                    && Lamps.R == 1.f && Lamps.G == Detail.Environment * .085f);
+                Outdoor->UpdateBirds(10.);
+                TestEqual(TEXT("Only High shows birds"), Outdoor->Birds->IsVisible(), Detail.Environment == 2);
+                TestFalse(TEXT("Birds have no collision"), Outdoor->Birds->IsCollisionEnabled());
+                if (Detail.Environment == 2)
+                {
+                    TestTrue(TEXT("Flock clears the court"), Outdoor->Birds->Bounds.GetBox().Min.Y > APaddleArena::HalfWidth);
+                    Outdoor->UpdateBirds(70.);
+                    TestTrue(TEXT("Next crossing follows the other stand"), Outdoor->Birds->Bounds.GetBox().Max.Y < -APaddleArena::HalfWidth);
+                }
+                Outdoor->UpdateBirds(35.);
+                TestFalse(TEXT("Birds leave between crossings"), Outdoor->Birds->IsVisible());
+                Outdoor->UpdateBirds(World->GetTimeSeconds());
+                if (!Outdoor->Grass) continue;
                 TestEqual(TEXT("Flat turf hides blades"), Outdoor->TurfPatch->IsVisible(), Detail.Grass != 0);
                 FLinearColor Density;
                 TestTrue(TEXT("Grass density and breeze follow the preset"),

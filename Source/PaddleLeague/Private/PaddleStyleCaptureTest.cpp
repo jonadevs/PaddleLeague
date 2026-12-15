@@ -3,7 +3,11 @@
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DynamicRHI.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -34,11 +38,43 @@ namespace PaddleBaseline
         bool bWall = false;
     };
 
-    static TArray<FPose> Poses(bool bTiming)
+    static const FVector ProbeOrigin(500, 500, 0);
+
+    // Check the saved packages independently of the editor importer and the source FBX.
+    static AStaticMeshActor* SpawnProbe(UWorld& World)
+    {
+        auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/PaddleLeague/Styles/DevProbe/SM_ScaleProbe.SM_ScaleProbe"));
+        auto* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PaddleLeague/Styles/DevProbe/M_ProbeBlue.M_ProbeBlue"));
+        if (!Mesh || !Material || Mesh->GetStaticMaterials().Num() != 1 ||
+            Mesh->GetStaticMaterials()[0].MaterialSlotName != FName(TEXT("M_ProbeBlue")) ||
+            Mesh->GetMaterial(0) != Material) return nullptr;
+
+        const FBox Bounds = Mesh->GetBoundingBox();
+        if (!Bounds.Min.Equals(FVector(-20, -10, 0), 0.001) ||
+            !Bounds.Max.Equals(FVector(80, 50, 40), 0.001)) return nullptr;
+
+        auto* Actor = World.SpawnActor<AStaticMeshActor>(ProbeOrigin, FRotator::ZeroRotator);
+        if (!Actor) return nullptr;
+        auto* Component = Actor->GetStaticMeshComponent();
+        Component->SetMobility(EComponentMobility::Movable);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetCanEverAffectNavigation(false);
+        // A cold checkout can otherwise capture the default checkerboard.
+        Material->EnsureIsComplete();
+        Component->SetStaticMesh(Mesh);
+        return Actor;
+    }
+
+    static TArray<FPose> Poses(bool bTiming, bool bProbe)
     {
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start(-2100, 0, H);
+        if (bProbe)
+        {
+            return {{TEXT("Probe"), Start, {0, 0, R},
+                ProbeOrigin + FVector(135, -88, 85), ProbeOrigin + FVector(30, 20, 20)}};
+        }
         const FVector Carry(4600, 4050, H);
         const FPose Kickoff{TEXT("Kickoff"), Start, {0, 0, R},
             Start + FVector(-610, 0, 254) * FPaddlePreferences::CameraScale,
@@ -77,6 +113,7 @@ namespace PaddleBaseline
         APlayerController& Player;
         APaddleCar& Car;
         ACameraActor* Camera;
+        AStaticMeshActor* Probe;
         const bool bTiming;
         const TArray<FPose> Views;
         const FString Style;
@@ -94,6 +131,7 @@ namespace PaddleBaseline
             if (Error) Test.AddError(Error);
             Player.SetViewTarget(&Car);
             Camera->Destroy();
+            if (Probe) Probe->Destroy();
             Game.ResetPractice(Car);
             return true;
         }
@@ -112,8 +150,8 @@ namespace PaddleBaseline
         }
 
     public:
-        FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames)
-            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), bTiming(bFrames), Views(Poses(bFrames)),
+        FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames, AStaticMeshActor* InProbe)
+            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(bFrames, InProbe != nullptr)),
               Style(FString(PaddleStyle::GetName(Game.GetStyle()->GetStyle())).Replace(TEXT(" "), TEXT("")))
         {
             Game.ResetPractice(Car);
@@ -230,7 +268,17 @@ namespace PaddleBaseline
             Test.AddError(TEXT("Requested style is unavailable. Refusing to record the fallback."));
             return false;
         }
-        ADD_LATENT_AUTOMATION_COMMAND(FCapture(Test, *Game, *PC, *Car, bTiming));
+        AStaticMeshActor* Probe = nullptr;
+        if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("StyleProbe")))
+        {
+            Probe = SpawnProbe(*World);
+            if (!Probe)
+            {
+                Test.AddError(TEXT("Scale probe failed. Check LFS assets, bounds, pivot and M_ProbeBlue binding."));
+                return false;
+            }
+        }
+        ADD_LATENT_AUTOMATION_COMMAND(FCapture(Test, *Game, *PC, *Car, bTiming, Probe));
         return true;
     }
 }

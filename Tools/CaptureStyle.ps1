@@ -1,7 +1,7 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Fullscreen','Offscreen')]
+    [ValidateSet('Screens','Probe','Fullscreen','Offscreen')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
@@ -15,9 +15,10 @@ $logName = "Style$Mode.log"
 $saved = Join-Path $root 'Saved'
 $log = Join-Path $saved "Logs\$logName"
 $test = 'PaddleLeague.Style.'
-if ($Mode -eq 'Screens') {
+if ($Mode -in 'Screens','Probe') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
+    if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePlugins=PythonScriptPlugin' }
 } else {
     $test += 'FrameTimes'
     $options = '-StyleFrames','-ResX=3840','-ResY=2160'

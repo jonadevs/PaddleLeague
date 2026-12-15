@@ -2,6 +2,99 @@
 
 Reference values come from RocketSim, an open-source simulator of the reference game ([RLConst.h](https://github.com/ZealanL/RocketSim/blob/main/src/RLConst.h), [Car.cpp](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Car/Car.cpp), [CarConfig.cpp](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Car/CarConfig/CarConfig.cpp)), and from the [RLGym game values](https://rlgym.org/Cheatsheets/game_values). We follow its proportions and mechanics so skills transfer. Field shape, boost pad layout and visuals stay our own.
 
+## Physics implementation plan
+
+**Planning only · 15 December 2026**
+
+All work below is open. Start with P01. The [physics comparison](Planung/PhysicsComparison.md) records the current behaviour at `07b9a2a`, the sources and the remaining uncertainties. Use the pinned RocketSim revision as a measurable benchmark for Paddle League. A passing comparison establishes agreement with that simulator in the tested scenarios. Retail gameplay, camera feel and perceived input delay need separate evidence.
+
+This sequence takes precedence over conflicting targets in the older playtest notes below. In particular, item 1 retained the old speeds, item 6 tuned a custom roof force and item 9 specified a different supersonic timer. Keep those notes as the baseline. Preserve the 120 Hz step, shared physics across all courts, original artwork, control bindings and existing saves.
+
+| Order | Work | Why now |
+|---|---|---|
+| P01–P02 | Independent measurements, scale, collision geometry | Give every later comparison the same clock, coordinates and starting pose |
+| P03–P05 | Ball motion, wheel contact, driving and boost | Establish how a body moves and lands before tuning tricks or collisions |
+| P06–P07 | Jumps, aerials, dodges, resets and recovery | These depend on wheel state, support forces and the point where jump thrust stops |
+| P08–P09 | Hits, carries, bumps and demolitions | Both bodies and the supersonic state must already be reliable |
+| P10–P12 | Match play, presentation and final validation | Recheck everything that depends on the resulting trajectories and event timing |
+
+### P01 · Establish an independent baseline
+
+- [ ] **Record paired scenarios before tuning.** Use the [audited RocketSim revision](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) with standard Soccar settings and the Octane configuration. Save versioned inputs and expected observations separately from Paddle League’s formulas. Include body origins, orientation, linear/angular velocity, wheel flags, jump state, boost and event ticks. Document axis swaps, handedness, units, mass centre versus box centre and the sampled point in each solver step.
+- [ ] **Make the driver repeatable.** In [PaddleGameMode.cpp](Source/PaddleLeague/Private/PaddleGameMode.cpp) and [PaddlePracticeTest.cpp](Source/PaddleLeague/Private/PaddlePracticeTest.cpp), feed recorded controls and resets by physics tick. Record when a teleport actually settles. Compare left/right roof exits per step and reproduce the natural wall aerial without placing the ball mid-play. Keep the existing isolated tests for diagnosis. Follow the [fixed-rate notes](#open-from-fixed-rate-physics) for the frame-order failures.
+- [ ] **Set acceptance criteria before changing behaviour.** Repeat each short case at 60, 120, 200 and 240 render FPS with the same 120 Hz input stream. Require identical discrete outcomes in repeated local runs. For comparisons between engines, start with a proposed one-tick allowance for isolated events, 2% for nonzero speeds and distances, and 2° for directions. Use absolute errors near zero. Measure baseline variation and document case-specific tolerances before tuning. Report first divergence, worst error and the trace for any miss. Keep long, chaotic matches out of these short-trajectory limits.
+- [ ] **Exit check.** Replaying the same inputs reproduces the local baseline, including at the four frame rates. An intentionally shifted input is detected. Separate independent reference measurements, analytic estimates and local regression tests in the report. Record any missing reference case as unverified.
+
+### P02 · Use one world scale and verify contact geometry
+
+- [ ] **Normalize lengths, speeds and accelerations together.** In [PaddlePhysics.h](Source/PaddleLeague/Private/PaddlePhysics.h) use the existing 1.5 field scale with time unchanged. Audit every use of `SpeedScale`, hard-coded speed thresholds, bot predictions, training launches, HUD units and test fixtures. Verify the actual map gravity, targeting −975 cm/s². Compare motor, supersonic entry, maintenance, car and ball limits at 2115, 3300, 3150, 3450 and 9000 cm/s respectively. Keep the two mass values in a 6:1 ratio and check inertia and contact response before considering a mass change.
+- [ ] **Check the physical shapes.** Use [PaddleArena.h](Source/PaddleLeague/Private/PaddleArena.h), [PaddleCourtGeometry.cpp](Source/PaddleLeague/Private/PaddleCourtGeometry.cpp), [PaddleCar.h](Source/PaddleLeague/Private/PaddleCar.h) and [PaddleBall.h](Source/PaddleLeague/Private/PaddleBall.h). Compare unrounded hitbox extents, centre offset, resting height, ball radius, goal mouth, posts, banks, seams and net depth against audit §1. Check collision margins separately. Resolve the 3066 vs 3072 cm ceiling disagreement using observed first contact and document the chosen plane. Keep visuals and markers aligned with any revised collider.
+- [ ] **Exit check.** Time a constant-speed midfield run, expecting about 2.226 s to the goal plane. Verify cap enforcement after impulses, free fall, settled poses and mirrored probe hits on flat, curved and overhead surfaces. Run `Fit`, `ArenaRampsAndGoals`, `GoalCurves` and `Style.Swap`. Record intentional rounding or venue differences.
+
+### P03 · Isolate ball flight and arena rebounds
+
+- [ ] **Measure a ball with no cars nearby.** In [PaddleBall.cpp](Source/PaddleLeague/Private/PaddleBall.cpp) compare drag against the reference’s 0.03 setting, free spin against zero angular damping and total spin against the 6 rad/s limit. Compare post-solve speed and spin on the same tick. Check that the selected damping law retains about 97% of horizontal speed after one second of free flight.
+- [ ] **Measure the effective contact pair.** Compare normal restitution and tangential grip against 0.60 and 0.35 on floor, walls, banks, ceiling and goal backs. Account for Chaos material combination, bounce thresholds, penetration and high-speed collision detection. Keep car–ball overrides separate.
+- [ ] **Exit check.** Trace a stationary drop, fast lob, spinning shallow bounce, rolling stop, corner rebound and multiple bounces. Compare first impact tick, rebound height, exit vector, spin and time to settle. Check for tunnelling at the cap and false ground contacts in the height cue and zero-clock rule.
+
+### P04 · Rebuild wheel contact and support around measured loads
+
+- [ ] **Separate wheel hits from driving eligibility.** Review [PaddleCourtQuery.cpp](Source/PaddleLeague/Private/PaddleCourtQuery.cpp) and `FindGroundNormal` in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp). Track each wheel’s body, point, normal, travel and relative motion. Include the ball and other eligible dynamic bodies, exclude the car itself and visual meshes. Distinguish world contact from dynamic contact. Compare the three-wheel grounded rule with the current centre probe, distance, landing-speed and 0.55 angle filters.
+- [ ] **Resolve suspension and wall support.** Compare front and rear wheel placement, radii, rest lengths, travel, compression and rebound. Measure per-wheel loads before retiring the shared height correction. Isolate adhesion, gravity compensation, tilt correction, landing damping and goal-curve speed preservation. Check the reference’s slope-dependent 0.5–1.5 g adhesion separately from suspension. Avoid applying two supports for one contact.
+- [ ] **Exit check.** Exercise zero through four contacts, partial landings, upside-down ball contact, another car, both walls, banks, goal curves and ceiling release. Verify contact flags, ride height, transitions, speed loss, detachment and no artificial energy gain. Save these traces for P06–P07.
+
+### P05 · Calibrate driving, boost and supersonic state
+
+- [ ] **Drive and brake.** Compare full and partial throttle in both directions, the motor torque falloff, reversing, coasting and the low-speed stop. Isolate the current holding acceleration and chassis damping. Measure time to speed, stopping distance and retained speed above the motor limit. Use the braking and coasting figures in audit §4 as measurements to test.
+- [ ] **Turn and slide.** Compare steering angle, lateral slip, tire force and yaw over a speed sweep. Evaluate the current yaw target and grip clamp against wheel forces. Test handbrake buildup over 0.20 s and release over 0.50 s, including short taps, reversals, wall turns and repeated slides. Record radius and time to turn 90° and 180°.
+- [ ] **Unify fuel and thrust.** Check ground and air boost contributions of 1487.5 and 1587.5 cm/s², 100 capacity, 33⅓ starting charge and consumption per second, and the 0.1 s minimum activation with fuel remaining. Cover release, nearly empty tanks, depletion, landing while boosting, reset, kickoff and respawn. Verify a fresh charge lasts about one second and a full tank about three.
+- [ ] **Check the supersonic clock.** Compare continuous time in state against the current refresh-on-every-fast-step rule. Test a dip between entry and maintenance after 0.2 s and again after 2 s, a drop below maintenance, repeated crossings, sideways and reverse travel. Keep demolition eligibility, trails, chevrons and camera response on the same state.
+- [ ] **Exit check.** Run `Driving`, `Boost`, `SpeedAndDodges` and `Supersonic` alongside the paired traces. Confirm identical player and bot responses to identical controls.
+
+### P06 · Calibrate jumps and free flight
+
+- [ ] **Separate launch, hold and the second press.** In `StepPhysics` compare both neutral jump impulses at 437.5 cm/s, hold acceleration at 2187.5 cm/s², the first 0.025 s at 62%, and the 0.20 s maximum. Follow the car’s evolving up axis and account for residual wheel forces. Start the 1.25 s second-jump window when powered jumping ends. Preserve a free jump after leaving a surface without jumping.
+- [ ] **Measure angular response.** Compare pitch, yaw and roll at full and partial input, release and reversal. Evaluate axis-dependent torque and damping against the current rate controller and 0.45 chassis damping. Check a general 5.5 rad/s angular limit through external hits. Include airborne throttle with and without boost. Resolve differing reverse-throttle accounts using separate measurements.
+- [ ] **Exit check.** Run `DoubleJump`, `AerialHandling` and `FlightAndRecovery`. Record takeoff speed, apex height and tick, landing tick, rotation after a quarter turn and time to stop rotating. Cover taps, full holds, fast aerials, wall jumps and second presses one tick before, on and after expiry. Compare full trajectories independently of the audit’s idealized impulse totals.
+
+### P07 · Verify dodge selection, flip resets and recovery
+
+- [ ] **Trace raw inputs to actions.** In [PaddlePlayerController.cpp](Source/PaddleLeague/Private/PaddlePlayerController.cpp) distinguish stick filtering from dodge selection. Compare the 0.28 processed two-axis threshold with the simulator’s 0.5 combined pitch/yaw/roll threshold. Include directional and free roll, opposite yaw and roll, diagonals, small inputs and neutral jumps. Preserve bindings, saved preferences and keyboard operation.
+- [ ] **Check the full flip.** Keep the matching kick factors, spin coefficients, vertical damping and 0.65 / 0.95 s timing under test. Compare heading projection, low-speed reversal and axis suppression. Isolate counter-pitch reducing existing spin versus reducing applied torque. Measure early, partial and late cancels, half-flips, speed flips and stalls.
+- [ ] **Exercise dynamic resets.** Spend a flip, make qualifying wheel contact with the ball and leave it, then use the restored action. Check the exact tick of eligibility. Repeat with insufficient contacts, chassis-only hits, sustained contact, an already unused flip and ceiling release. Verify no duplicate grant or extra ball impulse.
+- [ ] **Separate recovery paths.** Compare partial-wheel auto-roll, slide slowdown, surface alignment and inverted turnover. Test fresh jump versus held throttle or reverse, car-down versus surface-normal impulse, roll and slope thresholds, and control lockout. Reuse [StuckRecovery](Source/PaddleLeague/Private/PaddleRecoveryTest.cpp) on floor, bank and goal frame.
+- [ ] **Exit check.** `DirectionalFlips`, `Chassis` and the recovery cases agree on the selected action, rate history, reset count and final orientation. Repeat mirrored approaches and recheck the natural wall aerial from P01.
+
+### P08 · Calibrate car–ball touches and carries
+
+- [ ] **Keep the verified contact terms under test.** Inspect `ModifyCarContacts`, `BeginStep` and `RunStep`. Confirm pair friction 2, restitution 0, mass-centre direction, curve, scaled input-speed cap and per-car cooldown. Compare application after the solve with the current next-step queue. Check what scoring, resets and the speed cap see on the intervening tick.
+- [ ] **Separate soft-touch effects.** Independently measure the 1.5 cm separation check, 20 cm/s closing-speed gate, assisted boost pop, roof spread/dead zone/limit and drag compensation. Remove or retune each contribution only against paired results. Recheck sustained contact, simultaneous touches, flick separation and goal resets for stale or doubled pushes.
+- [ ] **Exit check.** Extend [BallHits](Source/PaddleLeague/Private/PaddleHitTest.cpp) with independent expected trajectories at 500, 1000, 1400 and 2300 reference units/s, including glancing, spinning, airborne and opposing hits. Record both bodies’ exit direction, speed and spin. Repeat [roof measurements](Planung/RoofDribbleMeasurements.md) at rest and in motion, including tiny offsets, 15/30/50 cm mirrored starts, catches, S-turns, hood pickups and flicks. Retain the old 0.51 s edge time as historical evidence only.
+
+### P09 · Resolve bumps, demolitions and respawns
+
+- [ ] **Separate contact pairs.** Measure car–world friction/restitution against 0.3/0.3 and car–car against 0.09/0.1. Recheck wall landings and chassis recovery after changing either pair. Compare ground and air bump impulses, vertical response and the 0.25 s repeat cooldown independently of ordinary collision response.
+- [ ] **Use the contact trace to decide outcomes.** Compare `TryDemolish`’s predictive speed, closing and alignment gates with actual bumper position, relative motion and P05’s supersonic state. Exercise nose, side, rear, glancing, mutual and sustained contact in both car orders. Ensure a single contact cannot both bump and demolish the same victim.
+- [ ] **Exit check.** Compare a 3 s absence with today’s 2.5 s, the four reference respawn choices with our safer-of-two rule, spawn height, orientation and restored fuel. Test seeded selection for repeatable matches. Verify no hidden collision, input, pad pickup or camera jump while out. Watch one complete demolition and return in a real duel.
+
+### P10 · Recheck routes, scoring and match rules
+
+- [ ] **Pads.** Preserve counts, charge, radii and recharge times. Compare pickup by body origin, vertical cylinder and continued overlap against the current chassis-height check in [PaddleArena.cpp](Source/PaddleLeague/Private/PaddleArena.cpp). Test edge misses, jumping over a pad, waiting on cooldown, full tanks and two simultaneous arrivals. Measure detours and available boost on our original routes and record any deliberate layout differences.
+- [ ] **Kickoffs and goals.** Compare the six-entry lane cycle with five shuffled positions at three depths. Measure approach angle, time to first touch and boost remaining for each side. Use reproducible seeds for variable placements. Check the current 7817 cm scoring boundary against 7823.25 cm at field scale, including strict crossing, posts, crossbar, high speed and rebounds. Verify one goal per crossing and no phantom scores outside the mouth.
+- [ ] **Exit check.** Revisit [bot predictions](Source/PaddleLeague/Private/PaddleBot.cpp) only after player physics settle. Run `Duel.MatchFlow`, `Duel.RepeatableMatch` and `MatchDuration` through countdown, first touch, the final airborne ball, floor contact, overtime and post-goal reset. Verify equal rules for both cars, including after pause and style swaps. Keep local match timings documented where independent evidence is unavailable.
+
+### P11 · Validate how the physics look, respond and sound
+
+- [ ] **Camera and input.** Use the [existing camera task](#after-the-list) for preferences and save migration. Distinguish manual swivel, automatic tracking, speed-dependent distance and transition duration. Compare the 86° default with wider player-selected views in identical plays. Evaluate boom height, angle, upward following, wall glide, floor clamp, cage visibility and supersonic pullback. Measure input tick, simulation response and displayed frame separately before considering interpolation changes.
+- [ ] **Feedback.** Check both cameras, the height marker, speed cues, last-touch colour, engine pitch, boost and impact levels after the speed and impulse changes. In [PaddleAudio.cpp](Source/PaddleLeague/Private/PaddleAudio.cpp) check overlapping hits, bounce thresholds, ducking and the bot’s current 45% impact-speed input. Verify one audible event per intended impact. Keep subjective camera and mix preferences separate from physics results.
+- [ ] **Exit check.** Repeat `Control.BallCamAndPickup`, `Control.BallHeightCue`, `Camera.WallView`, `Camera.LocalFade`, `CourtAudio` and controller tests. Review a high lob, roof carry, aerial, wall transition and demolition in motion. Confirm camera and sound options leave physics traces unchanged.
+
+### P12 · Validate the combined result and record exceptions
+
+- [ ] **Run the full matrix.** Use [ValidateProject.ps1](Tools/ValidateProject.ps1) with `-Level Full` on Windows and repeat the physics suite on Mac. Compare fixed and uneven frame schedules. Repeat representative cases with rendering enabled, in packaged Windows play and across Stadium, Alpine Dusk and Classic. Investigate intermittent failures with saved tick traces, including the wall-camera spike and mirrored roof exit.
+- [ ] **Review the player experience.** Play the same kickoff, brake and slide, catch and flick, wall aerial, reset, save, bump and respawn with keyboard and gamepad. Record the input sequence and first unexpected event for each issue. Separate simulator disagreement from player feedback.
+- [ ] **Close the audit.** Publish a before/after table for each row in [PhysicsComparison.md](Planung/PhysicsComparison.md) with scenario, revision, result, tolerance and remaining uncertainty. Identify verified matches, intentional Paddle League differences and unresolved cases explicitly. Update README values and older checklist entries where the accepted behaviour changed. Keep failed or unmeasured cases open.
+
 ## Playtest feedback
 
 ### 1. One world scale
@@ -206,7 +299,7 @@ Use Claude Code for implementation. Start most tasks with **Claude Sonnet 5.5** 
 - [ ] **Ball cam settings like the reference game.** Since 15 December 2026 ([PR #37](https://github.com/jonadevs/PaddleLeague/pull/37)), ball cam stays on a boom of the set distance and tilts toward high balls instead of sliding away; see the ball cam section of [RLFeelResearch.md](Planung/RLFeelResearch.md#2-ball-cam-confusing-swings-far-from-the-car-near-walls). Still missing from **View & stick**:
   - **Height:** the boom's rise above the car. Today it's the constant `BallCamHeight` in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp).
   - **Angle:** a base tilt offset.
-  - **Swivel speed:** how fast the ball-cam heading turns.
+  - **Swivel speed** for manual camera movement. Verify automatic ball tracking separately in P11.
   - **Transition speed:** the chase ↔ ball cam switch time, which today's **Ball cam stiffness** row sets. Consider renaming that row.
   - **Stiffness** in the reference game's sense: how much the camera distance stretches with speed. At 0 it grows by about 100 uu at top speed; at 1 it doesn't grow at all.
   - **Default field of view:** today 86°, maximum 110°. Propose a higher default and let Jona choose it in play.

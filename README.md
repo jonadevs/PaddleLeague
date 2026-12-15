@@ -50,7 +50,7 @@ The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGa
 | Level | What it runs | Time |
 |---|---|---|
 | `-Level Quick` (default) | Prerequisites (Unreal 5.9, 15 GB free, no other Unreal on the project), Git LFS content, the editor build and focused tests | About 1–3 minutes |
-| `-Level Full` | The whole suite at 120, 60 and 240 FPS, the three-restart graphics check and the offscreen asset probe | About 20 minutes |
+| `-Level Full` | The whole suite at 120, 60, 200 and 240 FPS, the three-restart graphics check and the offscreen asset probe | About 20 minutes |
 | `-Level Release` | Packages Development and Shipping into `Saved\ValidateBuild` (your `Build\Windows` builds stay untouched), runs the suite in the packaged Development game, checks the Shipping layout and that no DevProbe asset shipped, then lists the checks to do by hand | Longer the first time |
 
 - **Results:** each step reports **passed**, **failed**, **skipped** or **unavailable**.

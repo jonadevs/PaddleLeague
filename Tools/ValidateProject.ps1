@@ -7,7 +7,7 @@
 
       Quick    Prerequisites, Git LFS content, the editor build and a focused set of automation tests.
                About 3 minutes once the editor is built.
-      Full     The whole automation suite at 120 FPS, again at fixed 60 and 240 FPS, the three-restart graphics
+      Full     The whole automation suite at 120 FPS, again at fixed 60, 200 (the default frame cap) and 240 FPS, the three-restart graphics
                check and the Blender asset probe (rendered offscreen). About 20 minutes.
       Release  Packages Development and Shipping builds into their own folder (never your Build\Windows builds),
                runs the suite in the packaged Development game, checks the Shipping file layout and that no
@@ -159,6 +159,7 @@ try {
     # ---- Full -----------------------------------------------------------------------------------------------
     Invoke-Step 'Full suite at 120 FPS' 2 { Invoke-EditorTests 'PaddleLeague' 120 'All120' }
     Invoke-Step 'Full suite at 60 FPS' 2 { Invoke-EditorTests 'PaddleLeague' 60 'All60' }
+    Invoke-Step 'Full suite at 200 FPS' 2 { Invoke-EditorTests 'PaddleLeague' 200 'All200' }
     Invoke-Step 'Full suite at 240 FPS' 2 { Invoke-EditorTests 'PaddleLeague' 240 'All240' }
     Invoke-Step 'Graphics settings across restarts' 2 {
         $log = Join-Path $runDir 'GraphicsRestarts.log'

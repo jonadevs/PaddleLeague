@@ -160,6 +160,8 @@ Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDu
 
 See the [Classic reference and capture instructions](Planung/ClassicBaseline/README.md) for the five repeatable camera views and 4K frame-time tests. Run `Tools/CaptureStyle.ps1 -Mode Probe` to check the [Blender asset workflow](Tools/Art/README.md) from the committed LFS packages.
 
+Use `PaddleLeague.Fit` to measure car and ball visuals against the physics, and `Tools/CaptureStyle.ps1 -Mode Fit` for preview images. See [Tools/FitChecks.md](Tools/FitChecks.md).
+
 Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car in the air and pads used, it swaps Classic for Classic three times and checks that bodies, velocities, mass, boost, pad timers, clock and score stay bit for bit, that no style or skin part collides with anything, that no components are left behind, and that a style that can't load keeps the current one.
 
 Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` for graphics quality. They cover the presets, the per-style choice, the Grass and Environment detail overrides, repairs of bad saved data, Video → Restore defaults, the frame caps, and migration from a save written by the build before graphics settings. Run `.\Tools\TestGraphicsRestarts.ps1` to check that the choices survive two real restarts. The model lives in `PaddleGraphics.h`.

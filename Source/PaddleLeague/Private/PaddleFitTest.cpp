@@ -1,0 +1,337 @@
+#include "CoreMinimal.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Components/BoxComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "PaddleBall.h"
+#include "PaddleCar.h"
+#include "PaddleCourtStyle.h"
+#include "PaddleFitCheck.h"
+#include "PaddleGameMode.h"
+#include "PaddleSkins.h"
+#include "PaddleVisuals.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "Tests/AutomationCommon.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPaddleFit, Log, All);
+
+namespace PaddleFitFixtures
+{
+    // One deliberate mistake per fixture; None is a car built exactly to the rules.
+    enum class EFault : uint8
+    {
+        None, OvalWheel, OffsetWheel, WideWheel, BodyInWheel, LongBody, ExhaustOff, CollidingPart, NoExhaustMarks
+    };
+
+    struct FAssets
+    {
+        UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+        UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+        UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+        UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+        bool IsValid() const { return Cube && Cone && Sphere && Material; }
+    };
+
+    // A tyre as an imported mesh would be: real vertices, round, centred on its pivot, axle along Y.
+    PaddleVisuals::FMesh Tyre(double Radius, double HalfWidth)
+    {
+        PaddleVisuals::FMesh Mesh;
+        constexpr int32 Segments = 32;
+        for (int32 Segment = 0; Segment < Segments; ++Segment)
+        {
+            const double A = Segment * 2 * UE_DOUBLE_PI / Segments, B = (Segment + 1) * 2 * UE_DOUBLE_PI / Segments;
+            const FVector P(Radius * FMath::Cos(A), 0, Radius * FMath::Sin(A)), Q(Radius * FMath::Cos(B), 0, Radius * FMath::Sin(B));
+            const FVector W(0, HalfWidth, 0);
+            Mesh.AddFace(P - W, Q - W, Q + W, P + W);
+            Mesh.AddTriangle(-W, Q - W, P - W);
+            Mesh.AddTriangle(W, P + W, Q + W);
+        }
+        return Mesh;
+    }
+
+    FPaddleCarSkin Car(EFault Fault, const FAssets& Assets)
+    {
+        FPaddleCarSkin Skin;
+        Skin.Build = [Fault, Assets](FPaddleCarSkinTarget& Target)
+        {
+            AActor& Car = *Target.Car;
+            const auto Box = [&](const FVector& Min, const FVector& Max)
+            {
+                return PaddleVisuals::AddDecoration(Car, Assets.Cube, FTransform(FRotator::ZeroRotator, (Min + Max) * 0.5, (Max - Min) / 100.0),
+                    Assets.Material, FLinearColor::Gray, Target.Root);
+            };
+            // A body with wheel wells: a deck over the wheels, a centre block between them and the bumpers.
+            const double Front = Fault == EFault::LongBody ? 95.0 : 90.5;
+            UStaticMeshComponent* Deck = Box({-90.5, -65, -4}, {Front, 65, 29});
+            Box({-27, -65, -29}, {27, 65, -4});
+            Box({87, -65, -29}, {Front, 65, -4});
+            Box({-90.5, -65, -29}, {-87, 65, -4});
+            if (Fault == EFault::BodyInWheel) Box({60, -60, -20}, {70, -50, -10});
+            if (Fault == EFault::CollidingPart)
+            {
+                Deck->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+                Deck->SetCollisionResponseToAllChannels(ECR_Overlap);
+                Deck->SetGenerateOverlapEvents(true);
+            }
+            for (const double Side : {-1.0, 1.0})
+            {
+                const double OutletY = Side * (Fault == EFault::ExhaustOff ? 36.0 : APaddleCar::ExhaustOffset);
+                if (Fault != EFault::NoExhaustMarks)
+                {
+                    UStaticMeshComponent* Outlet = PaddleVisuals::AddDecoration(Car, Assets.Cube,
+                        FTransform(FRotator::ZeroRotator, FVector(APaddleCar::ExhaustX, OutletY, APaddleCar::ExhaustZ), FVector(0.02, 0.08, 0.08)),
+                        Assets.Material, FLinearColor::Black, Target.Root);
+                    Outlet->ComponentTags.Add(TEXT("PaddleExhaust"));
+                }
+                for (int32 Plume = 0; Plume < 2; ++Plume)
+                {
+                    UStaticMeshComponent* Cone = PaddleVisuals::AddDecoration(Car, Assets.Cone,
+                        FTransform(FRotator(-90, 0, 0), FVector(APaddleCar::ExhaustX, Side * APaddleCar::ExhaustOffset, APaddleCar::ExhaustZ)),
+                        Assets.Material, FLinearColor::White, Target.Root);
+                    Cone->SetVisibility(false);
+                    Target.Plumes.Add(Cone);
+                }
+            }
+            for (int32 Index = 0; Index < Target.Hubs.Num(); ++Index)
+            {
+                const double Radius = Fault == EFault::WideWheel ? 27.0 : APaddleCar::WheelRadius;
+                UProceduralMeshComponent* Wheel = PaddleVisuals::AddMesh(Car, Tyre(Radius, 8.5), Assets.Material, FLinearColor::Black,
+                    PaddleVisuals::EMeshRole::Visual, Target.Hubs[Index]);
+                if (Fault == EFault::OvalWheel && Index == 3) Wheel->SetRelativeScale3D(FVector(1.0, 1.0, 0.9));
+                if (Fault == EFault::OffsetWheel && Index == 0) Wheel->SetRelativeLocation(FVector(3.0, 0, 0));
+            }
+        };
+        return Skin;
+    }
+
+    enum class EBallFault : uint8 { None, Oval, Large, Offset, Colliding };
+
+    FPaddleBallSkin Ball(EBallFault Fault, const FAssets& Assets)
+    {
+        FPaddleBallSkin Skin;
+        Skin.Build = [Fault, Assets](AActor& Ball, USceneComponent& Root)
+        {
+            const double Radius = Fault == EBallFault::Large ? 140.0 : APaddleBall::Radius;
+            FVector Scale(Radius / 50.0);
+            if (Fault == EBallFault::Oval) Scale.Z *= 0.9;
+            UStaticMeshComponent* Shell = PaddleVisuals::AddDecoration(Ball, Assets.Sphere,
+                FTransform(FRotator::ZeroRotator, Fault == EBallFault::Offset ? FVector(0, 0, 2) : FVector::ZeroVector, Scale),
+                Assets.Material, FLinearColor::White, &Root);
+            if (Fault == EBallFault::Colliding)
+            {
+                Shell->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+                Shell->SetCollisionResponseToAllChannels(ECR_Overlap);
+                Shell->SetGenerateOverlapEvents(true);
+            }
+        };
+        return Skin;
+    }
+
+    struct FMassState
+    {
+        float Mass = 0;
+        FVector Centre = FVector::ZeroVector;
+        FVector Inertia = FVector::ZeroVector;
+    };
+
+    FMassState Mass(const APaddleCar& Car)
+    {
+        FMassState State;
+        if (const auto* Box = Cast<UBoxComponent>(Car.GetRootComponent()))
+        {
+            if (const FBodyInstance* Body = Box->GetBodyInstance())
+            {
+                State.Mass = Body->GetBodyMass();
+                State.Centre = Body->GetMassSpaceLocal().GetLocation();
+                State.Inertia = Body->GetBodyInertiaTensor();
+            }
+        }
+        return State;
+    }
+
+    void Log(const TCHAR* What, const FPaddleFitReport& Report)
+    {
+        TArray<FString> Lines;
+        Report.ToText().ParseIntoArrayLines(Lines);
+        UE_LOG(LogPaddleFit, Display, TEXT("%s: %s"), What, Lines.IsEmpty() ? TEXT("") : *Lines[0]);
+        for (int32 Index = 1; Index < Lines.Num(); ++Index) UE_LOG(LogPaddleFit, Display, TEXT("%s"), *Lines[Index]);
+    }
+}
+
+// Proves each check with fixtures: a car and ball built to the rules pass, and one deliberate fault each fails the
+// check meant to catch it. Uses the player's car and the ball, then puts the style's own skins back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFitChecksTest, "PaddleLeague.Fit.Checks",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFitChecksTest::RunTest(const FString& Parameters)
+{
+    using namespace PaddleFitFixtures;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleCar* Car = World && World->GetFirstPlayerController() ? Cast<APaddleCar>(World->GetFirstPlayerController()->GetPawn()) : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    const FAssets Assets;
+    if (!TestNotNull(TEXT("Car"), Car) || !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Style"), Game->GetStyle())
+        || !TestTrue(TEXT("Engine shapes"), Assets.IsValid())) return false;
+
+    // Pure measurements.
+    const PaddleVisuals::FMesh Round = Tyre(25, 8.5);
+    PaddleFit::FWheelShape Shape = PaddleFit::MeasureWheel(Round.Vertices);
+    TestTrue(TEXT("A 32-sided tyre measures 25 cm and round"), Shape.bValid && FMath::IsNearlyEqual(Shape.Radius, 25.0, 0.01)
+        && Shape.Roundness < 0.01 && Shape.Centre.Size() < 0.01 && FMath::IsNearlyEqual(Shape.AxleMax, 8.5, 0.01));
+    TArray<FVector> Oval = Round.Vertices;
+    for (FVector& Vertex : Oval) Vertex.Z *= 0.9;
+    Shape = PaddleFit::MeasureWheel(Oval);
+    TestTrue(FString::Printf(TEXT("An oval measures out of round (%.2f cm)"), Shape.Roundness), Shape.Roundness > 2.0);
+    TestTrue(TEXT("Inside a tyre is negative"), PaddleFit::DistanceToTyre(FVector(0, 0, 10), PaddleFit::MeasureWheel(Round.Vertices)) < 0);
+    TestTrue(TEXT("Clear of a tyre is positive"), FMath::IsNearlyEqual(PaddleFit::DistanceToTyre(FVector(0, 0, 30), PaddleFit::MeasureWheel(Round.Vertices)), 5.0, 0.01));
+
+    const FMassState Before = Mass(*Car);
+    const auto Run = [&](EFault Fault)
+    {
+        Car->ApplySkin(PaddleFitFixtures::Car(Fault, Assets));
+        FPaddleFitReport Report;
+        PaddleFit::CheckCar(*Car, Report);
+        return Report;
+    };
+    const auto Failed = [](const FPaddleFitReport& Report)
+    {
+        TArray<FString> Names;
+        for (const FPaddleFitCheck& Check : Report.Checks)
+        {
+            if (Check.Status == EPaddleFitStatus::Fail) Names.Add(Check.Name);
+        }
+        return Names;
+    };
+    // The right checks fail, and nothing else does.
+    const auto Expect = [&](const TCHAR* Fault, const FPaddleFitReport& Report, const TArray<FString>& Wanted)
+    {
+        const TArray<FString> Names = Failed(Report);
+        for (const FString& Name : Wanted)
+        {
+            TestTrue(FString::Printf(TEXT("%s fails \"%s\""), Fault, *Name), Names.Contains(Name));
+        }
+        for (const FString& Name : Names)
+        {
+            TestTrue(FString::Printf(TEXT("%s fails only what it should, not \"%s\""), Fault, *Name), Wanted.Contains(Name));
+        }
+        Log(Fault, Report);
+    };
+
+    const FPaddleFitReport Good = Run(EFault::None);
+    Expect(TEXT("Car built to the rules"), Good, {});
+    TestEqual(TEXT("Car built to the rules: nothing unavailable"), Good.Count(EPaddleFitStatus::Unavailable), 0);
+    const FMassState Skinned = Mass(*Car);
+    TestTrue(TEXT("A skin never changes mass, centre of mass or inertia"), Skinned.Mass == Before.Mass
+        && Skinned.Centre.Equals(Before.Centre, 1e-4) && Skinned.Inertia.Equals(Before.Inertia, 1e-3));
+
+    Expect(TEXT("Oval wheel"), Run(EFault::OvalWheel), {TEXT("Wheel right front uniform scale"), TEXT("Wheel right front roundness"),
+        TEXT("Wheel right front ground contact through a full turn")});
+    Expect(TEXT("Off-centre wheel"), Run(EFault::OffsetWheel), {TEXT("Wheel left rear radius"), TEXT("Wheel left rear roundness"),
+        TEXT("Wheel left rear centred on hub"), TEXT("Wheel left rear ground contact through a full turn")});
+    {
+        const FPaddleFitReport Report = Run(EFault::WideWheel);
+        TArray<FString> Wanted;
+        for (const TCHAR* Hub : {TEXT("left rear"), TEXT("left front"), TEXT("right rear"), TEXT("right front")})
+        {
+            Wanted.Add(FString::Printf(TEXT("Wheel %s radius"), Hub));
+            Wanted.Add(FString::Printf(TEXT("Wheel %s ground contact through a full turn"), Hub));
+        }
+        // A bigger tyre may also reach the body; that is a real finding, so accept it but don't require it.
+        for (const FString& Name : Failed(Report))
+        {
+            if (Name.Contains(TEXT("clearance"))) Wanted.Add(Name);
+        }
+        Expect(TEXT("27 cm wheels"), Report, Wanted);
+    }
+    Expect(TEXT("Body in the wheel well"), Run(EFault::BodyInWheel), {TEXT("Wheel left front clearance to the body through steering")});
+    Expect(TEXT("Long front bumper"), Run(EFault::LongBody), {TEXT("Body front bumper against the collision box")});
+    Expect(TEXT("Exhaust outlets 6 cm too wide"), Run(EFault::ExhaustOff), {TEXT("Exhaust outlets on the boost origins")});
+    Expect(TEXT("Colliding body part"), Run(EFault::CollidingPart), {TEXT("Car visual-only: collision"),
+        TEXT("Car visual-only: channel responses"), TEXT("Car visual-only: overlap events")});
+    {
+        const FPaddleFitReport Report = Run(EFault::NoExhaustMarks);
+        Expect(TEXT("Unmarked exhausts"), Report, {});
+        const TArray<const FPaddleFitCheck*> Exhaust = Report.Find(TEXT("Exhaust outlets"));
+        TestTrue(TEXT("Unmarked exhausts are reported unavailable, never passed"),
+            Exhaust.Num() == 1 && Exhaust[0]->Status == EPaddleFitStatus::Unavailable);
+    }
+    // An offset skin root: the pivot check and every part measured through it notice.
+    {
+        Car->ApplySkin(PaddleFitFixtures::Car(EFault::None, Assets));
+        USceneComponent* Root = Car->GetSkinRoot();
+        const FVector Rest = Root->GetRelativeLocation();
+        Root->SetRelativeLocation(Rest + FVector(2, 0, 0));
+        FPaddleFitReport Report;
+        PaddleFit::CheckCar(*Car, Report);
+        Root->SetRelativeLocation(Rest);
+        TestTrue(TEXT("Offset skin root fails the pivot check"), Failed(Report).Contains(TEXT("Skin root at chassis origin")));
+        Log(TEXT("Offset skin root"), Report);
+    }
+
+    // Ball.
+    const auto RunBall = [&](EBallFault Fault)
+    {
+        Ball->ApplySkin(PaddleFitFixtures::Ball(Fault, Assets));
+        FPaddleFitReport Report;
+        PaddleFit::CheckBall(*Ball, Report);
+        return Report;
+    };
+    Expect(TEXT("Ball built to the rules"), RunBall(EBallFault::None), {});
+    Expect(TEXT("Oval ball"), RunBall(EBallFault::Oval), {TEXT("Ball shell radius"), TEXT("Ball shell has no flat spots")});
+    Expect(TEXT("140 cm ball"), RunBall(EBallFault::Large), {TEXT("Ball shell radius"), TEXT("Ball details stand proud by at most")});
+    Expect(TEXT("Ball shell 2 cm off centre"), RunBall(EBallFault::Offset), {TEXT("Ball shell centred"), TEXT("Ball shell has no flat spots")});
+    Expect(TEXT("Colliding ball shell"), RunBall(EBallFault::Colliding), {TEXT("Ball visual-only: collision"), TEXT("Ball visual-only: channel responses"),
+        TEXT("Ball visual-only: overlap events")});
+
+    // Put the style's skins back.
+    Game->GetStyle()->SkinCar(*Car, false);
+    Game->GetStyle()->SkinBall(*Ball);
+    const FMassState After = Mass(*Car);
+    TestTrue(TEXT("Mass properties unchanged after the fixtures"), After.Mass == Before.Mass && After.Centre.Equals(Before.Centre, 1e-4));
+    return true;
+}
+
+// Measures the live car, bot and ball of the style on screen, and logs every measurement with expected and actual
+// values. Run it with the new car and ball to see exactly what is off.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFitCurrentTest, "PaddleLeague.Fit.Current",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APaddleCar* Car = World && World->GetFirstPlayerController() ? Cast<APaddleCar>(World->GetFirstPlayerController()->GetPawn()) : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!TestNotNull(TEXT("Car"), Car) || !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Style"), Game->GetStyle())) return false;
+    const FString Style = PaddleStyle::GetName(Game->GetStyle()->GetStyle());
+    FPaddleFitReport CarReport, BallReport;
+    PaddleFit::CheckCar(*Car, CarReport);
+    PaddleFit::CheckBall(*Ball, BallReport);
+    PaddleFitFixtures::Log(*FString::Printf(TEXT("%s car"), *Style), CarReport);
+    PaddleFitFixtures::Log(*FString::Printf(TEXT("%s ball"), *Style), BallReport);
+    // Classic predates the fit rules, so by default a miss is a visible warning. Pass -FitStrict when checking the
+    // new car and ball: then every miss fails the test.
+    const bool bStrict = FParse::Param(FCommandLine::Get(), TEXT("FitStrict"));
+    int32 Misses = 0;
+    for (const FPaddleFitReport* Report : {&CarReport, &BallReport})
+    {
+        for (const FPaddleFitCheck& Check : Report->Checks)
+        {
+            if (Check.Status != EPaddleFitStatus::Fail) continue;
+            ++Misses;
+            const FString Message = FString::Printf(TEXT("%s %s: expected %s, actual %s"), *Style, *Check.Name, *Check.Expected, *Check.Actual);
+            if (bStrict) AddError(Message);
+            else AddWarning(Message);
+        }
+    }
+    UE_LOG(LogPaddleFit, Display, TEXT("Fit.Current %s: %d checks missed (%s)"), *Style, Misses, bStrict ? TEXT("strict: errors") : TEXT("report only; -FitStrict makes them errors"));
+    return true;
+}
+
+#endif

@@ -2297,8 +2297,11 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             Ball->ResetTo(FVector(-2100, 0, 2700));
             Car->CalcCamera(0.016f, View);
             const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
-            const double Height = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * 9.0 / 16.0;
-            TestTrue(TEXT("Car stays in frame under a high ball"), Local.Z < 0 && -Local.Z < Local.X * Height);
+            // As in the reference game, a high ball tilts the view up and the car sinks low in the frame, or out of
+            // it. The camera stays on its boom instead of backing away to keep the car in view.
+            const double Boom = FVector::Dist(View.Location, Car->GetActorLocation());
+            TestTrue(FString::Printf(TEXT("Ball cam stays on its boom under a high ball (%.0f cm)"), Boom),
+                Boom <= Paddle->Preferences.CameraDistanceCm() + 1.0 && Local.Z < 0);
         }
         Paddle->Preferences = {};
         Game->ResetPractice(*Car);
@@ -4475,8 +4478,9 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     if (bTrack)
                     {
                         TestTrue(FString::Printf(TEXT("%s keeps the ball centred"), Name), Track.AimError < 0.05);
-                        TestTrue(FString::Printf(TEXT("%s keeps the car in the lower half"), Name),
-                            Track.CarHigh < 0.0 && Track.CarLow > -1.0 && Track.CarWide < 1.0);
+                        // As in the reference game, a ball above the car may let the car sink below the frame; the camera
+                        // doesn't back away to keep it in. It never rises above the middle or leaves at the side.
+                        TestTrue(FString::Printf(TEXT("%s keeps the car below the middle"), Name), Track.CarHigh < 0.0 && Track.CarWide < 1.0);
                         // The longest boom is only here to measure travel. Its glide side is a camera matter, not the enclosure's.
                         TestTrue(FString::Printf(TEXT("%s holds its glide side"), Name), Track.Flips == 0 && Track.Choices <= 1);
                         TestTrue(FString::Printf(TEXT("%s sees car and ball past the walls"), Name), Track.Blocked < 0.1);
@@ -5394,7 +5398,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         return true;
     });
 
-    // The pullback gives way where the view is already constrained: a ball overhead makes the camera slide back.
+    // A ball overhead tilts the view but keeps the camera on its boom, so the pullback still applies, and only it.
     Scenario(TEXT("Overhead"), [=]
     {
         Paddle->Preferences = {};
@@ -5407,8 +5411,8 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         if (Age < 1.0) return false;
         TestTrue(TEXT("Overhead: the state is on"), Car->IsSupersonic() && Car->GetSupersonicPull() > 0.999);
         AddInfo(FString::Printf(TEXT("Overhead: pullback %.2f cm of %.2f"), Car->GetCameraPullbackCm(), FullPullback * Distance));
-        TestTrue(TEXT("Overhead: the pullback is not stacked on the extra distance for a high ball"),
-            Car->GetCameraPullbackCm() < 0.25 * FullPullback * Distance);
+        TestTrue(FString::Printf(TEXT("Overhead: the camera stays on its boom plus the pullback (%.1f cm)"), Car->GetCameraDistanceCm()),
+            Car->GetCameraDistanceCm() <= Distance * (1.0 + FullPullback) + 0.6);
         return true;
     });
 

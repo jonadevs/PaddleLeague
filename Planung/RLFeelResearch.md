@@ -113,6 +113,29 @@ The extra push is most of a firm hit. It comes from the centre-to-centre line, n
 3. Raise the default FOV toward 110 and add Height, Angle, Stiffness (distance stretch with speed), Swivel and Transition settings with RL-like ranges. Our current "ball cam stiffness" only sets the switch time, which is not what RL means by stiffness.
 4. Review against the wall cases in TODO item 8. The existing wall-view tests will need new expectations.
 
+### Implemented (15 December 2026)
+
+- **The floor slide is gone.** The camera stays on a boom of the set distance from the car. Before, it could slide up to 90 m back along the floor for a high ball. Near walls, the camera stays at the boom length from the car (plus the 3 % supersonic pullback).
+- **New rig instead of the triangle solve** (`APaddleCar::CalcCamera`):
+  - the boom is turned toward the ball, as before;
+  - for a level ball it rises about 1.8 m above the car, the same as the car cam;
+  - it tilts with the ball's elevation, measured from a point about 70 cm above the car;
+  - a ball below that point is followed fully, so the car stays below the ball in the frame;
+  - a ball above it is followed only halfway, so a high ball tilts the view up and the car sinks toward the bottom of the screen, or out of it;
+  - the tilt eases after the ball over about 0.1 s, while the aim stays exact. A ball nearly overhead otherwise swung the camera at up to 57 m/s at 60 FPS; it's 7 m/s now.
+- **The sideways glide stays, but rarely acts.** Straight wall climbs on either side and on the corner no longer glide at all; before, they glided 0.15 rad. It still eases aside on the ceiling, the goal back wall and a wall dribble, where the car would cover the ball.
+- **Tests changed:**
+  - `Control.BallCamAndPickup` checks that the camera stays on its boom under a high ball. It used to check that the car stays in frame.
+  - `Practice.Supersonic`'s overhead case now expects the normal pullback on top of the boom, since there is no slide left for the pullback to give way to.
+  - `Camera.WallView` lets the car sink below the frame but never rise above the middle. Only the wall dribble sinks it, by 11 % of the half frame.
+  - `Practice.BallHits` starts its two full-speed cases 4 m back. At 200 FPS, a 1.5 m run-up reached the ball before the reset had settled, so the car's speed was never read.
+- **Not done yet:**
+  - raising the default field of view;
+  - Height, Angle, Swivel and Transition settings;
+  - a stiffness that stretches the distance with speed.
+
+  These need new menu rows and a save-format change, and Jona should judge the default FOV in play.
+
 One GitHub pull request claims RL's exact ball-cam rules from decompiled game code. Those numbers are unverified and come from decompiled proprietary code, so they are not used here. Tune against video of the game instead.
 
 ## 3. Sound effects don't sound nice

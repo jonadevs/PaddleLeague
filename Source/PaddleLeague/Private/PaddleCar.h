@@ -278,9 +278,8 @@ private:
     double SwingSeconds = 0.0;
     double SwingStartYaw = 0.0;
     double SwingSign = 1.0;
-    // How far the ball cam has moved from its boom to sliding back along the floor, how far back it slides, and the last ball position it framed.
-    double FloorSlide = 0.0;
-    double SlideBack = 0.0;
+    // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
+    double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
     bool bOnDrivingSurface = false;
 

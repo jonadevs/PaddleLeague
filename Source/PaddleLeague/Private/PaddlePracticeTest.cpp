@@ -4872,8 +4872,16 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     for (const FVector& Point : Edge)
     {
         const double Margin = Style->ViewMargin(Point);
-        TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
-            Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
+        if (Style->GetStyle() == EPaddleVisualStyle::Classic)
+        {
+            TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
+                Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
+        }
+        else
+        {
+            TestTrue(FString::Printf(TEXT("%s has %.0f cm free before outdoor scenery"), *Point.ToCompactString(), Margin),
+                Margin >= APaddleArena::RecessDistance);
+        }
     }
     TestTrue(TEXT("Visuals fill the recessed room, floor to roof"),
         Visible.Min.X <= -APaddleArena::RecessHalfLength && Visible.Max.X >= APaddleArena::RecessHalfLength
@@ -5695,15 +5703,35 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const FLinearColor BeforeLight = BallLight(*Ball);
                 TestEqual(TEXT("One style before the swaps"), CountStyles(World), 1);
 
-                for (int32 Swap = 1; Swap <= 3; ++Swap)
+                const EPaddleVisualStyle Initial = Game->GetStyle()->GetStyle();
+                TArray<EPaddleVisualStyle> Targets = {Initial, Initial, Initial};
+#if WITH_EDITOR
+                if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
+                    Targets = {EPaddleVisualStyle::Stadium, EPaddleVisualStyle::AlpineDusk, Initial};
+#endif
+                for (int32 Index = 0; Index < Targets.Num(); ++Index)
                 {
+                    const EPaddleVisualStyle Target = Targets[Index];
+                    const FString Label = FString::Printf(TEXT("Swap %d to %s"), Index+1, PaddleStyle::GetName(Target));
                     TWeakObjectPtr<APaddleCourtStyle> Old = Game->GetStyle();
-                    TestTrue(FString::Printf(TEXT("Swap %d: Classic to Classic succeeds"), Swap), Game->SetVisualStyle(EPaddleVisualStyle::Classic));
+                    TestTrue(Label, Game->SetVisualStyle(Target));
                     APaddleCourtStyle* New = Game->GetStyle();
-                    TestTrue(FString::Printf(TEXT("Swap %d: a new style replaces the old one, which is gone"), Swap),
-                        New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == EPaddleVisualStyle::Classic);
-                    TestTrue(FString::Printf(TEXT("Swap %d: the controller's fade is the new style's"), Swap), Game->GetSightFade() == &New->GetSightFade());
-                    Compare(Before, Snapshot(Bodies), *FString::Printf(TEXT("Swap %d"), Swap));
+                    TestTrue(Label + TEXT(" replaces the old style"),
+                        New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == Target);
+                    TestTrue(Label + TEXT(" switches the fade"), Game->GetSightFade() == &New->GetSightFade());
+                    Compare(Before, Snapshot(Bodies), *Label);
+                    if (Target != EPaddleVisualStyle::Classic)
+                    {
+                        TArray<UPrimitiveComponent*> Parts;
+                        New->GetComponents(Parts);
+                        CheckVisualOnly(Parts, *Label);
+                        CheckVisualOnly(SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()), TEXT("Blue skin"));
+                        CheckVisualOnly(SkinParts(*Bot, Bot->GetSkinRoot(), &Bot->GetWheelHubs()), TEXT("Orange skin"));
+                        CheckVisualOnly(SkinParts(*Ball, Ball->GetSkinRoot(), nullptr), TEXT("Orbit skin"));
+                        TestTrue(Label + TEXT(" preserves inlays"), BallLight(*Ball).Equals(BeforeLight));
+                        for (int32 Pad = 0; Pad < Arena->NumBoostPads(); ++Pad)
+                            TestEqual(Label + TEXT(" preserves pad visibility"), New->PadIndicators[Pad]->IsVisible(), Arena->IsPadAvailable(Pad));
+                    }
                 }
                 APaddleCourtStyle* Style = Game->GetStyle();
                 Compare(Before, Snapshot(Bodies), TEXT("After three swaps"));
@@ -5738,7 +5766,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const bool bLoaded = Game->SetVisualStyle(EPaddleVisualStyle::Classic);
                 APaddleCourtStyle::ForcedMissingAsset.Reset();
                 TestFalse(TEXT("A missing asset fails the swap"), bLoaded);
-                TestTrue(TEXT("Stadium isn't built yet, so asking for it fails"), !Game->SetVisualStyle(EPaddleVisualStyle::Stadium));
+                TestFalse(TEXT("Unknown styles fail cleanly"), Game->SetVisualStyle(EPaddleVisualStyle::Count));
                 TestTrue(TEXT("A failed swap keeps the current style"), Game->GetStyle() == Style && IsValid(Style)
                     && Game->GetSightFade() == &Style->GetSightFade());
                 TestEqual(TEXT("A failed swap leaves one style"), CountStyles(World), 1);

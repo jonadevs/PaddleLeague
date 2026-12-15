@@ -1,7 +1,7 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Fullscreen','Offscreen','Profile')]
+    [ValidateSet('Screens','Probe','Fit','Review','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
@@ -18,9 +18,10 @@ $logName = "Style$Mode.log"
 $saved = Join-Path $root 'Saved'
 $log = Join-Path $saved "Logs\$logName"
 $test = 'PaddleLeague.Style.'
-if ($Mode -in 'Screens','Probe','Fit') {
+if ($Mode -in 'Screens','Probe','Fit','Review') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
+    if ($Mode -eq 'Review') { $options += '-StyleReview' }
     if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
     # Car and ball fit previews: body, steering, boost, front wheel, roof carry and ground contact.
     if ($Mode -eq 'Fit') { $options += '-StyleFit' }

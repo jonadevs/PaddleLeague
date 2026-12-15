@@ -16,6 +16,22 @@ namespace
         return LoadObject<UStaticMesh>(nullptr, *Path);
     }
 
+    UStaticMeshComponent* MatchPart(AActor& Owner, UStaticMesh* Shape, const FTransform& Pose,
+        const FLinearColor& Color, USceneComponent* Parent, const FPaddleSkinAssets& Assets)
+    {
+        auto* Part = PaddleVisuals::AddDecoration(Owner, Shape, Pose,
+            Assets.Cel ? Assets.Cel : Shape->GetMaterial(0), Color, Parent);
+        if (Assets.Ink)
+        {
+            auto* Outline = PaddleVisuals::AddDecoration(Owner, Shape, Pose, Assets.Ink,
+                FLinearColor::FromSRGBColor(FColor(13,11,37)), Parent);
+            Outline->SetReverseCulling(true);
+            Outline->SetCastShadow(false);
+            Outline->ComponentTags.Add(TEXT("PaddleInk"));
+        }
+        return Part;
+    }
+
     void BuildClassicCar(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets)
     {
         AActor& Car = *Target.Car;
@@ -26,7 +42,7 @@ namespace
         UStaticMesh* Outlet = MatchMesh(TEXT("SM_RallyOutlet"));
         if (Body)
         {
-            PaddleVisuals::AddDecoration(Car, Body, FTransform::Identity, Body->GetMaterial(0), Paint, Root);
+            MatchPart(Car, Body, FTransform::Identity, Paint, Root, Assets);
         }
         else
         {
@@ -40,8 +56,7 @@ namespace
             const double Yaw = Hub->GetRelativeLocation().Y < 0.0 ? 180.0 : 0.0;
             if (Wheel)
             {
-                PaddleVisuals::AddDecoration(Car, Wheel, FTransform(FRotator(0, Yaw, 0)),
-                    Wheel->GetMaterial(0), Paint, Hub);
+                MatchPart(Car, Wheel, FTransform(FRotator(0, Yaw, 0)), Paint, Hub, Assets);
             }
         }
 
@@ -53,7 +68,7 @@ namespace
             if (Outlet)
             {
                 const FTransform Lip(FVector(ExhaustX, Side * ExhaustOffset, ExhaustZ));
-                PaddleVisuals::AddDecoration(Car, Outlet, Lip, Outlet->GetMaterial(0), Paint, Root)
+                MatchPart(Car, Outlet, Lip, Paint, Root, Assets)
                     ->ComponentTags.Add(TEXT("PaddleExhaust"));
             }
             for (const bool bCore : {false, true})
@@ -73,8 +88,7 @@ namespace
     {
         if (UStaticMesh* Orbit = MatchMesh(TEXT("SM_Orbit")))
         {
-            PaddleVisuals::AddDecoration(Ball, Orbit, FTransform::Identity, Orbit->GetMaterial(0),
-                FLinearColor::White, &Root)->ComponentTags.Add(TEXT("TouchInlays"));
+            MatchPart(Ball, Orbit, FTransform::Identity, FLinearColor::White, &Root, Assets)->ComponentTags.Add(TEXT("TouchInlays"));
         }
         else
         {

@@ -295,7 +295,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
 
-**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. Build the two outdoor samples (07–08) next. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The two outdoor samples (07–08) await in-engine review. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -321,6 +321,20 @@ Phase (b) ends here. Use the same corner, one goal end and a 20 m turf strip in 
 
 - [ ] **07 · Build the Stadium sample.** Add only the UVs, vertex colours, instancing and material generation needed for the sample. Show the Swiss skyline, striped turf, a patch of bending grass, fixed golden-hour light and both team colours. Record frame times with blades on and off.
 - [ ] **08 · Build the Alpine Dusk sample.** Reuse the same geometry, camera and sunlight direction. Add painted ridges, flat turf, cel shading and ink outlines. Compare visibility and rendering cost with outlines on and off. Capture both samples and Classic through the same five views below.
+
+**Editor preview · 15 December 2026.** The two sample actors share the existing Classic court builders, Modern Rally and Orbit. The far end has two stand sections, flags, a tree line and a fixed Alpine panorama. Stadium has a 20 × 8 m blade patch at kickoff. Alpine Dusk uses the same peaks, with banded shading and reversed hulls on the match meshes. The materials are transient editor graphs. Classic stays the default and no saved settings change.
+
+**Review on Mac.** With the UE 5.9 editor target built, run from the project root.
+
+```sh
+Tools/ReviewOutdoor.command Stadium
+Tools/ReviewOutdoor.command AlpineDusk
+Tools/ReviewOutdoor.command
+```
+
+The first two open Free Play individually. The last runs all three styles in separate processes and writes eight images per style to `Saved/StyleRuns`. It includes the five baseline poses, the front wheel and identical blue and orange car poses. Use `-NoSampleGrass` after Stadium or `-NoSampleInk` after AlpineDusk for the visual comparison. On Windows use `Tools/CaptureStyle.ps1 -Mode Review -Style Stadium`, then repeat for AlpineDusk and Classic. Run `PaddleLeague.Style.Swap` with `-StyleReview` to visit both samples during the paused match. Run Enclosure, LocalFade and WallView for each style.
+
+**Verification still open.** UnrealHeaderTool, arm64 compilation and module linking succeeded using the previous Mac build's compiler settings. Both panorama variants were checked for unpainted pixels. Blender previews used the generated skies and match meshes with simplified surroundings. macOS stopped the editor in AppKit before engine initialization in the development sandbox, so the shaders, gameplay checks, matched Unreal images and motion review are pending. Leave the 4K timing comparisons for the gaming PC. The Mac is for development and functional checks.
 
 **One design review in Unreal.** Show the comparisons and timings to Jona together. Record approval or requested revisions here before expanding either venue. This review checks the actual result in motion. The concept images are already approved.
 

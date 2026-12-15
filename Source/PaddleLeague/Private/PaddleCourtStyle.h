@@ -12,6 +12,7 @@ class APaddleArena;
 class APaddleBall;
 class APaddleCar;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -128,7 +129,7 @@ protected:
         bool bEndPost = false;
         bool bTopRail = false;
     };
-    void AddCablePanel(const FCableSpec& Spec);
+    void AddCablePanel(FCableSpec Spec);
     // A wall panel from P to Q at the cable plane, from Low to High in height.
     void AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost);
 
@@ -201,6 +202,7 @@ private:
     // The recessed indoor room beyond the cables: walls with their gallery, roof and lights.
     void BuildRecess();
 
+protected:
     UPROPERTY()
     TObjectPtr<UStaticMesh> CylinderMesh;
 
@@ -209,4 +211,51 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> SphereMesh;
+};
+
+// Editor review only. The playable court, pad state and skins are shared with Classic.
+UCLASS(Abstract, NotPlaceable)
+class APaddleOutdoorSample : public APaddleStyleClassic
+{
+    GENERATED_BODY()
+
+public:
+    double ViewMargin(const FVector& Eye) const override;
+    void SkinCar(APaddleCar& Car, bool bBot) const override;
+    void SkinBall(APaddleBall& Ball) const override;
+
+protected:
+    void BuildLighting() override;
+    void BuildVenue() override;
+    void Tick(float DeltaSeconds) override;
+
+private:
+    void BuildGrandstand(double Side);
+    void BuildTreeLine();
+    void BuildGrass();
+    void BuildSky();
+    bool IsDusk() const { return GetStyle() == EPaddleVisualStyle::AlpineDusk; }
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> Cel;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> Ink;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> Grass;
+};
+
+UCLASS(NotPlaceable)
+class APaddleStadiumSample : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Stadium; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleDuskSample : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
 };

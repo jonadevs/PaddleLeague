@@ -14,6 +14,7 @@ struct FPaddleSightFade;
 class FPaddleStepCallback;
 struct FPaddleControls;
 struct FPaddleStepInput;
+namespace Chaos { class FCollisionContactModifier; }
 
 enum class EDuelPhase { Training, Countdown, Kickoff, Playing, Goal, Finished };
 
@@ -74,6 +75,8 @@ public:
     void SubmitStepInput(const FPaddleControls& Player);
     // One fixed physics step for the whole match, in a fixed order. The match rules are part of it.
     void RunStep(double DeltaTime, const FPaddleStepInput& Input);
+    // Inside the same step's solve: the car and ball contact rules (APaddleBall::ModifyCarContacts).
+    void ModifyContacts(Chaos::FCollisionContactModifier& Modifier);
     const FPaddleMatchTrace& GetMatchTrace() const { return Trace; }
 
 protected:

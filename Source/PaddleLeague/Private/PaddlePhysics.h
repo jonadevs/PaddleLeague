@@ -43,6 +43,13 @@ namespace PaddlePhysics
         return Actor ? Actor->GetPhysicsThreadAPI() : nullptr;
     }
 
+    // The physics-thread particle, to recognise a body in a contact pair.
+    inline Chaos::FGeometryParticleHandle* StepHandle(const FBodyInstance& Body)
+    {
+        const FPhysicsActorHandle Actor = Body.GetPhysicsActor();
+        return Actor ? Actor->GetHandle_LowLevel() : nullptr;
+    }
+
     inline FTransform Pose(const FBody& Body) { return FTransform(FQuat(Body.R()), FVector(Body.X())); }
 
     // Equivalent of AddForce with bAccelChange: the same push whatever the mass.

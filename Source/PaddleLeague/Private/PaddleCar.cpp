@@ -646,6 +646,11 @@ PaddlePhysics::FBody* APaddleCar::GetStepBody() const
     return Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
 }
 
+Chaos::FGeometryParticleHandle* APaddleCar::GetStepHandle() const
+{
+    return Pending.IsReady() ? PaddlePhysics::StepHandle(Chassis->BodyInstance) : nullptr;
+}
+
 void APaddleCar::ApplyPendingMove()
 {
     if (PaddlePhysics::FBody* Body = PaddlePhysics::StepBody(Chassis->BodyInstance)) Pending.Apply(*Body);

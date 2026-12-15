@@ -1173,10 +1173,11 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     *Exit.ToCompactString(), Peak, *Ball->GetActorLocation().ToCompactString()));
                 TestTrue(TEXT("Car makes contact"), HitAt > 0.0);
                 if (Run == 0) TestTrue(TEXT("A soft push stays low"), Peak < APaddleBall::Radius + 13 && Exit.X < 650);
-                if (Run == 1) TestTrue(TEXT("A medium strike lifts"), Peak > 180 && Peak < 290);
+                // Strength and angle against the reference hit model are measured in PaddleLeague.Practice.BallHits.
+                if (Run == 1) TestTrue(TEXT("A medium strike lifts"), Peak > 180 && Peak < 450);
                 if (Run == 2) TestTrue(TEXT("A hard strike goes high and straight"), Peak > 310 && Exit.X > PaddlePhysics::MaxSpeed && FMath::Abs(Exit.Y) < 80);
                 if (Run == 2) TestEqual(TEXT("The straight shot scores once"), Game->GetGoalsScored(), StartingGoals + 1);
-                if (Run == 3) TestTrue(TEXT("A glancing strike deflects sideways"), Exit.Y > 700 && Peak < APaddleBall::Radius + 80);
+                if (Run == 3) TestTrue(TEXT("A glancing strike deflects sideways and rises less than a square one"), Exit.Y > 700 && Exit.Z < Exit.Size2D() * 0.36);
                 return true;
             }));
     }
@@ -1287,7 +1288,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     Approach, Touch, Peak, C.Z, Car->GetActorUpVector().Z));
                 SendKey(*Player, EKeys::W, IE_Released);
                 if (!bOriginalCamera) TapKey(*Player, EKeys::V);
-                TestTrue(TEXT("Car follows the ball up the wall"), Peak > 600 && Jump > 0);
+                // A faster push lifts the ball into the curve of the bank rather than rolling it up, so it climbs less far.
+                TestTrue(TEXT("Car follows the ball up the wall"), Peak > 450 && Jump > 0);
                 TestTrue(TEXT("Aerial follow-up connects"), bTouched && Touch < 0.42);
                 TestTrue(TEXT("Landed wheels down after the follow-up"), bLanded);
                 Game->ResetPractice(*Car);
@@ -1333,12 +1335,13 @@ namespace
         double CarAccel = 0.0;
     };
 
-    // Puts the ball on the roof at an offset from the middle, with car and ball at the same speed.
+    // Puts the ball on the roof at an offset from the middle, with car and ball at the same speed. It lands from a
+    // millimetre, slower than a touch, so the hit push leaves it where it was put (APaddleBall::PushMinApproach).
     void PlaceOnRoof(APaddleGameMode& Game, APaddleCar& Car, APaddleBall& Ball, const FVector2D& Offset, double Speed)
     {
         Game.ResetPractice(Car);
         Car.ResetTo(FTransform(RoofRunStart));
-        Ball.ResetTo(RoofRunStart + FVector(Offset.X, Offset.Y, APaddleCar::RoofHeight + APaddleBall::Radius + 0.5));
+        Ball.ResetTo(RoofRunStart + FVector(Offset.X, Offset.Y, APaddleCar::RoofHeight + APaddleBall::Radius + 0.1));
         Car.Launch(FVector(Speed, 0, 0));
         Ball.Launch(FVector(Speed, 0, 0));
     }
@@ -2079,8 +2082,8 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
     if (!Car || !Game || Game->IsDuel()) return false;
 
-    // 45 s on the clock, compared over the first 75 s of match steps: goals, kickoffs and the final whistle.
-    constexpr double MatchClock = 45.0;
+    // 60 s on the clock, compared over the first 75 s of match steps: goals, kickoffs and the final whistle.
+    constexpr double MatchClock = 60.0;
     constexpr int64 CompareSteps = 75 * PaddlePhysics::StepsPerSecond;
     // Frame lengths that never line up with the 1/120 s steps: from several steps per frame to none.
     static constexpr double Uneven[] = {1 / 37.0, 1 / 240.0, 1 / 90.0, 1 / 16.0, 1 / 200.0, 1 / 144.0, 1 / 60.0, 1 / 333.0, 1 / 75.0};
@@ -2336,7 +2339,9 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             }));
     }
 
-    for (double Gap : {65., 130., 25.})
+    // Gentle nudges, from run-ups that touch the ball at about 300, 420 and 500 cm/s. From about 600 cm/s the hit push
+    // lifts the ball by itself (PaddleLeague.Practice.BallHits), so it is in the air before the boost can pop it.
+    for (double Gap : {65., 45., 25.})
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
             [=, this, Start = -1., Touch = -1., Peak = 0., Carry = 0., bCapture = false, bBoost = false, bCoast = false]() mutable

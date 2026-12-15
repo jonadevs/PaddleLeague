@@ -1,0 +1,188 @@
+# Research: matching Rocket League's feel
+
+15 December 2026. Jona wants hits, ball cam and car recovery to feel like Rocket League (RL). Names, art and sounds stay original.
+
+**How this was researched.** Claude can't watch gameplay video. RL's behaviour below comes from:
+
+- **RocketSim:** an open-source re-implementation of RL's physics, tuned against the real game. The constants are community-measured, not Psyonix code.
+- **Samuel Mish's notes on RL ball collisions.**
+- **Psyonix developer comments.**
+- **Camera-settings guides.**
+
+Each finding is compared with our code. Units: RL uses uu (1 uu ≈ 1 cm). Our world is RL × 1.5 for lengths and × 1.565 for speeds (`PaddlePhysics::SpeedScale`). Gravity (−980 cm/s²) already matches RL's −650 uu/s² × 1.5.
+
+## 1. Hitting the ball: too weak and inconsistent
+
+### What RL does
+
+A car–ball touch has two parts:
+
+1. **An ordinary physics contact, made dead:** car–ball restitution **0.0** and friction **2.0** (`CARBALL_COLLISION_RESTITUTION`, `CARBALL_COLLISION_FRICTION`). The ball doesn't bounce off the car body at all. The high friction lets the car grip and spin the ball.
+2. **A scripted extra push on the ball (the "Psyonix impulse").** It is applied to the ball's centre only. The car gets no equal and opposite push. It depends only on positions and the *relative linear* velocity, not the contact point or angular velocity:
+
+   ```
+   f = car forward
+   n = ball.position - car.position          // car centre to ball centre
+   n.z *= 0.35                                // flatten: hits stay low and predictable
+   n = normalize(n - 0.35 * dot(n, f) * f)    // weaken the forward part: corner hits angle off more
+   Δv_ball += |v_ball - v_car| * s(|v_ball - v_car|) * n     (|Δv| capped at 4600 uu/s)
+   s: 0 → 0.65, 500 → 0.65, 2300 → 0.55, 4600 → 0.30 uu/s (linear in between)
+   ```
+
+The extra push is most of a firm hit. It comes from the centre-to-centre line, not from whichever box face or edge Chaos found, so the same approach gives the same shot. Other values: ball 1/6 of the car's mass, radius 91.25, max speed 6000, max spin 6 rad/s, drag 0.03, restitution with the arena 0.6, friction 0.35.
+
+### What we do (`PaddleBall.cpp`, `APaddleBall::BeginStep`)
+
+- **The hit is Chaos's own contact.** The ball's material has restitution **0.57** with `Max` combine and friction 0.34, so it bounces elastically off the car's box. There is no centre-to-centre impulse.
+- **Firm hits get at most 13 % more speed** (`Extra`, scaled 1100–3200 cm/s).
+- **A special case redirects grounded bumper hits upward** (`Lift`). It only applies inside a narrow window: ball centre within 24 cm of bumper height, car driving, and the ball ahead of the front face.
+
+**Why it feels weak and inconsistent** (measured afterwards with `PaddleLeague.Practice.BallHits`, see below):
+
+- **Square hits are weaker.** A resting ball left at 1.18–1.32 × the car's speed, against 1.34–1.44 × in RL's model.
+- **Glancing hits are much weaker.** These are off a corner, the side, or a flip where the box face is angled. Our impulse is only the component along Chaos's contact normal, so a corner hit kept only 0.66–0.77 × the car's speed. RL still pushes about 60 % of the relative speed through the ball's centre.
+- **Repeat hits were already consistent.** The same square approach, shifted 4 cm sideways or landing on another physics step, came out within 0.4 % in speed. The "inconsistent" feel more likely comes from how differently corner, flip and square hits behave, and from the `Lift` window.
+- **The `Lift` window is a step change.** A hit just inside it lifts the ball and one just outside doesn't. RL gets lift continuously from the flattened centre-to-centre direction.
+- **The car body is bouncy.** Restitution 0.57 instead of 0 makes dribbles and soft touches springier and less controllable, while the scripted push is missing for hard hits.
+
+### Recommendation
+
+1. Add the RL-style extra impulse in the physics step, using the formula and curve above. Convert units: multiply speeds by `SpeedScale` and lengths by 1.5. Use the car's centre of mass for `car.position`: RocketSim takes the rigid body's origin, which is the centre of mass, not the hitbox centre. Apply it once per car-ball touch, with a short per-car cooldown so a sustained contact doesn't add it every step. RocketSim keeps per-car `ballHitInfo`; read its collision callback for the exact rule before implementing.
+2. Set car–ball restitution to 0 and friction to about 2.0 for that pair only. Keep the ball's 0.57–0.6 bounce against the arena.
+3. Remove the `Extra` speed bonus and the `Lift` special case. The new direction replaces both.
+4. Re-tune the roof carry (`ApplyBallControl`), the boost pop and the roof-dribble tests afterwards. They were tuned against the old contact.
+5. Measure: a scripted test that drives into a resting ball at 500, 1000, 1400, 2300 and supersonic speeds, square and at 15/30/45° offsets. It records exit speed and angle and compares them with the formula. Run it at every frame rate.
+
+### Implemented (15 December 2026)
+
+- **Where:** `APaddleBall::ModifyCarContacts`, called from Chaos's contact-modification callback (`APaddleGameMode::ModifyContacts`). It runs after contacts are found and before they are solved, which is when RocketSim's Bullet callback runs.
+- **Contact:** car–ball contacts get restitution 0 and friction 2.0. The ball's 0.57 bounce off the arena is unchanged.
+- **Push:**
+  - It follows RocketSim's `Ball::_OnHit`. The positions are the centres at the contact, the car's centre is its centre of mass, and the velocities are the linear velocities before the solve.
+  - The relative speed is capped at 4600 uu/s.
+  - It is added at the start of the next step, as RocketSim adds it after the step.
+  - Each car pushes at most every other step.
+- **One deliberate difference:**
+  - The push only fires when car and ball approach each other at 20 cm/s or more along the contact normal.
+  - Without that gate, a ball resting or rolling on a roof gets pushed by the few cm/s gravity adds each step. It hovers, creeps toward the hood (our centre of mass is behind the roof's middle, as in RL) and hops as it rolls, which broke every roof-dribble test.
+  - RocketSim has no such gate. Whether RL's own roof feel has that creep is unverified.
+- **Removed:** the `Extra` speed bonus and the `Lift` redirect.
+- **Results** (`PaddleLeague.Practice.BallHits`; exit speed as a multiple of the car's speed, elevation):
+
+  | Hit on a resting ball | Before | After | RL model |
+  |---|---|---|---|
+  | Square, 500 uu/s | 1.18, 0° | 1.39, 16° | 1.44, 19° |
+  | Square, 1400 uu/s | 1.30, 12° | 1.35, 16° | 1.39, 19° |
+  | Square, 2300 uu/s | 1.32, 9° | 1.30, 18° | 1.34, 19° |
+  | 1 m off centre, 1400 uu/s | 1.19, 18° to the side | 1.28, 24° to the side | — |
+  | Corner, 1400 uu/s | 0.66, 52° to the side | 1.08, 43° to the side | at least 0.60 from the push alone |
+  | Corner, 2300 uu/s | 0.77 | 1.04 | at least 0.55 |
+
+  The RL model column works out a square hit from RL's rules for our car and ball: the dead contact on the bumper's top edge (22°), the ball's share of the mass, and the push. The test checks square hits within 8 % and 5° of it.
+- **Side effects, with tests updated:**
+  - A medium strike now peaks at 331 cm, and a corner clip at 260 cm.
+  - A faster push up a side bank lifts the ball into the curve, so it climbs 506–636 cm instead of more than 600.
+  - The assisted hood pickup needs a gentle nudge, at about 500 cm/s or less. A firmer touch lifts the ball ahead of the bumper by itself, as in RL.
+  - The bot-vs-bot repeat test needed a 60 s clock to include its first goal.
+
+## 2. Ball cam: confusing, swings far from the car near walls
+
+### What RL does
+
+- **The camera stays near the car.** It sits behind and above the car at the player's distance and height: pros use about 270 distance, 100 height, angle −3 to −5, FOV 110. **Stiffness** only lets the distance stretch with speed: at 0 it grows by about 100 at top speed, at 1 not at all. Nothing else moves the camera farther away.
+- **Ball cam keeps the ball near screen centre.** It swings round the car to face it. When the ball is high or overhead, the view tilts up and the car drops toward the bottom of the frame, or out of it. The camera doesn't back off to keep both in view.
+- **The arena cage is see-through.** On walls the camera may sit partly outside the arena. Players accept that rather than the camera dodging around walls.
+- **Settings:** FOV, Distance, Height, Angle, Stiffness, Swivel speed, Transition speed.
+
+### What we do (`APaddleCar::CalcCamera`, `GlideBallCamera`)
+
+- **The boom angle solves a triangle** so the car and ball both fit the frame. When that would put the camera below the floor, **the camera slides back along the floor until the car fits, up to 9000 cm** (`Far = FMath::Max(Back, 9000.)`, `PaddleCar.cpp:1224`). This is almost certainly the "moves way too far away" effect: a ball high on a wall above a car near the wall's base needs a very distant camera to keep both in frame.
+- **The camera also glides sideways up to 40°** around the car when the car would cover the ball or the view looks flat onto a wall. This is another motion RL doesn't have.
+- **Our default FOV is 86°, RL players use 110°.** At 86° far more situations "don't fit", which triggers the slide and the glide.
+
+### Recommendation
+
+1. Remove the floor slide and cap the boom at the player's distance, plus at most the stiffness stretch. Let the car leave the bottom of the frame for high balls, as in RL.
+2. Replace the triangle solve with a simple rig:
+   - a pivot a set height above the car;
+   - a boom of the set length, turned toward the ball in yaw (we already ease that swing);
+   - a pitch that starts at the Angle setting and follows the ball's elevation only partly;
+   - the view aimed at the ball.
+
+   Test whether the sideways glide is still needed. The see-through wall patches already handle walls.
+3. Raise the default FOV toward 110 and add Height, Angle, Stiffness (distance stretch with speed), Swivel and Transition settings with RL-like ranges. Our current "ball cam stiffness" only sets the switch time, which is not what RL means by stiffness.
+4. Review against the wall cases in TODO item 8. The existing wall-view tests will need new expectations.
+
+One GitHub pull request claims RL's exact ball-cam rules from decompiled game code. Those numbers are unverified and come from decompiled proprietary code, so they are not used here. Tune against video of the game instead.
+
+## 3. Sound effects don't sound nice
+
+### Why
+
+All game audio is **synthesised at runtime** in one `USynthComponent` (`PaddleAudio.cpp`): the engine, boost, hits, jumps and menu ambience are built from oscillators and filtered noise. Procedural synthesis rarely sounds natural without a lot of sound-design work. Commercial games, RL included, use designed, recorded samples. Psyonix's Mike Ault made RL's music and sound design and gave a GDC 2018 talk on it ("The Audio Journey of Rocket League"). It's on GDC Vault and worth watching for approach, not for assets.
+
+### How to get nice sound
+
+- **Use recorded samples, never RL's own.** Good royalty-free sources:
+  - **Sonniss GDC bundles:** free, royalty-free and commercial use. Recent licences forbid AI training. Check each bundle's licence.
+  - **Freesound:** prefer CC0, and check each file.
+  - **Kenney:** CC0.
+  - **Paid libraries.**
+  - **Your own recordings:** a football or basketball kick for hits, a real or RC car for the engine.
+- **Ball hits:** three or four intensity layers (soft, medium, hard, very hard) chosen by impulse. Several variations per layer, random pitch ±5 % and volume ±2 dB, plus a short high "crack" layer for hard hits. Wall and floor bounces get their own set. Limit how many can play at once (concurrency).
+- **Engine:** two or three looped recordings (idle, mid, high RPM), crossfaded and pitched by speed. Separate "on throttle" and "off throttle" layers. Add boost as its own loop with start and stop tails, and a supersonic layer.
+- **Space and mix:**
+  - 3D position and distance fade for the bot's car, the ball and impacts;
+  - a stadium reverb send;
+  - a master submix with a compressor and limiter;
+  - ducking, so big hits and goals cut through the engine.
+- **Tools in UE 5.9:**
+  - MetaSounds for sample playback, crossfades by speed, random variation and layer selection;
+  - Sound Attenuation and Concurrency assets;
+  - Submix effects for reverb, compression and limiting.
+
+  The current synth can stay as a fallback, or for UI blips.
+
+## 4. Car gets stuck on its side or balanced on its wheels
+
+### What RL does (RocketSim `Car.cpp`)
+
+- **The only collision shape is a box** (Octane 120.5 × 86.7 × 38.7, raised 20.8 so the centre of mass sits near its bottom). **Wheels are raycasts**, with no wheel collision.
+- **Auto-roll:** while **throttle is held** and **1–3 wheels** touch, or the body touches the world, RL rolls and pitches the car towards the surface. The torque fades as the car lines up. It also pushes the car into the surface with a force of 100 uu/s² × mass.
+- **Auto-flip:** a fresh **jump press** with the body on a floor-like surface (normal z > 0.707) and **roll > 2.8 rad (160°)**, meaning upside down. It gives an impulse along the car's −up and spins the car around its forward axis for 0.4 × roll/π s.
+- **Sticky force:** while any wheel touches, it pulls the car along the contact normal into the surface: 0.5 g, plus up to 1 g more when throttling or moving.
+- **No extra angular damping.**
+
+### What we do (`APaddleCar::StepBodyContact`, `StepPhysics`, `FindGroundNormal`)
+
+- The box and raycast wheels already match RL. The turn-over on the roof already mirrors auto-flip: 0.4 s scaled by roll, a 50 rad/s² spin and a 300 cm/s push.
+- **A wheel only counts if its ray hits a surface within about 57° of the car's up** (`dot > 0.55`). A car tilted more than that has no wheel contact. RL counts any wheel contact for auto-roll.
+- **On the side with no throttle we damp the roll** (`-Forward.Dot(W) * 40`, "a sliding flank resists rolling"). This actively holds the car in a side pose instead of letting gravity tip it onto the wheels or the roof.
+- **Our "throttle tips it over" only applies when the side faces the surface** (|Side| > 0.45). It applies a fixed roll rate, not RL's alignment torque, and there is no pitch correction. A car resting on its nose, tail, or one front wheel plus a corner of the box gets no help.
+- **Chassis angular damping is 0.45.** RL has none. It slows the natural tip-over too.
+- **No help at all with only 1–3 wheels touching.** Balanced on two wheels against a box edge, the car is "grounded" by our rules (`JumpState` stays Grounded) and gets the normal driving torques. Those can keep it balanced.
+
+### Recommendation
+
+1. Implement RL-style auto-roll: with throttle held and 1–3 wheels or a body contact, apply RL's alignment torque on both roll and pitch, plus a push into the surface. Count wheel contacts without the 57° filter for this purpose.
+2. Remove the no-throttle roll damping on the side, and test lowering chassis angular damping towards RL's 0.
+3. Add a sticky force while wheels touch (0.5 g, up to 1.5 g with throttle or speed) and compare it with our current adhesion and support.
+4. Build a reproduction first: place the car on its side, on its nose, and balanced on two wheels, on the floor, the bank and against the goal frame. Assert that it reaches its wheels or roof within about 1.5 s with throttle, and can always auto-flip from the roof with jump. Jona, a screenshot of a stuck pose would help pin the exact case.
+
+## Suggested order
+
+1. **Ball hits.** Biggest feel change, self-contained, easy to measure.
+2. **Car recovery.** Small and testable.
+3. **Ball cam.** Needs Jona's feedback in play, and his ball-cam remarks.
+4. **Sound.** Mostly asset work: choosing samples, then wiring them up in MetaSounds.
+
+## Sources
+
+- RocketSim constants: <https://github.com/ZealanL/RocketSim> (`src/RLConst.h`, `src/Sim/Car/Car.cpp`, `src/Sim/Car/CarConfig/CarConfig.cpp`)
+- Samuel Mish, ball collision notes: <https://samuelpmish.github.io/rocket_league/ball_simulation_3>
+- RLGym game values: <https://rlgym.org/Cheatsheets/game_values>
+- Epic Games help, RL camera settings: <https://www.epicgames.com/help/en-US/c-Category_RocketLeague/c-7261959845275/a000084077>
+- Camera guides: <https://dignitas.gg/articles/rocket-league-understanding-the-cameras>, <https://www.esports.net/wiki/guides/best-camera-setting-rocket-league/>
+- Transparent arena cage note: <https://discourse.threejs.org/t/of-cars-and-balls/92067>
+- GDC 2018, "The Audio Journey of Rocket League": <https://gdcvault.com/play/1025265/The-Audio-Journey-of-Rocket>
+- Sonniss GDC bundle coverage: <https://gamefromscratch.com/?p=28664>, <https://bedroomproducersblog.com/2026/03/16/sonniss-gdc-2026-bundle/>

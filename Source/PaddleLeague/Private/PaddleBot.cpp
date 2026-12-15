@@ -20,38 +20,38 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     ReconsiderIn -= Delta;
     if (ReconsiderIn <= 0)
     {
-        ReconsiderIn = Distance < 1200 ? 0.05 : 0.10;
-        const double Lead = FMath::Clamp(Distance / 3000.0, 0.0, 0.95);
+        ReconsiderIn = Distance < 800 ? 0.05 : 0.10;
+        const double Lead = FMath::Clamp(Distance / 2000.0, 0.0, 0.95);
         FVector Intercept = Center + Motion * Lead;
         Intercept.X = FMath::Clamp(Intercept.X, -APaddleArena::HalfLength + APaddleBall::Radius, APaddleArena::HalfLength - APaddleBall::Radius);
         Intercept.Y = FMath::Clamp(Intercept.Y, -APaddleArena::HalfWidth + APaddleArena::BankRadius, APaddleArena::HalfWidth - APaddleArena::BankRadius);
-        const bool bBehindPlay = Position.X < Intercept.X - 100;
-        bDefending = bBehindPlay || (Motion.X > 600 && Intercept.X > APaddleArena::HalfLength * 0.17);
-        if (bKickoff || PursuitTime > 2.0 + APaddleArena::HalfLength / PaddlePhysics::MotorLimit || Distance < 540)
+        const bool bBehindPlay = Position.X < Intercept.X - 67;
+        bDefending = bBehindPlay || (Motion.X > 400 && Intercept.X > APaddleArena::HalfLength * 0.17);
+        if (bKickoff || PursuitTime > 2.0 + APaddleArena::HalfLength / PaddlePhysics::MotorLimit || Distance < 360)
         {
             Target = Center + Motion * FMath::Min(0.17, Lead);
         }
-        else if (bBehindPlay && Intercept.X < APaddleArena::HalfLength - 1200)
+        else if (bBehindPlay && Intercept.X < APaddleArena::HalfLength - 800)
         {
             // Return on an outside lane instead of pushing the ball into our own net.
             const double Side = Position.Y >= Center.Y ? 1.0 : -1.0;
-            Target = FVector(FMath::Min(APaddleArena::HalfLength - 600, Intercept.X + 1150),
-                FMath::Clamp(Intercept.Y + Side * 650, -APaddleArena::HalfWidth + 900, APaddleArena::HalfWidth - 900), 0);
+            Target = FVector(FMath::Min(APaddleArena::HalfLength - 400, Intercept.X + 767),
+                FMath::Clamp(Intercept.Y + Side * 433, -APaddleArena::HalfWidth + 600, APaddleArena::HalfWidth - 600), 0);
         }
         else
         {
             const FVector Shot = (FVector(-APaddleArena::HalfLength, 0, 0) - Intercept).GetSafeNormal2D();
             // Set up farther behind the ball for long shots. Drive through it
             // once aligned, without steering back toward the approach point.
-            const double Approach = FMath::SmoothStep(450., 1800., Distance);
-            const double RunUp = FMath::Min(1050.0, (APaddleArena::HalfLength + Intercept.X) * 0.18 + 520.0);
+            const double Approach = FMath::SmoothStep(300., 1200., Distance);
+            const double RunUp = FMath::Min(700.0, (APaddleArena::HalfLength + Intercept.X) * 0.18 + 347.0);
             Target = Intercept - Shot * (RunUp * Approach);
             if (bDefending)
             {
                 // Meet an incoming shot on its path to the copper goal.
-                Target.X = FMath::Min(APaddleArena::HalfLength - 280, Intercept.X + 210.0 * Approach);
+                Target.X = FMath::Min(APaddleArena::HalfLength - 187, Intercept.X + 140.0 * Approach);
             }
-            if (FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 540)
+            if (FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 360)
             {
                 Target.Y = Center.Y;
             }
@@ -61,14 +61,14 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     // Measure progress on the pitch. Wheel slip and hops against a goalpost
     // can report plenty of speed without actually moving away from it.
     StuckTime += Delta;
-    if (FVector::DistSquared2D(Position, LastPosition) > FMath::Square(340.0))
+    if (FVector::DistSquared2D(Position, LastPosition) > FMath::Square(227.0))
     {
         LastPosition = Position;
         StuckTime = 0;
     }
-    // Pushing a parked car sideways still makes progress, at a crawl: its tires hold the bot to about 230 cm/s.
-    // Full throttle reaches 500 cm/s in a fraction of a second, so a long crawl at full throttle means blocked.
-    BlockedTime = View.bDriving && Throttle >= 0.99 && Speed < 500 ? BlockedTime + Delta : 0;
+    // Pushing a parked car sideways still makes progress, at a crawl: its tires hold the bot to about 150 cm/s.
+    // Full throttle reaches 330 cm/s in a fraction of a second, so a long crawl at full throttle means blocked.
+    BlockedTime = View.bDriving && Throttle >= 0.99 && Speed < 333 ? BlockedTime + Delta : 0;
     if ((StuckTime > 1.65 || BlockedTime > 1.5) && EscapeTime <= 0)
     {
         EscapeTime = 1.25;
@@ -82,16 +82,16 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     else if (FMath::Abs(Angle) > 0.2) TurnSide = FMath::Sign(Angle);
     const double Turn = FMath::Abs(Angle);
     Steering = FMath::Clamp(Angle * 1.85, -1.0, 1.0);
-    bSlide = Turn > 1.15 && Speed > 850;
+    bSlide = Turn > 1.15 && Speed > 567;
     const double ForwardSpeed = Forward.Dot(View.Velocity);
-    const double CornerSpeed = Turn > 1.0 ? 530 : (Turn > 0.48 ? 990 : 2200);
-    Throttle = ForwardSpeed > CornerSpeed + 100 ? -0.75 : CornerSpeed / 2200;
+    const double CornerSpeed = Turn > 1.0 ? 353 : (Turn > 0.48 ? 660 : PaddlePhysics::MotorLimit);
+    Throttle = ForwardSpeed > CornerSpeed + 67 ? -0.75 : CornerSpeed / PaddlePhysics::MotorLimit;
     const bool bLongRun = Distance > APaddleArena::HalfLength * 0.5;
-    bBoost = Turn < 0.15 && Distance > 1400 && Speed < (bDefending || bLongRun ? 3500 : 2490)
+    bBoost = Turn < 0.15 && Distance > 933 && Speed < (bDefending || bLongRun ? PaddlePhysics::MaxSpeed : 1660)
         && View.Up.Z > 0.94;
     // At full lock the turning circle is wider than the ball. Back up for a
     // fresh approach when the ball is alongside the doors for too long.
-    if (ReverseTime <= 0 && Distance < 630 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
+    if (ReverseTime <= 0 && Distance < 420 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
     {
         ReverseTime = 0.85;
     }

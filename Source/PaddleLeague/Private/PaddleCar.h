@@ -39,22 +39,58 @@ class APaddleCar : public APawn
     GENERATED_BODY()
 
 public:
-    static constexpr double HalfLength = 90.5;
-    static constexpr double HalfWidth = 65.0;
-    static constexpr double RoofHeight = 29.0;
-    static constexpr double RideHeight = 26.0 + 31.0;
-    static FVector MassOffset() { return FVector(-21, 0, -31); }
+    // The Octane hitbox of the reference (RocketSim CarConfig), in cm. The chassis box is the root component, so the
+    // actor sits at the box centre; RoofHeight is half the box height.
+    static constexpr double HalfLength = 120.507 * 0.5;
+    static constexpr double HalfWidth = 86.6994 * 0.5;
+    static constexpr double RoofHeight = 38.6591 * 0.5;
+    // The centre of mass from the box centre: the box sits 13.8757 cm ahead of it and 20.755 cm above it.
+    static FVector MassOffset() { return FVector(-13.8757, 0, -20.755); }
+    // Centre of mass above flat ground at rest on the suspension, and the box centre there.
+    static constexpr double RestMassHeight = 17.0;
+    static constexpr double RideHeight = RestMassHeight + 20.755;
+    // A respawned car is dropped with its centre of mass this high (the reference's CAR_RESPAWN_Z).
+    static constexpr double RespawnMassHeight = 36.0;
     static constexpr double MaxBoost = 100.0;
-    static constexpr double StartingBoost = 50.0;
-    // Where skins put the wheels and exhausts (cm, relative to the chassis). The wheel probes use the same spots.
-    static constexpr double LengthScale = HalfLength / 126.0;
-    static constexpr double WidthScale = HalfWidth / 91.0;
+    static constexpr double StartingBoost = 100.0 / 3.0;
+
+    // The skins were drawn for the earlier 181 cm chassis. They keep those design coordinates (cm before
+    // VisualScale) and the skin root and wheel hubs scale them down to the hitbox, so the approved shapes stay.
+    static constexpr double DesignHalfLength = 90.5;
+    static constexpr double DesignHalfWidth = 65.0;
+    static constexpr double DesignRideHeight = 57.0;
+    static constexpr double VisualScale = HalfLength / DesignHalfLength;
+    // Where skins put the wheels and exhausts, in design coordinates relative to the chassis.
+    static constexpr double LengthScale = DesignHalfLength / 126.0;
+    static constexpr double WidthScale = DesignHalfWidth / 91.0;
     static constexpr double WheelBaseHalf = 78.0 * LengthScale;
     static constexpr double TrackHalf = 75.0 * WidthScale;
     static constexpr double WheelRadius = 25.0;
-    static constexpr double ExhaustX = -HalfLength + 1.0;
+    static constexpr double ExhaustX = -DesignHalfLength + 1.0;
     static constexpr double ExhaustOffset = 42.0 * WidthScale;
     static constexpr double ExhaustZ = -11.5;
+    // The same wheel spots in world cm relative to the chassis, for effects that live outside the skin.
+    static constexpr double ShownWheelBaseHalf = WheelBaseHalf * VisualScale;
+    static constexpr double ShownTrackHalf = TrackHalf * VisualScale;
+    static constexpr double ShownWheelRadius = WheelRadius * VisualScale;
+
+    // The physical wheels (reference Octane): front and rear, from the centre of mass, the right-hand wheel. Rays
+    // start at the connection point and point down the car.
+    struct FWheelSpec
+    {
+        FVector Connection;
+        double Radius;
+        double RestLength;   // suspension rest length already less the 12 cm of travel, as the reference adds it
+        double ForceScale;
+    };
+    static constexpr double SuspensionTravel = 12.0;
+    // The actor transform that puts the centre of mass at MassLocation, level, facing YawDegrees.
+    static FTransform PlacementFor(const FVector& MassLocation, double YawDegrees)
+    {
+        const FQuat Rotation = FRotator(0.0, YawDegrees, 0.0).Quaternion();
+        return FTransform(Rotation, MassLocation - Rotation.RotateVector(MassOffset()));
+    }
+    static const FWheelSpec& WheelSpec(int32 Index);
 
     APaddleCar();
     // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
@@ -71,12 +107,21 @@ public:
     double GetBallCamGlide() const { return GlideAngle; }
     FVector GetBallCamGlideSide() const { return GlideSide; }
     bool IsLookingBack() const { return bRearView; }
-    bool IsDriving() const { return bOnDrivingSurface; }
-    double GetSlideBlend() const { return SlideBlend; }
+    // On at least three wheels, as the reference counts it.
+    bool IsDriving() const { return bOnGround; }
+    // The handbrake's analog value, 0..1: rises over 0.2 s while held and falls over 0.5 s.
+    double GetSlideBlend() const { return Handbrake; }
+    int32 GetWheelContacts() const { return WheelContacts; }
+    // A jump, double jump or dodge is still available (the reference's HasFlipOrJump).
+    bool HasFlipOrJump() const;
+    // The front wheels' physical steering angle in radians, positive to the right.
+    double GetSteerAngle() const { return Wheels[0].SteerAngle; }
     double GetBoostCharge() const { return BoostCharge; }
     // The supersonic state (speed reached, with its grace period after a small dip). The HUD chevrons and the
     // camera pullback follow it for the car being watched.
-    bool IsSupersonic() const { return SupersonicGrace > 0.0 && !IsOut(); }
+    bool IsSupersonic() const { return bSupersonic && !IsOut(); }
+    // Seconds the car has been supersonic without a break.
+    double GetSupersonicTime() const { return SupersonicTime; }
     // Eased 0..1 progress of the pullback toward its full amount, the distance it adds in cm, and the camera's distance from the car.
     double GetSupersonicPull() const { return SupersonicPull; }
     double GetCameraPullbackCm() const { return PullbackCm; }
@@ -112,8 +157,18 @@ public:
     void PlaceInStep(const FTransform& Start);
     // Where the camera and the view effects look from: the car, or where it was taken out until it is back.
     FTransform GetViewPose() const;
-    // Advance the car by one fixed physics step. The game mode calls this from its physics tick, in a fixed order.
-    void StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff);
+    // Advance the car by one fixed physics step, before the solve (the reference's _PreTickUpdate). The game mode
+    // calls this from its physics tick, in a fixed order. Others are the bodies the wheels can rest on besides the court.
+    void StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, TArrayView<APaddleCar* const> Others,
+        bool bCanDrive, bool bKickoff);
+    // After the solve (the reference's _PostTickUpdate and _FinishPhysicsTick): queued bump impulses, the speed and
+    // spin limits, the supersonic state and the bump cooldown.
+    void FinishStep(double DeltaSeconds);
+    // From the contact pass: the chassis touches the court with this surface normal (towards the car).
+    void NoteWorldContact(const FVector& Normal) { bWorldContact = true; WorldContactNormal = Normal; }
+    // From the contact pass: two cars touch at Point. Bumps and demolitions follow the reference (both ways round).
+    // Returns the victim when one is demolished.
+    static APaddleCar* ResolveCarContact(APaddleCar& First, APaddleCar& Second, const FVector& Point);
     void SetStepControls(const FPaddleControls& In) { StepControls = In; }
     PaddlePhysics::FBody* GetStepBody() const;
     Chaos::FGeometryParticleHandle* GetStepHandle() const;
@@ -121,8 +176,14 @@ public:
     void Launch(const FVector& Velocity);
     void ApplyPendingMove();
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
-    // Supersonic demolition, checked at the start of a physics step. Returns true if the victim is out.
-    bool TryDemolish(APaddleCar& Victim, double DeltaSeconds);
+    // Take the car out of play on this step, back after the respawn delay. From inside the step only.
+    void Demolish();
+    // Scripted controls for the current step (PaddleScript.h), in place of the player's or the bot's. A held jump
+    // counts as a press on the step it goes down. EndScript hands the car back.
+    void SetScriptedControls(const FPaddleControls& Scripted);
+    void EndScript();
+    // The step state in the reference's terms, for traces.
+    struct FPaddleCarSnapshot Snapshot() const;
     // Distance from a point to the chassis at the given pose, and the outward direction.
     double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
 
@@ -152,7 +213,7 @@ private:
     void ResetPresentation();
     // The effect pools and the wheel hubs. Built once; skins come and go around them.
     void BuildEffects();
-    void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);
+    void UpdateBoostVisuals(float DeltaSeconds, bool bShowBoost);
     void UpdatePlumes();
     void UpdateSpeedTrails();
     void ClearSpeedTrails();
@@ -160,19 +221,27 @@ private:
     friend class PaddleBaseline::FCapture;
     friend class FPaddleControlTest;
     friend class FPaddleSupersonicTest;
+    friend struct FPaddleTraceAccess;
 #endif
     void ToggleBallCamera();
-    FVector FindGroundNormal(const FTransform& Pose, const FVector& Velocity, const FPaddleCourtQuery& Court,
-        bool& bTouchingGround, double& Clearance, FVector& SurfaceTurnRate) const;
     FVector ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime);
     FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
-    void UseSecondJump(PaddlePhysics::FBody& Body, const FTransform& Pose, const FVector2D& DodgeInput);
-    FVector StepFlip(PaddlePhysics::FBody& Body, const FTransform& Pose, double DeltaSeconds);
-    bool StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& Pose, const FPaddleCourtQuery& Court,
-        bool bJumpPressed, double DeltaSeconds);
+    // The reference's vehicle update in its order: wheel rays and friction impulses first, then wheel settings
+    // for the next step, air control, jumps and dodges, auto-roll, then suspension and friction, then boost.
+    void CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery& Court, TArrayView<const PaddlePhysics::FBody* const> Dynamic,
+        double DeltaSeconds);
+    void UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, double DeltaSeconds);
+    void UpdateAirTorque(PaddlePhysics::FBody& Body, bool bAirControl);
+    void UpdateJump(PaddlePhysics::FBody& Body, bool bJumpPressed, double DeltaSeconds);
+    void UpdateAutoFlip(PaddlePhysics::FBody& Body, bool bJumpPressed, double DeltaSeconds);
+    void UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPressed, double ForwardSpeed, double DeltaSeconds);
+    void UpdateAutoRoll(PaddlePhysics::FBody& Body);
+    void EnforceReferenceInertia(PaddlePhysics::FBody& Body);
+    void ApplySuspensionAndFriction(PaddlePhysics::FBody& Body, double DeltaSeconds);
+    void UpdateBoost(PaddlePhysics::FBody& Body, double DeltaSeconds);
     void ResetPractice();
 
     struct FBoostEmber
@@ -203,16 +272,7 @@ private:
     int32 NextEmber = 0;
     double EmberDelay = 0.0;
     double BoostCharge = StartingBoost;
-    double JumpHoldRemaining = 0.0;
-    double SupersonicGrace = 0.0;
-    static constexpr int32 TorqueSteps = 78;     // 0.65 s at 120 Hz
-    static constexpr int32 PitchLockSteps = 114; // 0.95 s
-    int32 FlipStep = PitchLockSteps;
-    double TurnOverRemaining = 0.0;
-    double TurnOverSign = 0.0;
     double BoostVisualStrength = 0.0;
-    FVector JumpDirection = FVector::UpVector;
-    FVector2D FlipInput = FVector2D::ZeroVector;
     // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.
     FPaddleControls Controls;
     // What the current physics step uses.
@@ -228,12 +288,61 @@ private:
         double Strength;
     };
     TArray<FPendingBurst> PendingBursts;
-    enum class EJumpState { Grounded, Launching, Timed, Free, Spent };
-    EJumpState JumpState = EJumpState::Spent;
-    double SecondJumpRemaining = 0.0;
-    FVector FilteredTurnRate = FVector::ZeroVector;
-    double SlideBlend = 0.0;
-    double SlideDirection = 0.0;
+
+    // The physical state of the step, named after the reference's CarState.
+    struct FWheelState
+    {
+        bool bContact = false;
+        bool bWorld = false;
+        // The body under the wheel when it isn't the court (a ball or another car).
+        const PaddlePhysics::FBody* Ground = nullptr;
+        FVector Point = FVector::ZeroVector;
+        FVector Normal = FVector::UpVector;
+        double Length = 0.0;
+        double RelativeSpeed = 0.0;
+        double InvContactDot = 1.0;
+        double Pushback = 0.0;
+        // Set by UpdateWheels for the next step, as the reference keeps them on its wheel infos.
+        double SteerAngle = 0.0;
+        double EngineForce = 0.0;
+        double Brake = 0.0;
+        double LatFriction = 0.0;
+        double LongFriction = 0.0;
+        // Friction impulse found before this step's wheel update, applied with the suspension.
+        FVector Impulse = FVector::ZeroVector;
+    };
+    FWheelState Wheels[4];
+    int32 WheelContacts = 0;
+    bool bOnGround = false;
+    double Handbrake = 0.0;
+    bool bJumping = false;
+    bool bHasJumped = false;
+    double JumpTime = 0.0;
+    bool bHasDoubleJumped = false;
+    bool bHasFlipped = false;
+    bool bFlipping = false;
+    double FlipTime = 0.0;
+    double AirTime = 0.0;
+    double AirTimeSinceJump = 0.0;
+    // Dodge torque direction in car axes (x roll, y pitch), zero for a stall.
+    FVector FlipTorque = FVector::ZeroVector;
+    bool bAutoFlipping = false;
+    double AutoFlipTimer = 0.0;
+    double AutoFlipScale = 0.0;
+    bool bWorldContact = false;
+    FVector WorldContactNormal = FVector::UpVector;
+    bool bBoostActive = false;
+    double BoostingTime = 0.0;
+    bool bSupersonic = false;
+    double SupersonicTime = 0.0;
+    // Velocity added after the solve (bumps), and the car this one last bumped with its cooldown.
+    FVector VelocityCache = FVector::ZeroVector;
+    const APaddleCar* BumpedCar = nullptr;
+    double BumpCooldown = 0.0;
+    // Demolished in the contact pass; the next step takes the body out.
+    bool bDemolishPending = false;
+    bool bScriptDriven = false;
+    bool bScriptJumpHeld = false;
     // Rear-wheel trails: recent points per side and the wheel positions of the last recorded frame.
     // After any frame not on a surface, the next point starts a new run.
     TArray<FTrailPoint> TrailPoints[2];
@@ -284,7 +393,6 @@ private:
     // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
     double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
-    bool bOnDrivingSurface = false;
 
     UPROPERTY(VisibleAnywhere, Category = "Car")
     TObjectPtr<UBoxComponent> Chassis;

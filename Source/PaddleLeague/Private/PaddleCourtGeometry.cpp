@@ -43,8 +43,8 @@ namespace PaddleCourtGeometry
                 && FMath::IsNearlyEqual(Wall.A.X, Wall.B.X) && Wall.A.Y * Wall.B.Y < 0.0;
             if (Wall.bGoalLine)
             {
-                Wall.PostA = FVector2D(Wall.A.X, FMath::Sign(Wall.A.Y) * (GoalHalfWidth + 42.0));
-                Wall.PostB = FVector2D(Wall.B.X, FMath::Sign(Wall.B.Y) * (GoalHalfWidth + 42.0));
+                Wall.PostA = FVector2D(Wall.A.X, FMath::Sign(Wall.A.Y) * (GoalHalfWidth + GoalPostWidth * 0.5));
+                Wall.PostB = FVector2D(Wall.B.X, FMath::Sign(Wall.B.Y) * (GoalHalfWidth + GoalPostWidth * 0.5));
             }
         }
         return Walls;
@@ -223,25 +223,16 @@ namespace PaddleCourtGeometry
 
     TArray<FPadSpot> BoostPadLayout()
     {
-        // Mirror the lanes in both halves. Leave room at kickoffs, the goal
-        // mouth and the foot of the banks for cars to pass between the pads.
+        // The reference's 28 small and 6 big pads (RocketSim c2baacb RLConst.h), turned onto our court: our X is its
+        // Y and our Y is minus its X.
+        static constexpr double Small[][2] = {{0, -4240}, {-1792, -4184}, {1792, -4184}, {-940, -3308}, {940, -3308},
+            {0, -2816}, {-3584, -2484}, {3584, -2484}, {-1788, -2300}, {1788, -2300}, {-2048, -1036}, {0, -1024},
+            {2048, -1036}, {-1024, 0}, {1024, 0}, {-2048, 1036}, {0, 1024}, {2048, 1036}, {-1788, 2300}, {1788, 2300},
+            {-3584, 2484}, {3584, 2484}, {0, 2816}, {-940, 3308}, {940, 3308}, {-1792, 4184}, {1792, 4184}, {0, 4240}};
+        static constexpr double Big[][2] = {{-3584, 0}, {3584, 0}, {-3072, 4096}, {3072, 4096}, {-3072, -4096}, {3072, -4096}};
         TArray<FPadSpot> Pads;
-        for (double Side : {-1.0, 1.0})
-        {
-            Pads.Add({{0, Side * 5270}, true});
-            Pads.Add({{0, Side * 2700}, false});
-            for (double End : {-1.0, 1.0})
-            {
-                Pads.Add({{End * 5540, Side * 4260}, true});
-                Pads.Add({{End * 1460, Side * 1410}, false});
-                Pads.Add({{End * 2050, Side * 4160}, false});
-                Pads.Add({{End * 3240, Side * 2350}, false});
-                Pads.Add({{End * 4170, Side * 4900}, false});
-                Pads.Add({{End * 4920, Side * 1410}, false});
-                Pads.Add({{End * 6360, Side * 2660}, false});
-            }
-            Pads.Add({{Side * 6150, 0}, false});
-        }
+        for (const auto& Spot : Small) Pads.Add({{Spot[1], -Spot[0]}, false});
+        for (const auto& Spot : Big) Pads.Add({{Spot[1], -Spot[0]}, true});
         return Pads;
     }
 }

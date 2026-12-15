@@ -42,7 +42,7 @@ namespace
     struct FHitCase
     {
         const TCHAR* Name;
-        double Speed;      // car speed, reference units
+        double Speed;      // car speed, cm/s
         double Offset;     // ball to the side of the car's path, cm
         double Gap;        // distance the car rolls before the bumper reaches the ball, cm
     };
@@ -79,17 +79,17 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
     }
 
     static const FHitCase Cases[] = {
-        {TEXT("Square 500"), 500.0, 0.0, 150.0},
-        {TEXT("Square 1000"), 1000.0, 0.0, 150.0},
-        {TEXT("Square 1400"), 1400.0, 0.0, 150.0},
+        {TEXT("Square 500"), 500.0, 0.0, 100.0},
+        {TEXT("Square 1000"), 1000.0, 0.0, 100.0},
+        {TEXT("Square 1400"), 1400.0, 0.0, 100.0},
         // At full speed a short run-up can reach the ball before the reset has settled. Start these farther back.
-        {TEXT("Square 2300"), 2300.0, 0.0, 400.0},
+        {TEXT("Square 2300"), 2300.0, 0.0, 267.0},
         // The same hit with the ball a little to the side and the contact on another step.
-        {TEXT("Square 1400 left"), 1400.0, -4.0, 157.0},
-        {TEXT("Square 1400 right"), 1400.0, 4.0, 163.0},
-        {TEXT("Offset 1400 100"), 1400.0, 100.0, 150.0},
-        {TEXT("Corner 1400 160"), 1400.0, 160.0, 150.0},
-        {TEXT("Corner 2300 160"), 2300.0, 160.0, 400.0},
+        {TEXT("Square 1400 left"), 1400.0, -3.0, 105.0},
+        {TEXT("Square 1400 right"), 1400.0, 3.0, 109.0},
+        {TEXT("Offset 1400 67"), 1400.0, 67.0, 100.0},
+        {TEXT("Corner 1400 107"), 1400.0, 107.0, 100.0},
+        {TEXT("Corner 2300 107"), 2300.0, 107.0, 267.0},
     };
     TSharedRef<TArray<FHitOutcome>> Results = MakeShared<TArray<FHitOutcome>>();
     Results->SetNum(UE_ARRAY_COUNT(Cases));
@@ -108,7 +108,7 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
                     const double Start = APaddleCar::HalfLength + APaddleBall::Radius + Case.Gap;
                     Car->ResetTo(FTransform(FVector(-Start, 0, APaddleCar::RideHeight)));
                     Ball->ResetTo(FVector(0, Case.Offset, APaddleBall::Radius + 1));
-                    Car->Launch(FVector(Case.Speed * PaddlePhysics::SpeedScale, 0, 0));
+                    Car->Launch(FVector(Case.Speed, 0, 0));
                     return false;
                 }
                 if (HitAt < 0.0)
@@ -136,6 +136,7 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("Hit %-18s car %5.0f exit %5.0f ratio %.2f elevation %5.1f azimuth %5.1f (square reference %.2f at %.1f, push %.2f)"),
                     Case.Name, Result.CarSpeed, Result.Exit.Size(), Result.Ratio(), Result.Elevation(), Result.Azimuth(),
                     Reference.Size(), ElevationOf(Reference), APaddleBall::PushScale(Result.CarSpeed)));
+                AddInfo(FString::Printf(TEXT("   now %s, last push %s"), *Ball->GetVelocity().ToCompactString(), *Ball->GetLastPush().ToCompactString()));
                 return true;
             }));
     }

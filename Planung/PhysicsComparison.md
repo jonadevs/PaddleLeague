@@ -1,12 +1,75 @@
 # How Paddle League’s physics compare with RocketSim
 
+## After the native port
+
+15 December 2026 · branch `physics/native-scale` · [RocketSim `c2baacb`](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) · Standard Soccar, Octane, 120 Hz
+
+**Paddle League now runs RocketSim’s car, ball and arena model at native size, 1 cm per unit.** The car is a btVehicleRL-style vehicle: four suspension rays, the tyre friction curves and RocketSim’s jump, flip, air-control, boost, supersonic, auto-roll and demolition rules. The ball uses RocketSim’s drag, materials and touch push. The court has RocketSim’s flat faces at native size. Every number below is either a RocketSim constant or a value worked out by hand from its source. RocketSim itself was read, not built or run.
+
+`PaddleLeague.Reference.*` (16 step-scripted tests) checks those numbers inside the game’s own physics step. The tests drive by physics step, so a scenario gives the same trace at any frame rate (`Reference.ReplayAtFrameRates`). All 52 `PaddleLeague` automation tests pass on the M4 Mac at `550984d`.
+
+### Before and after
+
+| Area | Before (`07b9a2a`) | After (native port) | How the after value is checked |
+|---|---|---|---|
+| Scale | 1.5 cm per unit, speeds ×1.565 | 1 cm per unit, RocketSim values unchanged | `Reference.CourtGeometry`, `Practice.ArenaRampsAndGoals` |
+| Court | 7680 × 6144, ceiling 3066, curved banks | 5120 × 4096, ceiling 2048, goal back 6000, corner sum 8064 | `Reference.CourtGeometry`: rays to floor, ceiling, walls, posts, bar and corners hit within 0.05 cm and 0.5°; the net back within 2 cm and 5° |
+| Car | 181 × 130 × 58 box, 640 kg, custom inertia | Octane 120.5 × 86.7 × 38.7 box, 180 kg, box inertia, centre of mass 13.88 cm behind and 20.76 cm below the box centre | `Reference.CarAtRest`: centre of mass 17.03 cm above the floor, pitch −0.55°, 4 wheels |
+| Ball | 137 cm, damping 0.055 / 0.10 | 91.25 cm, 30 kg, linear drag 0.03, no angular damping | `Reference.Ball`: free-flight velocity within 0.2% of the analytic drag curve, floor bounce keeps 0.607 of the impact speed |
+| Driving | Target-speed controller, yaw-rate steering | Throttle curve 1600 cm/s², brake 3500, coast 525, speed-dependent steering angle, tyre friction curves on the sideways slip | `Reference.DriveBrakeBoost`, `Reference.Turning` |
+| Turning | Yaw-rate target 2.15–1.45 rad/s | Grip turn 2.286 rad/s at 1308 cm/s (curvature 0.00175; published value ≈0.00176). Powerslide 4.58 rad/s | `Reference.Turning` |
+| Boost | Ground 1628, air 3000 cm/s², start 50 | Ground 991.67, air 1058.33 cm/s², 33⅓/s burn, 0.1 s minimum, start 33⅓ | `Reference.DriveBrakeBoost` |
+| Jump | 485 impulse + 1050 hold for 0.16 s | 291.67 impulse, 1458.33 hold (62% for the first 0.025 s), 0.2 s maximum; second jump 291.67 | `Reference.Jumps` |
+| Dodge window | 1.25 s from takeoff | 1.25 s after jump thrust ends; a press at 1.2417 s flips, one at 1.2583 s doesn’t | `Reference.Jumps` |
+| Dodge kicks | Field-scaled 500 base | Forward 500, backward 534.17, side 500.47, diagonal (353.55, 353.89); at 1100 cm/s backward 915.78, side 715.13 | `Reference.Dodges`, matched exactly |
+| Air control | Rate controller, gain 7.7 | RocketSim torque (130, 95, 400) with input-dependent damping and the 5.5 rad/s cap | `Reference.AirControl` |
+| Flip cancel | Counter-pitch also stopped the spin | Counter-pitch stops the dodge’s pitch torque; the spin fades under damping | `Practice.DirectionalFlips`: 5.5 → 4.0 rad/s after 0.12 s |
+| Flip reset | Impossible: the probes saw only the court | Wheel rays hit the ball too; four wheels on the ball restore the dodge | `Reference.Dodges` |
+| Recovery | Face sampling, custom slide | RocketSim auto-roll; upright after 0.27 s | `Reference.Recovery` |
+| Supersonic | Grace refilled every step | 2200 entry; 2100 holds until the state has lasted 1 s in total | `Reference.SupersonicState`, `Practice.Supersonic` (ends 0.72 s after a dip at 0.3 s) |
+| Ball touch | Assisted hood pop, approach-speed gates | RocketSim extra push every other step of contact: curve 0.65 → 0.55 → 0.30, Z ×0.35, forward ×0.65 | `Reference.BallTouch`: 500 / 1000 / 1400 / 2300 cm/s square hits leave at 1.36 / 1.36 / 1.35 / 1.29 × car speed |
+| Roof carry | Outward roof force | No assist; the ball rides on friction 2 | `Reference.RoofCarry`: 8.1 cm drift in 1 s at 1000 cm/s, against about 11 cm from drag alone |
+| Bumps and demos | Pre-solve prediction | Contact-driven bump curves; demolition on supersonic contact | `Reference.BumpsAndDemolitions`: bump at 1163 cm/s gives (917, 2, 232) |
+| Respawn | 2.5 s | 3 s, centre of mass at 36 cm, boost 33⅓ | `Reference.BumpsAndDemolitions` |
+| Pads | Own layout, radii 216 / 312 | RocketSim layout, cylinder 144 / 208, \|dz\| < 95, used even with a full tank | `Reference.Pads` |
+| Kickoffs | Six lane entries at one depth | RocketSim’s five positions, mirrored for orange | `Reference.ScoringAndSpots` |
+| Goal | 7817 cm on the long axis | Ball centre beyond 5124.25 + 91.25 | `Reference.ScoringAndSpots` |
+
+### Bugs found by the reference checks
+
+Each of these passed the older gameplay tests and failed a reference check.
+
+- **Sleeping bodies.** Chaos put a car resting on its roof to sleep, so auto-roll never started. Car and ball now never sleep.
+- **Inertia.** Chaos shifted the inertia for the offset centre of mass and tilted its axes. RocketSim uses the plain box inertia. It is now set on the physics thread every step.
+- **Tyre friction input.** The friction curves were fed the rolling share of the slip. RocketSim feeds the sideways share. After the fix, the grip turn matches the published curvature.
+- **Push timing.** Chaos finds contacts at the predicted end-of-step poses. Pushing for a contact that was still apart there spent the push one step early. The push now waits for the step the shapes actually meet.
+
+### What the old checks encoded, and what replaced them
+
+Several gameplay tests checked the old assists rather than the game. They now check the native behaviour:
+
+- **Pickup.** A ball touched from the ground always rolls 2–4 m ahead under the reference push (swept from 180 to 450 cm/s, with and without boost). The test is now a catch: a ball dropped onto a cruising roof is carried for about a second.
+- **Parked roof.** A ball resting on a parked roof drifts off unless it sits over the centre of mass, because the push points away from it.
+- **Half flip.** Cancel early and hold the stick until the dodge torque ends. The roll only starts once the nose points back.
+- **Roof slide.** It slows at the chassis friction, about 195 cm/s², instead of stopping in about 2 s.
+
+### Still unverified
+
+- **Curved surfaces.** The court uses flat faces. RocketSim’s banks, goal curves and corner ramps come from its collision meshes, which were not used here, so ramp transitions are only checked by the gameplay tests.
+- **RocketSim not run.** Expected values come from reading its source. Paired traces from a RocketSim build would catch anything misread.
+- **Retail game.** Agreement is with RocketSim `c2baacb` only. Retail behaviour, camera feel and input delay need playtests.
+- **Windows.** The P12 Windows runs and frame-rate sweeps on the gaming PC haven’t been done; every result here is from the Mac.
+- **Feel.** The camera rig was scaled to the smaller car (boom 292.8 cm), but camera, audio and feedback (P11) haven’t been rechecked in play.
+
+## Before: source review of `07b9a2a`
+
 15 December 2026 · [Paddle League `07b9a2a`](https://github.com/jonadevs/PaddleLeague/tree/07b9a2aeb4c356c8a9ee891837f4abb5d6fc16c2) · [RocketSim `c2baacb`](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) · Standard Soccar, Octane configuration, 120 Hz
 
 **The two simulations behave differently even with identical inputs.** The strongest matches are the tick rate, court and hitbox proportions, car-to-ball mass ratio, several flip constants and the extra push on firm shots. The largest differences are in aerial control, jump timing, wheel contact, ball handling and boost availability. These affect when the car gets to the ball and what happens on contact.
 
 This is a source review of the current code, following up on [RLFeelResearch](RLFeelResearch.md). It distinguishes configured values, calculations and previously recorded tests. No new gameplay runs or paired replay measurements were made. [RocketSim’s accuracy note](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/README.md#accuracy) describes a community approximation. A match here establishes agreement with that revision only. [Jared Cone’s Psyonix presentation](https://media.gdcvault.com/gdc2018/presentations/Cone_Jared_It_Is_Rocket.pdf#page=6) independently supports Bullet, 120 Hz and the importance of tire friction.
 
-## What a player would notice
+### What a player would notice
 
 | Situation | Finding | Confidence |
 |---|---|---|
@@ -17,7 +80,7 @@ This is a source review of the current code, following up on [RLFeelResearch](RL
 | Soft touch, carry or flick | Our approach-speed threshold, assisted hood pop, outward roof force and drag compensation change the ball’s path even when the hard-hit formula agrees. | Direct control flow |
 | Kickoff or return after demolition | Our starting charge lasts **1.56 s** of continuous boost versus about **1.00 s**. Our spawn routes differ and the demolition wait is **0.5 s shorter**. | Nominal resource and timer values |
 
-## 1. Units, field and bodies
+### 1. Units, field and bodies
 
 The earlier notes use two conversions. The field is **1.5 cm per reference unit**. The project’s speed factor is **3600 / 2300 ≈ 1.56522**. For equal elapsed seconds, distance, speed and acceleration must all scale by the same length factor to preserve trajectories. This review divides linear quantities by **1.5** for field-relative comparisons. It also checks the project’s own speed factor where relevant. Durations, angles and mass ratios need no length conversion.
 
@@ -40,7 +103,7 @@ The earlier notes use two conversions. The field is **1.5 cm per reference unit*
 
 Evidence from [physics constants](../Source/PaddleLeague/Private/PaddlePhysics.h#L9-L25), [engine configuration](../Config/DefaultEngine.ini#L7-L10), [arena](../Source/PaddleLeague/Private/PaddleArena.h#L22-L33), [car](../Source/PaddleLeague/Private/PaddleCar.h#L42-L54), [ball](../Source/PaddleLeague/Private/PaddleBall.h#L23-L45), [RLGym](https://rlgym.org/Cheatsheets/game_values/), [RocketSim constants](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/RLConst.h#L9-L151), [car configuration](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/CarConfig/CarConfig.cpp#L20-L94) and [ceiling construction](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Arena/Arena.cpp#L1034-L1054). The project reads world gravity. The installed UE 5.9 `Engine/Config/BaseEngine.ini` sets −980 and the project config has no override. A live world value was not sampled.
 
-## 2. Boost, jumping and air control
+### 2. Boost, jumping and air control
 
 These are contributions to velocity or acceleration before gravity, contacts, damping and caps. The last column compares Paddle League with the reference multiplied by **1.5**.
 
@@ -62,7 +125,7 @@ These are contributions to velocity or acceleration before gravity, contacts, da
 
 See [car constants and damping](../Source/PaddleLeague/Private/PaddleCar.cpp#L28-L87), [jump and boost logic](../Source/PaddleLeague/Private/PaddleCar.cpp#L401-L486), [air controller](../Source/PaddleLeague/Private/PaddleCar.cpp#L558-L570), [RocketSim torque](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L597-L682) and [post-step cap](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L178-L205).
 
-## 3. Dodges, wheel contact and recovery
+### 3. Dodges, wheel contact and recovery
 
 - **Timing.** Our second-jump countdown starts on the first press and runs through launch. RocketSim advances it only after jumping ends. At a full hold this can shift the deadline by about 0.2 s. Both allow an untimed opportunity after leaving a surface without jumping.
 - **Input.** Our default gamepad stick dead zone is 18% per axis. The dodge test then checks the length of the processed pitch and steering vector against 0.28. RocketSim’s default threshold is 0.5 on the sum of absolute pitch, yaw and roll. At the physics input level, 0.35 pitch alone selects a flip here and a neutral jump there. Opposing roll and yaw can cancel the direction in RocketSim. Our dodge logic omits roll. These are simulator defaults, independent of any individual player's settings.
@@ -72,7 +135,7 @@ See [car constants and damping](../Source/PaddleLeague/Private/PaddleCar.cpp#L28
 
 Local evidence from [input processing](../Source/PaddleLeague/Private/PaddlePlayerController.cpp#L660-L679), [probe and landing logic](../Source/PaddleLeague/Private/PaddleCar.cpp#L574-L616), [court filter](../Source/PaddleLeague/Private/PaddleCourtQuery.cpp#L8-L23) and [dodge and recovery](../Source/PaddleLeague/Private/PaddleCar.cpp#L693-L822). Compare [wheel state](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L102-L143), [vehicle rays](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/btVehicleRL/btVehicleRL.cpp#L133-L152), [default dead zone](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/CarConfig/CarConfig.h#L37) and [flip and recovery branches](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L684-L867).
 
-## 4. Driving, powerslides and walls
+### 4. Driving, powerslides and walls
 
 | Behaviour | Paddle League | RocketSim / community evidence |
 |---|---|---|
@@ -87,7 +150,7 @@ The previous comparison of 420 cm/s² with half gravity misses the other forces.
 
 Compare [local driving](../Source/PaddleLeague/Private/PaddleCar.cpp#L457-L557), [RocketSim wheel update](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L352-L497), [steering and grip curves](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/RLConst.h#L417-L492) and [RLBot driving measurements](https://wiki.rlbot.org/v5/botmaking/useful-game-values/).
 
-## 5. Ball flight, hits and carries
+### 5. Ball flight, hits and carries
 
 **Firm touches are the closest match.** Both set car–ball friction to 2 and restitution to 0. Both use relative linear speed and the line from car mass centre to ball, reduce vertical and forward contributions, and apply an extra velocity change to the ball alone. The 0.65 / 0.65 / 0.55 / 0.30 curve agrees at 0 / 500 / 2300 / 4600 under the project speed factor. The 4600 cap applies to the **input speed**, not the resulting velocity change. Both allow at most one extra push per car every other step. RocketSim consumes its cache after the solve. Paddle League consumes it at the next step’s start, after match rules have already read the state.
 
@@ -97,7 +160,7 @@ Compare [local driving](../Source/PaddleLeague/Private/PaddleCar.cpp#L457-L557),
 
 See [local contact and push](../Source/PaddleLeague/Private/PaddleBall.cpp#L397-L475), [carry and pop](../Source/PaddleLeague/Private/PaddleBall.cpp#L572-L616), [local materials](../Source/PaddleLeague/Private/PaddleBall.cpp#L33-L60), [step order](../Source/PaddleLeague/Private/PaddleGameMode.cpp#L166-L201), [RocketSim ball setup and limits](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Ball/Ball.cpp#L85-L142), [curve](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/RLConst.h#L496-L503), [Bullet damping](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/libsrc/bullet3-3.24/BulletDynamics/Dynamics/btRigidBody.cpp#L152-L164) and [static material combination](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/libsrc/bullet3-3.24/BulletCollision/CollisionDispatch/btManifoldResult.cpp#L56-L77). The installed UE 5.9 source uses a per-step drag multiplier of 1 − damping × Δt in `Chaos/Private/Chaos/PBDRigidsEvolutionGBF.cpp` around line 920.
 
-## 6. Pads, kickoffs, bumps and scoring
+### 6. Pads, kickoffs, bumps and scoring
 
 | Area | Comparison |
 |---|---|
@@ -111,7 +174,7 @@ See [local contact and push](../Source/PaddleLeague/Private/PaddleBall.cpp#L397-
 
 Local evidence from [pad layout](../Source/PaddleLeague/Private/PaddleCourtGeometry.cpp#L224-L245), [pickup logic](../Source/PaddleLeague/Private/PaddleArena.cpp#L52-L73), [supersonic state](../Source/PaddleLeague/Private/PaddleCar.cpp#L388-L392), [demolition](../Source/PaddleLeague/Private/PaddleCar.cpp#L212-L242), [scoring](../Source/PaddleLeague/Private/PaddleGameMode.cpp#L35-L42), [clock](../Source/PaddleLeague/Private/PaddleGameMode.cpp#L204-L269) and [spawn rules](../Source/PaddleLeague/Private/PaddleGameMode.cpp#L408-L508). Compare RocketSim [pad checks](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/BoostPad/BoostPad.cpp#L64-L104), [locations](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/RLConst.h#L251-L398), [supersonic timer](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L153-L169), [bumps](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Arena/Arena.cpp#L324-L414), [respawns](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Car/Car.cpp#L43-L69) and [goal check](https://github.com/ZealanL/RocketSim/blob/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src/Sim/Arena/Arena.cpp#L893-L901).
 
-## 7. Camera, controls and sound
+### 7. Camera, controls and sound
 
 **Camera.** The earlier 90 m retreat has already been removed. The [current rig](../Source/PaddleLeague/Private/PaddleCar.cpp#L1144-L1297) uses a 439.2 cm default boom, a floor clamp, partial upward following, a sideways glide and up to 3% supersonic pullback. The [preferences](../Source/PaddleLeague/Private/PaddlePlayerController.h#L37-L83) default to 86° FOV and stiffness 80. That setting yields a **0.148 s switch** and does not control speed-dependent distance. There are no independent height, angle, swivel or transition controls. The input is sampled in the car’s frame tick and submitted to fixed physics steps. The [project notes](../README.md#L183) describe about two steps of visual interpolation. That is not a measurement of total controller-to-screen delay.
 
@@ -119,7 +182,7 @@ Local evidence from [pad layout](../Source/PaddleLeague/Private/PaddleCourtGeome
 
 **Sound.** [PaddleAudio](../Source/PaddleLeague/Private/PaddleAudio.cpp#L64-L175) synthesizes impacts, pitch variation, bounces and ducking. [Bot impact events](../Source/PaddleLeague/Private/PaddleCar.cpp#L168-L193) pass 45% of impact speed into the player’s sound path, which then clamps it. That is not a fixed loudness ratio. [Michael Ault’s GDC session description](https://gdcvault.com/play/1025265/The-Audio-Journey-of-Rocket) gives historical context. The listed Sonniss articles from [GameFromScratch in 2024](https://gamefromscratch.com/sonniss-27-5gb-sound-effect-giveaway-at-gdc-2024/) and [Bedroom Producers Blog in 2026](https://bedroomproducersblog.com/2026/03/16/sonniss-gdc-2026-bundle/) cover sound libraries. None provides a reference mix, impact levels or physics data.
 
-## 8. What the existing tests actually establish
+### 8. What the existing tests actually establish
 
 The [earlier hit report](RLFeelResearch.md#1-hitting-the-ball-too-weak-and-inconsistent) records a square 1400 hit at **1.35× car speed and 16°** against a **1.39× and 19°** estimate. [BallHits](../Source/PaddleLeague/Private/PaddleHitTest.cpp#L18-L36) builds that estimate using our own geometry and push curve. Its [assertions](../Source/PaddleLeague/Private/PaddleHitTest.cpp#L145-L171) allow 8% speed and 5° elevation error for square hits. A passing test cannot independently verify the curve or contact solver. Likewise, the [0.51 s roof-edge measurement](RoofDribbleMeasurements.md#parked-car) describes our game only.
 

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PhysicsInterfaceDeclaresCore.h"
+#include "PaddlePhysics.h"
 
 class AActor;
 
@@ -24,6 +25,8 @@ public:
 
     // Closest hit along the segment. A ray that starts inside a collider doesn't count.
     bool Raycast(const FVector& Start, const FVector& End, FHit& OutHit) const;
+    // The same against one moving body at its pose in the step (the ball or another car).
+    static bool RaycastBody(const PaddlePhysics::FBody& Body, const FVector& Start, const FVector& End, FHit& OutHit);
 
 private:
     TArray<FPhysicsActorHandle> Colliders;

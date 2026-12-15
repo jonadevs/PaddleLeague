@@ -78,8 +78,9 @@ struct FPaddlePreferences
     const FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style) const;
     int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;
 
-    // Keep saved slider positions compatible while shrinking the camera rig.
-    static constexpr double CameraScale = 0.72;
+    // Keep saved slider positions compatible while shrinking the camera rig. 0.72 fitted the 1.5x car; the car is
+    // now at native size, so the rig is two thirds of that.
+    static constexpr double CameraScale = 0.48;
     double CameraDistanceCm() const { return Distance * CameraScale; }
 
     static constexpr int32 DisplayModeCount = 3;

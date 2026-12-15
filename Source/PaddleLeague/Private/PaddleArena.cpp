@@ -2,6 +2,8 @@
 
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "ProceduralMeshComponent.h"
 #include "PaddleCar.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleVisuals.h"
@@ -11,8 +13,15 @@ namespace
 {
     using namespace PaddleCourtGeometry;
 
-    constexpr double BoostPadRadius = 216.0;
-    constexpr double FullPadRadius = 312.0;
+    // RocketSim c2baacb RLConst.h, BoostPads.
+    constexpr double SmallPadHeight = 70.0;
+    constexpr double BigPadHeight = 73.0;
+    constexpr double CylinderHeight = 95.0;
+    constexpr double SmallCylinderRadius = 144.0;
+    constexpr double BigCylinderRadius = 208.0;
+    constexpr double BoxHeight = 64.0;
+    constexpr double SmallBoxRadius = 120.0;
+    constexpr double BigBoxRadius = 160.0;
     constexpr double BoostPadCharge = 12.0;
     constexpr double BoostPadCooldown = 4.0;
     constexpr double FullPadCooldown = 10.0;
@@ -34,6 +43,9 @@ APaddleArena::APaddleArena()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     CubeMesh = Cube.Object;
     ColorMaterial = PaddleVisuals::FindColorMaterial();
+    Surface = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("CourtSurface"));
+    Surface->Friction = static_cast<float>(Friction);
+    Surface->Restitution = static_cast<float>(Restitution);
 }
 
 void APaddleArena::PostInitializeComponents()
@@ -54,21 +66,47 @@ void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> C
     for (FBoostPad& Pad : BoostPads)
     {
         Pad.bAvailable = SimTime >= Pad.ReadyAt;
-        if (!Pad.bAvailable) continue;
+        const double PadHeight = Pad.bLarge ? BigPadHeight : SmallPadHeight;
+        const APaddleCar* Locked = nullptr;
+        APaddleCar* Taker = nullptr;
         for (APaddleCar* Candidate : Cars)
         {
             const PaddlePhysics::FBody* Body = Candidate && !Candidate->IsOut() ? Candidate->GetStepBody() : nullptr;
             if (!Body) continue;
-            const FVector Location = Body->X();
-            if (Location.Z <= APaddleCar::RideHeight + 45.0
-                && FVector2D::DistSquared(FVector2D(Location), Pad.Position) <= FMath::Square(Pad.bLarge ? FullPadRadius : BoostPadRadius)
-                && Candidate->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge))
+            bool bTouching = false;
+            if (Pad.LockedCar == Candidate)
             {
-                Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
-                Pad.bAvailable = false;
-                break;
+                // The car's box against the pad's box, both axis aligned.
+                const FQuat Rotation(Body->R());
+                const FVector Reach = Rotation.GetForwardVector().GetAbs() * APaddleCar::HalfLength
+                    + Rotation.GetRightVector().GetAbs() * APaddleCar::HalfWidth + Rotation.GetUpVector().GetAbs() * APaddleCar::RoofHeight;
+                const FBox CarBox(FVector(Body->X()) - Reach, FVector(Body->X()) + Reach);
+                const double Radius = Pad.bLarge ? BigBoxRadius : SmallBoxRadius;
+                const FBox PadBox(FVector(Pad.Position - FVector2D(Radius), PadHeight), FVector(Pad.Position + FVector2D(Radius), PadHeight + BoxHeight));
+                bTouching = CarBox.Max.X > PadBox.Min.X && CarBox.Max.Y > PadBox.Min.Y && CarBox.Max.Z > PadBox.Min.Z
+                    && CarBox.Min.X < PadBox.Max.X && CarBox.Min.Y < PadBox.Max.Y && CarBox.Min.Z < PadBox.Max.Z;
+            }
+            else
+            {
+                const FVector Center = PaddlePhysics::MassCenter(*Body);
+                const double Radius = Pad.bLarge ? BigCylinderRadius : SmallCylinderRadius;
+                bTouching = FVector2D::DistSquared(FVector2D(Center), Pad.Position) < FMath::Square(Radius)
+                    && FMath::Abs(Center.Z - PadHeight) < CylinderHeight;
+            }
+            if (bTouching)
+            {
+                Locked = Candidate;
+                Taker = Candidate;
             }
         }
+        if (Taker && Pad.bAvailable)
+        {
+            // The reference uses the pad even when the car is already full.
+            Taker->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge);
+            Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
+            Pad.bAvailable = false;
+        }
+        Pad.LockedCar = Locked;
     }
 }
 
@@ -78,6 +116,7 @@ void APaddleArena::ResetBoostPads()
     {
         Pad.ReadyAt = 0.0;
         Pad.bAvailable = true;
+        Pad.LockedCar = nullptr;
     }
 }
 
@@ -103,6 +142,7 @@ void APaddleArena::BuildCourt()
     // The banks collide on both sides of their surface. Hidden: the style draws the same mesh, inward facing.
     UProceduralMeshComponent* Banks = PaddleVisuals::AddMesh(*this, BankMesh(), ColorMaterial,
         FLinearColor::FromSRGBColor(FColor(19, 47, 62)), PaddleVisuals::EMeshRole::Solid);
+    Banks->SetPhysMaterialOverride(Surface);
     Banks->SetVisibility(false);
 }
 
@@ -119,22 +159,23 @@ void APaddleArena::BuildGoal(double Side)
     const double FullWidth = (GoalHalfWidth + GoalPostWidth) * 2.0;
 
     // The crossbar, the wall above the goal, and the pocket's roof and back.
-    AddCollisionBox(FVector(Mouth, 0, GoalHeight + GoalPostWidth * 0.5), FVector(153, FullWidth, GoalPostWidth));
+    AddCollisionBox(FVector(Mouth, 0, GoalHeight + GoalPostWidth * 0.5), FVector(102, FullWidth, GoalPostWidth));
     AddCollisionBox(FVector(Mouth, 0, (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - GoalPostWidth));
-    AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 21), FVector(GoalDepth, FullWidth, 42));
-    AddCollisionBox(FVector(Back + Side * 27, 0, GoalHeight * 0.5), FVector(54, FullWidth, GoalHeight));
+    AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 14), FVector(GoalDepth, FullWidth, 28));
+    AddCollisionBox(FVector(Back + Side * 18, 0, GoalHeight * 0.5), FVector(36, FullWidth, GoalHeight));
     // The posts and the pocket's sides.
     for (const double End : {-1.0, 1.0})
     {
         const double PostY = End * (GoalHalfWidth + GoalPostWidth * 0.5);
-        AddCollisionBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(153, GoalPostWidth, GoalHeight));
+        AddCollisionBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(102, GoalPostWidth, GoalHeight));
         AddCollisionBox(FVector(PocketCenter, PostY, GoalHeight * 0.5), FVector(GoalDepth, GoalPostWidth * 0.75, GoalHeight));
     }
     // The curves at the back, floor and roof. Hidden: the style draws the same mesh.
     const FLinearColor Pocket = FMath::Lerp(FLinearColor::FromSRGBColor(FColor(26, 40, 53)),
         FLinearColor::FromSRGBColor(Side > 0.0 ? FColor(235, 138, 72) : FColor(99, 213, 192)), 0.045f);
     UProceduralMeshComponent* Curves = PaddleVisuals::AddMesh(*this, GoalCurves(Side), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Solid);
+    Curves->SetPhysMaterialOverride(Surface);
     Curves->SetVisibility(false);
 }
 
@@ -148,6 +189,7 @@ UStaticMeshComponent* APaddleArena::AddCollisionBox(const FVector& Center, const
     Box->SetRelativeLocationAndRotation(Center, Rotation);
     Box->SetRelativeScale3D(Size / 100.0);
     Box->SetCollisionProfileName(TEXT("BlockAll"));
+    Box->SetPhysMaterialOverride(Surface);
     Box->SetGenerateOverlapEvents(false);
     Box->SetCanEverAffectNavigation(false);
     Box->SetCastShadow(false);

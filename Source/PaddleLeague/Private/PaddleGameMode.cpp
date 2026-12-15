@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleScript.h"
 
 #include "Chaos/ContactModification.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
@@ -22,8 +23,24 @@ DEFINE_LOG_CATEGORY_STATIC(LogPaddleGame, Log, All);
 
 namespace
 {
-    const FVector BallStart(0.0, 0.0, APaddleBall::Radius + 2.0);
-    const FTransform CarStart(FRotator::ZeroRotator, FVector(-2100.0, 0.0, APaddleCar::RideHeight));
+    // The ball rests a little above its radius in the reference (its arena mesh has a collision margin).
+    const FVector BallStart(0.0, 0.0, 93.15);
+    const FTransform CarStart = APaddleCar::PlacementFor(FVector(-1400.0, 0.0, APaddleCar::RestMassHeight), 0.0);
+
+    // The reference's spots for the blue (player) side, turned onto our court: our X is its Y, our Y is minus its X.
+    // Centre of mass X, Y and yaw in degrees. Orange takes the same spot mirrored through the centre.
+    struct FSpot
+    {
+        double X, Y, Yaw;
+    };
+    constexpr FSpot KickoffSpots[] = {{-2560, 2048, -45}, {-2560, -2048, 45}, {-3840, 256, 0}, {-3840, -256, 0}, {-4608, 0, 0}};
+    constexpr FSpot RespawnSpots[] = {{-4608, 2304, 0}, {-4608, 2688, 0}, {-4608, -2304, 0}, {-4608, -2688, 0}};
+
+    FTransform SpotFor(const FSpot& Spot, bool bOrange, double MassHeight)
+    {
+        const double Side = bOrange ? -1.0 : 1.0;
+        return APaddleCar::PlacementFor(FVector(Side * Spot.X, Side * Spot.Y, MassHeight), Spot.Yaw + (bOrange ? 180.0 : 0.0));
+    }
 
     bool IsOutsideArena(const FVector& Location)
     {
@@ -32,13 +49,10 @@ namespace
             || FMath::Abs(Location.Y) > APaddleArena::HalfWidth + 250.0;
     }
 
+    // As the reference scores it: the ball's centre a radius past the goal line.
     bool IsBallInGoal(const FVector& Location)
     {
-        return FMath::Abs(Location.X) >= APaddleArena::HalfLength + APaddleBall::Radius
-            && FMath::Abs(Location.X) < APaddleArena::HalfLength + APaddleArena::GoalDepth
-            && FMath::Abs(Location.Y) + APaddleBall::Radius <= APaddleArena::GoalHalfWidth + 1.0
-            && Location.Z >= 0.0
-            && Location.Z + APaddleBall::Radius <= APaddleArena::GoalHeight + 1.0;
+        return FMath::Abs(Location.X) > APaddleArena::GoalLine + APaddleBall::Radius;
     }
 }
 
@@ -80,7 +94,7 @@ struct FPaddleStepInput : public Chaos::FSimCallbackInput
 
 class FPaddleStepCallback : public Chaos::TSimCallbackObject<FPaddleStepInput, Chaos::FSimCallbackNoOutput,
     Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::ContactModification
-        | Chaos::ESimCallbackOptions::RunOnFrozenGameThread>
+        | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::RunOnFrozenGameThread>
 {
 public:
     TWeakObjectPtr<APaddleGameMode> Mode;
@@ -107,6 +121,15 @@ private:
         if (APaddleGameMode* Game = Mode.Get())
         {
             Game->ModifyContacts(Modifier);
+        }
+    }
+
+    // Each step, after the solve and before positions are final: velocity caches and limits.
+    void OnPostSolve_Internal() override
+    {
+        if (APaddleGameMode* Game = Mode.Get())
+        {
+            Game->FinishStep(GetDeltaTime_Internal());
         }
     }
 
@@ -174,21 +197,25 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
         if (Car) Car->ApplyPendingMove();
     }
     if (StepBall) StepBall->ApplyPendingMove();
+    StepScript(Cars[0], Cars[1], StepBall);
     // The rules judge the state the last step left, so this step already plays by their outcome.
     if (IsDuel() && Cars[0] && Cars[1] && StepBall) StepDuel(*Cars[0], *Cars[1], *StepBall);
-    else ++RuleSteps;
+    else
+    {
+        ++RuleSteps;
+        // Outside a duel a demolished car still comes back after the respawn delay.
+        for (APaddleCar* Car : Cars)
+        {
+            if (Car && Car->IsOut()) StepRespawn(*Car);
+        }
+    }
     const bool bCanDrive = CanDrive();
     const bool bKickoff = Phase == EDuelPhase::Kickoff;
     const double RuleTime = RuleSteps * PaddlePhysics::StepSeconds;
-    if (Cars[0] && Cars[1] && bCanDrive)
-    {
-        if (Cars[0]->TryDemolish(*Cars[1], DeltaTime)) AddEvent(TEXT("bot demolished"));
-        else if (Cars[1]->TryDemolish(*Cars[0], DeltaTime)) AddEvent(TEXT("player demolished"));
-    }
     if (StepBall) StepBall->BeginStep(RuleTime, Cars);
     for (APaddleCar* Car : Cars)
     {
-        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, bCanDrive, bKickoff);
+        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, Cars, bCanDrive, bKickoff);
     }
     if (StepBall) StepBall->EndStep(DeltaTime);
     if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleTime, Cars);
@@ -196,9 +223,147 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
 
 void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
 {
-    if (!IsValid(Ball)) return;
     APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr};
-    Ball->ModifyCarContacts(Modifier, Cars);
+    if (IsValid(Ball)) Ball->ModifyCarContacts(Modifier, Cars);
+    for (APaddleCar* Car : Cars)
+    {
+        Chaos::FGeometryParticleHandle* Handle = Car && !Car->IsOut() ? Car->GetStepHandle() : nullptr;
+        const PaddlePhysics::FBody* Body = Handle ? Car->GetStepBody() : nullptr;
+        if (!Body) continue;
+        const FVector Center = PaddlePhysics::MassCenter(*Body);
+        for (Chaos::FContactPairModifier& Pair : Modifier.GetContacts(Handle))
+        {
+            if (Pair.GetIsProbe() || Pair.GetNumContacts() <= 0) continue;
+            const Chaos::FGeometryParticleHandle* Other = Pair.GetOtherParticle(Handle);
+            APaddleCar* Rival = nullptr;
+            for (APaddleCar* Candidate : Cars)
+            {
+                if (Candidate && Candidate != Car && Candidate->GetStepHandle() == Other) Rival = Candidate;
+            }
+            const int32 Deepest = Pair.GetDeepestContactIndex();
+            Chaos::FVec3 Location0, Location1;
+            Pair.GetWorldContactLocations(Deepest, Location0, Location1);
+            const FVector Point = (FVector(Location0) + FVector(Location1)) * 0.5;
+            if (Rival)
+            {
+                // Each car pair once: from the player's side.
+                if (Car != Cars[0]) continue;
+                Pair.ModifyRestitution(0.1);
+                Pair.ModifyStaticFriction(0.09);
+                Pair.ModifyDynamicFriction(0.09);
+                if (!CanDrive()) continue;
+                if (const APaddleCar* Victim = APaddleCar::ResolveCarContact(*Car, *Rival, Point))
+                {
+                    AddEvent(Victim == Bot.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
+                }
+            }
+            else if (Other && !Other->CastToRigidParticle() || (Other && Other->ObjectState() == Chaos::EObjectStateType::Static))
+            {
+                // The court: the car's materials already combine to the reference's 0.3 friction and restitution.
+                // The contact normal, turned to point from the court into the car, drives auto-flip and auto-roll.
+                FVector Normal = Pair.GetWorldNormal(Deepest);
+                if (Normal.Dot(Center - Point) < 0.0) Normal = -Normal;
+                Car->NoteWorldContact(Normal);
+            }
+        }
+    }
+}
+
+bool APaddleGameMode::IsBallScored(const FVector& Location)
+{
+    return IsBallInGoal(Location);
+}
+
+FTransform APaddleGameMode::KickoffPlacement(int32 Index, bool bOrange)
+{
+    return SpotFor(KickoffSpots[Index], bOrange, APaddleCar::RestMassHeight);
+}
+
+FTransform APaddleGameMode::RespawnPlacement(int32 Index, bool bOrange)
+{
+    return SpotFor(RespawnSpots[Index], bOrange, APaddleCar::RespawnMassHeight);
+}
+
+void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
+{
+    FScopeLock Lock(&ScriptLock);
+    PendingScript = Script;
+}
+
+APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start)
+{
+    if (!IsValid(Bot))
+    {
+        Bot = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
+            nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+        if (!Bot) return nullptr;
+        Bot->SetBotDriver();
+        Bot->FinishSpawning(Start);
+    }
+    else
+    {
+        Bot->ResetTo(Start);
+    }
+    return Bot.Get();
+}
+
+void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall* StepBall)
+{
+    {
+        FScopeLock Lock(&ScriptLock);
+        if (PendingScript)
+        {
+            ActiveScript = MoveTemp(PendingScript);
+            PendingScript.Reset();
+        }
+    }
+    FPaddleScript* Script = ActiveScript.Get();
+    if (!Script || !Car || !StepBall) return;
+    if (Script->Step >= 0)
+    {
+        // The state the last step left, after its solve and its velocity caches.
+        FPaddleTraceRow& Row = Script->Trace.AddDefaulted_GetRef();
+        Row.Step = Script->Step;
+        Row.Car = Car->Snapshot();
+        if (Rival) Row.Rival = Rival->Snapshot();
+        if (const PaddlePhysics::FBody* Body = StepBall->GetStepBody())
+        {
+            Row.BallPosition = Body->X();
+            Row.BallVelocity = Body->V();
+            Row.BallSpin = Body->W();
+        }
+        if (IsValid(Arena))
+        {
+            for (int32 Index = 0; Index < Arena->NumBoostPads(); ++Index) Row.AvailablePads += Arena->IsPadAvailable(Index);
+        }
+        if (++Script->Step >= Script->Steps)
+        {
+            Car->EndScript();
+            if (Rival) Rival->EndScript();
+            ActiveScript.Reset();
+            Script->bDone = true;
+            return;
+        }
+    }
+    else
+    {
+        if (Script->Setup) Script->Setup(*this, *Car, Rival, *StepBall);
+        Script->Step = 0;
+    }
+    if (Script->Act) Script->Act(Script->Step, *this, *Car, Rival, *StepBall);
+    const FPaddleTraceRow* Last = Script->Trace.IsEmpty() ? nullptr : &Script->Trace.Last();
+    Car->SetScriptedControls(Script->Player ? Script->Player(Script->Step, Last) : FPaddleControls());
+    if (Rival) Rival->SetScriptedControls(Script->Rival ? Script->Rival(Script->Step, Last) : FPaddleControls());
+}
+
+void APaddleGameMode::FinishStep(double DeltaTime)
+{
+    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr};
+    for (APaddleCar* Car : Cars)
+    {
+        if (Car) Car->FinishStep(DeltaTime);
+    }
+    if (IsValid(Ball)) Ball->FinishStep();
 }
 
 void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
@@ -227,8 +392,8 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         return;
     }
 
-    StepRespawn(Car, Rival, StepBall);
-    StepRespawn(Rival, Car, StepBall);
+    StepRespawn(Car);
+    StepRespawn(Rival);
     if (Phase == EDuelPhase::Kickoff)
     {
         if (!StepBall.HasKickoffTouch()) return;
@@ -411,13 +576,14 @@ void APaddleGameMode::StartDuel()
             nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
         if (!Bot) return;
         Bot->SetBotDriver();
-        Bot->FinishSpawning(FTransform(FRotator(0, 180, 0), FVector(2100, 0, APaddleCar::RideHeight)));
+        Bot->FinishSpawning(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0));
     }
     Clock = 300.0;
     bOvertime = false;
     PlayerGoals = BotGoals = 0;
     GoalAnnouncementUntil = 0;
     Trace = {.bKeepStates = Trace.bKeepStates};
+    MatchRandom.Initialize(MatchSeed);
     RequestKickoff();
 }
 
@@ -443,15 +609,10 @@ void APaddleGameMode::RequestKickoff()
 
 void APaddleGameMode::PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
 {
-    // Alternate mirrored lanes. Center-only starts make unchallenged kickoffs automatic goals.
-    constexpr double Lanes[] = {1150, -1400, 0, -1150, 1400, 0};
-    const double Lane = Lanes[(PlayerGoals + BotGoals) % UE_ARRAY_COUNT(Lanes)];
-    for (APaddleCar* Driver : {&Car, &Rival})
-    {
-        const double Side = Driver == &Car ? -1.0 : 1.0;
-        const FVector P(Side * 2450 * APaddleArena::LayoutX, Side * Lane * APaddleArena::LayoutY, APaddleCar::RideHeight);
-        Driver->PlaceInStep(FTransform((-P).GetSafeNormal2D().Rotation(), P));
-    }
+    // A random one of the reference's five spots, the orange car on the mirrored spot.
+    const FSpot& Spot = KickoffSpots[MatchRandom.RandRange(0, UE_ARRAY_COUNT(KickoffSpots) - 1)];
+    Car.PlaceInStep(SpotFor(Spot, false, APaddleCar::RestMassHeight));
+    Rival.PlaceInStep(SpotFor(Spot, true, APaddleCar::RestMassHeight));
     StepBall.ResetInStep(BallStart);
     if (IsValid(Arena)) Arena->ResetBoostPads();
     bKickoffPending = false;
@@ -478,7 +639,7 @@ void APaddleGameMode::EndRegulation()
     }
 }
 
-void APaddleGameMode::StepRespawn(APaddleCar& Car, const APaddleCar& Other, const APaddleBall& StepBall)
+void APaddleGameMode::StepRespawn(APaddleCar& Car)
 {
     if (Car.IsOut())
     {
@@ -491,22 +652,12 @@ void APaddleGameMode::StepRespawn(APaddleCar& Car, const APaddleCar& Other, cons
         if (!Body || !IsOutsideArena(Body->X())) return;
     }
 
-    // Pick the safer of the two home-side spawn points, from where the others are on this step.
-    const auto Where = [](const PaddlePhysics::FBody* Body, const AActor& Actor)
-    {
-        return Body ? FVector(Body->X()) : Actor.GetActorLocation();
-    };
-    const FVector OtherAt = Where(Other.GetStepBody(), Other);
-    const FVector BallAt = Where(StepBall.GetStepBody(), StepBall);
-    const double X = &Car == Bot.Get() ? APaddleArena::HalfLength - 1300 : -APaddleArena::HalfLength + 1300;
-    const auto Clearance = [&](const FVector& P)
-    {
-        return FMath::Min(FVector::DistSquared(P, OtherAt), FVector::DistSquared(P, BallAt));
-    };
-    const FVector A(X, -APaddleArena::GoalHalfWidth, APaddleCar::RideHeight);
-    const FVector B(X, APaddleArena::GoalHalfWidth, APaddleCar::RideHeight);
-    const FVector P = Clearance(A) > Clearance(B) ? A : B;
-    Car.PlaceInStep(FTransform((-P).GetSafeNormal2D().Rotation(), P));
+    // A random one of the reference's four spots by the car's own goal, dropped from a little above rest height.
+    const bool bOrange = &Car == Bot.Get();
+    const FTransform Spawn = SpotFor(RespawnSpots[MatchRandom.RandRange(0, UE_ARRAY_COUNT(RespawnSpots) - 1)], bOrange,
+        APaddleCar::RespawnMassHeight);
+    const FVector P = Spawn.GetLocation();
+    Car.PlaceInStep(Spawn);
     AddEvent(FString::Printf(TEXT("%s respawned at %s"), &Car == Bot.Get() ? TEXT("bot") : TEXT("player"), *P.ToCompactString()));
 }
 

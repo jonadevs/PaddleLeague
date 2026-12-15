@@ -108,6 +108,51 @@ namespace
         Choice.Environment = Environment;
         return Choice;
     }
+
+    // The styles a test plays with, for whichever style is on screen: Other is an inactive style, with grass when the
+    // active one has none, so the Stadium-only override is always exercised; Third is the remaining style. Nothing
+    // here assumes which style is the build's default, so the tests keep working when change 16 makes Stadium active.
+    struct FStyleRoles
+    {
+        EPaddleVisualStyle Active;
+        EPaddleVisualStyle Other;
+        EPaddleVisualStyle Third;
+    };
+
+    FStyleRoles PickRoles(EPaddleVisualStyle Active)
+    {
+        TArray<EPaddleVisualStyle> Inactive;
+        for (int32 Index = 0; Index < PaddleGraphics::StyleCount; ++Index)
+        {
+            if (Index != static_cast<int32>(Active)) Inactive.Add(static_cast<EPaddleVisualStyle>(Index));
+        }
+        check(Inactive.Num() == 2);
+        if (!PaddleGraphics::HasGrass(Active) && !PaddleGraphics::HasGrass(Inactive[0]) && PaddleGraphics::HasGrass(Inactive[1]))
+        {
+            Inactive.Swap(0, 1);
+        }
+        return {Active, Inactive[0], Inactive[1]};
+    }
+
+    // What every graphics change must leave alone: video, frame caps, camera and controller settings.
+    bool SameNonGraphics(const FPaddlePreferences& A, const FPaddlePreferences& B)
+    {
+        return A.Distance == B.Distance && A.FieldOfView == B.FieldOfView && A.DeadZonePercent == B.DeadZonePercent
+            && A.BallCamStiffness == B.BallCamStiffness && A.DisplayMode == B.DisplayMode && A.ResolutionX == B.ResolutionX
+            && A.ResolutionY == B.ResolutionY && A.RenderScale == B.RenderScale && A.GameFPS == B.GameFPS
+            && A.IdleFPS == B.IdleFPS && A.bVSync == B.bVSync && A.bShowFPS == B.bShowFPS && A.VisualStyle == B.VisualStyle;
+    }
+
+    // A choice with every override this style allows, so it differs from all presets.
+    FPaddleGraphicsChoice FullCustom(EPaddleVisualStyle Style, EPaddleGraphicsPreset Preset)
+    {
+        FPaddleGraphicsChoice Choice;
+        Choice.SelectPreset(Preset);
+        const int32 Level = Preset == EPaddleGraphicsPreset::Performance ? 2 : 0;
+        Choice.SetEnvironment(Level);
+        if (PaddleGraphics::HasGrass(Style)) Choice.SetGrass(Level, Style);
+        return Choice;
+    }
 }
 
 // The pure model: presets, overrides, Custom, repair of bad data and the mapping to engine scalability.
@@ -225,6 +270,68 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A grass override has no effect outside Stadium"), NoGrass.FoliageQuality, 1);
     Bad = MakeChoice(static_cast<EPaddleGraphicsPreset>(-4), 7, 7);
     TestTrue(TEXT("Damaged data maps to Quality"), AllGroupsAt(ToQualityLevels(Bad, Stadium, Current), 3));
+
+    // Saves store styles and presets as numbers. Renumbering would hand one style's settings to another.
+    TestTrue(TEXT("Style numbers are fixed: Stadium 0, Classic 1, Alpine Dusk 2, three styles"),
+        static_cast<int32>(Stadium) == 0 && static_cast<int32>(Classic) == 1 && static_cast<int32>(Alpine) == 2 && StyleCount == 3);
+    TestTrue(TEXT("Preset numbers are fixed: Performance 0, Balanced 1, Quality 2, Custom 3"),
+        static_cast<int32>(EPaddleGraphicsPreset::Performance) == 0 && static_cast<int32>(EPaddleGraphicsPreset::Balanced) == 1
+        && static_cast<int32>(EPaddleGraphicsPreset::Quality) == 2 && static_cast<int32>(EPaddleGraphicsPreset::Custom) == 3);
+
+    // Every style in turn as the one on screen: the roles the controller tests use, the three entries, overrides,
+    // preset switches and repair, with nothing assumed about which style is the default.
+    for (int32 ActiveIndex = 0; ActiveIndex < StyleCount; ++ActiveIndex)
+    {
+        const EPaddleVisualStyle Active = static_cast<EPaddleVisualStyle>(ActiveIndex);
+        const FString Name = PaddleStyle::GetName(Active);
+        const FStyleRoles Roles = PickRoles(Active);
+        TestTrue(Name + TEXT(": active, other and third are the three different styles"), Roles.Other != Active
+            && Roles.Third != Active && Roles.Other != Roles.Third);
+        TestTrue(Name + TEXT(": the roles exercise the grass override"), HasGrass(Active) || HasGrass(Roles.Other));
+
+        // Each style has its own entry: writing one leaves the other two alone.
+        FPaddlePreferences P;
+        P.GetGraphics(Roles.Other) = FullCustom(Roles.Other, EPaddleGraphicsPreset::Performance);
+        P.GetGraphics(Roles.Third) = MakeChoice(EPaddleGraphicsPreset::Balanced);
+        const FPaddlePreferences Before = P;
+        P.GetGraphics(Active) = FullCustom(Active, EPaddleGraphicsPreset::Balanced);
+        TestTrue(Name + TEXT(": writing the active entry keeps the others"), P.GetGraphics(Roles.Other) == Before.GetGraphics(Roles.Other)
+            && P.GetGraphics(Roles.Third) == Before.GetGraphics(Roles.Third));
+        TestTrue(Name + TEXT(": the active entry sits at its style's number"), P.Graphics[ActiveIndex] == FullCustom(Active, EPaddleGraphicsPreset::Balanced));
+        TestTrue(Name + TEXT(": graphics never touch other preferences"), SameNonGraphics(P, FPaddlePreferences()));
+
+        // Overrides make it Custom; a preset switch clears every override, grass included.
+        FPaddleGraphicsChoice StyleChoice = FullCustom(Active, EPaddleGraphicsPreset::Quality);
+        TestTrue(Name + TEXT(": overrides show Custom"), StyleChoice.GetShownPreset() == EPaddleGraphicsPreset::Custom);
+        TestEqual(Name + TEXT(": grass override only where there is grass"), StyleChoice.Grass >= 0, HasGrass(Active));
+        for (EPaddleGraphicsPreset Preset : {EPaddleGraphicsPreset::Performance, EPaddleGraphicsPreset::Balanced, EPaddleGraphicsPreset::Quality})
+        {
+            FPaddleGraphicsChoice Switched = StyleChoice;
+            Switched.SelectPreset(Preset);
+            TestTrue(Name + TEXT(": switching to ") + GetPresetName(Preset) + TEXT(" clears the overrides"), Switched == MakeChoice(Preset));
+        }
+
+        // Repair: an incomplete or damaged entry becomes valid for this style, keeping what is valid.
+        FPaddleGraphicsChoice Damaged = MakeChoice(EPaddleGraphicsPreset::Performance, 2, 2);
+        Damaged.Clamp(Active);
+        TestTrue(Name + TEXT(": repair keeps a valid grass override only with grass"),
+            Damaged == MakeChoice(EPaddleGraphicsPreset::Performance, HasGrass(Active) ? 2 : -1, 2));
+        Damaged = MakeChoice(static_cast<EPaddleGraphicsPreset>(EPaddleGraphicsPreset::Custom), 5, -7);
+        Damaged.Clamp(Active);
+        TestTrue(Name + TEXT(": repair of unusable data gives Quality"), Damaged == FPaddleGraphicsChoice());
+        FPaddlePreferences Short;
+        Short.Graphics = {MakeChoice(EPaddleGraphicsPreset::Balanced)};
+        Short.VisualStyle = ActiveIndex;
+        Short.Clamp();
+        TestTrue(Name + TEXT(": an incomplete save gets Quality for the missing styles and keeps the chosen style"),
+            Short.Graphics.Num() == StyleCount && Short.Graphics[0] == MakeChoice(EPaddleGraphicsPreset::Balanced)
+            && Short.Graphics[1] == FPaddleGraphicsChoice() && Short.Graphics[2] == FPaddleGraphicsChoice()
+            && Short.VisualStyle == ActiveIndex);
+
+        // Engine levels never take the render scale.
+        TestEqual(Name + TEXT(": the engine levels keep the render scale"),
+            ToQualityLevels(FullCustom(Active, EPaddleGraphicsPreset::Performance), Active, Current).ResolutionQuality, 67.f);
+    }
     return true;
 }
 
@@ -255,10 +362,12 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     const EPaddleVisualStyle Active = Player->GetActiveVisualStyle();
     TestEqual(TEXT("The session runs the build's default style"), static_cast<int32>(Active),
         static_cast<int32>(APaddleGameMode::DefaultVisualStyle));
-    const EPaddleVisualStyle Other = Active == EPaddleVisualStyle::Stadium ? EPaddleVisualStyle::Classic : EPaddleVisualStyle::Stadium;
-    const int32 ActiveIndex = static_cast<int32>(Active);
+    const FStyleRoles Roles = PickRoles(Active);
+    const EPaddleVisualStyle Other = Roles.Other;
     const int32 OtherIndex = static_cast<int32>(Other);
-    const int32 ThirdIndex = 3 - ActiveIndex - OtherIndex;
+    const int32 ThirdIndex = static_cast<int32>(Roles.Third);
+    AddInfo(FString::Printf(TEXT("Active %s, other %s, third %s"), PaddleStyle::GetName(Active), PaddleStyle::GetName(Other),
+        PaddleStyle::GetName(Roles.Third)));
 
     // 1. Migration: a save from before graphics settings loads every old preference unchanged, Quality everywhere.
     TArray<uint8> OldBytes;
@@ -299,6 +408,8 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     const float MaxFPSBefore = GEngine->GetMaxFPS();
     const float LimitBefore = Settings->GetFrameRateLimit();
     const Scalability::FQualityLevels LevelsBefore = Scalability::GetQualityLevels();
+    const FPaddlePreferences BeforeChoices = P;
+    const TArray<FKey> BindingsBefore = Player->Bindings;
     TestTrue(TEXT("Save the other style's choice"), Player->SetGraphicsChoice(Other, OtherChoice));
     TestTrue(TEXT("Another style's choice doesn't change the picture"), Scalability::GetQualityLevels().ShadowQuality == LevelsBefore.ShadowQuality
         && Scalability::GetQualityLevels().ViewDistanceQuality == LevelsBefore.ViewDistanceQuality);
@@ -336,6 +447,8 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
             bLive ? 75.f : LevelsBefore.ResolutionQuality);
     }
     Player->SetGraphicsChoice(Active, ActiveChoice);
+    TestTrue(TEXT("Graphics choices leave video, frame caps, camera and the chosen style alone"), SameNonGraphics(P, BeforeChoices));
+    TestTrue(TEXT("Graphics choices leave the controller bindings alone"), Player->Bindings == BindingsBefore);
 
     // 3. Two restarts: the choices, the chosen style and every other preference load back each time.
     FPaddlePreferences Expected = P;
@@ -370,6 +483,7 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     }
 
     // 4. Video > Restore defaults: the style on screen goes back to Quality, the chosen style and other styles stay.
+    const FPaddlePreferences BeforeRestore = P;
     Player->SelectMenuSection(3);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
     TestEqual(TEXT("Restore defaults feedback"), Player->GetMenuFeedback(), FString(TEXT("Defaults restored")));
@@ -378,6 +492,9 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         && P.Graphics[ThirdIndex].GetPreset() == EPaddleGraphicsPreset::Balanced);
     TestEqual(TEXT("Restore defaults keeps the chosen style"), P.VisualStyle, OtherIndex);
     TestTrue(TEXT("Restore defaults restores the video rows"), P.RenderScale == 100 && P.GameFPS == 200 && !P.bShowFPS);
+    TestTrue(TEXT("Video defaults keep camera and controller settings"), P.Distance == BeforeRestore.Distance
+        && P.FieldOfView == BeforeRestore.FieldOfView && P.DeadZonePercent == BeforeRestore.DeadZonePercent
+        && P.BallCamStiffness == BeforeRestore.BallCamStiffness && Player->Bindings == BindingsBefore);
     if (bLive) TestTrue(TEXT("Quality reaches the engine after Restore defaults"), AllGroupsAt(Scalability::GetQualityLevels(), 3));
     const FString Scope = bLive ? TEXT("Engine scalability checked: ") + Describe(Scalability::GetQualityLevels())
         : FString(TEXT("Editor viewport: only the saved choices and the style detail were checked"));
@@ -406,8 +523,8 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Unknown style is forgotten"), P.VisualStyle, FPaddlePreferences::NoStyleChosen);
     TestEqual(TEXT("Missing styles are added"), P.Graphics.Num(), PaddleGraphics::StyleCount);
     TestTrue(TEXT("Damaged entry becomes Quality"), P.Graphics[0] == FPaddleGraphicsChoice());
-    TestTrue(TEXT("Valid entry is kept, Classic's grass override dropped"),
-        P.Graphics[1] == MakeChoice(EPaddleGraphicsPreset::Performance, -1, 2));
+    TestTrue(TEXT("Valid entry is kept; a grass override only where the style has grass"),
+        P.Graphics[1] == MakeChoice(EPaddleGraphicsPreset::Performance, PaddleGraphics::HasGrass(static_cast<EPaddleVisualStyle>(1)) ? 2 : -1, 2));
     TestTrue(TEXT("Missing entry is Quality"), P.Graphics[2] == FPaddleGraphicsChoice());
     TestFalse(TEXT("A style outside the enum is refused"), Player->SetGraphicsChoice(EPaddleVisualStyle::Count, FPaddleGraphicsChoice()));
 
@@ -449,16 +566,21 @@ bool FPaddleGraphicsRestartTest::RunTest(const FString& Parameters)
     FPaddlePreferences& P = Player->Preferences;
     P = {};
     Player->LoadSettings();
-    const EPaddleVisualStyle Active = Player->GetActiveVisualStyle();
-    const EPaddleVisualStyle Stadium = EPaddleVisualStyle::Stadium;
+    // Whichever style is on screen: Other is an inactive style (with grass when the active one has none), saved as
+    // the chosen style; Third is the remaining style, changed between the two restarts.
+    const FStyleRoles Roles = PickRoles(Player->GetActiveVisualStyle());
+    const EPaddleVisualStyle Active = Roles.Active;
+    const EPaddleVisualStyle Other = Roles.Other;
+    const EPaddleVisualStyle Third = Roles.Third;
     FPaddleGraphicsChoice First;
     First.SelectPreset(EPaddleGraphicsPreset::Performance);
     First.SetEnvironment(2);
-    FPaddleGraphicsChoice StadiumChoice;
-    StadiumChoice.SelectPreset(EPaddleGraphicsPreset::Balanced);
-    StadiumChoice.SetGrass(0, Stadium);
+    const FPaddleGraphicsChoice OtherChoice = FullCustom(Other, EPaddleGraphicsPreset::Balanced);
     FPaddleGraphicsChoice Second;
     Second.SelectPreset(EPaddleGraphicsPreset::Balanced);
+    const FPaddleGraphicsChoice ThirdChoice = FullCustom(Third, EPaddleGraphicsPreset::Performance);
+    AddInfo(FString::Printf(TEXT("Active %s, other %s, third %s"), PaddleStyle::GetName(Active), PaddleStyle::GetName(Other),
+        PaddleStyle::GetName(Third)));
 
     if (Step == 1)
     {
@@ -469,24 +591,31 @@ bool FPaddleGraphicsRestartTest::RunTest(const FString& Parameters)
         P = {};
         Player->LoadSettings();
         TestTrue(TEXT("Old save loads at Quality"), P.GetGraphics(Active) == FPaddleGraphicsChoice() && P.FieldOfView == 95);
-        P.VisualStyle = static_cast<int32>(Stadium);
-        TestTrue(TEXT("Save Stadium's choice"), Player->SetGraphicsChoice(Stadium, StadiumChoice));
+        TestTrue(TEXT("Old save: every style at Quality"), P.GetGraphics(Other) == FPaddleGraphicsChoice()
+            && P.GetGraphics(Third) == FPaddleGraphicsChoice());
+        P.VisualStyle = static_cast<int32>(Other);
+        TestTrue(TEXT("Save the other style's choice"), Player->SetGraphicsChoice(Other, OtherChoice));
         TestTrue(TEXT("Save the active style's choice"), Player->SetGraphicsChoice(Active, First));
     }
     else if (Step == 2)
     {
         TestTrue(TEXT("First restart: active style's choice"), P.GetGraphics(Active) == First);
-        TestTrue(TEXT("First restart: Stadium's choice"), P.GetGraphics(Stadium) == StadiumChoice);
-        TestEqual(TEXT("First restart: chosen style"), P.VisualStyle, static_cast<int32>(Stadium));
-        TestTrue(TEXT("First restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144);
+        TestTrue(TEXT("First restart: other style's choice"), P.GetGraphics(Other) == OtherChoice);
+        TestTrue(TEXT("First restart: third style still at Quality"), P.GetGraphics(Third) == FPaddleGraphicsChoice());
+        TestEqual(TEXT("First restart: chosen style"), P.VisualStyle, static_cast<int32>(Other));
+        TestTrue(TEXT("First restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144
+            && P.Distance == 700 && P.bVSync && P.DisplayMode == 2);
         TestTrue(TEXT("Change the choice"), Player->SetGraphicsChoice(Active, Second));
+        TestTrue(TEXT("Save the third style's choice"), Player->SetGraphicsChoice(Third, ThirdChoice));
     }
     else
     {
         TestTrue(TEXT("Second restart: the later choice stuck"), P.GetGraphics(Active) == Second);
-        TestTrue(TEXT("Second restart: Stadium's choice"), P.GetGraphics(Stadium) == StadiumChoice);
-        TestEqual(TEXT("Second restart: chosen style"), P.VisualStyle, static_cast<int32>(Stadium));
-        TestTrue(TEXT("Second restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144);
+        TestTrue(TEXT("Second restart: other style's choice"), P.GetGraphics(Other) == OtherChoice);
+        TestTrue(TEXT("Second restart: third style's choice"), P.GetGraphics(Third) == ThirdChoice);
+        TestEqual(TEXT("Second restart: chosen style"), P.VisualStyle, static_cast<int32>(Other));
+        TestTrue(TEXT("Second restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144
+            && P.Distance == 700 && P.bVSync && P.DisplayMode == 2);
         UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
     }
     AddInfo(FString::Printf(TEXT("Restart step %d checked"), Step));

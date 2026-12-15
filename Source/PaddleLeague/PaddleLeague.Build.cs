@@ -6,6 +6,6 @@ public class PaddleLeague : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore" });
-        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "AudioMixer", "Chaos", "ProceduralMeshComponent", "RHI", "Slate", "SlateCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "ApplicationCore", "AudioMixer", "Chaos", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore" });
     }
 }

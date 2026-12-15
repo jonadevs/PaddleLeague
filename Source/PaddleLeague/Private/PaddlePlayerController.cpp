@@ -442,9 +442,26 @@ void APaddlePlayerController::LoadSettings()
     ValidateResolution();
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+static bool IsPaddleStyleCapture()
+{
+    static const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("StyleFrames"))
+        || FParse::Param(FCommandLine::Get(), TEXT("StyleScreens"));
+    return bCapture;
+}
+#endif
+
 void APaddlePlayerController::BeginPlay()
 {
     Super::BeginPlay();
+#if WITH_DEV_AUTOMATION_TESTS
+    // Dedicated capture runs use the command-line viewport, clock and default HUD.
+    // Avoid loading a player's video preferences or saving benchmark settings over them.
+    if (IsPaddleStyleCapture())
+    {
+        return;
+    }
+#endif
     LoadSettings();
     if (CanApplyVideo() && FSlateApplication::IsInitialized())
     {
@@ -526,6 +543,10 @@ float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
 
 bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+    // An offscreen viewport can still receive input and open the pause menu.
+    if (IsPaddleStyleCapture()) return true;
+#endif
     const bool bAxisWasDeflected = DeflectedAxes.Contains(Args.Key);
     if (Args.Event == IE_Axis && Args.Key.IsGamepadKey() && Args.Key.IsAxis1D())
     {

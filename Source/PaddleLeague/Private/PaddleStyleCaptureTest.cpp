@@ -1,0 +1,251 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Camera/CameraComponent.h"
+#include "DynamicRHI.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "PaddleArena.h"
+#include "PaddleBall.h"
+#include "PaddleCar.h"
+#include "PaddleCourtStyle.h"
+#include "PaddleGameMode.h"
+#include "PaddlePlayerController.h"
+#include "RenderTimer.h"
+#include "Tests/AutomationCommon.h"
+#include "UnrealClient.h"
+
+namespace PaddleBaseline
+{
+    // Fixed lenses and actor poses so materials can be compared without camera smoothing or input.
+    struct FPose
+    {
+        const TCHAR* Name;
+        FVector Car, Ball, Eye, Aim;
+        bool bWall = false;
+    };
+
+    static TArray<FPose> Poses(bool bTiming)
+    {
+        constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
+        constexpr double Side = APaddleArena::HalfWidth;
+        const FVector Start(-2100, 0, H);
+        const FVector Carry(4600, 4050, H);
+        const FPose Kickoff{TEXT("Kickoff"), Start, {0, 0, R},
+            Start + FVector(-610, 0, 254) * FPaddlePreferences::CameraScale,
+            Start + FVector(445, 0, -8) * FPaddlePreferences::CameraScale};
+        const FPose Wall{TEXT("Wall"), {3000, Side-H, 940}, {3540, Side-R, 1040},
+            {2540, Side-350, 1090}, {3540, Side-R, 1040}, true};
+        if (bTiming)
+        {
+            return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
+                Start + FVector(-173, 131, 43), Start + FVector(5, 40, -20)}, Wall};
+        }
+        return {Kickoff, {TEXT("LowDribble"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight+R+0.5),
+                Carry + FVector(-410, 278, 256), Carry + FVector(0, 0, 123)}, Wall,
+            {TEXT("BallSky"), Start, {-900, 0, 1840}, {-2390, 0, 110}, {-900, 0, 1840}},
+            {TEXT("BallShadow"), {7190, -180, H}, {7780, 240, R}, {6740, -370, 340}, {7690, 100, R}}};
+    }
+
+    struct FTimes
+    {
+        TArray<double> Values;
+
+        FString Summary()
+        {
+            Values.Sort();
+            const int32 Count = Values.Num();
+            const double Median = (Values[(Count-1)/2] + Values[Count/2]) * 0.5;
+            const double P95 = Values[FMath::CeilToInt(Count * 0.95)-1];
+            return FString::Printf(TEXT("%.4f,%.4f"), Median, P95);
+        }
+    };
+
+    class FCapture final : public IAutomationLatentCommand
+    {
+        FAutomationTestBase& Test;
+        APaddleGameMode& Game;
+        APlayerController& Player;
+        APaddleCar& Car;
+        ACameraActor* Camera;
+        const bool bTiming;
+        const TArray<FPose> Views;
+        const FString Style;
+        const FString Run = FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8);
+        const FString Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") / Run;
+        int32 Index = 0;
+        int32 SettleFrames = 0;
+        double Entered = 0, LastFrame = 0, Started = 0;
+        uint64 PreviousFrame = 0;
+        FString PendingImage, Rows;
+        FTimes Frame, GameThread, RenderThread, GPU;
+
+        bool Finish(const TCHAR* Error = nullptr)
+        {
+            if (Error) Test.AddError(Error);
+            Player.SetViewTarget(&Car);
+            Camera->Destroy();
+            Game.ResetPractice(Car);
+            return true;
+        }
+
+        bool WriteTimes()
+        {
+            const FString Header = TEXT("RunUTC,Style,Mode,Width,Height,ScalePct,View,Frames,Seconds,FrameMedianMs,FrameP95Ms,GameMedianMs,GameP95Ms,RenderMedianMs,RenderP95Ms,GpuMedianMs,GpuP95Ms\n");
+            const FString File = FPaths::ProjectSavedDir() / TEXT("StyleFrames.csv");
+            using EEncoding = FFileHelper::EEncodingOptions;
+            const FString All = Header + Rows;
+            if (!FFileHelper::SaveStringToFile(All, *(Folder / TEXT("StyleFrames.csv")), EEncoding::ForceUTF8WithoutBOM))
+                return false;
+            const FString Append = IFileManager::Get().FileExists(*File) ? Rows : All;
+            return FFileHelper::SaveStringToFile(Append, *File, EEncoding::ForceUTF8WithoutBOM,
+                &IFileManager::Get(), FILEWRITE_Append);
+        }
+
+    public:
+        FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames)
+            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), bTiming(bFrames), Views(Poses(bFrames)),
+              Style(FString(PaddleStyle::GetName(Game.GetStyle()->GetStyle())).Replace(TEXT(" "), TEXT("")))
+        {
+            Game.ResetPractice(Car);
+            Camera = Game.GetWorld()->SpawnActor<ACameraActor>();
+            Camera->GetCameraComponent()->SetFieldOfView(86);
+            Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
+            Camera->GetCameraComponent()->SetPostProcessBlendWeight(0.f);
+            IFileManager::Get().MakeDirectory(*Folder, true);
+            Test.AddInfo(FString::Printf(TEXT("Style capture %s in %s"), *Style, *Folder));
+        }
+
+        bool Update() override
+        {
+            const FPose& Pose = Views[Index];
+            FViewport& Viewport = *GEngine->GameViewport->Viewport;
+            const FIntPoint Size = Viewport.GetSizeXY();
+            const bool bOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
+            const bool bFullscreen = Viewport.GetWindowMode() == EWindowMode::Fullscreen;
+            const double Now = FPlatformTime::Seconds();
+            if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
+            if (Entered == 0)
+            {
+                Entered = Now;
+                Camera->SetActorLocationAndRotation(Pose.Eye, (Pose.Aim - Pose.Eye).Rotation());
+                Player.SetViewTarget(Camera);
+                SettleFrames = 0;
+            }
+            // Pin the subjects, including during wall and airborne shots, while the world keeps ticking.
+            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : 0), Pose.Car));
+            Game.GetBall()->ResetTo(Pose.Ball);
+
+            ++SettleFrames;
+            if (bTiming ? Now - Entered < 2.0 : SettleFrames < 60) return false;
+            const FMinimalViewInfo& View = Player.PlayerCameraManager->GetCameraCacheView();
+            if (!View.Location.Equals(Pose.Eye, 0.1) || !View.Rotation.Equals((Pose.Aim - Pose.Eye).Rotation(), 0.1))
+            {
+                Test.AddError(FString::Printf(TEXT("%s expected eye %s got %s rotation %s actor %s target %s paused %d"),
+                    Pose.Name, *Pose.Eye.ToString(), *View.Location.ToString(), *View.Rotation.ToString(),
+                    *Camera->GetActorLocation().ToString(), *GetNameSafe(Player.GetViewTarget()), Game.GetWorld()->IsPaused()));
+                return Finish();
+            }
+            static auto* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+            static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
+            static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
+            if (Size != (bTiming ? FIntPoint(3840, 2160) : FIntPoint(2560, 1440)) || Scale->GetFloat() != 100 || Dynamic->GetInt() != 0)
+            {
+                Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));
+                return Finish();
+            }
+            if (bTiming)
+            {
+                if ((!bOffscreen && !bFullscreen) || GEngine->GetMaxFPS() > 0 || VSync->GetInt() != 0)
+                    return Finish(TEXT("Timing requires fullscreen or explicit offscreen mode, no FPS cap and no VSync"));
+                if (Started == 0)
+                {
+                    Started = LastFrame = Now;
+                    PreviousFrame = GFrameCounter;
+                    return false;
+                }
+                if (GFrameCounter != PreviousFrame + 1) return Finish(TEXT("Skipped frame in capture"));
+                PreviousFrame = GFrameCounter;
+                Frame.Values.Add((Now - LastFrame) * 1000);
+                LastFrame = Now;
+                GameThread.Values.Add(FPlatformTime::ToMilliseconds(GGameThreadTime));
+                RenderThread.Values.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+                GPU.Values.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+                if (Now - Started < 10.0) return false;
+                if (GPU.Values.Contains(0.0)) return Finish(TEXT("GPU timings unavailable"));
+                Rows += FString::Printf(TEXT("%s,%s,%s,%d,%d,100,%s,%d,%.4f,%s,%s,%s,%s\n"),
+                    *Run, *Style, bOffscreen ? TEXT("Offscreen") : TEXT("Fullscreen"), Size.X, Size.Y,
+                    Pose.Name, Frame.Values.Num(), Now-Started, *Frame.Summary(), *GameThread.Summary(),
+                    *RenderThread.Summary(), *GPU.Summary());
+                Frame = {}; GameThread = {}; RenderThread = {}; GPU = {};
+                Started = 0;
+            }
+            else if (PendingImage.IsEmpty())
+            {
+                PendingImage = Folder / FString::Printf(TEXT("Style_%s_%s.png"), *Style, Pose.Name);
+                FScreenshotRequest::RequestScreenshot(PendingImage, false, false);
+                return false;
+            }
+            else
+            {
+                if (Now - Entered > 60) return Finish(TEXT("Timeout waiting for screenshot"));
+                if (FScreenshotRequest::IsScreenshotRequested() || IFileManager::Get().FileSize(*PendingImage) <= 0) return false;
+                PendingImage.Reset();
+            }
+            Entered = 0;
+            if (++Index < Views.Num()) return false;
+            if (bTiming && !WriteTimes()) return Finish(TEXT("Could not save StyleFrames.csv"));
+            return Finish();
+        }
+    };
+
+    static bool Run(FAutomationTestBase& Test, bool bTiming)
+    {
+        const TCHAR* Flag = bTiming ? TEXT("StyleFrames") : TEXT("StyleScreens");
+        if (!FParse::Param(FCommandLine::Get(), Flag)) return true;
+        UWorld* World = AutomationCommon::GetAnyGameWorld();
+        auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+        auto* PC = World ? World->GetFirstPlayerController() : nullptr;
+        auto* Car = PC ? Cast<APaddleCar>(PC->GetPawn()) : nullptr;
+        if (!Game || !Car || !Game->GetBall() || !Game->GetStyle() || Game->IsDuel() || !GEngine->GameViewport ||
+            !GEngine->GameViewport->Viewport || (bTiming && FApp::UseFixedTimeStep()))
+        {
+            Test.AddError(TEXT("Style captures require a rendered practice session and frame timing needs a real clock"));
+            return false;
+        }
+        FString Requested;
+        EPaddleVisualStyle Expected;
+        if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) &&
+            (!PaddleStyle::Parse(Requested, Expected) || Expected != Game->GetStyle()->GetStyle()))
+        {
+            Test.AddError(TEXT("Requested style is unavailable. Refusing to record the fallback."));
+            return false;
+        }
+        ADD_LATENT_AUTOMATION_COMMAND(FCapture(Test, *Game, *PC, *Car, bTiming));
+        return true;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStyleScreensTest, "PaddleLeague.Style.Samples",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+bool FPaddleStyleScreensTest::RunTest(const FString&)
+{
+    return PaddleBaseline::Run(*this, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStyleFramesTest, "PaddleLeague.Style.FrameTimes",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::NonNullRHI)
+bool FPaddleStyleFramesTest::RunTest(const FString&)
+{
+    return PaddleBaseline::Run(*this, true);
+}
+#endif

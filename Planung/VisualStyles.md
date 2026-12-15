@@ -6,7 +6,7 @@
 
 **Outdoor styles.** Keep realistic Stadium and illustrated Alpine Dusk. Both will be selectable in **Settings → Video → Visual style** for Free Play and 1v1. The [approved gallery](Concepts/README.md#approved-refinements) guides the artwork. The game’s measured dimensions govern the mesh fit.
 
-**Next up.** Start with [change 01 in the six-milestone plan](#4-phased-plan). Record Classic’s current appearance and performance before replacing any artwork. The only planned design review during development comes after both outdoor samples run in Unreal.
+**Baseline complete.** The [Classic report](ClassicBaseline/README.md) includes five images and native 4K fullscreen measurements. The only planned design review during development comes after both outdoor samples run in Unreal.
 
 **Decisions from 14–15 December 2026**
 - **Assets.** Generate static meshes with levels of detail (LODs) and materials offline. Instance repeated parts. Keep court collision in `APaddleArena` and draw the venue in one active `APaddleCourtStyle`. Animated elements such as trails can still use runtime geometry.
@@ -280,7 +280,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 ### Milestone 1 · Establish a baseline
 
-- [ ] **01 · Capture Classic.** Build the current editor target and run the [existing playtests](../README.md#playtest), including Practice, Duel, Settings.Video, Style.Swap and the three camera checks below. Record the commit, hardware, build, settings and known failures. Add repeatable camera poses and frame-time capture using the measurement protocol below. Save the original images and timings before replacing any artwork.
+- [x] **01 · Capture Classic.** [Five camera views, 29 passing tests and native 4K fullscreen measurements](ClassicBaseline/README.md). Use run `20261215T010723Z_653F2316` for the comparisons below.
 - [ ] **02 · Prove the asset workflow.** Pass a simple dimensioned mesh and one material from Blender through Unreal into a development preview. Follow [the import workflow](#21-planned-asset-workflow). Reimport twice with identical units, axes, pivots, slots and asset paths. Verify LFS files load from a clean checkout without Blender. Classic should look identical.
 
 ### Milestone 2 · Build the car and ball in Classic
@@ -329,8 +329,8 @@ These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gamep
 
 - **Gameplay.** Run affected tests after every change. Use fixed-step, headless runs for Practice and Duel comparisons. Record known rendered roof-test variability separately. Check contact, scoring and pickups against 01. A paused `Style.Swap` must preserve bodies, velocities, mass, centre of mass, boost, pad timers, clock and score. Check for component leaks and force a load failure.
 - **Court and camera.** Run `PaddleLeague.Camera.Enclosure`, `LocalFade` and `WallView` for venue changes. Keep the enclosure fingerprint at `264075078`. No visual component may block a car, ball, probe, marker or camera.
-- **Images.** The planned `PaddleLeague.Style.Samples` and `-StyleScreens` capture Kickoff, LowDribble, Wall, BallSky and BallShadow at 2560 × 1440. Save `Style_<Style>_<Shot>.png` per view. Reuse `-HeightScreens` and `-SupersonicScreens` as needed. Check both teams and a wheel close-up for the art review.
-- **Frame times.** The planned `PaddleLeague.Style.FrameTimes` and `-StyleFrames` run in real time, fullscreen at 3840 × 2160 and 100% render scale. Disable VSync and lift the cap for measurement only. Warm each view for 2 seconds and record 10 seconds at kickoff, a grass close-up near a tyre and the wall. Save median and p95 frame, game, render and GPU times to `Saved/StyleFrames.csv` with run identifiers. Compare against 01 and the preceding change. Performance targets 5.00 ms per frame and Quality 16.67 ms. Report actual results. Keep native resolution if a target is missed.
+- **Images.** `PaddleLeague.Style.Samples` and `-StyleScreens` capture Kickoff, LowDribble, Wall, BallSky and BallShadow at 2560 × 1440. Save `Style_<Style>_<Shot>.png` per view. Reuse `-HeightScreens` and `-SupersonicScreens` as needed. Check both teams and a wheel close-up for the art review.
+- **Frame times.** `PaddleLeague.Style.FrameTimes` and `-StyleFrames` run in real time, fullscreen at 3840 × 2160 and 100% render scale. Disable VSync and lift the cap for measurement only. Warm each view for 2 seconds and record 10 seconds at kickoff, a grass close-up near a tyre and the wall. Save median and p95 frame, game, render and GPU times to `Saved/StyleFrames.csv` with run identifiers. Compare against 01 and the preceding change. Performance targets 5.00 ms per frame and Quality 16.67 ms. Report actual results. Keep native resolution if a target is missed.
 - **Release.** Repeat items 6–9 at 60, 120, 200 and 240 FPS. Verify the release package independently of editor results. Keep individual scenery toggles, the Electric car, detailed cabin customisation and optional upscaling outside this first delivery.
 
 ---

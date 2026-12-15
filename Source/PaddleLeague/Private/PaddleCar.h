@@ -6,6 +6,7 @@
 #include "PaddlePhysics.h"
 #include "PaddleCar.generated.h"
 
+namespace PaddleBaseline { class FCapture; }
 class APaddleBall;
 class FPaddleCourtQuery;
 class UBoxComponent;
@@ -93,6 +94,7 @@ public:
     bool RefillBoost(double Amount);
     void PlayContact(double Speed) const;
     void PlayGoal() const;
+    bool IsBotDriver() const { return bBot; }
     void SetBotDriver() { bBot = true; }
     bool IsOut() const { return RespawnAt > 0; }
     double GetRespawnDelay() const;
@@ -127,6 +129,7 @@ private:
     void UpdateSpeedTrails();
     void ClearSpeedTrails();
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class PaddleBaseline::FCapture;
     friend class FPaddleControlTest;
     friend class FPaddleSupersonicTest;
 #endif

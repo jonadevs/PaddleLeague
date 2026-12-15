@@ -89,10 +89,10 @@ void APaddleStyleClassic::BuildLighting()
     UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(this, TEXT("Sun"));
     Attach(Sun);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetRelativeRotation(FRotator(-45.0, -32.0, 0.0));
-    Sun->SetIntensity(0.65f);
+    Sun->SetRelativeRotation(FRotator(-63.0, -32.0, 0.0));
+    Sun->SetIntensity(1.45f);
     Sun->SetAtmosphereSunLight(true);
-    Sun->SetCastShadows(false);
+    Sun->SetCastShadows(true);
     Sun->RegisterComponent();
 
     USkyLightComponent* Sky = NewObject<USkyLightComponent>(this, TEXT("SkyFill"));
@@ -107,11 +107,14 @@ void APaddleStyleClassic::BuildLighting()
     {
         URectLightComponent* Bounce = NewObject<URectLightComponent>(this);
         Attach(Bounce);
-        Bounce->SetRelativeLocationAndRotation(FVector(X, 0, 20), FRotator(90, 0, 0));
+        Bounce->SetRelativeLocationAndRotation(FVector(X, 0, -160), FRotator(90, 0, 0));
         Bounce->SetSourceWidth(3800.0f);
         Bounce->SetSourceHeight(3800.0f);
         Bounce->SetAttenuationRadius(8500.0f);
-        Bounce->SetIntensity(165000.0f);
+        // Keep the fill below the tyres. A bright emitter through the hubs paints a horizontal
+        // stripe across the new metallic finish as the car crosses the light.
+        Bounce->SetIntensity(38000.0f);
+        Bounce->SetSpecularScale(0.1f);
         Bounce->SetCastShadows(false);
         Bounce->RegisterComponent();
     }

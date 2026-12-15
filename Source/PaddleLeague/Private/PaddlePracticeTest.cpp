@@ -5,7 +5,9 @@
 #include "Components/BoxComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameUserSettings.h"
@@ -33,6 +35,20 @@
 
 namespace
 {
+    FLinearColor BallLight(const APaddleBall& Ball)
+    {
+        FLinearColor Color = FLinearColor::Black;
+        for (USceneComponent* Child : Ball.GetSkinRoot()->GetAttachChildren())
+        {
+            if (auto* Part = Cast<UStaticMeshComponent>(Child);
+                Part && Part->ComponentHasTag(TEXT("TouchInlays")) && Part->GetMaterial(0))
+            {
+                Part->GetMaterial(0)->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Color);
+            }
+        }
+        return Color;
+    }
+
     void SendKey(APlayerController& Player, const FKey& Key, EInputEvent Event)
     {
         Player.InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
@@ -1126,6 +1142,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                     Game->ResetPractice(*Car);
                     Car->ResetTo(FTransform(FVector(-420, 0, APaddleCar::RideHeight)));
                     Ball->ResetTo(FVector(0, Run == 3 ? 140 : 0, APaddleBall::Radius + 1));
+                    TestTrue(TEXT("Reset restores neutral inlays"), BallLight(*Ball).Equals(FLinearColor(0.42f, 0.58f, 0.65f)));
                     const double Speed[] = {550, 1700, 3000, 1700};
                     Car->Launch(FVector(Speed[Run], 0, 0));
                     return false;
@@ -1139,11 +1156,14 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                 {
                     Exit = Ball->GetVelocity();
                     bExit = true;
+                    if (Run == 2) TestTrue(TEXT("A hard hit flashes blue"), BallLight(*Ball).B > 1.0f);
+                    if (Run == 0) TestTrue(TEXT("A soft push stays steady"), BallLight(*Ball).B == 1.0f);
                 }
                 Peak = FMath::Max(Peak, Ball->GetActorLocation().Z);
                 if (HitAt > 0.0 && Now - HitAt > 0.27 && !bShot)
                 {
                     bShot = true;
+                    TestTrue(TEXT("Player touch settles to blue"), BallLight(*Ball).Equals(FLinearColor(0.008f, 0.35f, 1.0f)));
                     if (Run == 2) Capture(TEXT("Strike.png"));
                     if (Run == 3) Capture(TEXT("Corner.png"));
                 }
@@ -1924,6 +1944,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                     *Ball->GetActorLocation().ToCompactString(), *Ball->GetVelocity().ToCompactString()));
                 TestTrue(TEXT("Defender intercepts shot before the goal"), Ball->GetLastCarHitTime() >= Since
                     && Ball->GetVelocity().X < 0 && Game->GetPlayerGoals() == 0);
+                TestTrue(TEXT("The defending bot turns the inlays orange"), BallLight(*Ball).R >= 1.0f && BallLight(*Ball).B < 0.1f);
                 Capture(TEXT("Save.png"));
                 break;
             case EStep::Pad:
@@ -2747,13 +2768,17 @@ bool FPaddleChassisTest::RunTest(const FString& Parameters)
             for (USceneComponent* Part : Hub->GetAttachChildren())
             {
                 if (!Part->GetRelativeLocation().IsNearlyZero()) continue;
-                // The tire is centred on the axle. Measure the two diameters
-                // in world space so non-uniform parent scaling is caught too.
+                // The imported wheel spins around local Y. Use the actual asset bounds, also
+                // available when cooked, and include parent scaling in both radial directions.
+                const UStaticMeshComponent* Wheel = Cast<UStaticMeshComponent>(Part);
+                if (!Wheel || !Wheel->GetStaticMesh()) continue;
+                const FVector Extent = Wheel->GetStaticMesh()->GetBounds().BoxExtent;
                 const FTransform& Pose = Part->GetComponentTransform();
-                const double X = Pose.TransformVector(FVector(100, 0, 0)).Size();
-                const double Y = Pose.TransformVector(FVector(0, 100, 0)).Size();
+                const double X = Pose.TransformVector(FVector(Extent.X, 0, 0)).Size();
+                const double Z = Pose.TransformVector(FVector(0, 0, Extent.Z)).Size();
                 TestTrue(TEXT("Tire is round and reaches the floor"),
-                    FMath::IsNearlyEqual(X, Y, 0.01) && FMath::IsNearlyEqual(X * 0.5, Pose.GetLocation().Z, 1.0));
+                    FMath::IsNearlyEqual(X, Z, 0.005) && FMath::IsNearlyEqual(X, APaddleCar::WheelRadius, 0.005)
+                    && FMath::IsNearlyEqual(Z, Pose.GetLocation().Z, 1.0));
                 ++Tires;
             }
         }
@@ -5407,6 +5432,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const int32 StyleComponents = CountComponents(Game->GetStyle());
                 const int32 CarSkin = SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()).Num();
                 const int32 BallSkin = SkinParts(*Ball, Ball->GetSkinRoot(), nullptr).Num();
+                const FLinearColor BeforeLight = BallLight(*Ball);
                 TestEqual(TEXT("One style before the swaps"), CountStyles(World), 1);
 
                 for (int32 Swap = 1; Swap <= 3; ++Swap)
@@ -5421,6 +5447,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 }
                 APaddleCourtStyle* Style = Game->GetStyle();
                 Compare(Before, Snapshot(Bodies), TEXT("After three swaps"));
+                TestTrue(TEXT("Paused swaps preserve the touch light"), BallLight(*Ball).Equals(BeforeLight));
                 TestEqual(TEXT("One style after the swaps"), CountStyles(World), 1);
                 TestEqual(TEXT("No component leaks in the world"), CountRegisteredComponents(World), Registered);
                 TestEqual(TEXT("The car has as many components as before"), CountComponents(Car), CarComponents);

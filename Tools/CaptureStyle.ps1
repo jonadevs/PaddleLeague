@@ -22,7 +22,7 @@ if ($Mode -in 'Screens','Probe','Fit') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
     if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
-    # Car and ball fit previews: front, side, rear, elevated, front wheel, roof carry and ball on the ground.
+    # Car and ball fit previews: body, steering, boost, front wheel, roof carry and ground contact.
     if ($Mode -eq 'Fit') { $options += '-StyleFit' }
 } else {
     $test += 'FrameTimes'

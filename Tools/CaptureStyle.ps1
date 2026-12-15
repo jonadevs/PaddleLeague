@@ -1,11 +1,14 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Fullscreen','Offscreen')]
+    [ValidateSet('Screens','Probe','Fit','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
-    [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine')
+    [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
+    # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
+    # are saved in Saved/StyleRuns/<run> only, never in Saved/StyleFrames.csv.
+    [string[]]$ExtraCommands = @()
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -31,8 +34,13 @@ if ($Mode -in 'Screens','Probe','Fit') {
     } else {
         $options += '-RenderOffscreen'
     }
+    # Offscreen timing plus one ProfileGPU pass tree per view in the log, after that view's measured frames.
+    if ($Mode -eq 'Profile') { $options += '-StyleProfile' }
 }
-$commands = "r.ScreenPercentage 100,r.DynamicRes.OperationMode 0,r.VSync 0,t.MaxFPS 0,Automation RunTests $test"
+if ($ExtraCommands.Count -and $Mode -ne 'Profile') { throw '-ExtraCommands only works with -Mode Profile, so experiments never enter the timing history.' }
+$setup = @('r.ScreenPercentage 100','r.DynamicRes.OperationMode 0','r.VSync 0','t.MaxFPS 0')
+if ($Mode -eq 'Profile') { $setup += 'r.ProfileGPU.ShowUI 0' }
+$commands = (($setup + $ExtraCommands + "Automation RunTests $test") -join ',')
 Write-Output "Running $test ($Style, $Mode). Log: $log"
 & $editor $project -game -NoGamepad -Unattended -NoSound -nosplash "-PaddleStyle=$Style" -ForceRes @options "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
 $code = $LASTEXITCODE

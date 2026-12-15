@@ -83,7 +83,16 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 - [x] **Show the same cue in car cam and ball cam.** Keep the ground ring fixed in size to mark the footprint. Add two contrasting arcs just outside it. Let them spread as the ball rises, with the most detail in the first meter and a compressed scale for high aerials.
 - [x] **Show only height above the pitch.** Measure vertically from the bottom of the ball to the playable surface below, ignoring cars and scenery. Put a fixed notch on the scale at normal carry height, about 86 cm on level ground with the [current car dimensions](Source/PaddleLeague/Private/PaddleCar.h#L40-L44). The notch stays fixed even if the car jumps, tilts or drives away.
-- [ ] **Check readability.** Compare a grounded ball, a normal carry, a ball 20 cm higher, a bounce and a high lob. At a fixed ball height, jumping underneath or switching cameras must leave the reading unchanged. Keep both sides visible past the car, with enough contrast on grass and indoor flooring. If needed, compare short side ticks. Follow curved banks without clipping, hide the marker if no surface is found and keep it out of collision and camera traces.
+- [ ] **Check readability.** Compare a grounded ball, a normal carry, a ball 20 cm higher, a bounce and a high lob. At a fixed ball height, jumping underneath or switching cameras must leave the reading unchanged. Keep both sides visible past the car, with enough contrast on grass and indoor flooring. If needed, compare short side ticks. Follow curved banks without clipping, hide the marker if no surface is found and keep it out of collision and camera traces. *Automated since 15 December 2026 in `PaddleLeague.Control.BallHeightCue`:*
+  - the readings for a grounded ball, a carry, 20 cm higher and a high lob;
+  - a car jumping underneath and switching cameras;
+  - banks without clipping;
+  - hiding with no surface below;
+  - no collision or camera blocking;
+  - a real bounce, where the reading follows the ball every frame and reaches zero;
+  - both arcs fully in view past the car and ball in car cam and ball cam during a roof carry.
+
+  *Still to judge by eye: contrast on grass and indoor flooring, and whether side ticks help.*
 
 ### 8. Keep the pitch visible through wall dribbles
 

@@ -121,6 +121,9 @@ namespace PaddleBaseline
         const FString Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") / Run;
         int32 Index = 0;
         int32 SettleFrames = 0;
+        // -StyleProfile: after each view, one ProfileGPU pass tree in the log; frames to wait for it, -1 when not waiting.
+        const bool bProfile = FParse::Param(FCommandLine::Get(), TEXT("StyleProfile"));
+        int32 ProfileFrames = -1;
         double Entered = 0, LastFrame = 0, Started = 0;
         uint64 PreviousFrame = 0;
         FString PendingImage, Rows;
@@ -144,6 +147,8 @@ namespace PaddleBaseline
             const FString All = Header + Rows;
             if (!FFileHelper::SaveStringToFile(All, *(Folder / TEXT("StyleFrames.csv")), EEncoding::ForceUTF8WithoutBOM))
                 return false;
+            // Profiling runs stay in their own folder: they are diagnostics, not entries for the comparison history.
+            if (bProfile) return true;
             const FString Append = IFileManager::Get().FileExists(*File) ? Rows : All;
             return FFileHelper::SaveStringToFile(Append, *File, EEncoding::ForceUTF8WithoutBOM,
                 &IFileManager::Get(), FILEWRITE_Append);
@@ -196,7 +201,7 @@ namespace PaddleBaseline
             static auto* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
             static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
             static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
-            if (Size != (bTiming ? FIntPoint(3840, 2160) : FIntPoint(2560, 1440)) || Scale->GetFloat() != 100 || Dynamic->GetInt() != 0)
+            if (Size != (bTiming ? FIntPoint(3840, 2160) : FIntPoint(2560, 1440)) || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
             {
                 Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));
                 return Finish();
@@ -205,6 +210,14 @@ namespace PaddleBaseline
             {
                 if ((!bOffscreen && !bFullscreen) || GEngine->GetMaxFPS() > 0 || VSync->GetInt() != 0)
                     return Finish(TEXT("Timing requires fullscreen or explicit offscreen mode, no FPS cap and no VSync"));
+                if (ProfileFrames >= 0)
+                {
+                    if (++ProfileFrames < 30) return false;
+                    ProfileFrames = -1;
+                    Entered = 0;
+                    if (++Index < Views.Num()) return false;
+                    return WriteTimes() ? Finish() : Finish(TEXT("Could not save StyleFrames.csv"));
+                }
                 if (Started == 0)
                 {
                     Started = LastFrame = Now;
@@ -220,12 +233,20 @@ namespace PaddleBaseline
                 GPU.Values.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
                 if (Now - Started < 10.0) return false;
                 if (GPU.Values.Contains(0.0)) return Finish(TEXT("GPU timings unavailable"));
-                Rows += FString::Printf(TEXT("%s,%s,%s,%d,%d,100,%s,%d,%.4f,%s,%s,%s,%s\n"),
-                    *Run, *Style, bOffscreen ? TEXT("Offscreen") : TEXT("Fullscreen"), Size.X, Size.Y,
+                Rows += FString::Printf(TEXT("%s,%s,%s,%d,%d,%d,%s,%d,%.4f,%s,%s,%s,%s\n"),
+                    *Run, *Style, bProfile ? TEXT("Profile") : bOffscreen ? TEXT("Offscreen") : TEXT("Fullscreen"), Size.X, Size.Y, FMath::RoundToInt(Scale->GetFloat()),
                     Pose.Name, Frame.Values.Num(), Now-Started, *Frame.Summary(), *GameThread.Summary(),
                     *RenderThread.Summary(), *GPU.Summary());
                 Frame = {}; GameThread = {}; RenderThread = {}; GPU = {};
                 Started = 0;
+                if (bProfile)
+                {
+                    // After the measured frames, so the profile never changes the recorded times.
+                    UE_LOG(LogTemp, Display, TEXT("StyleProfile: GPU profile of view %s follows"), Pose.Name);
+                    GEngine->Exec(Game.GetWorld(), TEXT("ProfileGPU"));
+                    ProfileFrames = 0;
+                    return false;
+                }
             }
             else if (PendingImage.IsEmpty())
             {

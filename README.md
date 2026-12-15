@@ -55,7 +55,7 @@ The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGa
 
 ## Publish on itch.io
 
-The game page is <https://vibecoding67.itch.io/paddle-league>. It is restricted for now, and the page password is **`Paddle`**. The password isn't a secret: it only keeps the page out of public listings while it's tested. Uploading doesn't need it.
+The game page is <https://vibecoding67.itch.io/paddle-league>. It is restricted for now, and the page password is **`Paddle`**. The password isn't a secret: it only keeps the page out of public listings while it's tested. Uploading doesn't need it. The page description lives in [Planung/ItchPage.md](Planung/ItchPage.md); update it when controls or features change.
 
 Builds are uploaded with [butler](https://itch.io/docs/butler/), itch.io's command-line uploader. On the gaming PC it is installed at `%USERPROFILE%\butler\butler.exe` and already logged in. On a new machine, run `butler login` once and approve access in the browser.
 

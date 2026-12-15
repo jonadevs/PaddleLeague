@@ -1,10 +1,12 @@
 # itch.io page text
 
-The description for <https://vibecoding67.itch.io/paddle-league>. Keep it in step with the game. Paste the part below the line into **Edit game → Description**. The editor there is rich text, so paste rendered text (for example from GitHub's preview), not the Markdown source.
+The description for <https://vibecoding67.itch.io/paddle-league>, live since 15 December 2026. Keep it in step with the game. Paste the part below the line into **Edit game → Description**. The editor there is rich text, so paste rendered text (for example from GitHub's preview), not the Markdown source. It has no tables, so the page lists the controls as "controller · keyboard" bullets. Don't repeat the title: itch.io already shows it above the description.
+
+Playtest builds are **Windows only**; Jona decided on 15 December 2026 not to ship Linux or macOS builds because all playtesters use Windows.
+
+**Tagline** (Short description field): Fast, physics-driven car soccer: boost, jump, flip and ride the walls.
 
 ---
-
-## Paddle League
 
 **Fast, physics-driven car soccer. Boost, jump, flip and ride the walls to put an oversized ball in the goal.**
 

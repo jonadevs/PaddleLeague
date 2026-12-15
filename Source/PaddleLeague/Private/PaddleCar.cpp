@@ -184,6 +184,14 @@ void APaddleCar::PlayGoal() const
     CourtAudio->Inputs->Goal.Store(true);
 }
 
+void APaddleCar::PlayBounce(double Speed, const FVector& Where) const
+{
+    if (bBot) return;
+    // Louder for a harder bounce and quieter the farther away it is: half as loud 25 m off.
+    const double Fade = 1.0 / (1.0 + FVector::Dist(Where, GetActorLocation()) / 2500.0);
+    CourtAudio->Inputs->Bounce.Store(FMath::Clamp(Speed / 3000.0, 0.1, 1.0) * Fade);
+}
+
 void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
     Super::SetupPlayerInputComponent(PlayerInputComponent);

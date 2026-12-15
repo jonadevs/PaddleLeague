@@ -119,6 +119,8 @@ private:
     // Physics step clock, for rules that must not depend on the frame rate.
     double StepTime = 0.0;
     double LastCarHitStep = -1.0;
+    // The step of the last bounce off the arena that made a sound.
+    double LastBounceStep = -1.0;
     double LastTouchStep = -1.0;
     FVector LastHitVelocity = FVector::ZeroVector;
     // Steps counted by BeginStep, the push found in the last solve, and the step each car last pushed the ball.

@@ -3677,7 +3677,7 @@ namespace
             if (Opacity >= 1.0) continue;
             ++Faded;
             const FBox& Box = Fade.GetPatchBox(Patch);
-            if (FVector::Dist(Fade.GetPatchFrame(Patch).TransformPositionNoScale(Box.GetCenter()), Eye) > 4000.0) ++Far;
+            if (FVector::Dist(Fade.GetPatchFrame(Patch).TransformPositionNoScale(Box.GetCenter()), Eye) > 2667.0) ++Far;
             if (Box.Min.Z > APaddleArena::RoofHeight - 10.0) ++Ceiling;
         }
         Track.DropAllowed = FMath::Max(Track.DropAllowed, FPaddleSightFade::FadeOutRate * DeltaSeconds + 1e-6);
@@ -3914,7 +3914,10 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     TestTrue(FString::Printf(TEXT("%s reaches its wall"), Name), Track.bWall);
                     if (Run == ERun::Ceiling || Run == ERun::GoalBack) TestTrue(FString::Printf(TEXT("%s reaches the roof"), Name), Track.bRoof);
                     TestTrue(FString::Printf(TEXT("%s keeps the horizon level"), Name), Track.Roll < 0.5);
-                    TestTrue(FString::Printf(TEXT("%s fades only near patches"), Name), Track.FarFaded == 0 && Track.Faded <= 8);
+                    // At native size the goal is a two-thirds room whose net is cut into the same number of patches, so a
+                    // camera leaving it passes a couple more patch edges at once.
+                    TestTrue(FString::Printf(TEXT("%s fades only near patches"), Name),
+                        Track.FarFaded == 0 && Track.Faded <= (Run == ERun::GoalBack ? 12 : 8));
                     TestTrue(FString::Printf(TEXT("%s fades gradually"), Name), Track.OpacityDrop <= Track.DropAllowed);
                     if (Run != ERun::Ceiling) TestTrue(FString::Printf(TEXT("%s keeps the ceiling"), Name), Track.CeilingFaded <= 2);
                     if (bTrack)

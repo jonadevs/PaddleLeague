@@ -1,6 +1,8 @@
 #include "PaddleGameMode.h"
 
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/SimCallbackObject.h"
+#include "Misc/Crc.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -47,18 +49,30 @@ APaddleGameMode::APaddleGameMode()
     PrimaryActorTick.TickGroup = TG_PostPhysics;
 }
 
+void PaddlePhysics::Teleport(FBody& Body, const FTransform& Pose)
+{
+    const FVector Location = Pose.GetLocation();
+    const FQuat Rotation = Pose.GetRotation();
+    if (Chaos::FPBDRigidsSolver* Solver = Body.GetProxy()->GetSolver<Chaos::FPBDRigidsSolver>())
+    {
+        Solver->GetEvolution()->SetParticleTransform(Body.GetProxy()->GetHandle_LowLevel(), Location, Rotation, true);
+    }
+    Body.SetX(Location);
+    Body.SetR(Rotation);
+    Body.SetV(FVector::ZeroVector);
+    Body.SetW(FVector::ZeroVector);
+}
+
 // What one game frame hands to the physics steps it produces. Chaos attaches it to those steps by
 // time, so a step sees the same input however busy the game and physics threads are.
+// The match rules are not input: the steps run them themselves.
 struct FPaddleStepInput : public Chaos::FSimCallbackInput
 {
     FPaddleControls Player;
-    bool bCanDrive = false;
-    bool bKickoff = false;
 
     void Reset()
     {
         Player = {};
-        bCanDrive = bKickoff = false;
     }
 };
 
@@ -77,12 +91,10 @@ private:
         if (const FPaddleStepInput* Input = GetConsumerInput_Internal())
         {
             Latest.Player = Input->Player;
-            Latest.bCanDrive = Input->bCanDrive;
-            Latest.bKickoff = Input->bKickoff;
         }
         if (APaddleGameMode* Game = Mode.Get())
         {
-            Game->RunStep(GetDeltaTime_Internal(), GetSimTime_Internal(), Latest);
+            Game->RunStep(GetDeltaTime_Internal(), Latest);
         }
     }
 
@@ -101,6 +113,9 @@ void APaddleGameMode::BeginPlay()
     {
         StepCallback = Scene->GetSolver()->CreateAndRegisterSimCallbackObject_External<FPaddleStepCallback>();
         StepCallback->Mode = this;
+        // Solve contacts in a fixed order. Otherwise the order can depend on how bodies moved earlier,
+        // and the same match could end differently after a different warm-up.
+        Scene->GetSolver()->SetIsDeterministic(true);
     }
 }
 
@@ -122,29 +137,135 @@ void APaddleGameMode::SubmitStepInput(const FPaddleControls& Player)
     if (!StepCallback) return;
     FPaddleStepInput* Input = StepCallback->GetProducerInputData_External();
     Input->Player = Player;
-    Input->bCanDrive = CanDrive();
-    Input->bKickoff = Phase == EDuelPhase::Kickoff;
 }
 
-void APaddleGameMode::RunStep(double DeltaTime, double SimTime, const FPaddleStepInput& Input)
+void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
 {
     APaddleBall* StepBall = IsValid(Ball) ? Ball.Get() : nullptr;
-    // Always demolitions, ball contacts, player, bot, then pads, so a step plays out the same way every time.
+    // Always rules, demolitions, ball contacts, player, bot, then pads, so a step plays out the same way every time.
     APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr};
-    if (Cars[0]) Cars[0]->SetStepControls(Input.Player);
+    if (Cars[0] && !Cars[0]->IsBotDriver()) Cars[0]->SetStepControls(Input.Player);
     for (APaddleCar* Car : Cars)
     {
         if (Car) Car->ApplyPendingMove();
     }
     if (StepBall) StepBall->ApplyPendingMove();
-    if (Cars[0] && Cars[1] && Input.bCanDrive && !Cars[0]->TryDemolish(*Cars[1], DeltaTime)) Cars[1]->TryDemolish(*Cars[0], DeltaTime);
-    if (StepBall) StepBall->BeginStep(SimTime, Cars);
+    // The rules judge the state the last step left, so this step already plays by their outcome.
+    if (IsDuel() && Cars[0] && Cars[1] && StepBall) StepDuel(*Cars[0], *Cars[1], *StepBall);
+    else ++RuleSteps;
+    const bool bCanDrive = CanDrive();
+    const bool bKickoff = Phase == EDuelPhase::Kickoff;
+    const double RuleTime = RuleSteps * PaddlePhysics::StepSeconds;
+    if (Cars[0] && Cars[1] && bCanDrive)
+    {
+        if (Cars[0]->TryDemolish(*Cars[1], DeltaTime)) AddEvent(TEXT("bot demolished"));
+        else if (Cars[1]->TryDemolish(*Cars[0], DeltaTime)) AddEvent(TEXT("player demolished"));
+    }
+    if (StepBall) StepBall->BeginStep(RuleTime, Cars);
     for (APaddleCar* Car : Cars)
     {
-        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, Input.bCanDrive, Input.bKickoff);
+        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, bCanDrive, bKickoff);
     }
     if (StepBall) StepBall->EndStep(DeltaTime);
-    if (IsValid(Arena) && Input.bCanDrive) Arena->StepBoostPads(SimTime, Cars);
+    if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleTime, Cars);
+}
+
+void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
+{
+    if (bKickoffPending)
+    {
+        // A body that a game-thread reset is still moving (a new bot, a test) joins once it has arrived.
+        if (!Car.GetStepBody() || !Rival.GetStepBody() || !StepBall.GetStepBody()) return;
+        PlaceKickoff(Car, Rival, StepBall);
+    }
+    ++RuleSteps;
+    RecordStep(Car, Rival, StepBall);
+    if (Phase == EDuelPhase::Finished) return;
+    if (Phase == EDuelPhase::Countdown || Phase == EDuelPhase::Goal)
+    {
+        if (--PhaseSteps > 0) return;
+        if (Phase == EDuelPhase::Countdown)
+        {
+            Phase = EDuelPhase::Kickoff;
+        }
+        else if (bOvertime || Clock <= 0)
+        {
+            EndRegulation();
+        }
+        else RequestKickoff();
+        return;
+    }
+
+    StepRespawn(Car, Rival, StepBall);
+    StepRespawn(Rival, Car, StepBall);
+    if (Phase == EDuelPhase::Kickoff)
+    {
+        if (!StepBall.HasKickoffTouch()) return;
+        Phase = EDuelPhase::Playing;
+    }
+    else
+    {
+        Clock = bOvertime ? Clock + PaddlePhysics::StepSeconds : FMath::Max(0.0, Clock - PaddlePhysics::StepSeconds);
+    }
+    // A reset made on the game thread (tests) hasn't reached the ball yet.
+    const PaddlePhysics::FBody* Body = StepBall.GetStepBody();
+    if (!Body) return;
+    const FVector Location = Body->X();
+    const double VerticalSpeed = Body->V().Z;
+    // At zero the floor ends regulation: the ball resting on it, or a bounce off it between two steps.
+    const bool bFloor = Location.Z <= APaddleBall::Radius + 2.0
+        || (LastBallVz < -1.0 && VerticalSpeed >= 0.0 && Location.Z <= APaddleBall::Radius + 40.0);
+    LastBallVz = VerticalSpeed;
+    if (IsBallInGoal(Location))
+    {
+        bPlayerScored = Location.X > 0;
+        if (bPlayerScored) ++PlayerGoals;
+        else ++BotGoals;
+        Car.PlayGoal();
+        Phase = EDuelPhase::Goal;
+        PhaseSteps = PaddlePhysics::StepsFor(1.75);
+        AddEvent(FString::Printf(TEXT("goal %s %d-%d at %s"), bPlayerScored ? TEXT("player") : TEXT("bot"),
+            PlayerGoals, BotGoals, *Location.ToCompactString()));
+    }
+    else if (!bOvertime && Clock <= 0 && (bFloor || IsOutsideArena(Location)))
+    {
+        EndRegulation();
+    }
+    else if (IsOutsideArena(Location))
+    {
+        AddEvent(TEXT("ball out"));
+        RequestKickoff();
+    }
+}
+
+void APaddleGameMode::RecordStep(const APaddleCar& Car, const APaddleCar& Rival, const APaddleBall& StepBall)
+{
+    for (const PaddlePhysics::FBody* Body : {Car.GetStepBody(), Rival.GetStepBody(), StepBall.GetStepBody()})
+    {
+        double State[13] = {};
+        if (Body)
+        {
+            const FVector X = Body->X();
+            const FQuat R = Body->R();
+            const FVector V = Body->V();
+            const FVector W = Body->W();
+            const double Values[13] = {X.X, X.Y, X.Z, R.X, R.Y, R.Z, R.W, V.X, V.Y, V.Z, W.X, W.Y, W.Z};
+            for (int32 Index = 0; Index < 13; ++Index)
+            {
+                // Count -0 and +0 as the same number. Which one comes out can depend on the order of
+                // operations that differ in no other way.
+                State[Index] = Values[Index] == 0.0 ? 0.0 : Values[Index];
+            }
+        }
+        Trace.Hash = FCrc::MemCrc32(State, sizeof(State), Trace.Hash);
+        if (Trace.bKeepStates) Trace.States.Append(State, UE_ARRAY_COUNT(State));
+    }
+    if (++Trace.Steps % PaddlePhysics::StepsPerSecond == 0) Trace.HashEachSecond.Add(Trace.Hash);
+}
+
+void APaddleGameMode::AddEvent(const FString& Event)
+{
+    if (IsDuel()) Trace.Events.Add(FString::Printf(TEXT("%lld %s"), Trace.Steps, *Event));
 }
 
 void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -224,6 +345,11 @@ APaddleCar* APaddleGameMode::GetPlayerCar() const
     return Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
 }
 
+double APaddleGameMode::GetPhaseTime() const
+{
+    return PhaseSteps * PaddlePhysics::StepSeconds;
+}
+
 void APaddleGameMode::StartDuel()
 {
     APaddleCar* Car = GetPlayerCar();
@@ -240,12 +366,14 @@ void APaddleGameMode::StartDuel()
     bOvertime = false;
     PlayerGoals = BotGoals = 0;
     GoalAnnouncementUntil = 0;
-    SetUpKickoff(*Car);
+    Trace = {.bKeepStates = Trace.bKeepStates};
+    RequestKickoff();
 }
 
 void APaddleGameMode::ReturnToTraining()
 {
     Phase = EDuelPhase::Training;
+    bKickoffPending = false;
     if (Bot)
     {
         Bot->Destroy();
@@ -254,102 +382,80 @@ void APaddleGameMode::ReturnToTraining()
     if (APaddleCar* Car = GetPlayerCar()) ResetPractice(*Car);
 }
 
-void APaddleGameMode::SetUpKickoff(APaddleCar& Car)
+void APaddleGameMode::RequestKickoff()
 {
     Phase = EDuelPhase::Countdown;
-    PhaseTime = 3.0;
+    PhaseSteps = PaddlePhysics::StepsFor(3.0);
+    bKickoffPending = true;
+}
+
+void APaddleGameMode::PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
+{
     // Alternate mirrored lanes. Center-only starts make unchallenged kickoffs automatic goals.
     constexpr double Lanes[] = {1150, -1400, 0, -1150, 1400, 0};
     const double Lane = Lanes[(PlayerGoals + BotGoals) % UE_ARRAY_COUNT(Lanes)];
-    for (APaddleCar* Driver : {&Car, Bot.Get()})
+    for (APaddleCar* Driver : {&Car, &Rival})
     {
         const double Side = Driver == &Car ? -1.0 : 1.0;
         const FVector P(Side * 2450 * APaddleArena::LayoutX, Side * Lane * APaddleArena::LayoutY, APaddleCar::RideHeight);
-        Driver->ResetTo(FTransform((-P).GetSafeNormal2D().Rotation(), P));
+        Driver->PlaceInStep(FTransform((-P).GetSafeNormal2D().Rotation(), P));
     }
-    Ball->ResetTo(BallStart);
-    ResetBoostPads();
+    StepBall.ResetInStep(BallStart);
+    if (IsValid(Arena)) Arena->ResetBoostPads();
+    bKickoffPending = false;
+    // Every match-long rule restarts here, so from this step the match goes on the same way every time.
+    RuleSteps = 0;
+    LastBallVz = 0.0;
+    AddEvent(FString::Printf(TEXT("kickoff %d-%d%s%s"), PlayerGoals, BotGoals,
+        bOvertime ? TEXT(" overtime") : TEXT(""), Phase == EDuelPhase::Finished ? TEXT(" final") : TEXT("")));
 }
 
-void APaddleGameMode::EndRegulation(APaddleCar& Car)
+void APaddleGameMode::EndRegulation()
 {
-    SetUpKickoff(Car);
+    RequestKickoff();
     if (PlayerGoals == BotGoals)
     {
         bOvertime = true;
         Clock = 0;
+        AddEvent(TEXT("overtime"));
     }
     else
     {
         Phase = EDuelPhase::Finished;
+        AddEvent(FString::Printf(TEXT("final %d-%d"), PlayerGoals, BotGoals));
     }
 }
 
-void APaddleGameMode::UpdateRespawn(APaddleCar& Car, const APaddleCar& Other)
+void APaddleGameMode::StepRespawn(APaddleCar& Car, const APaddleCar& Other, const APaddleBall& StepBall)
 {
-    if (Car.IsOut() && Car.GetRespawnDelay() > 0) return;
-    if (!Car.IsOut() && (Car.IsSettling() || !IsOutsideArena(Car.GetActorLocation()))) return;
+    if (Car.IsOut())
+    {
+        if (!Car.StepRespawnWait()) return;
+    }
+    else
+    {
+        // A car can only leave the court by mistake, but if it does it comes straight back.
+        const PaddlePhysics::FBody* Body = Car.GetStepBody();
+        if (!Body || !IsOutsideArena(Body->X())) return;
+    }
 
-    // Pick the safer of the two home-side spawn points.
+    // Pick the safer of the two home-side spawn points, from where the others are on this step.
+    const auto Where = [](const PaddlePhysics::FBody* Body, const AActor& Actor)
+    {
+        return Body ? FVector(Body->X()) : Actor.GetActorLocation();
+    };
+    const FVector OtherAt = Where(Other.GetStepBody(), Other);
+    const FVector BallAt = Where(StepBall.GetStepBody(), StepBall);
     const double X = &Car == Bot.Get() ? APaddleArena::HalfLength - 1300 : -APaddleArena::HalfLength + 1300;
     const auto Clearance = [&](const FVector& P)
     {
-        return FMath::Min(FVector::DistSquared(P, Other.GetActorLocation()),
-            FVector::DistSquared(P, Ball->GetActorLocation()));
+        return FMath::Min(FVector::DistSquared(P, OtherAt), FVector::DistSquared(P, BallAt));
     };
     const FVector A(X, -APaddleArena::GoalHalfWidth, APaddleCar::RideHeight);
     const FVector B(X, APaddleArena::GoalHalfWidth, APaddleCar::RideHeight);
     const FVector P = Clearance(A) > Clearance(B) ? A : B;
-    Car.ResetTo(FTransform((-P).GetSafeNormal2D().Rotation(), P));
-}
-
-void APaddleGameMode::UpdateDuel(APaddleCar& Car, double Delta)
-{
-    if (Phase == EDuelPhase::Finished) return;
-    if (Phase == EDuelPhase::Countdown || Phase == EDuelPhase::Goal)
-    {
-        PhaseTime -= Delta;
-        if (PhaseTime > 0) return;
-        if (Phase == EDuelPhase::Countdown)
-        {
-            Phase = EDuelPhase::Kickoff;
-        }
-        else if (bOvertime || Clock <= 0)
-        {
-            EndRegulation(Car);
-        }
-        else SetUpKickoff(Car);
-        return;
-    }
-
-    UpdateRespawn(Car, *Bot);
-    UpdateRespawn(*Bot, Car);
-    if (Phase == EDuelPhase::Kickoff)
-    {
-        if (!Ball->HasKickoffTouch()) return;
-        Phase = EDuelPhase::Playing;
-    }
-    else
-    {
-        Clock = bOvertime ? Clock + Delta : FMath::Max(0.0, Clock - Delta);
-    }
-    // Just after a reset the shown ball can still be at its old spot, so wait for it to catch up.
-    if (Ball->IsSettling()) return;
-    const FVector Location = Ball->GetActorLocation();
-    if (IsBallInGoal(Location))
-    {
-        bPlayerScored = Location.X > 0;
-        if (bPlayerScored) ++PlayerGoals;
-        else ++BotGoals;
-        Car.PlayGoal();
-        Phase = EDuelPhase::Goal;
-        PhaseTime = 1.75;
-    }
-    else if (!bOvertime && Clock <= 0 && (Ball->TouchedFloorSince(GetWorld()->GetTimeSeconds()) || IsOutsideArena(Location)))
-    {
-        EndRegulation(Car);
-    }
-    else if (IsOutsideArena(Location)) SetUpKickoff(Car);
+    Car.PlaceInStep(FTransform((-P).GetSafeNormal2D().Rotation(), P));
+    AddEvent(FString::Printf(TEXT("%s respawned at %s"), &Car == Bot.Get() ? TEXT("bot") : TEXT("player"), *P.ToCompactString()));
 }
 
 void APaddleGameMode::Tick(float DeltaSeconds)
@@ -357,11 +463,8 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
 
     APaddleCar* Car = GetPlayerCar();
-    if (IsDuel())
-    {
-        if (Car && IsValid(Bot) && IsValid(Ball)) UpdateDuel(*Car, DeltaSeconds);
-        return;
-    }
+    // The match rules run inside the physics step (StepDuel).
+    if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
     if (bBallReady && IsBallInGoal(Ball->GetActorLocation()))

@@ -95,9 +95,20 @@ public:
     void PlayContact(double Speed) const;
     void PlayGoal() const;
     bool IsBotDriver() const { return bBot; }
-    void SetBotDriver() { bBot = true; }
-    bool IsOut() const { return RespawnAt > 0; }
-    double GetRespawnDelay() const;
+    // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.
+    void SetBotDriver(bool bMintSide = false) { bBot = true; bMintBot = bMintSide; }
+    // Back to the player's own controls (after a test let the bot drive the player's car).
+    void SetPlayerDriver() { bBot = bMintBot = false; StepControls = {}; JumpPressesUsed = Controls.JumpPresses; }
+    bool IsOut() const { return bOut; }
+    double GetRespawnDelay() const { return RespawnSteps * PaddlePhysics::StepSeconds; }
+    // Inside the step: counts down a demolished car's wait. True on the step it may come back.
+    bool StepRespawnWait();
+    // Inside the step: puts the car back on the court on this step, at rest with a fresh tank. It stays hidden
+    // until the shown car has caught up with the new spot.
+    // From inside the step: to a spawn or kickoff spot at rest, hidden until the shown car has arrived there.
+    void PlaceInStep(const FTransform& Start);
+    // Where the camera and the view effects look from: the car, or where it was taken out until it is back.
+    FTransform GetViewPose() const;
     // Advance the car by one fixed physics step. The game mode calls this from its physics tick, in a fixed order.
     void StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff);
     void SetStepControls(const FPaddleControls& In) { StepControls = In; }
@@ -119,9 +130,22 @@ protected:
 private:
     FPaddleBot Driver;
     bool bBot = false;
+    bool bMintBot = false;
+    // The bot's own jump button, held across steps like a gamepad's.
+    bool bBotJumpHeld = false;
     bool bRemovePending = false;
     PaddlePhysics::FPendingMove Pending;
-    double RespawnAt = 0;
+    bool bOut = false;
+    int32 RespawnSteps = 0;
+    // Where a demolition took the car out. The body itself waits far below the court.
+    FTransform WreckPose;
+    // A respawn made inside the step, not yet reached by the shown car.
+    bool bShowPending = false;
+    FVector ShowTarget = FVector::ZeroVector;
+    // Everything the physics step uses, back to a fresh car. Shared by game-thread and in-step resets.
+    void ResetDrivingState();
+    // Camera, trails and effects, for the spot the car now shows.
+    void ResetPresentation();
     // The effect pools and the wheel hubs. Built once; skins come and go around them.
     void BuildEffects();
     void UpdateBoostVisuals(float DeltaSeconds, bool bBoostActive);

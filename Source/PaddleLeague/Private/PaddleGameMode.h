@@ -17,6 +17,19 @@ struct FPaddleStepInput;
 
 enum class EDuelPhase { Training, Countdown, Kickoff, Playing, Goal, Finished };
 
+// What one match did, step by step, to check that the same match plays out the same way.
+struct FPaddleMatchTrace
+{
+    int64 Steps = 0;                 // match steps so far, not counting the wait for a kickoff to arrive
+    uint32 Hash = 0;                 // of the position, rotation and velocities of every body at every match step
+    TArray<uint32> HashEachSecond;   // the hash after every 120 steps
+    TArray<FString> Events;          // goals, kickoffs, demolitions and respawns, each with its step
+    // For tests: every body's state at every match step, 3 x 13 values per step, to find where two matches part.
+    static constexpr int32 ValuesPerStep = 39;
+    bool bKeepStates = false;
+    TArray<double> States;
+};
+
 UCLASS()
 class APaddleGameMode : public AGameModeBase
 {
@@ -39,7 +52,7 @@ public:
     int32 GetBotGoals() const { return BotGoals; }
     bool PlayerScoredLast() const { return bPlayerScored; }
     double GetClock() const { return Clock; }
-    double GetPhaseTime() const { return PhaseTime; }
+    double GetPhaseTime() const;
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
     APaddleBall* GetBall() { return Ball.Get(); }
@@ -58,8 +71,9 @@ public:
     bool IsGoalAnnouncementVisible() const;
     // The player car hands over its controls once per frame, for the physics steps of that frame.
     void SubmitStepInput(const FPaddleControls& Player);
-    // One fixed physics step for the whole match, in a fixed order.
-    void RunStep(double DeltaTime, double SimTime, const FPaddleStepInput& Input);
+    // One fixed physics step for the whole match, in a fixed order. The match rules are part of it.
+    void RunStep(double DeltaTime, const FPaddleStepInput& Input);
+    const FPaddleMatchTrace& GetMatchTrace() const { return Trace; }
 
 protected:
     void BeginPlay() override;
@@ -69,16 +83,31 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleDuelTest;
+    friend class FPaddleRepeatableMatchTest;
 #endif
     APaddleCar* GetPlayerCar() const;
-    void SetUpKickoff(APaddleCar& Car);
-    void EndRegulation(APaddleCar& Car);
-    void UpdateDuel(APaddleCar& Car, double Delta);
-    void UpdateRespawn(APaddleCar& Car, const APaddleCar& Other);
+    // The match rules, once per physics step, judged from the bodies themselves.
+    void StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall);
+    void StepRespawn(APaddleCar& Car, const APaddleCar& Other, const APaddleBall& StepBall);
+    void RecordStep(const APaddleCar& Car, const APaddleCar& Rival, const APaddleBall& StepBall);
+    void AddEvent(const FString& Event);
+    // A countdown follows, and the next step puts everyone on their kickoff spots.
+    void RequestKickoff();
+    void EndRegulation();
+    // Inside the step: cars and ball to their kickoff spots, pads refilled.
+    void PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall);
     // Every pad available again, shown at once.
     void ResetBoostPads();
     EDuelPhase Phase = EDuelPhase::Training;
-    double PhaseTime = 0;
+    int32 PhaseSteps = 0;
+    // The next step places the kickoff. Placing it there, rather than from a game frame, leaves nothing of
+    // what came before that the two threads' timing could have changed.
+    bool bKickoffPending = false;
+    // Steps since the last kickoff arrived (or since play began in training). Pad and touch timers use it, so
+    // their exact values don't depend on how long the session ran before the match.
+    int64 RuleSteps = 0;
+    double LastBallVz = 0.0;
+    FPaddleMatchTrace Trace;
     double Clock = 300;
     bool bOvertime = false;
     bool bPlayerScored = false;

@@ -194,11 +194,6 @@ void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
     PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Pressed, this, &APaddleCar::ToggleBallCamera);
 }
 
-double APaddleCar::GetRespawnDelay() const
-{
-    return FMath::Max(0.0, RespawnAt - GetWorld()->GetTimeSeconds());
-}
-
 bool APaddleCar::TryDemolish(APaddleCar& Victim, double DeltaSeconds)
 {
     const PaddlePhysics::FBody* Self = GetStepBody();
@@ -218,8 +213,16 @@ bool APaddleCar::TryDemolish(APaddleCar& Victim, double DeltaSeconds)
     FVector Face;
     const double Gap = Victim.DistanceToBody(VictimPose, Pose.GetLocation() + Nose * HalfLength, Face);
     if (Gap > Closing * DeltaSeconds + 2.0 || Nose.Dot(-Face) < 0.85) return false;
-    Victim.RespawnAt = GetWorld()->GetTimeSeconds() + 2.5;
+    Victim.bOut = true;
+    Victim.RespawnSteps = PaddlePhysics::StepsFor(2.5);
+    Victim.WreckPose = VictimPose;
+    Victim.bShowPending = false;
     Victim.bRemovePending = true;
+    // Out of play on this very step: the body waits far below the court, each car at its own spot.
+    // Changing its collision from the game thread would only reach the physics a few steps later.
+    Victim.Pending = {};
+    PaddlePhysics::Teleport(*Victim.GetStepBody(),
+        FTransform(FVector(Victim.bBot ? 6000.0 : -6000.0, 0.0, -40000.0)));
     PlayContact(3000);
     return true;
 }
@@ -229,11 +232,18 @@ void APaddleCar::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (bRemovePending)
     {
-        // A demolition from the physics step. Collision changes have to happen out here.
+        // A demolition from the physics step, which already moved the body out of play.
         bRemovePending = false;
         SetActorHiddenInGame(true);
-        Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-        Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+        ClearSpeedTrails();
+    }
+    if (bShowPending && FVector::DistSquared(GetActorLocation(), ShowTarget) < FMath::Square(60.0))
+    {
+        // A respawn from the physics step. Show the car once the smoothed position has arrived,
+        // so it never appears on its way from below the court.
+        bShowPending = false;
+        ResetPresentation();
+        SetActorHiddenInGame(false);
     }
     for (const FPendingBurst& Burst : PendingBursts)
     {
@@ -606,6 +616,17 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
         View.BallVelocity = BallBody->V();
     }
     View.LastCarHit = Ball.GetLastCarHitStep();
+    if (bMintBot)
+    {
+        // The bot plans for the copper side. Show it the court turned half round about the centre spot; its
+        // controls act relative to the car, so they need no change.
+        for (FVector* Vector : {&View.Position, &View.Velocity, &View.Forward, &View.Right, &View.Up,
+            &View.BallCenter, &View.BallVelocity})
+        {
+            Vector->X = -Vector->X;
+            Vector->Y = -Vector->Y;
+        }
+    }
     Driver.Drive(View, bKickoff, DeltaSeconds);
     StepControls.Throttle = Driver.Throttle;
     StepControls.Steering = Driver.Steering;
@@ -614,8 +635,8 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
     StepControls.bFreeRoll = false;
     StepControls.bPowerslide = Driver.bSlide;
     StepControls.bBoost = Driver.bBoost;
-    if (Driver.bJump && !bGamepadJumpHeld) ++StepControls.JumpPresses;
-    bGamepadJumpHeld = Driver.bJump;
+    if (Driver.bJump && !bBotJumpHeld) ++StepControls.JumpPresses;
+    bBotJumpHeld = Driver.bJump;
     StepControls.bJumpHeld = Driver.bJump;
 }
 
@@ -778,23 +799,35 @@ bool APaddleCar::StepBodyContact(PaddlePhysics::FBody& Body, const FTransform& P
 
 void APaddleCar::ResetTo(const FTransform& Start)
 {
-    if (IsOut())
-    {
-        RespawnAt = 0;
-        SetActorHiddenInGame(false);
-        Chassis->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-        Chassis->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-    }
-    Driver = {};
+    if (IsOut() || bShowPending) SetActorHiddenInGame(false);
+    bOut = false;
+    RespawnSteps = 0;
+    bShowPending = false;
     bRemovePending = false;
     SetActorLocationAndRotation(Start.GetLocation(), Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
     Pending.Teleport(Start.GetLocation(), GetWorld()->GetTimeSeconds());
+    ResetDrivingState();
+    ResetPresentation();
+}
+
+void APaddleCar::ResetDrivingState()
+{
+    Driver = {};
     BoostCharge = StartingBoost;
-    WheelAngle = SteerAngle = 0.0;
     JumpHoldRemaining = 0.0;
     FlipStep = PitchLockSteps;
     TurnOverRemaining = 0.0;
-    JumpPressesUsed = Controls.JumpPresses;
+    if (bBot)
+    {
+        // The bot presses its own buttons inside the step, so its count starts over with the car.
+        StepControls = {};
+        JumpPressesUsed = 0;
+        bBotJumpHeld = false;
+    }
+    else
+    {
+        JumpPressesUsed = Controls.JumpPresses;
+    }
     bBoosting = false;
     Pedal = 0.0;
     PendingBursts.Reset();
@@ -804,10 +837,15 @@ void APaddleCar::ResetTo(const FTransform& Start)
     SlideDirection = 0.0;
     FilteredTurnRate = FVector::ZeroVector;
     SupersonicGrace = 0.0;
+    bOnDrivingSurface = false;
+}
+
+void APaddleCar::ResetPresentation()
+{
+    WheelAngle = SteerAngle = 0.0;
     SupersonicPull = PullbackCm = 0.0;
     ClearSpeedTrails();
     bCameraInitialized = false;
-    bOnDrivingSurface = false;
     CameraSide = 0.0;
     ResetGlide();
     BoostVisualStrength = 0.0;
@@ -824,6 +862,34 @@ void APaddleCar::ResetTo(const FTransform& Start)
     UpdateBoostVisuals(0.0f, false);
 }
 
+bool APaddleCar::StepRespawnWait()
+{
+    if (!bOut) return false;
+    if (RespawnSteps > 0) --RespawnSteps;
+    return RespawnSteps == 0;
+}
+
+void APaddleCar::PlaceInStep(const FTransform& Start)
+{
+    PaddlePhysics::FBody* Body = PaddlePhysics::StepBody(Chassis->BodyInstance);
+    if (!Body) return;
+    // The camera stays where the car was until it shows again.
+    if (!bOut && !bShowPending) WreckPose = PaddlePhysics::Pose(*Body);
+    Pending = {};
+    PaddlePhysics::Teleport(*Body, Start);
+    bOut = false;
+    RespawnSteps = 0;
+    ResetDrivingState();
+    // Out of sight until the shown car arrives (Tick), then the camera and effects start over there.
+    bShowPending = true;
+    ShowTarget = Start.GetLocation();
+}
+
+FTransform APaddleCar::GetViewPose() const
+{
+    return bOut || bShowPending ? WreckPose : GetActorTransform();
+}
+
 void APaddleCar::ToggleBallCamera()
 {
     bBallCamera = !bBallCamera;
@@ -833,7 +899,7 @@ void APaddleCar::ToggleBallCamera()
 
 FVector APaddleCar::ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime)
 {
-    const FVector Origin = GetActorLocation();
+    const FVector Origin = GetViewPose().GetLocation();
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddleChaseCamera), false, this);
     const FCollisionShape Probe = FCollisionShape::MakeSphere(22.0f);
     auto Slide = [&](FVector Offset)
@@ -902,14 +968,15 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     constexpr double WidestCar = 0.4;           // the car stays within 40% of the half frame from the middle
     constexpr double HighestCar = -0.2;         // and in the lower half
     constexpr double Response = 6.0;            // critically damped, settles in about 0.6 s
-    const FVector Position = GetActorLocation();
+    const FTransform ViewPose = GetViewPose();
+    const FVector Position = ViewPose.GetLocation();
     const FVector Axis = FVector::CrossProduct(FVector::UpVector, BallCameraHeading).GetSafeNormal();
     if (Axis.IsNearlyZero()) return Offset;
 
     // Ease the underside rule in and out with wall or ceiling contact, so a takeoff doesn't jump the camera.
     const double Steep = bOnDrivingSurface ? 1.0 - FMath::SmoothStep(0.35, 0.7, CameraUp.Z) : 0.0;
     GlideSurface = FMath::FInterpConstantTo(GlideSurface, Steep, static_cast<double>(DeltaTime), 3.0);
-    const FTransform Body(GetActorQuat(), Position);
+    const FTransform Body(ViewPose.GetRotation(), Position);
     const FBox Hull(-FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0), FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0));
     const double Reach = Offset.Size();
     const auto EyeAt = [&](double Angle, double Side)
@@ -1030,19 +1097,22 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
 
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
-    const FVector Position = GetActorLocation();
+    const FTransform ViewPose = GetViewPose();
+    const FVector Position = ViewPose.GetLocation();
+    const FVector ActorUp = ViewPose.GetUnitAxis(EAxis::Z);
+    const FVector ActorForward = ViewPose.GetUnitAxis(EAxis::X);
     if (bCameraInitialized)
     {
         // Contacts on banks and walls rock the chassis by a degree or two. The wall view sits on a long
         // lever above the car, so follow the car's axes through a short filter rather than raw.
         const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime);
-        CameraUp = FMath::Lerp(CameraUp, GetActorUpVector(), Follow).GetSafeNormal(UE_SMALL_NUMBER, GetActorUpVector());
-        CameraNose = FMath::Lerp(CameraNose, GetActorForwardVector(), Follow).GetSafeNormal(UE_SMALL_NUMBER, GetActorForwardVector());
+        CameraUp = FMath::Lerp(CameraUp, ActorUp, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorUp);
+        CameraNose = FMath::Lerp(CameraNose, ActorForward, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorForward);
     }
     else
     {
-        CameraUp = GetActorUpVector();
-        CameraNose = GetActorForwardVector();
+        CameraUp = ActorUp;
+        CameraNose = ActorForward;
     }
     const FVector Nose = CameraNose;
     const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;

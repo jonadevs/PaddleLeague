@@ -19,6 +19,10 @@ namespace PaddlePhysics
 
     // The physics runs in fixed steps of this size whatever the frame rate (see AsyncFixedTimeStepSize).
     constexpr double StepSeconds = 1.0 / 120.0;
+    constexpr int32 StepsPerSecond = 120;
+
+    // Rule timers count whole steps, so a match plays out the same however the frames fall.
+    constexpr int32 StepsFor(double Seconds) { return static_cast<int32>(Seconds * StepsPerSecond + 0.5); }
 
     // Enforce the limit on the combined velocity inside Chaos, including hits and dodges.
     inline void SetSpeedLimit(FBodyInstance& Body, double Limit)
@@ -66,6 +70,10 @@ namespace PaddlePhysics
         const FVector Local = Principal.UnrotateVector(Acceleration);
         Body.AddTorque(Principal.RotateVector(Local * Inertia));
     }
+
+    // Move a body from inside the step, at rest: on this very step, unlike a game-thread reset. Chaos treats it
+    // as a teleport and drops the body's old contacts. The shown pose catches up a step or two later.
+    void Teleport(FBody& Body, const FTransform& Pose);
 
     // A reset or launch requested on the game thread. The teleport travels to physics with the
     // frame's other changes, which can be a few steps later when frames run ahead. Velocities are

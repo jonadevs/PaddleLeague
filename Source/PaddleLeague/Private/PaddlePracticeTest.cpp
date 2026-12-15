@@ -15,6 +15,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
@@ -1873,7 +1874,8 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     TapKey(*Player, EKeys::Enter);
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("Bot is present"), Bot)) return false;
-    const FVector Start = Car->GetActorLocation();
+    // The first physics step of the match puts the car on the first kickoff lane.
+    const FVector Start(-2450 * APaddleArena::LayoutX, -1150 * APaddleArena::LayoutY, APaddleCar::RideHeight);
     SendKey(*Player, EKeys::W, IE_Pressed);
     SendKey(*Player, EKeys::LeftShift, IE_Pressed);
 
@@ -1922,12 +1924,13 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Pause:
                 if (Age < 0.15) return false;
-                SavedClock = Game->GetClock();
                 TapKey(*Player, EKeys::F1);
                 Capture(TEXT("Pause.png"));
                 break;
             case EStep::Resume:
-                if (++PausedFrames < 15) return false;
+                // A step the last frame before the pause already queued may still land; count from the paused clock.
+                if (++PausedFrames == 2) SavedClock = Game->GetClock();
+                if (PausedFrames < 15) return false;
                 TestTrue(TEXT("Settings pause the match clock"), World->IsPaused() && Game->GetClock() == SavedClock);
                 TapKey(*Player, EKeys::F1);
                 break;
@@ -2058,6 +2061,155 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             Step = static_cast<EStep>(static_cast<int32>(Step) + 1);
             Since = Now;
             return false;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRepeatableMatchTest, "PaddleLeague.Duel.RepeatableMatch",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+// Two bots play the same short match twice: first with even frames, then after a different warm-up with
+// uneven frames, as on a busy PC. Goals, kickoffs, demolitions and respawns, and every body at every step,
+// must come out the same.
+bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APaddleGameMode* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || Game->IsDuel()) return false;
+
+    // 45 s on the clock, compared over the first 75 s of match steps: goals, kickoffs and the final whistle.
+    constexpr double MatchClock = 45.0;
+    constexpr int64 CompareSteps = 75 * PaddlePhysics::StepsPerSecond;
+    // Frame lengths that never line up with the 1/120 s steps: from several steps per frame to none.
+    static constexpr double Uneven[] = {1 / 37.0, 1 / 240.0, 1 / 90.0, 1 / 16.0, 1 / 200.0, 1 / 144.0, 1 / 60.0, 1 / 333.0, 1 / 75.0};
+    const double EvenDelta = FApp::GetFixedDeltaTime();
+    const bool bFixedStep = FApp::UseFixedTimeStep();
+
+    struct FRun
+    {
+        TArray<uint32> Seconds;
+        TArray<FString> Events;
+        TArray<double> States;
+        int32 Frames = 0;
+    };
+    const auto Keep = [](const FPaddleMatchTrace& Trace)
+    {
+        FRun Run;
+        Run.States = Trace.States;
+        Run.Seconds.Append(Trace.HashEachSecond.GetData(), FMath::Min<int32>(Trace.HashEachSecond.Num(), CompareSteps / PaddlePhysics::StepsPerSecond));
+        for (const FString& Event : Trace.Events)
+        {
+            if (FCString::Atoi64(*Event) < CompareSteps) Run.Events.Add(Event);
+        }
+        return Run;
+    };
+    const auto Begin = [Game, Car]()
+    {
+        Game->Trace.bKeepStates = true;
+        Car->SetBotDriver(true);
+        Game->StartDuel();
+        Game->Clock = MatchClock;
+    };
+    const auto Finish = [Game, Car, EvenDelta]()
+    {
+        FApp::SetFixedDeltaTime(EvenDelta);
+        Game->Trace.bKeepStates = false;
+        Game->ReturnToTraining();
+        Car->SetPlayerDriver();
+    };
+
+    Begin();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [=, this, Run = 0, Runs = TArray<FRun>(), Frames = 0, WarmUntil = -1.0, Started = World->GetTimeSeconds()]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            if (Now - Started > 600.0)
+            {
+                AddError(FString::Printf(TEXT("Run %d stalled at match step %lld in phase %d"), Run,
+                    Game->GetMatchTrace().Steps, int32(Game->GetPhase())));
+                Finish();
+                return true;
+            }
+            if (WarmUntil >= 0.0)
+            {
+                // A different warm-up between the matches: training play, so the bodies and the clocks start elsewhere.
+                if (Now < WarmUntil) return false;
+                WarmUntil = -1.0;
+                Begin();
+                return false;
+            }
+            ++Frames;
+            if (Run == 1)
+            {
+                if (bFixedStep) FApp::SetFixedDeltaTime(Uneven[Frames % UE_ARRAY_COUNT(Uneven)]);
+                else if (Frames % 7 == 0) FPlatformProcess::Sleep(0.03f);
+            }
+            if (Game->GetMatchTrace().Steps < CompareSteps) return false;
+
+            FRun Done = Keep(Game->GetMatchTrace());
+            Done.Frames = Frames;
+            Runs.Add(MoveTemp(Done));
+            Finish();
+            if (Run == 0)
+            {
+                Run = 1;
+                Frames = 0;
+                WarmUntil = Now + 0.6;
+                return false;
+            }
+
+            const FRun& A = Runs[0];
+            const FRun& B = Runs[1];
+            AddInfo(FString::Printf(TEXT("Even frames: %d, uneven frames: %d, %d events"), A.Frames, B.Frames, A.Events.Num()));
+            for (const FString& Event : A.Events) AddInfo(Event);
+            int32 Goals = 0;
+            for (const FString& Event : A.Events) Goals += Event.Contains(TEXT(" goal ")) ? 1 : 0;
+            TestTrue(TEXT("The match had goals and kickoffs to repeat"), Goals > 0);
+            TestTrue(TEXT("The match reached the end of regulation"), A.Events.ContainsByPredicate([](const FString& Event)
+            {
+                return Event.Contains(TEXT(" final ")) || Event.Contains(TEXT(" overtime"));
+            }));
+            TestEqual(TEXT("Both runs recorded every second"), B.Seconds.Num(), A.Seconds.Num());
+            for (int32 Second = 0; Second < FMath::Min(A.Seconds.Num(), B.Seconds.Num()); ++Second)
+            {
+                if (A.Seconds[Second] != B.Seconds[Second])
+                {
+                    AddError(FString::Printf(TEXT("The two matches diverge in second %d"), Second + 1));
+                    // Name the first step and value that differ.
+                    constexpr int32 Per = FPaddleMatchTrace::ValuesPerStep;
+                    static const TCHAR* Bodies[] = {TEXT("player car"), TEXT("bot"), TEXT("ball")};
+                    static const TCHAR* Names[] = {TEXT("X.x"), TEXT("X.y"), TEXT("X.z"), TEXT("R.x"), TEXT("R.y"), TEXT("R.z"),
+                        TEXT("R.w"), TEXT("V.x"), TEXT("V.y"), TEXT("V.z"), TEXT("W.x"), TEXT("W.y"), TEXT("W.z")};
+                    for (int32 Index = 0; Index < FMath::Min(A.States.Num(), B.States.Num()); ++Index)
+                    {
+                        if (A.States[Index] == B.States[Index]) continue;
+                        const int32 Step = Index / Per;
+                        AddError(FString::Printf(TEXT("First difference at match step %d, %s %s: %.9g then %.9g"), Step + 1,
+                            Bodies[Index % Per / 13], Names[Index % 13], A.States[Index], B.States[Index]));
+                        for (int32 Value = 0; Value < Per; ++Value)
+                        {
+                            const int32 At = Step * Per + Value;
+                            if (A.States[At] != B.States[At]) AddInfo(FString::Printf(TEXT("  %s %s: %.9g then %.9g"),
+                                Bodies[Value / 13], Names[Value % 13], A.States[At], B.States[At]));
+                        }
+                        break;
+                    }
+                    break;
+                }
+            }
+            if (!TestEqual(TEXT("Same goals, kickoffs, demolitions and respawns on the same steps"), B.Events.Num(), A.Events.Num())
+                || A.Events != B.Events)
+            {
+                for (int32 Index = 0; Index < FMath::Max(A.Events.Num(), B.Events.Num()); ++Index)
+                {
+                    const FString First = A.Events.IsValidIndex(Index) ? A.Events[Index] : TEXT("-");
+                    const FString Second = B.Events.IsValidIndex(Index) ? B.Events[Index] : TEXT("-");
+                    if (First != Second) AddError(FString::Printf(TEXT("Event %d: '%s' then '%s'"), Index, *First, *Second));
+                }
+            }
+            return true;
         }));
     return true;
 }

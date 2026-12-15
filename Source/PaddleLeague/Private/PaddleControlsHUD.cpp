@@ -128,7 +128,7 @@ void APaddleControlsHUD::DrawHUD()
             Box(-105, 66, 210, 32, Panel);
             Center(Message, 0, 82, 1.03f, Accent);
         }
-        if (const APaddleCar* Rival = Game->GetBot(); Rival && !Rival->IsOut() && Game->GetPhase() != EDuelPhase::Finished)
+        if (const APaddleCar* Rival = Game->GetBot(); Rival && !Rival->IsHidden() && Game->GetPhase() != EDuelPhase::Finished)
         {
             const FVector Tag = Project(Rival->GetActorLocation() + FVector(0, 0, 162));
             if (Tag.Z > 0 && Tag.Y > 118 * Scale && Tag.Y < Canvas->ClipY - 30 * Scale)

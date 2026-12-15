@@ -32,7 +32,6 @@ APaddleBall::APaddleBall()
     Body->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
     Body->SetGenerateOverlapEvents(false);
     Body->BodyInstance.bUseCCD = true;
-    Body->SetNotifyRigidBodyCollision(true);
     Body->SetLinearDamping(LinearDamping);
     Body->SetAngularDamping(0.10f);
     Body->SetSimulatePhysics(true);
@@ -275,6 +274,12 @@ void APaddleBall::UpdateInlays()
 void APaddleBall::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bShowPending && FVector::DistSquared(GetActorLocation(), ShowTarget) < FMath::Square(30.0))
+    {
+        // Moved inside the step: show it once the smoothed position is there, not on its way across the court.
+        bShowPending = false;
+        SetActorHiddenInGame(false);
+    }
     UpdateInlays();
     FHeightCue Cue = MeasureHeightCue();
     for (UProceduralMeshComponent* Part : {GroundRing.Get(), HeightArcs.Get(), HeightNotch.Get()})
@@ -344,10 +349,9 @@ void APaddleBall::Tick(float DeltaSeconds)
     }
 }
 
-void APaddleBall::ResetTo(const FVector& Location)
+void APaddleBall::ClearTouches()
 {
     LastCarHit = -1.0;
-    LastFloorHit = -1.0;
     LastTouchTime = -1.0;
     LastTouchCar.Reset();
     FlashTime = -1.0;
@@ -356,27 +360,34 @@ void APaddleBall::ResetTo(const FVector& Location)
     LastTouchStep = -1.0;
     bHasExpectedVelocity = false;
     StepAcceleration = FVector::ZeroVector;
+}
+
+void APaddleBall::ResetInStep(const FVector& Location)
+{
+    PaddlePhysics::FBody* Ball = PaddlePhysics::StepBody(Body->BodyInstance);
+    if (!Ball) return;
+    ClearTouches();
+    Pending = {};
+    PaddlePhysics::Teleport(*Ball, FTransform(Location));
+    if (!IsHidden())
+    {
+        SetActorHiddenInGame(true);
+        bShowPending = true;
+        ShowTarget = Location;
+    }
+}
+
+void APaddleBall::ResetTo(const FVector& Location)
+{
+    ClearTouches();
+    if (bShowPending)
+    {
+        bShowPending = false;
+        SetActorHiddenInGame(false);
+    }
     SetActorLocationAndRotation(Location, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
     Pending.Teleport(Location, GetWorld()->GetTimeSeconds());
     Body->WakeAllRigidBodies();
-}
-
-bool APaddleBall::TouchedFloorSince(double Time) const
-{
-    // A rolling or sleeping ball may have no new impact event.
-    return LastFloorHit >= Time || (GetActorLocation().Z <= Radius + 1.0 && GetVelocity().Z <= 1.0);
-}
-
-void APaddleBall::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
-    bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
-{
-    Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
-    // Car contacts are handled inside the fixed step (BeginStep). Only floor bounces are noted here.
-    if (!Cast<APaddleCar>(Other) && OtherComp && OtherComp->GetCollisionObjectType() == ECC_WorldStatic
-        && HitNormal.Z > 0.99 && HitLocation.Z < 6.0)
-    {
-        LastFloorHit = GetWorld()->GetTimeSeconds();
-    }
 }
 
 void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)

@@ -2,19 +2,26 @@
 
 **Implementation plan · 15 December 2026.** [Resolution and render scale](https://github.com/jonadevs/PaddleLeague/pull/10) and the [Classic framework](https://github.com/jonadevs/PaddleLeague/pull/11) are on main. Classic is the only playable style today. The PR numbers are separate from [TODO items 10 and 11](../TODO.md#10-choose-a-visual-style).
 
-**Next up is phase (b).** Prepare the shared car and two small outdoor samples. Pause once for Jona to review them side by side with Classic before building full venues. Section 2 describes the asset workflow, section 4 the test shots and section 5 the pitch-side menu.
+**Approved concepts.** Use the [sportier Modern Rally](Concepts/Modern-Rally-sport.png) in all three styles, with the short spoiler, graphite wheels, flared arches and twin exhausts. Pair it with the [white composite ball](Concepts/Ball-blue-touch.png). Its narrow glowing seams should stand out against the rugged Swiss Alps. Keep [C · Electric](Concepts/C-electric.png) in the [future backlog](../TODO.md#after-the-list).
+
+**Outdoor styles.** Keep realistic Stadium and illustrated Alpine Dusk. Both will be selectable in **Settings → Video → Visual style** for Free Play and 1v1. The [approved gallery](Concepts/README.md#approved-refinements) guides the artwork. The game’s measured dimensions govern the mesh fit.
+
+**Next up.** Start with [change 01 in the six-milestone plan](#4-phased-plan). Record Classic’s current appearance and performance before replacing any artwork. The only planned design review during development comes after both outdoor samples run in Unreal.
 
 **Decisions from 14–15 December 2026**
 - **Assets.** Generate static meshes with levels of detail (LODs) and materials offline. Instance repeated parts. Keep court collision in `APaddleArena` and draw the venue in one active `APaddleCourtStyle`. Animated elements such as trails can still use runtime geometry.
 - **Team colours.** Blue (49, 127, 163) for the player and orange (230, 92, 26) for the bot in every style.
-- **New car for every style.** Today's car goes. A checked-in Blender Python script (`Tools/Art/Car/`) models one original, realistic, compact and boxy car that fills the 181 × 130 × 58 cm hitbox and the existing wheel positions. It has bevelled panels, panel gaps, lights, tyres and rims, and an original silhouette. Export the body and wheels separately with LODs. Every style uses this one model and changes only paint and materials (Alpine: cel shading and ink outlines).
+- **One shared Modern Rally model.** Replace the current car. A checked-in Blender Python script (`Tools/Art/Car/`) models one original, realistic, compact and boxy car that fills the 181 × 130 × 58 cm hitbox and the existing wheel positions. It has bevelled panels, panel gaps, lights, tyres and rims, and an original silhouette. Export the body and wheels separately with LODs. Every style uses this one model and changes only paint and materials (Alpine: cel shading and ink outlines). Use metallic blue and orange clear coat in Stadium Quality. Leave off logos and manufacturer branding for now.
 - **Build order:** Stadium, then Alpine Dusk, then Classic polish.
 - **Lumen:** off in every style. Test it on Stadium Quality in phase (e) and keep it only if Quality still holds 60 FPS at 4K.
 - **First launch and existing saves:** Stadium · Quality when the full venues and settings ship. Preserve unrelated preferences and existing bindings.
-- **4K targets on Jona’s PC.** At 3840 × 2160 fullscreen and 100% render scale, Performance (Low) should hold 200 FPS and Quality (High) at least 60 FPS. Record any lower-scale measurements separately.
+- **4K targets on Jona’s PC.** At 3840 × 2160 fullscreen and 100% render scale, Performance (Low) should hold 200 FPS and Quality (High) at least 60 FPS. Record any lower-scale measurements separately. If a target is missed, keep native resolution and accept lower FPS. Let players remove detail manually. Never lower their render scale automatically.
 - **Low shadows:** car and ball keep sun shadows on Performance.
 - **Restore defaults on the Video tab:** resets display, resolution, render scale, frame limits, VSync, the FPS counter and the current style's quality to Quality, and keeps the selected style.
 - **Outdoor lighting:** both venues use a fixed golden hour with the sun behind a long-side stand and clear of the main driving sightlines. Only the menu reveal ramps the floodlights.
+- **Stadium.** A medium-sized professional venue in a Swiss Alpine valley. Open corners reveal snowy peaks and pine forests. Use a distant stylised crowd with subtle movement and team colours. Keep the enclosure and camera travel clear through the openings.
+- **Environmental motion.** Show wind in the grass, tyre bend, powerslide clippings, slow clouds, waving flags, haze in the floodlights and occasional distant birds. Keep the light direction fixed. Reduce these together for slower machines and defer separate toggles.
+- **Camera and finishing effects.** Fixed gameplay exposure, subtle bloom, very faint lens flare and no motion blur by default. Reserve depth of field for the menu. Omit camera shake and film grain entirely.
 - **Item 11:** one bot level; ambient stadium sound only in the menu (crowd murmur, wind, floodlight hum from the procedural audio). Set up a Windows Shipping build and a packaging script so Quit and real performance can be tested outside the editor.
 
 ---
@@ -106,6 +113,8 @@ The arena exposes `IsPadAvailable(Index)`. The style mirrors it in its tick and 
 
 ### 1.5 Sight fade
 
+The [shared ceiling](../Source/PaddleLeague/Private/PaddleArena.cpp) sits [30.66 m above the pitch](../Source/PaddleLeague/Private/PaddleArena.h). Keep its collision unchanged. Extend the side mesh across the entire outdoor ceiling, leaving the sky and mountains visible between the cables. The first chase studies understate the ceiling. Check visibility at kickoff, under a high ball, on the wall and above the roof. Only fade the patch between the camera and play. Test for shimmer at midfield.
+
 - Each style owns an `FPaddleSightFade`. The controller's `UpdateCameraManager` and `UpdateHiddenComponents` ([controller](../Source/PaddleLeague/Private/PaddlePlayerController.cpp)) call `Game->GetSightFade()`, which returns the active style's fade. Fade parts then live and die with their style, and no dangling parts survive a swap.
 - The contract stays as in `PaddleSightFade.h`: registered parts need a `"Color"` vector parameter on every slot. A style passes its own translucent counterpart to `SetFadeMaterial`, and only the enclosure, goals and ceiling register parts.
 - The fade grid (`FFadeGrid`, `AddFadingBox`, the visible path of `MakeBox`, `AddCablePanel` and its callers) moves to the style base, because only visuals fade.
@@ -181,11 +190,15 @@ Use [PaddleCar.h](../Source/PaddleLeague/Private/PaddleCar.h) and [the hub trans
 |---|---|---|
 | Body origin | Centre of the 181 × 130 × 58 cm collision box, half extents (90.5, 65, 29) | Match bumper, roof and side contacts at gameplay distance. The chassis centre sits 57 cm above level ground at ride height. |
 | Four hubs | X = ±`WheelBaseHalf` (≈56.02), Y = ±`TrackHalf` (≈53.57), Z = `WheelRadius - RideHeight` (−32) | Centre each wheel pivot on its axle. Mount wheels on the existing hubs with uniform scale and 25 cm radius. Check roundness, ground contact at Z = −57, full rotation and front steering through ±28°. |
-| Exhausts | X = −89.5, Y = ±30, Z = −11.5 | Align both outlets with the existing boost plumes. |
+| Exhausts | X = −89.5, Y = ±30, Z = −11.5 | Centre each visible outlet on its existing [boost plume](../Source/PaddleLeague/Private/PaddleCar.cpp). Check for a gap or clipping during boost, air roll and a paused style change. Keep the two dark bores readable with boost off. |
 
 The box measures the chassis. The tyres extend 28 cm below it. Never stretch the entire assembly into the box. Check every LOD, both team colours, the parked preview and live dribbling. Disable mesh collision and overlaps. Leave the hitbox, handling, wheel probes and mass properties unchanged.
 
-Give the Stadium ball its own panels and seam pattern. Keep its [137 cm radius](../Source/PaddleLeague/Private/PaddleBall.h) and check the existing marker against grass and deep shadow.
+**Cabin detail.** Propose B for normal play, with tinted glass, a dashboard and simple seats. Compare it with A (opaque dark windows and no cabin rendering) at native 4K in chase view, a two-car duel and the parked preview. Compare median and p95 GPU times with identical camera paths, including close-ups where [layers of transparent glass add work](https://dev.epicgames.com/documentation/unreal-engine/using-transparency-in-unreal-engine-materials?lang=en-US). Use A on Performance if B proves costly. Keep the cabin separable so a future car customisation screen can offer A, B and C (full interior) without changing the body or collision. Defer C and that screen.
+
+**Ball.** Use a white composite shell, recessed dark seams and restrained illuminated inlays. Start neutral, show the last car’s team colour on touch, briefly brighten on hard shots, and clear the colour on restart. Wall and ground contacts must never claim a team touch. Check readability in sun and shadow, including the marker in both cameras. Use the same cues in all styles.
+
+**Scale check.** [RocketSim’s standard collision radius](https://github.com/ZealanL/RocketSim/blob/main/src/RLConst.h) and [RLGym’s reference](https://rlgym.org/Cheatsheets/game_values) give 91.25. At the project scale of 1.5 this yields 136.875 cm, rounded to the existing [137 cm radius](../Source/PaddleLeague/Private/PaddleBall.h). The 274 cm diameter spans about 1.51 chassis lengths, consistent with the [reference car dimensions](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Car/CarConfig/CarConfig.cpp). Check the visible surface at roof and ground contact. Keep the physics radius unchanged.
 
 ---
 
@@ -197,7 +210,7 @@ The new `UPROPERTY`s are appended to `FPaddlePreferences` in the same save slot.
 
 ```cpp
 UPROPERTY() int32 VisualStyle = 0;                    // Stadium
-UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per style: Preset + FPaddleGraphicsDetail, default Quality
+UPROPERTY() TArray<FPaddleGraphicsChoice> Graphics;   // one per style: base preset (Quality) + detail overrides
 ```
 
 Initialise only missing graphics fields on migration. `Clamp()` repairs invalid ranges and missing entries. Restart twice with a pre-update save to verify that a later choice sticks. Preserve all unrelated settings, including bindings, camera, display mode, resolution, render scale, both caps, VSync and the FPS counter.
@@ -212,7 +225,16 @@ Initialise only missing graphics fields on migration. `Clamp()` repairs invalid 
 | **Balanced** | Medium | Medium | Medium | High |
 | **Quality** | High | High | High | High |
 
-Balanced keeps nearby detail and cuts distant scenery, shadow range and reflection cost first. Changing one value shows **Custom** and keeps the other three. Choosing a preset restores all four. Each style remembers its own choice.
+Balanced keeps nearby detail and cuts distant scenery, shadow range and reflection cost first. The table describes internal settings. Keep the first **Customize** panel to two proposed controls.
+
+| Control | Performance | Balanced | Quality |
+|---|---|---|---|
+| Grass | Flat striped turf, no blades | Sparse nearby blades | Dense reactive blades |
+| Environment detail | Low, still crowd and simplified scenery | Medium, limited motion and distant detail | High, full ambience and crowd movement |
+
+Keep these overrides independent. Flat grass removes blade motion and clippings while preserving markings, bank lines, pads and shadows. Environment detail scales the crowd, flags, clouds, birds and haze. Keep the Grass row for Stadium only, since Classic and Alpine have painted surfaces. Hide unavailable controls. Leave shadows, reflections and other effects under preset control. Each style remembers its base preset and overrides. Show **Custom** when an override differs, preserve the base settings on restart and clear overrides when reselecting a preset.
+
+**Alpine Dusk performance test.** Compare against Stadium on the same PC and at the same resolution, render scale, preset and camera poses. Start with painted turf, layered ridge artwork, simple shading bands and silhouette outlines on the car and ball. Avoid a full-screen outline pass on Performance. Profile the outline cost separately and report GPU and total frame times. Preserve shadows for the car and ball.
 
 ### 3.3 What a level does
 
@@ -220,8 +242,8 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 |---|---|---|---|---|
 | **Shadows** | Sun shadow for the cars and ball only, short range; no local light shadows | Medium cascade range; 2–8 shadowing local lights (Classic today: 8) | Full range, contact shadows on the cars and ball | `sg.ShadowQuality` 1/2/3 (never 0), light `CastShadows`, `DynamicShadowDistanceMovableLight` |
 | **Reflections** | One reflection capture, no SSR, clear coat off | SSR plus captures | SSR at quality 3, clear coat and flake, subtle Classic floor reflection | `sg.ReflectionQuality`, `r.ReflectionMethod 0/2` |
-| **Grass & scenery** | Textured turf with sparse blades near the car, near scenery layer, stand silhouettes | Sparse blades about 6 m around the cars and ball, distant layers trimmed | Dense blades about 12 m with tyre bend, all parallax layers, windows and crowd | `sg.FoliageQuality`, `sg.ViewDistanceQuality`, style HISM counts |
-| **Effects** | Ember and spark pools halved, no dust, low bloom | Default | Full, illustrated light and dust (Alpine), floodlight bloom | `sg.EffectsQuality`, `sg.PostProcessQuality`, pool sizes |
+| **Grass & scenery** | Flat striped turf without blades, near scenery layer, stand silhouettes | Sparse blades about 6 m around the cars and ball, distant layers trimmed | Dense blades about 12 m with tyre bend, all parallax layers, windows and crowd | `sg.FoliageQuality`, `sg.ViewDistanceQuality`, style HISM counts |
+| **Effects** | Ember and spark pools halved, no dust, low bloom | Default | Full, illustrated light and dust (Alpine), subtle floodlight bloom | `sg.EffectsQuality`, `sg.PostProcessQuality`, pool sizes |
 
 **Readability floor at every level:** ball marker, cable boundaries and bank lines, pad states, trails, chevrons and boost plumes. These sit outside the groups.
 
@@ -232,7 +254,7 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 - `PaddleGraphics::Resolve(Preset, Detail)` is a pure function returning `Scalability::FQualityLevels` plus a short cvar list. It is unit-tested like `FPaddlePreferences::FrameLimit`.
 - `ApplyVideo` writes these levels into `UGameUserSettings` **before** `ApplySettings`/`ApplyNonResolutionSettings`. Otherwise `ApplyDisplayMode` re-applies stale scalability. The frame rate limit is set from `Preferences` in the same function, and `RefreshFrameLimit` runs last, so quality can't move the FPS cap. A test checks `GEngine->GetMaxFPS()` and `GetFrameRateLimit()` across all presets.
 - A new `CanApplyGraphics()` behaves like `CanApplyVideo` but is allowed under `-UseFixedTimeStep`, because it doesn't touch frame timing. This lets screenshot and frame runs set presets. In the editor (PIE) only the style detail applies, so the editor viewport is left alone.
-- `Style->ApplyDetail()` toggles visibility, instance counts and light shadow flags. Only a change in grass radius rebuilds anything.
+- `Style->ApplyDetail()` toggles visibility, instance counts and light shadow flags. Update blade instances independently of environment detail.
 - **On startup**, if the saved style fails to load, the session runs Classic, the saved choice is kept and a one-line notice appears.
 - **Preview.** The Video tab panel sits on the left, and the paused scene and parked car stay visible on the right. This is the same layout as item 11.
 
@@ -242,17 +264,74 @@ Balanced keeps nearby detail and cuts distant scenery, shadow range and reflecti
 
 Start Stadium Quality with sky light, sun, captures, SSR and contact shadows. In phase (e), compare the same three views at native 4K with Lumen off and on. Record screenshots and frame times against [Epic's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine). Keep Lumen only for Stadium Quality if it visibly improves the scene and still sustains at least 60 FPS across all views. Recheck that other styles and presets stay off.
 
+### 3.6 Optional upscaling investigation
+
+As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvidia.com/rtx/dlss) for UE 5.9 targets Preview 2 only and is a beta. [AMD lists FSR support through UE 5.8](https://gpuopen.com/learn/ue-fsr/). Neither establishes shipping support for this UE 5.9.0 project. Recheck both before integration. Keep native rendering as the baseline. If supported later, test opt-in upscaling on grass, mesh cables, ball seams, HUD edges and fast camera movement. Leave frame generation off and exclude generated frames from performance targets.
+
 ---
 
 ## 4. Phased plan
 
-| Phase | Scope and files | Tests | Review evidence | Size | Model |
-|---|---|---|---|---|---|
-| **(a) Framework merged in PR #11** | New: `PaddleStyle.h`, `PaddleCourtGeometry.*`, `PaddleCourtStyle.*`, `PaddleStyleClassic.cpp`, `PaddleSkins.*`. Changed: `PaddleArena.*` (collision and pads only, banks hidden), `PaddleCar.*`, `PaddleBall.*` (`ApplySkin`), `PaddleGameMode.*` (spawn, `SetVisualStyle`, `-PaddleStyle=`), `PaddlePlayerController.cpp` (fade source) | All existing suites stay green. Enclosure, LocalFade and WallView gather primitives from arena plus style and use `ViewMargin`; the fingerprint stays **33 shapes / 264075078**. New `PaddleLeague.Style.Swap`: in a paused duel with the car airborne and pads used, swap Classic→Classic three times. Positions, velocities, boost, pad timers, clock and score must be bit-equal. Mass and centre of mass are unchanged, style parts collide 0 and respond 0, the component count returns to baseline (no leak), and a forced load failure keeps the old style. | Before/after `-ControlScreens -WallViewScreens -HeightScreens` must look identical | About 1.5k lines moved, 500 new; 1 PR | **Opus 5.5 · High**: ownership, fade and pause invariants |
-| **(b) Art samples** | `PaddleStyleStadium.cpp` and `PaddleStyleAlpine.cpp` at sample scope: one corner, one goal end, a 20 m turf or grass strip, sky and lighting, distant skyline. Shared Blender car with style materials and ball skins. `FMesh` UVs and colours plus `AddInstanced`. `Tools/Art/BuildStyleAssets.py` and the first assets. | New `PaddleLeague.Style.Samples` with **`-StyleScreens`**. It swaps through all three styles in one run and captures identical poses: **Kickoff** (player kickoff spawn, chase cam), **LowDribble** (ball at carry height on the roof by the sample corner, ball cam toward the goal), **Wall** (side wall by the corner in ball cam, the WallView pose), **BallSky** (high ball against bright sky) and **BallShadow** (ball in the deepest shadow). Output is `Style_<Style>_<Shot>.png` at 2560×1440. With `-PaddleStyle=X`, the existing `-HeightScreens` and `-SupersonicScreens` show the marker and trails on grass. | Gallery `Planung/Styles/Galerie.html` (like Phase 3): direction per style, car/ball silhouettes and apparent contact at bumper, roof, sides and wheels, sun out of the sightlines, originality check | About 2k lines plus about 10 assets; 2 PRs (Stadium, Alpine) | **Sonnet 5.5 · Medium**; Opus High for a grass-bend or ink-outline rendering problem |
-| **(c) Build full venues after approval** | Stadium first (launch default, needed for item 11), then Alpine, then Classic Quality polish. Full bowl, apron and stands beyond camera travel, including behind the goals. Outdoor enclosure with ridgeline supports and bank line. Floodlight ramp during the menu reveal only, steady in play. Distinct big and small pads with a clear empty state. A parked-car spot for item 11. `ApplyDetail` levels. | Enclosure, LocalFade and WallView per style. New `Style.Venue`: `ViewMargin > 0` for every WallView eye, visible bounds cover camera travel, and pads look different when available and when empty, in every style. The Practice and Duel suites under `-PaddleStyle=Stadium` give the same results as Classic. | Rendered gameplay views per step | Largest; 3–4 PRs (venue and enclosure, grass and light, pads and effects, Alpine) | **Sonnet 5.5 · Medium**; Opus High for a performance or rendering problem |
-| **(d) Settings UI** | `PaddlePlayerController.*` (fields, rows, `ApplyGraphics`), `SPaddleControlsMenu.*` (Visual style, Graphics quality, Customize ▸ four rows, a description of the highlighted preset, named row ids instead of `Index == 6`, left-anchored panel), `PaddleGraphics.*` | Extend `Settings.Video`: Stadium/Quality defaults, per-style memory, Custom, a preset restoring its set, FPS caps, VSync, display mode and idle limit unchanged, an old save without the fields, Restore-defaults scope. New `Settings.StyleSwitch`: menu-driven swap in a paused duel with keyboard and gamepad, plus failure feedback. `-VideoScreens` | Menu screenshots and a short hands-on | About 800 lines; 1 PR | **Sonnet 5.5 · Medium** |
-| **(e) Verification** | 3 styles × 3 presets, plus a custom mix (e.g. Stadium: Shadows High, Reflections Low, Grass High, Effects Low). For each, a swap in a paused duel and a restart. Duel and Practice suites per style at fixed timestep, comparing contact, score and pickup logs. New `PaddleLeague.Style.FrameTimes` with **`-StyleFrames`** at `-ResX=3840 -ResY=2160` (4K, Render scale 100%), in real time (no `-UseFixedTimeStep`), with the cap lifted only for the measurement. Each view gets a 2 s warm-up and 10 s of capture: **kickoff**, **grass close-up** (eye about 1 m above the turf at a tyre) and **wall**. Median and p95 frame, game, render and GPU times go to `Saved/StyleFrames.csv`. Includes the Lumen A/B. Then the item 6–9 checks at 60, 120, 200 and 240 FPS. | As listed | Results table, no FPS promise per preset | Runs plus a small test | **Sonnet 5.5 · Medium**; Opus High to diagnose a regression or make the Lumen call |
+**Start with 01.** Each numbered change has one result to demonstrate. Aim for one small pull request per change, splitting further when useful. Update the checkbox and link the evidence when it passes. The numbers below are work order, independent of GitHub PR numbers. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+
+**Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
+
+**Keep every merge playable.** Start each change from the last working build. Keep partial assets and venues behind development previews. Leave Classic and the existing Free Play entry point available while their replacements are incomplete. Keep gameplay code and visual changes separate. If a change breaks contact, camera behaviour, saved preferences or match state, isolate it before adding more work on top.
+
+### Milestone 1 · Establish a baseline
+
+- [ ] **01 · Capture Classic.** Build the current editor target and run the [existing playtests](../README.md#playtest), including Practice, Duel, Settings.Video, Style.Swap and the three camera checks below. Record the commit, hardware, build, settings and known failures. Add repeatable camera poses and frame-time capture using the measurement protocol below. Save the original images and timings before replacing any artwork.
+- [ ] **02 · Prove the asset workflow.** Pass a simple dimensioned mesh and one material from Blender through Unreal into a development preview. Follow [the import workflow](#21-planned-asset-workflow). Reimport twice with identical units, axes, pivots, slots and asset paths. Verify LFS files load from a clean checkout without Blender. Classic should look identical.
+
+### Milestone 2 · Build the car and ball in Classic
+
+- [ ] **03 · Fit a plain car body and wheels.** Preview the unpainted body and four independent wheels on the existing hubs. Use the [fit checks](#23-car-and-ball-fit-checks). Show side, front and rear views at rest, full steering lock and during a roof carry. Correct the model if contact looks wrong. Leave physics untouched.
+- [ ] **04 · Finish Modern Rally.** Follow the [sporty revision](Concepts/Modern-Rally-sport.png) for panels, graphite wheels, lamps, diffuser and twin titanium outlets. Add team colours and LODs. Compare cabin costs, check both boost plumes through an air roll and run the paused swap test. Make this the shared car only when it passes.
+- [ ] **05 · Fit the ball.** Apply the [white shell and recessed seams](Concepts/Ball-blue-touch.png) at the existing 137 cm radius. Check floor and roof contact, spin and the height marker in both cameras. Compare the same dribble and shot against 01.
+- [ ] **06 · Light the last touch.** Drive the inlays from existing contact events. Check blue and orange touches, hard shots, wall bounces, a paused style change and a neutral reset. Verify the effect changes no contact result. Repeat the Classic timing run to isolate the cost of the new skins.
+
+### Milestone 3 · Compare two small outdoor samples
+
+Phase (b) ends here. Use the same corner, one goal end and a 20 m turf strip in both samples. Keep these out of the player-facing selector.
+
+- [ ] **07 · Build the Stadium sample.** Add only the UVs, vertex colours, instancing and material generation needed for the sample. Show the Swiss skyline, striped turf, a patch of bending grass, fixed golden-hour light and both team colours. Record frame times with blades on and off.
+- [ ] **08 · Build the Alpine Dusk sample.** Reuse the same geometry, camera and sunlight direction. Add painted ridges, flat turf, cel shading and ink outlines. Compare visibility and rendering cost with outlines on and off. Capture both samples and Classic through the same five views below.
+
+**One design review in Unreal.** Show the comparisons and timings to Jona together. Record approval or requested revisions here before expanding either venue. This review checks the actual result in motion. The concept images are already approved.
+
+### Milestone 4 · Complete the venues
+
+Phase (c) proceeds in the agreed order. Work from the approved samples.
+
+- [ ] **09 · Enclose the shared outdoor court.** Complete the cable walls, 30.66 m ceiling, ridgeline supports, bank marks and local fade. Test both sides, corners, above the ceiling and behind goals. Check distant cables for shimmer and keep all 33 collision shapes unchanged.
+- [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
+- [ ] **11 · Finish Stadium turf and lighting.** Extend grass and tyre bend across the pitch. Support flat, sparse and dense turf. Keep car and ball shadows at every level. Benchmark each level. Verify the ball, markers and boost pads remain legible in full sun and shadow.
+- [ ] **12 · Add Stadium movement.** Scale crowd motion, flags, clouds, birds, floodlight haze and powerslide clippings with environment detail. Compare low and high detail at fixed settings. Keep gameplay lighting steady.
+- [ ] **13 · Complete Alpine Dusk.** Extend the painted scenery, outline treatment, pad states and parked-car view around the court. Compare the same plays with Stadium, including an aerial near the cables. Check each detail level and record the cost of the ink treatment.
+- [ ] **14 · Polish Classic.** Preserve the simple indoor look. Refine pad states, edges, shadows and floor reflections, and place the parked car. Recheck all three venues using the same wall and dribble views.
+
+### Milestone 5 · Ship the style selector and verify performance
+
+- [ ] **15 · Save graphics choices.** Implement phase (d)’s preset mapping, per-style memory and two overrides from [section 3](#3-graphics-settings). Test an old save and two restarts before exposing the UI. Keep existing preferences and the current startup path intact during this change.
+- [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Enable Stadium Quality for first launch and saves without style data. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
+- [ ] **17 · Verify all styles.** In phase (e), test all nine style and preset pairs plus Stadium Quality with flat grass and low environment detail. Swap while paused, restart and compare the same plays. Publish the performance table, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS. Record any target misses at native resolution.
+
+### Milestone 6 · Add the menu and Windows build
+
+These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gameplay entry available for automation.
+
+- [ ] **18 · Separate menu and match state.** Add an explicit training start for tests and a development preview of the menu state. Verify no hidden clock, driving, pickups or gameplay HUD. Cover Free Play, 1v1, results, rematch, leave confirmation, cancel and Back before changing normal startup.
+- [ ] **19 · Connect the pitch-side screen.** Build the [selected layout](Concepts/Stadium-menu-sport.png) with four working actions and Free Play focused. Connect pause and results navigation. Verify first-frame input, Settings preview, focus restoration, held-button handling and Quit in the editor. Make this the normal start screen once these paths work.
+- [ ] **20 · Finish the presentation.** Add orbit and return, camera transitions, ambient audio and the floodlight reveal. Verify the 60 FPS default menu cap, no music and a full bot countdown. Check all three styles, including switching while parked.
+- [ ] **21 · Package and test Windows.** Follow the [Windows release check](#5-from-art-review-to-the-pitch-side-menu). Record the packaging command, build location, cold launch, migrated save, packaged Quit and real frame times on the target PC.
+
+### Evidence for each change
+
+- **Gameplay.** Run affected tests after every change. Use fixed-step, headless runs for Practice and Duel comparisons. Record known rendered roof-test variability separately. Check contact, scoring and pickups against 01. A paused `Style.Swap` must preserve bodies, velocities, mass, centre of mass, boost, pad timers, clock and score. Check for component leaks and force a load failure.
+- **Court and camera.** Run `PaddleLeague.Camera.Enclosure`, `LocalFade` and `WallView` for venue changes. Keep the enclosure fingerprint at `264075078`. No visual component may block a car, ball, probe, marker or camera.
+- **Images.** The planned `PaddleLeague.Style.Samples` and `-StyleScreens` capture Kickoff, LowDribble, Wall, BallSky and BallShadow at 2560 × 1440. Save `Style_<Style>_<Shot>.png` per view. Reuse `-HeightScreens` and `-SupersonicScreens` as needed. Check both teams and a wheel close-up for the art review.
+- **Frame times.** The planned `PaddleLeague.Style.FrameTimes` and `-StyleFrames` run in real time, fullscreen at 3840 × 2160 and 100% render scale. Disable VSync and lift the cap for measurement only. Warm each view for 2 seconds and record 10 seconds at kickoff, a grass close-up near a tyre and the wall. Save median and p95 frame, game, render and GPU times to `Saved/StyleFrames.csv` with run identifiers. Compare against 01 and the preceding change. Performance targets 5.00 ms per frame and Quality 16.67 ms. Report actual results. Keep native resolution if a target is missed.
+- **Release.** Repeat items 6–9 at 60, 120, 200 and 240 FPS. Verify the release package independently of editor results. Keep individual scenery toggles, the Electric car, detailed cabin customisation and optional upscaling outside this first delivery.
 
 ---
 
@@ -261,6 +340,8 @@ Start Stadium Quality with sky light, sun, captures, SSR and contact shadows. In
 **One art review after phase (b).** Show both outdoor samples alongside Classic at matching camera settings, with the shared car and both team colours. Include a close view of the wheels and the five gameplay views in section 4. Ask Jona to approve or revise the silhouette, grass, mountain layers, lighting and ball visibility. Record the outcome before expanding either venue. Keep Classic as the playable default while the outdoor venues are partial.
 
 **Item 11 follows the style work.** Use the [menu checklist](../TODO.md#11-start-pitch-side) for controls, focus and match transitions. Reuse the selected style’s parked-car spot, car materials and saved graphics preset. The preview has no active match simulation. Restore focus after Settings and verify that the menu cap and ambient audio return after a match.
+
+The [approved menu study](Concepts/Stadium-menu-sport.png) keeps the pitch-side layout and adds a slanted two-tone title, line icons and an ice-blue focus bar. Use generous spacing and subtle transitions. Let mouse drag over the car or right-stick input orbit it. Ease back to the default view after inactivity. Keep menu navigation separate from orbit input and suspend the orbit while Settings is open. Blend into the gameplay camera on Free Play or 1v1, without consuming the kickoff countdown or passing held menu input through to the car.
 
 **Windows release check**
 

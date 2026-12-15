@@ -62,6 +62,33 @@ namespace PaddleAlpineSky
         return H;
     }
 
+    // Keep cloud opacity on a separate, wrapping sheet. The sky material can
+    // drift it behind the ridge without moving the mountains or the sunset.
+    constexpr int CloudWidth = Width/3, CloudHeight = (Height+2)/3;
+    inline std::vector<Pixel> PaintClouds(bool Dusk)
+    {
+        std::vector<Pixel> Pixels(CloudWidth*CloudHeight);
+        const Tint Peach = Dusk ? Tint{255,166,101} : Tint{255,218,162};
+        const Pixel Color = Blend(Peach, {255,250,242}, Dusk ? .08 : .62).Pack();
+        for (int X=0; X<CloudWidth; ++X)
+        {
+            const double U = double(X)/CloudWidth;
+            const double Sun = std::cos(U*Tau+1.04);
+            for (int Y=0; Y<CloudHeight; ++Y)
+            {
+                const double E = (.25-double(Y)/CloudHeight*Height/Width)*Tau;
+                const double V = E*21 + Sun*1.5;
+                const double C = Noise(U,V,11) + .43*Noise(U,V*3,37) + .19*Noise(U,V*8,84)
+                    + .1*Noise(U,V*19,217);
+                const double Cover = std::min((1.14-E)*4., Dusk ? (C>.45 ? .83 : C>.32 ? .36 : 0.) : (C-.2)*1.45);
+                auto& P = Pixels[Y*CloudWidth+X];
+                P = Color;
+                P.A = static_cast<uint8_t>(std::clamp(Cover, 0., 1.)*255.);
+            }
+        }
+        return Pixels;
+    }
+
     inline std::vector<Pixel> Paint(bool Dusk)
     {
         std::vector<Pixel> Pixels(Width*Height);
@@ -73,7 +100,13 @@ namespace PaddleAlpineSky
         {
             const double U = double(X)/Width;
             const double Sun = std::cos(U*Tau+1.04);
-            auto Put = [&](int Y, Tint Color) { Pixels[Y*Width+X] = Color.Pack(); };
+            // Alpha is the fixed sky mask. Every terrain layer occludes clouds.
+            auto Put = [&](int Y, Tint Color)
+            {
+                auto& P = Pixels[Y*Width+X];
+                P = Color.Pack();
+                P.A = 0;
+            };
             auto Row = [](double Elevation) { return std::clamp(int(Width*(.25-Elevation/Tau)), 0, Height-1); };
             for (int Y=0; Y<Height; ++Y)
             {
@@ -82,15 +115,7 @@ namespace PaddleAlpineSky
                 Tint Sky = Blend(Dusk ? Tint{251,151,154} : Tint{253,232,207}, Violet, E*1.72);
                 Sky = Blend(Sky, Dusk ? Tint{45,43,102} : Tint{38,93,164}, (E-.48)*.96);
                 Sky = Blend(Sky, Peach, Warm*Warm);
-                if (E<1.14)
-                {
-                    const double V = E*21 + Sun*1.5;
-                    const double C = Noise(U,V,11) + .43*Noise(U,V*3,37) + .19*Noise(U,V*8,84)
-                        + .1*Noise(U,V*19,217);
-                    const double Cover = std::min((1.14-E)*4., Dusk ? (C>.45 ? .83 : C>.32 ? .36 : 0.) : (C-.2)*1.45);
-                    Sky = Blend(Sky, Blend(Peach, {255,250,242}, Dusk ? .08 : .62), Cover);
-                }
-                Put(Y, Sky);
+                Pixels[Y*Width+X] = Sky.Pack();
             }
 
             // Stack receding spurs, lighting the facets facing the sunset. Sliding the

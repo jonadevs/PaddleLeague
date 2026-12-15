@@ -53,6 +53,21 @@ To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 
+## Publish on itch.io
+
+The game page is <https://vibecoding67.itch.io/paddle-league>. It is restricted for now, and the page password is **`Paddle`**. The password isn't a secret: it only keeps the page out of public listings while it's tested. Uploading doesn't need it.
+
+Builds are uploaded with [butler](https://itch.io/docs/butler/), itch.io's command-line uploader. On the gaming PC it is installed at `%USERPROFILE%\butler\butler.exe` and already logged in. On a new machine, run `butler login` once and approve access in the browser.
+
+After packaging and the smoke test, push the Shipping folder and raise the version each time:
+
+```powershell
+& "$env:USERPROFILE\butler\butler.exe" push Build\Windows\Shipping vibecoding67/paddle-league:windows --userversion 0.1.1
+& "$env:USERPROFILE\butler\butler.exe" status vibecoding67/paddle-league
+```
+
+The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Version 0.1.0 went up on 15 December 2026. The executable isn't code-signed, so Windows SmartScreen may warn players on first start (**More info → Run anyway**).
+
 ## Validate the project
 
 `.\Tools\ValidateProject.ps1` runs the checks in one go. Close Unreal Editor first. Each level includes the one before:

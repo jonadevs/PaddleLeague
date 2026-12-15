@@ -68,7 +68,8 @@ TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle St
     switch (Style)
     {
     case EPaddleVisualStyle::Classic: return APaddleStyleClassic::StaticClass();
-    // Stadium and Alpine Dusk arrive with phase (b) of Planung/VisualStyles.md.
+    case EPaddleVisualStyle::Stadium: return APaddleStadiumSample::StaticClass();
+    case EPaddleVisualStyle::AlpineDusk: return APaddleDuskSample::StaticClass();
     default: return nullptr;
     }
 }
@@ -95,6 +96,7 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
     BuildCourt();
     BuildVenue();
     BuildPads();
+    ApplyDetail(Detail);
     SyncPads();
     return true;
 }
@@ -127,9 +129,17 @@ void APaddleCourtStyle::BuildPads()
         const double Scale = bLarge ? 1.4 : 1.0;
         AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Palette.PadBase, Turn);
         AddBox(FVector(Position, 5.0), FVector(176 * Scale, 176 * Scale, 3), Palette.PadEdge, Turn);
+        // A second rim distinguishes the six large pads even while the charge is gone.
+        if (bLarge)
+        {
+            AddBox(FVector(Position, 3.2), FVector(287, 287, 4), Palette.PadBase);
+            AddBox(FVector(Position, 5.2), FVector(222, 222, 3), Palette.PadEdge);
+        }
         const FRotator Rotation = bLarge ? FRotator(35.26, 45, 0) : Turn;
         const FVector Size = bLarge ? FVector(92, 92, 92) : FVector(134, 134, 5);
-        PadIndicators.Add(AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation));
+        auto* Charge = AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation);
+        if (GlowMaterial) PaddleVisuals::SetColor(*Charge, GlowMaterial, Palette.PadCharge * 2.4f);
+        PadIndicators.Add(Charge);
     };
     for (const FPadSpot& Spot : BoostPadLayout()) AddPad(Spot.Position, Spot.bLarge);
 }
@@ -287,17 +297,21 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
     const double FaceX = Mouth - Side * (WallThickness * 0.5 + 6);
-    AddBox(FVector(FaceX, 0, WallHeight + 340), FVector(10, FullWidth, 680), Slate * 0.28f);
-    AddBox(FVector(FaceX - Side * 8, 0, 1400), FVector(12, 410, 410), Accent, FRotator(0, 0, 45));
-    AddBox(FVector(FaceX - Side * 16, 0, 1400), FVector(12, 292, 292), Slate * 0.4f, FRotator(0, 0, 45));
-    AddBox(FVector(FaceX - Side * 24, 0, 1400), FVector(12, 108, 108), Palette.Chalk, FRotator(0, 0, 45));
+    // Leave the Alpine saddle visible through the cable panel above the crossbar.
+    if (GetStyle() == EPaddleVisualStyle::Classic)
+    {
+        AddBox(FVector(FaceX, 0, WallHeight + 340), FVector(10, FullWidth, 680), Slate * 0.28f);
+        AddBox(FVector(FaceX - Side * 8, 0, 1400), FVector(12, 410, 410), Accent, FRotator(0, 0, 45));
+        AddBox(FVector(FaceX - Side * 16, 0, 1400), FVector(12, 292, 292), Slate * 0.4f, FRotator(0, 0, 45));
+        AddBox(FVector(FaceX - Side * 24, 0, 1400), FVector(12, 108, 108), Palette.Chalk, FRotator(0, 0, 45));
+    }
     AddBox(FVector(PocketCenter, 0, 1.5), FVector(GoalDepth, 2 * GoalHalfWidth, 3), Pocket);
     AddBox(FVector(Mouth, 0, 3.5), FVector(20, 2 * GoalHalfWidth, 2), Accent);
 
     for (const double End : {-1.0, 1.0})
     {
         const double PostY = End * (GoalHalfWidth + PostWidth * 0.5);
-        for (int32 Line = 0; Line < 3; ++Line)
+        for (int32 Line = 0; Line < 3 && GetStyle() == EPaddleVisualStyle::Classic; ++Line)
         {
             const double Width = Line == 1 ? 600 : 430;
             AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
@@ -363,8 +377,17 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     }
 }
 
-void APaddleCourtStyle::AddCablePanel(const FCableSpec& Spec)
+void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
 {
+    if (GetStyle() != EPaddleVisualStyle::Classic)
+    {
+        Spec.StrandWidth = 2.4;
+        Spec.StrandDepth = 1.8;
+        Spec.PostWidth = 6;
+        Spec.PostDepth = 7;
+        Spec.RailWidth = 6;
+        Spec.RailDepth = 7;
+    }
     // Panel (u, v) maps to patch-local X and Z, and the patch's Y is the depth of the lattice.
     const FQuat Turn = FRotationMatrix::MakeFromXZ(Spec.U, Spec.V).ToQuat();
     for (int32 I = 0; I + 1 < Spec.UCuts.Num(); ++I)

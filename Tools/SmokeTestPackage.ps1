@@ -60,7 +60,7 @@ public static class PaddleSmokeInput {
 }
 '@
 [PaddleSmokeInput]::SetProcessDPIAware() | Out-Null
-$keys = @{ Enter = 0x0D; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; F1 = 0x70; W = 0x57; Shift = 0xA0 }
+$keys = @{ Enter = 0x0D; M = 0x4D; Up = 0x26; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; F1 = 0x70; W = 0x57; Shift = 0xA0 }
 
 function Save-Shot([string]$Name) {
     $w = [PaddleSmokeInput]::GetSystemMetrics(0); $h = [PaddleSmokeInput]::GetSystemMetrics(1)
@@ -129,6 +129,15 @@ function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
                 Start-Sleep -Milliseconds ([int]$ms)
                 foreach ($k in $held -split '\+') { [PaddleSmokeInput]::Key($keys[$k], $true) }
             }
+            'quit' {
+                [PaddleSmokeInput]::Key($keys['Enter'], $false)
+                Start-Sleep -Milliseconds 80
+                [PaddleSmokeInput]::Key($keys['Enter'], $true)
+                if (-not $game.WaitForExit(30000)) { throw 'Menu Quit did not close the game.' }
+                if (-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0) { throw 'Menu Quit failed.' }
+                Write-Host '  menu Quit exited cleanly'
+                return
+            }
             'shot' { Save-Shot "$Name-$arg" }
         }
         $game.Refresh()
@@ -152,15 +161,17 @@ finally { $graphics.Dispose(); $pixel.Dispose() }
 try {
     # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on.
     Invoke-Session 'first' @(
-        'shot:freeplay', 'hold:W@2000', 'shot:driving',
+        'shot:home', 'tap:Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
         'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
         'tap:F1', 'wait:600', 'tap:Tab,Tab,Tab', 'wait:300', 'shot:video',
-        'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps', 'tap:F1', 'wait:800')
+        'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
+        'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
+        'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up', 'quit:menu')
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'
     }
     # A fresh launch must show the FPS counter in the upper right.
-    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept')
+    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up', 'quit:menu')
 } finally {
     Stop-Game
 }

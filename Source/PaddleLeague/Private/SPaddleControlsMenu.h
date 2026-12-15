@@ -27,3 +27,26 @@ private:
 
     TWeakObjectPtr<APaddlePlayerController> Player;
 };
+
+class SPaddleHome : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SPaddleHome) {}
+        SLATE_ARGUMENT(APaddlePlayerController*, Player)
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments& Arguments);
+    bool SupportsKeyboardFocus() const override { return true; }
+    FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
+    FReply OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent&) override;
+    FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
+    FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
+    FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent&) override;
+    int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
+        int32, const FWidgetStyle&, bool) const override;
+
+private:
+    TWeakObjectPtr<APaddlePlayerController> Player;
+    int32 Hit(const FGeometry& Geometry, const FPointerEvent& Event) const;
+    int32 Pressed = INDEX_NONE;
+};

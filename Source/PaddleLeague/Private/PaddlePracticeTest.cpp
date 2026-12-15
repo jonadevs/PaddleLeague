@@ -4872,8 +4872,16 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     for (const FVector& Point : Edge)
     {
         const double Margin = Style->ViewMargin(Point);
-        TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
-            Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
+        if (Style->GetStyle() == EPaddleVisualStyle::Classic)
+        {
+            TestTrue(FString::Printf(TEXT("%s is %.0f cm inside the recessed room"), *Point.ToCompactString(), Margin),
+                Point.Z == 0.0 ? Margin > APaddleArena::RecessDistance : FMath::Abs(Margin - APaddleArena::RecessDistance) < 1.0);
+        }
+        else
+        {
+            TestTrue(FString::Printf(TEXT("%s has %.0f cm free before outdoor scenery"), *Point.ToCompactString(), Margin),
+                Margin >= APaddleArena::RecessDistance);
+        }
     }
     TestTrue(TEXT("Visuals fill the recessed room, floor to roof"),
         Visible.Min.X <= -APaddleArena::RecessHalfLength && Visible.Max.X >= APaddleArena::RecessHalfLength
@@ -5695,15 +5703,34 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const FLinearColor BeforeLight = BallLight(*Ball);
                 TestEqual(TEXT("One style before the swaps"), CountStyles(World), 1);
 
-                for (int32 Swap = 1; Swap <= 3; ++Swap)
+                const EPaddleVisualStyle Initial = Game->GetStyle()->GetStyle();
+                TArray<EPaddleVisualStyle> Targets;
+                for (auto Style : {EPaddleVisualStyle::Classic, EPaddleVisualStyle::Stadium, EPaddleVisualStyle::AlpineDusk})
+                    if (Style != Initial) Targets.Add(Style);
+                Targets.Add(Initial);
+                for (int32 Index = 0; Index < Targets.Num(); ++Index)
                 {
+                    const EPaddleVisualStyle Target = Targets[Index];
+                    const FString Label = FString::Printf(TEXT("Swap %d to %s"), Index+1, PaddleStyle::GetName(Target));
                     TWeakObjectPtr<APaddleCourtStyle> Old = Game->GetStyle();
-                    TestTrue(FString::Printf(TEXT("Swap %d: Classic to Classic succeeds"), Swap), Game->SetVisualStyle(EPaddleVisualStyle::Classic));
+                    TestTrue(Label, Game->SetVisualStyle(Target));
                     APaddleCourtStyle* New = Game->GetStyle();
-                    TestTrue(FString::Printf(TEXT("Swap %d: a new style replaces the old one, which is gone"), Swap),
-                        New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == EPaddleVisualStyle::Classic);
-                    TestTrue(FString::Printf(TEXT("Swap %d: the controller's fade is the new style's"), Swap), Game->GetSightFade() == &New->GetSightFade());
-                    Compare(Before, Snapshot(Bodies), *FString::Printf(TEXT("Swap %d"), Swap));
+                    TestTrue(Label + TEXT(" replaces the old style"),
+                        New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == Target);
+                    TestTrue(Label + TEXT(" switches the fade"), Game->GetSightFade() == &New->GetSightFade());
+                    Compare(Before, Snapshot(Bodies), *Label);
+                    if (Target != EPaddleVisualStyle::Classic)
+                    {
+                        TArray<UPrimitiveComponent*> Parts;
+                        New->GetComponents(Parts);
+                        CheckVisualOnly(Parts, *Label);
+                        CheckVisualOnly(SkinParts(*Car, Car->GetSkinRoot(), &Car->GetWheelHubs()), TEXT("Blue skin"));
+                        CheckVisualOnly(SkinParts(*Bot, Bot->GetSkinRoot(), &Bot->GetWheelHubs()), TEXT("Orange skin"));
+                        CheckVisualOnly(SkinParts(*Ball, Ball->GetSkinRoot(), nullptr), TEXT("Orbit skin"));
+                        TestTrue(Label + TEXT(" preserves inlays"), BallLight(*Ball).Equals(BeforeLight));
+                        for (int32 Pad = 0; Pad < Arena->NumBoostPads(); ++Pad)
+                            TestEqual(Label + TEXT(" preserves pad visibility"), New->PadIndicators[Pad]->IsVisible(), Arena->IsPadAvailable(Pad));
+                    }
                 }
                 APaddleCourtStyle* Style = Game->GetStyle();
                 Compare(Before, Snapshot(Bodies), TEXT("After three swaps"));
@@ -5738,7 +5765,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const bool bLoaded = Game->SetVisualStyle(EPaddleVisualStyle::Classic);
                 APaddleCourtStyle::ForcedMissingAsset.Reset();
                 TestFalse(TEXT("A missing asset fails the swap"), bLoaded);
-                TestTrue(TEXT("Stadium isn't built yet, so asking for it fails"), !Game->SetVisualStyle(EPaddleVisualStyle::Stadium));
+                TestFalse(TEXT("Unknown styles fail cleanly"), Game->SetVisualStyle(EPaddleVisualStyle::Count));
                 TestTrue(TEXT("A failed swap keeps the current style"), Game->GetStyle() == Style && IsValid(Style)
                     && Game->GetSightFade() == &Style->GetSightFade());
                 TestEqual(TEXT("A failed swap leaves one style"), CountStyles(World), 1);
@@ -5760,6 +5787,160 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
             Step = static_cast<EStep>(static_cast<int32>(Step) + 1);
             Since = World->GetTimeSeconds();
             return false;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStyleSwitchTest, "PaddleLeague.Settings.StyleSwitch",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
+{
+    using FPlayer = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<FPlayer>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Player || !Game || !Game->GetStyle() || !Player->GetPawn()) return false;
+    const auto Original = Player->Preferences;
+    const auto OriginalStyle = Player->GetActiveVisualStyle();
+    const auto Slot = Player->BindingsSlot;
+    const int32 Row = Player->SelectedRow, Section = Player->MenuSection;
+    Player->BindingsSlot = TEXT("PaddleStyleSwitch-") + FGuid::NewGuid().ToString();
+    if (Game->IsDuel()) Game->ReturnToTraining();
+    Game->StartDuel();
+    TapKey(*Player, EKeys::F1);
+    Player->SelectMenuSection(3);
+    const auto Clock = Game->GetClock();
+    const auto Bot = Game->GetBot();
+    const auto Pose = Player->GetPawn()->GetActorTransform();
+    for (int32 I = 0; I < PaddleGraphics::StyleCount; ++I)
+    {
+        Player->AdjustPreference(FPlayer::StyleRow, 1);
+        const auto Active = Player->GetActiveVisualStyle();
+        TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % 3);
+        Player->SelectMenuRow(FPlayer::QualityRow);
+        const auto Base = Player->Preferences.GetGraphics(Active).Preset;
+        for (int32 Step = 1; Step <= 3; ++Step)
+        {
+            TapKey(*Player, EKeys::Gamepad_DPad_Right);
+            const auto Preset = EPaddleGraphicsPreset((Base + Step) % 3);
+            TestTrue(TEXT("Preset applied to the active court"),
+                Player->Preferences.GetGraphics(Active).GetPreset() == Preset
+                && Game->GetStyle()->GetDetail() == PaddleGraphics::GetPresetDetail(Preset));
+        }
+        TapKey(*Player, EKeys::Down);
+        TapKey(*Player, EKeys::Right);
+        TapKey(*Player, EKeys::Down);
+        const bool bGrass = PaddleGraphics::HasGrass(Active);
+        TestEqual(TEXT("Only Stadium offers grass"), Player->SelectedRow, int32(bGrass ? FPlayer::GrassRow : FPlayer::ControlCount));
+        if (bGrass) TapKey(*Player, EKeys::Right);
+        TestTrue(TEXT("Custom detail"), Player->Preferences.GetGraphics(Active).IsCustom());
+    }
+    TestTrue(TEXT("Style and detail preserve the paused match"), World->IsPaused() && Game->GetClock() == Clock
+        && Bot == Game->GetBot() && Pose.Equals(Player->GetPawn()->GetActorTransform()));
+    const auto Saved = Player->Preferences;
+    Player->Preferences = {};
+    Player->LoadSettings();
+    TestTrue(TEXT("All three choices and the active court survive a save and reload"),
+        Player->Preferences.Graphics == Saved.Graphics && Player->Preferences.VisualStyle == int32(OriginalStyle));
+    Player->SelectMenuRow(FPlayer::QualityRow);
+    TapKey(*Player, EKeys::Enter);
+    TestTrue(TEXT("Reselecting a custom base clears only its overrides"),
+        !Player->Preferences.GetGraphics(OriginalStyle).IsCustom()
+        && Player->Preferences.GetGraphics(OriginalStyle).Preset == Saved.GetGraphics(OriginalStyle).Preset);
+    AddExpectedMessage(TEXT("Couldn't load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+    APaddleCourtStyle::ForcedMissingAsset = FSoftObjectPath(TEXT("/Game/PaddleLeague/Styles/Missing.Missing"));
+    Player->AdjustPreference(FPlayer::StyleRow, 1);
+    APaddleCourtStyle::ForcedMissingAsset.Reset();
+    Player->LoadSettings();
+    TestTrue(TEXT("Missing assets keep the selected and saved court"), Player->GetActiveVisualStyle() == OriginalStyle
+        && Player->Preferences.VisualStyle == int32(OriginalStyle) && !Player->MenuFeedback.IsEmpty());
+    UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
+    Player->BindingsSlot = Slot;
+    Player->Preferences = Original;
+    Player->MenuSection = Section;
+    Player->SelectedRow = Row;
+    Player->ApplyGraphics();
+    Game->ReturnToTraining();
+    TapKey(*Player, EKeys::F1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHomeTest, "PaddleLeague.Menu.Flow",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleHomeTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Player || !Game || !Game->GetBall() || !Player->GetPawn()) return false;
+    Player->ShowHome();
+    TestTrue(TEXT("Free Play focused with no active play"), Player->IsHome() && World->IsPaused()
+        && !Game->GetBot() && Player->GetHomeChoice() == 0 && Player->GetPawn()->IsHidden() && Game->GetBall()->IsHidden());
+    TestNotNull(TEXT("Separate display body"), Player->ParkedCar.Get());
+    const double Start = World->GetTimeSeconds();
+    SendAxis(*Player, EKeys::Gamepad_RightX, .9f);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Game, Start, Stage = 0, Frames = 0]() mutable
+        {
+            if (++Frames > 480)
+            {
+                AddError(TEXT("Timed out waiting for the paused menu camera"));
+                if (Player->IsHome()) Player->FinishEntry();
+                if (Game->IsDuel()) Game->ReturnToTraining();
+                return true;
+            }
+            if (Stage == 0)
+            {
+                if (Frames < 8) return false;
+                TestTrue(TEXT("Only the menu camera moves"), Player->Orbit != 0 && World->GetTimeSeconds() == Start
+                    && Player->GetHomeChoice() == 0);
+                SendAxis(*Player, EKeys::Gamepad_RightX, 0);
+                TapKey(*Player, EKeys::Down);
+                TapKey(*Player, EKeys::Gamepad_DPad_Down);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+                TestTrue(TEXT("Settings on the parked car"), Player->IsControlsMenuOpen() && World->IsPaused());
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+                TestTrue(TEXT("Back restores focus"), !Player->IsControlsMenuOpen() && Player->GetHomeChoice() == 2);
+                TapKey(*Player, EKeys::Up);
+                TapKey(*Player, EKeys::Enter);
+                TestTrue(TEXT("No kickoff time lost while blending"), !Game->IsDuel() && World->IsPaused());
+                ++Stage;
+                return false;
+            }
+            if (Player->IsHome()) return false;
+            if (Stage == 1)
+            {
+                TestTrue(TEXT("Duel starts with the full countdown"), Game->GetBot() && !World->IsPaused()
+                    && Game->GetPhase() == EDuelPhase::Countdown && Game->GetPhaseTime() >= 2.9);
+                TapKey(*Player, EKeys::F1);
+                const double Clock = Game->GetClock();
+                TapKey(*Player, EKeys::Gamepad_Special_Left);
+                TestTrue(TEXT("Stay focused by default"), Player->IsConfirmingLeave() && Player->GetHomeChoice() == 0);
+                TapKey(*Player, EKeys::Right);
+                TapKey(*Player, EKeys::Escape);
+                TestTrue(TEXT("Back preserves the paused match"), !Player->IsConfirmingLeave()
+                    && Game->IsDuel() && World->IsPaused() && Game->GetClock() == Clock);
+                TapKey(*Player, EKeys::M);
+                TapKey(*Player, EKeys::Right);
+                TapKey(*Player, EKeys::Enter);
+                TestTrue(TEXT("Confirmed return to the menu"), Player->IsHome() && !Game->GetBot() && World->IsPaused());
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+                ++Stage;
+                return false;
+            }
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Bottom, IE_Repeat);
+            TestTrue(TEXT("Free Play restored without a jump"), !Game->IsDuel() && !World->IsPaused()
+                && !Player->GetPawn()->IsHidden() && !Game->GetBall()->IsHidden() && !Player->ParkedCar
+                && Player->GetGamepadValue(EPaddleControl::Jump) == 0);
+            TapKey(*Player, EKeys::Enter);
+            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Gamepad_Special_Left);
+            TapKey(*Player, EKeys::Down);
+            TapKey(*Player, EKeys::Enter);
+            TestTrue(TEXT("Confirmed exit to training"), !Game->IsDuel() && !World->IsPaused() && !Player->IsHome());
+            return true;
         }));
     return true;
 }

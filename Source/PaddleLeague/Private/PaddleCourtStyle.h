@@ -6,12 +6,15 @@
 #include "PaddleSightFade.h"
 #include "PaddleStyle.h"
 #include "UObject/SoftObjectPath.h"
+#include "Commandlets/Commandlet.h"
 #include "PaddleCourtStyle.generated.h"
 
+struct FPaddleSkinAssets;
 class APaddleArena;
 class APaddleBall;
 class APaddleCar;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -54,7 +57,7 @@ public:
     bool Build(APaddleArena& Court, const FPaddleGraphicsDetail& Detail);
     // Shows the style. The controller's fade source is the game mode's active style.
     void Activate();
-    // Applies a new level of detail without a full rebuild where possible (phase (d)). Classic has one level.
+    // The style can adjust scenery without rebuilding the venue.
     virtual void ApplyDetail(const FPaddleGraphicsDetail& Detail) { GraphicsDetail = Detail; }
     const FPaddleGraphicsDetail& GetDetail() const { return GraphicsDetail; }
 
@@ -128,7 +131,7 @@ protected:
         bool bEndPost = false;
         bool bTopRail = false;
     };
-    void AddCablePanel(const FCableSpec& Spec);
+    void AddCablePanel(FCableSpec Spec);
     // A wall panel from P to Q at the cable plane, from Low to High in height.
     void AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost);
 
@@ -185,6 +188,8 @@ class APaddleStyleClassic : public APaddleCourtStyle
 
 public:
     APaddleStyleClassic();
+    virtual FPaddleSkinAssets MatchAssets() const;
+    void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Classic; }
     void SkinCar(APaddleCar& Car, bool bBot) const override;
     void SkinBall(APaddleBall& Ball) const override;
@@ -196,11 +201,14 @@ protected:
     void BuildVenue() override;
 
 private:
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Gallery;
     // The roof's beams and light diffusers, in ceiling fade patches.
     void BuildRoof();
     // The recessed indoor room beyond the cables: walls with their gallery, roof and lights.
     void BuildRecess();
 
+protected:
     UPROPERTY()
     TObjectPtr<UStaticMesh> CylinderMesh;
 
@@ -209,4 +217,75 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> SphereMesh;
+};
+
+// Outdoor courts share the playing surfaces and pad state with Classic.
+UCLASS(Abstract, NotPlaceable)
+class APaddleOutdoorSample : public APaddleStyleClassic
+{
+    GENERATED_BODY()
+
+public:
+    void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
+    void FocusGrass(const FVector& Position);
+    void RevealLamps(float Amount);
+    FPaddleSkinAssets MatchAssets() const override;
+    double ViewMargin(const FVector& Eye) const override;
+
+protected:
+    void BuildLighting() override;
+    void BuildVenue() override;
+    void Tick(float DeltaSeconds) override;
+
+private:
+    void BuildGrandstand(double Side, double End);
+    TArray<FSoftObjectPath> RequiredAssets() const override;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Crowd;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> Lamps;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Banners;
+    float LastReveal = -1.f;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Forest;
+    UPROPERTY(Transient)
+    TObjectPtr<class UProceduralMeshComponent> TurfPatch;
+    FVector2D PatchCenter = FVector2D::ZeroVector;
+    void BuildTreeLine();
+    void BuildGrass();
+    void BuildSky();
+    bool IsDusk() const { return GetStyle() == EPaddleVisualStyle::AlpineDusk; }
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> Cel;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> Ink;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> Grass;
+};
+
+UCLASS(NotPlaceable)
+class APaddleStadiumSample : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Stadium; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleDuskSample : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
+};
+
+// Build the same four material graphs for cooking that the editor uses in Free Play.
+UCLASS()
+class UPaddleMaterialsCommandlet : public UCommandlet
+{
+    GENERATED_BODY()
+public:
+    int32 Main(const FString& Params) override;
 };

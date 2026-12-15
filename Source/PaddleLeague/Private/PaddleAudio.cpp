@@ -12,6 +12,23 @@ namespace
 
         int32 OnGenerateAudio(float* Output, int32 Count) override
         {
+            if (Inputs->Menu.Load())
+            {
+                // A slow swell in the stands above a lower band of wind and the lamp hum.
+                for (int32 I = 0; I < Count; ++I)
+                {
+                    MenuTime += Dt;
+                    const float Noise = Random.FRand() * 2 - 1;
+                    Rumble += (Noise - Rumble) * FMath::Min(1.f, 950 * Dt);
+                    Air += (Noise - Air) * FMath::Min(1.f, 5800 * Dt);
+                    Jet += (Air - Jet) * FMath::Min(1.f, 4300 * Dt);
+                    const float Crowd = 0.042f + 0.013f * FMath::Sin(MenuTime * 0.74);
+                    const float Wind = 0.066f + 0.019f * FMath::Sin(MenuTime * 1.24);
+                    Output[I] = FMath::Min(1., MenuTime * 2.) * (Crowd * (Jet - Rumble)
+                        + Wind * Rumble + 0.002f * FMath::Sin(MenuTime * 100. * UE_TWO_PI));
+                }
+                return Count;
+            }
             const float Speed = Inputs->Speed.Load();
             const float Pedal = Inputs->Throttle.Load();
             const float Thrust = Inputs->Boost.Load();
@@ -101,6 +118,7 @@ namespace
     private:
         TSharedRef<FPaddleSoundInputs> Inputs;
         const float Dt;
+        double MenuTime = 0;
         FRandomStream Random{738};
         int32 Gear = 0;
         float Phase = 0, Rpm = 0, Load = 0, Boost = 0, Air = 0, Jet = 0, Rumble = 0;
@@ -177,6 +195,11 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Strike, jump and goal rise above idle"), Strike > Idle * 3 && Jump > Idle * 2 && Goal > Idle * 2);
     for (int32 I = 0; I < 30; ++I) Measure();
     TestTrue(TEXT("Transient sounds decay"), AverageLevel() < Idle * 1.2f);
+    Inputs->Menu.Store(true);
+    const float FadeIn = AverageLevel();
+    const float Crowd = AverageLevel();
+    TestTrue(TEXT("Ambience fades in below the idle engine"), FadeIn > 0 && Crowd > FadeIn && Crowd < Idle);
+    Inputs->Menu.Store(false);
     if (FParse::Param(FCommandLine::Get(), TEXT("MotorPreview")))
     {
         TArray<int16> Samples;

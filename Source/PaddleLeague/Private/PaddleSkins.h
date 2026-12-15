@@ -23,6 +23,9 @@ struct FPaddleSkinAssets
     UStaticMesh* Cylinder = nullptr;
     UStaticMesh* Cone = nullptr;
     UStaticMesh* Sphere = nullptr;
+    // Optional review materials for the imported match pieces only.
+    UMaterialInterface* Cel = nullptr;
+    UMaterialInterface* Ink = nullptr;
 };
 
 // What a car skin builds on, and what it hands back.

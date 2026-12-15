@@ -35,7 +35,7 @@ void APaddleControlsHUD::DrawHUD()
         DrawRect(Panel, X, 16.f * Scale, 84.f * Scale, 27.f * Scale);
         Label(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(GAverageFPS)), X + 10.f * Scale, 21.f * Scale, 0.9f, Cyan);
     }
-    if (Player->IsControlsMenuOpen()) return;
+    if (Player->IsHome() || Player->IsControlsMenuOpen()) return;
 
     const APaddleCar* Car = Cast<APaddleCar>(Player->GetPawn());
     const bool bBallCamera = Car && Car->IsBallCameraActive();
@@ -118,7 +118,7 @@ void APaddleControlsHUD::DrawHUD()
             Box(-176, 100, 352, 102, Panel);
             Center(bWin ? TEXT("YOU WIN") : TEXT("BOT WINS"), 0, 128, 1.95f, bWin ? Mint : Copper);
             Center(TEXT("Enter / A / Cross    Rematch"), 0, 162, 1.0f, Text);
-            Center(TEXT("F1 / Menu    Return to training"), 0, 184, 0.85f, Text);
+            Center(TEXT("M / X    Main Menu      F1 / Menu    Settings"), 0, 184, 0.85f, Text);
             break;
         }
         default: break;

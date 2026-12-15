@@ -56,11 +56,12 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
             SNew(SBorder).BorderImage(&Scrim)
         ]
         + SOverlay::Slot().Padding(22.0f)
+        .HAlign(HAlign_Left)
         [
             SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
             .HAlign(HAlign_Center).VAlign(VAlign_Center)
             [
-                SNew(SBox).WidthOverride(862.0f).HeightOverride(664.0f)
+                SNew(SBox).WidthOverride(776.0f).HeightOverride(698.0f)
                 [
                     SNew(SBorder).BorderImage(&Card).Padding(FMargin(29.0f, 24.0f, 29.0f, 22.0f))
                     [
@@ -76,6 +77,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)
                             [
                                 SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
+                                .Visibility(Player.IsValid() && Player->IsHome() ? EVisibility::Collapsed : EVisibility::Visible)
                                 .OnClicked_Lambda([this]
                                 {
                                     if (Player.IsValid()) Player->SwitchMode();
@@ -94,7 +96,16 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             ]
                             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                             [
-                                MakeAction(TEXT("Close"), ControlCount + 1, false)
+                                SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
+                                .Visibility(Player.IsValid() && Player->IsHome() ? EVisibility::Collapsed : EVisibility::Visible)
+                                .OnClicked_Lambda([this] {
+                                    if (Player.IsValid()) Player->RequestHome();
+                                    return FReply::Handled();
+                                })
+                                [
+                                    SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(13,8)).BorderBackgroundColor(Surface)
+                                    [SNew(STextBlock).Text(FText::FromString(TEXT("Main Menu   /   M · X"))).Font(Font(12,true)).ColorAndOpacity(Ink)]
+                                ]
                             ]
                         ]
                         + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)
@@ -151,7 +162,17 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("VSync"), APaddlePlayerController::VSyncRow)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Menu & background limit"), APaddlePlayerController::IdleFpsRow)]
                                 + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Show FPS"), APaddlePlayerController::ShowFpsRow)]
-                                + SVerticalBox::Slot().AutoHeight().Padding(15, 10)
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Visual style"), APaddlePlayerController::StyleRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Graphics quality"), APaddlePlayerController::QualityRow)]
+                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Environment detail"), APaddlePlayerController::EnvironmentRow)]
+                                + SVerticalBox::Slot().AutoHeight()
+                                [
+                                    SNew(SBox).Visibility_Lambda([this] {
+                                        return Player.IsValid() && PaddleGraphics::HasGrass(Player->GetActiveVisualStyle())
+                                            ? EVisibility::Visible : EVisibility::Collapsed;
+                                    })[MakePreference(TEXT("Grass"), APaddlePlayerController::GrassRow)]
+                                ]
+                                + SVerticalBox::Slot().AutoHeight().Padding(15, 8)
                                 [
                                     SNew(STextBlock).AutoWrapText(true).Font(Font(13)).ColorAndOpacity(Muted)
                                     .Text_Lambda([this]
@@ -166,7 +187,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             SNew(SHorizontalBox)
                             + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 16, 0)
                             [
-                                SNew(STextBlock).Text(this, &SPaddleControlsMenu::GetStatus).Font(Font(11))
+                                SNew(STextBlock).Text(this, &SPaddleControlsMenu::GetStatus).AutoWrapText(true).Font(Font(11))
                                 .ColorAndOpacity(Muted).AutoWrapText(true)
                             ]
                             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 9, 0)
@@ -196,7 +217,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             ]
                             + SHorizontalBox::Slot().AutoWidth()
                             [
-                                MakeAction(TEXT("Resume"), ControlCount + 1, true)
+                                MakeAction(Player.IsValid() && Player->IsHome() ? TEXT("Back") : TEXT("Resume"), ControlCount + 1, true)
                             ]
                         ]
                     ]
@@ -259,11 +280,11 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                 return FReply::Handled();
             })
             [
-                SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(18, 5)).BorderBackgroundColor(Blue)
+                SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(18, 2)).BorderBackgroundColor(Blue)
                 [SNew(STextBlock).Text(FText::FromString(Direction > 0 ? TEXT("+") : TEXT("−"))).Font(Font(16, true)).ColorAndOpacity(Ink)]
             ];
     };
-    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, 9))
+    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, Row >= APaddlePlayerController::FirstVideo ? 4 : 9))
         .BorderBackgroundColor_Lambda([this, Row] { return Player.IsValid() && Player->GetSelectedRow() == Row ? Selected : Surface; })
         [
             SNew(SHorizontalBox)
@@ -272,7 +293,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
             + SHorizontalBox::Slot().AutoWidth()[Step(-1)]
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
             [
-                SNew(SBox).WidthOverride(184)
+                SNew(SBox).WidthOverride(222)
                 [
                     SNew(STextBlock).Justification(ETextJustify::Center).Font(Font(15, true))
                     .ColorAndOpacity_Lambda([this, Row]
@@ -285,6 +306,17 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                         using FPlayer = APaddlePlayerController;
                         if (!Player.IsValid()) return FText::GetEmpty();
                         const FPaddlePreferences& P = Player->GetPreferences();
+                        const auto Active = Player->GetActiveVisualStyle();
+                        const auto& Choice = P.GetGraphics(Active);
+                        if (Row == FPlayer::StyleRow) return FText::FromString(PaddleStyle::GetName(Active));
+                        if (Row == FPlayer::QualityRow) return FText::FromString(PaddleGraphics::GetPresetName(Choice.GetShownPreset()));
+                        if (Row == FPlayer::GrassRow || Row == FPlayer::EnvironmentRow)
+                        {
+                            const auto Detail = PaddleGraphics::Resolve(Choice,Active);
+                            const TCHAR* Grass[] = {TEXT("Flat"),TEXT("Sparse"),TEXT("Dense")};
+                            const TCHAR* Level[] = {TEXT("Low"),TEXT("Medium"),TEXT("High")};
+                            return FText::FromString(Row == FPlayer::GrassRow ? Grass[Detail.Grass] : Level[Detail.Environment]);
+                        }
                         if (Row == FPlayer::DistanceRow) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
                         if (Row == FPlayer::FieldOfViewRow) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
                         if (Row == FPlayer::GameFpsRow || Row == FPlayer::IdleFpsRow)
@@ -423,4 +455,198 @@ FText SPaddleControlsMenu::GetStatus() const
         return FText::FromString(Player->GetMenuFeedback());
     }
     return FText::FromString(TEXT("LB / RB tabs   •   A select   •   Y clear"));
+}
+
+namespace
+{
+    // One coordinate system for drawing and hit testing, including ultrawide windows.
+    struct FHomeLayout
+    {
+        float Scale;
+        FVector2f Size;
+        FVector2f Origin;
+        FHomeLayout(const FGeometry& G, bool bConfirm)
+        {
+            Size = FVector2f(G.GetLocalSize());
+            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
+            Size /= Scale;
+            Origin = bConfirm ? (Size - FVector2f(504, 200)) * .5f : FVector2f(64, (Size.Y - 720) * .5f + 289);
+        }
+
+        FVector2f Button(int32 Index, bool bConfirm) const
+        {
+            return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * 70));
+        }
+    };
+}
+
+void SPaddleHome::Construct(const FArguments& Arguments)
+{
+    Player = Arguments._Player;
+    SetCanTick(false);
+}
+
+int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) const
+{
+    const bool bConfirm = Player.IsValid() && Player->IsConfirmingLeave();
+    const FHomeLayout Layout(Geometry, bConfirm);
+    const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
+    for (int32 I = 0; I < (bConfirm ? 2 : 4); ++I)
+    {
+        const auto Point = Cursor - Layout.Button(I, bConfirm);
+        if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
+    }
+    return INDEX_NONE;
+}
+
+FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
+{
+    if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+    Pressed = Hit(G, E);
+    if (Pressed != INDEX_NONE) Player->HighlightHome(Pressed);
+    return FReply::Handled().CaptureMouse(SharedThis(this));
+}
+
+FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
+{
+    if (E.GetEffectingButton() != EKeys::LeftMouseButton || !HasMouseCapture()) return FReply::Unhandled();
+    if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E)) Player->ChooseHome(Pressed);
+    Pressed = INDEX_NONE;
+    return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
+{
+    if (!Player.IsValid() || E.GetCursorDelta().IsNearlyZero()) return FReply::Unhandled();
+    if (HasMouseCapture())
+    {
+        if (Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
+    }
+    else if (const int32 Hover = Hit(G, E); Hover != INDEX_NONE) Player->HighlightHome(Hover);
+    Invalidate(EInvalidateWidgetReason::Paint);
+    return FReply::Handled();
+}
+
+FReply SPaddleHome::OnKeyDown(const FGeometry&, const FKeyEvent& E)
+{
+    if (Player.IsValid()) Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
+        E.IsRepeat() ? IE_Repeat : IE_Pressed, FPlatformTime::Cycles64()));
+    Invalidate(EInvalidateWidgetReason::Paint);
+    return FReply::Handled();
+}
+
+FReply SPaddleHome::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent& E)
+{
+    if (!Player.IsValid() || !E.GetKey().IsGamepadKey()) return FReply::Unhandled();
+    Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
+        E.GetAnalogValue(), FApp::GetDeltaTime(), 1, FPlatformTime::Cycles64()));
+    Invalidate(EInvalidateWidgetReason::Paint);
+    return FReply::Handled();
+}
+
+int32 SPaddleHome::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&,
+    FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
+{
+    if (!Player.IsValid()) return Layer;
+    const bool bConfirm = Player->IsConfirmingLeave();
+    const FHomeLayout Layout(G, bConfirm);
+    const auto O = Layout.Origin;
+    const FLinearColor Navy(.003f, .016f, .043f);
+    const FLinearColor Ice(.27f, .84f, 1.f);
+    const auto Geo = [&](FVector2f Pos, FVector2f Size, float Shear = 0.f)
+    {
+        return G.ToPaintGeometry(Size, FSlateLayoutTransform(Layout.Scale, Pos * Layout.Scale),
+            FSlateRenderTransform(FShear2D(Shear, 0.f)), FVector2f(.5f, .5f));
+    };
+    const auto Box = [&](FVector2f Pos, FVector2f Size, FLinearColor Color, float Shear = 0.f)
+    {
+        FSlateDrawElement::MakeBox(Out, ++Layer, Geo(Pos, Size, Shear), FCoreStyle::Get().GetBrush("WhiteBrush"),
+            ESlateDrawEffect::None, Color);
+    };
+    const auto Label = [&](FVector2f Pos, const TCHAR* Text, int32 Points, FLinearColor Color, float Shear)
+    {
+        FSlateDrawElement::MakeText(Out, ++Layer, Geo(Pos, {510, float(Points * 1.55)}, Shear),
+            FString(Text), Font(Points, true), ESlateDrawEffect::None, Color);
+    };
+    const int32 Active = Player->GetHomeChoice();
+    if (bConfirm)
+    {
+        Box({0,0}, Layout.Size, {.002f,.005f,.016f,.7f});
+        Box(O, {504,200}, Navy);
+        Box(O, {504,4}, Ice);
+        Label(O + FVector2f(34,30), TEXT("Leave this match?"), 26, White, 0);
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const auto B = Layout.Button(I, true);
+            Box(B, {216,58}, Active == I ? Ice : Surface);
+            Label(B + FVector2f(I ? 43 : 82, 12), I ? TEXT("Leave match") : TEXT("Stay"),
+                16, Active == I ? Navy : White, 0);
+        }
+        return Layer;
+    }
+
+    FSlateDrawElement::MakeGradient(Out, ++Layer, Geo({0,0}, {670, Layout.Size.Y}),
+        {FSlateGradientStop(FVector2f(0,0), Navy),
+         FSlateGradientStop(FVector2f(210,0), {.003f,.016f,.043f,.90f}),
+         FSlateGradientStop(FVector2f(670,0), {.003f,.016f,.043f,0})}, Orient_Vertical);
+    Label(O + FVector2f(8,-221), TEXT("PADDLE"), 66, White, -.32f);
+    Label(O + FVector2f(0,-153), TEXT("LEAGUE"), 66, Ice, -.32f);
+    Box(O + FVector2f(-12,-187), {40,4}, White, -.32f);
+    Box(O + FVector2f(328,-92), {39,4}, Ice, -.32f);
+
+    const TCHAR* Titles[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Quit")};
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const auto B = Layout.Button(I, false);
+        const bool bSelected = I == Active;
+        const auto Color = bSelected ? Navy : White;
+        if (bSelected)
+        {
+            Box(B, {316,58}, Ice, -.39f);
+            Box(B - FVector2f(14,0), {5,58}, {.02f,.91f,1.f}, -.39f);
+        }
+        if (I < 3) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
+        Label(B + FVector2f(74,7), Titles[I], 22, Color, -.20f);
+        const auto Stroke = [&](TArray<FVector2f> Points, float Width = 3.f)
+        {
+            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B + FVector2f(33,29), {310,58}),
+                MoveTemp(Points), ESlateDrawEffect::None, Color, true, Width);
+        };
+        if (bSelected)
+        {
+            for (float X : {237.f, 250.f}) Stroke({{X,-9},{X+9,0},{X,9}}, 4);
+        }
+        if (I == 0) Stroke({{-8,-12},{12,0},{-8,12},{-8,-12}}, 4);
+        if (I == 1)
+        {
+            for (float S : {-1.f,1.f})
+            {
+                Stroke({{-7*S,14},{9*S,-14},{22*S,-6},{16*S,4},{3*S,-4}}, 2);
+                Stroke({{6*S,-9},{19*S,-1}}, 2);
+                Stroke({{15*S,-10},{10*S,0}}, 2);
+            }
+        }
+        if (I == 2)
+        {
+            for (float Y : {-11.f,0.f,11.f})
+            {
+                const float X = Y == 0 ? 6 : -6;
+                Stroke({{-17,Y},{X-4,Y}}, 2);
+                Stroke({{X+4,Y},{17,Y}}, 2);
+                Stroke({{X-4,Y},{X,Y-4},{X+4,Y},{X,Y+4},{X-4,Y}}, 2);
+            }
+        }
+        if (I == 3)
+        {
+            TArray<FVector2f> Arc;
+            for (int32 J = 0; J <= 28; ++J)
+            {
+                const float A = .62f + J * (UE_TWO_PI - 1.24f) / 28;
+                Arc.Emplace(13 * FMath::Sin(A), -13 * FMath::Cos(A));
+            }
+            Stroke(MoveTemp(Arc));
+            Stroke({{0,-16},{0,-1}});
+        }
+    }
+    return Layer;
 }

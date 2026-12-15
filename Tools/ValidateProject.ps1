@@ -81,7 +81,7 @@ function Invoke-Step([string]$Name, [int]$MinDepth, [scriptblock]$Body, [switch]
 
 function Invoke-EditorTests([string]$Filter, [int]$Fps, [string]$Tag) {
     $log = Join-Path $runDir "Tests-$Tag.log"
-    $arguments = @($project, '-game', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-nosplash', '-UseFixedTimeStep', "-FPS=$Fps",
+    $arguments = @($project, '-game', '-Training', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-nosplash', '-UseFixedTimeStep', "-FPS=$Fps",
         "-ExecCmds=Automation RunTests $Filter", '-TestExit=Automation Test Queue Empty', "-abslog=$log")
     & $editor @arguments *> (Join-Path $runDir "Tests-$Tag.out.txt")
     $outcome = Read-TestLog $log $LASTEXITCODE
@@ -176,7 +176,7 @@ try {
                 if (-not (Test-Path -LiteralPath $exe)) { return @('Failed', "missing $exe") }
                 $log = Join-Path $runDir 'Tests-Packaged.log'
                 # Its own user folder, so the packaged game never reads or writes your settings.
-                $arguments = @('-nullrhi', '-unattended', '-nosound', '-NoGamepad', '-UseFixedTimeStep', '-FPS=120',
+                $arguments = @('-Training', '-nullrhi', '-unattended', '-nosound', '-NoGamepad', '-UseFixedTimeStep', '-FPS=120',
                     '"-ExecCmds=Automation RunTests PaddleLeague"', '"-TestExit=Automation Test Queue Empty"',
                     "`"-UserDir=$(Join-Path $runDir 'PackagedUser')`"", "`"-abslog=$log`"")
                 # The packaged game is a window program: PowerShell would not wait for it without -Wait.

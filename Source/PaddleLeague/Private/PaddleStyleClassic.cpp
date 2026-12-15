@@ -64,14 +64,19 @@ double APaddleStyleClassic::ViewMargin(const FVector& Eye) const
     return APaddleArena::RecessMargin(Eye);
 }
 
+FPaddleSkinAssets APaddleStyleClassic::MatchAssets() const
+{
+    return {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, SphereMesh};
+}
+
 void APaddleStyleClassic::SkinCar(APaddleCar& Car, bool bBot) const
 {
-    Car.ApplySkin(PaddleSkins::ClassicCar(bBot, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, SphereMesh}));
+    Car.ApplySkin(PaddleSkins::ClassicCar(bBot, MatchAssets()));
 }
 
 void APaddleStyleClassic::SkinBall(APaddleBall& Ball) const
 {
-    Ball.ApplySkin(PaddleSkins::ClassicBall({ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, SphereMesh}));
+    Ball.ApplySkin(PaddleSkins::ClassicBall(MatchAssets()));
 }
 
 void APaddleStyleClassic::BuildLighting()
@@ -164,6 +169,13 @@ void APaddleStyleClassic::BuildRoof()
     Grid.Reset();
 }
 
+void APaddleStyleClassic::ApplyDetail(const FPaddleGraphicsDetail& Detail)
+{
+    Super::ApplyDetail(Detail);
+    for (int32 I = 0; I < Gallery.Num(); ++I)
+        Gallery[I]->SetVisibility(Detail.Environment == 2 || (Detail.Environment == 1 && I % 2 == 0));
+}
+
 void APaddleStyleClassic::BuildRecess()
 {
     const FLinearColor& Slate = Palette.Slate;
@@ -191,7 +203,7 @@ void APaddleStyleClassic::BuildRecess()
     }
 
     const double Top = APaddleArena::RecessRoofHeight;
-    FColorMeshes Trim;
+    FColorMeshes Trim, Detail;
     for (int32 Index = 0; Index < Count; ++Index)
     {
         const FVector2D A = Centre[Index];
@@ -211,11 +223,14 @@ void APaddleStyleClassic::BuildRecess()
         {
             const auto Point = [&](double Fraction) { return FMath::Lerp(A, B, (Bay + Fraction) / Bays); };
             AddStripMesh(Trim.Find(Slate), Point(0), Point(0.055), 1430, WallThickness + 14, 390, 0);
-            AddStripMesh(Trim.Find(Accent * 0.65f), Point(0.13), Point(0.92), 1580, WallThickness + 10, 16, 0);
-            AddStripMesh(Trim.Find(Slate * 0.58f), Point(0.09), Point(0.96), 930, WallThickness + 4, 396, 0);
+            AddStripMesh(Detail.Find(Accent * 0.65f), Point(0.13), Point(0.92), 1580, WallThickness + 10, 16, 0);
+            AddStripMesh(Detail.Find(Slate * 0.58f), Point(0.09), Point(0.96), 930, WallThickness + 4, 396, 0);
         }
     }
     for (FColorMeshes::FItem& Item : Trim.Items) PaddleVisuals::AddMesh(*this, Item.Mesh, ColorMaterial, Item.Color);
+
+    for (FColorMeshes::FItem& Item : Detail.Items)
+        Gallery.Add(PaddleVisuals::AddMesh(*this, Item.Mesh, ColorMaterial, Item.Color));
 
     // The roof, lit by rows of panels like the court's.
     AddBox(FVector(0, 0, Top + 50), FVector(2 * (E + 130), 2 * (S + 130), 100), Ceiling);

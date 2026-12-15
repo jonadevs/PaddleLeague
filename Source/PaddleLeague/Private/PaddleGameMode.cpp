@@ -12,6 +12,7 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "Kismet/GameplayStatics.h"
 #include "PaddleControlsHUD.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
@@ -104,6 +105,18 @@ private:
         return Name;
     }
 };
+
+void APaddleGameMode::StartPlay()
+{
+    Super::StartPlay();
+    const TCHAR* Args = FCommandLine::Get();
+    if (FParse::Param(Args, TEXT("Training")) || FParse::Param(Args, TEXT("StyleScreens"))
+        || FParse::Param(Args, TEXT("StyleFrames")) || FCString::Stristr(Args, TEXT("Automation RunTests"))) return;
+    if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
+    {
+        if (Player->IsLocalController()) Player->ShowHome();
+    }
+}
 
 void APaddleGameMode::BeginPlay()
 {
@@ -278,12 +291,28 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
+    FPaddlePreferences Startup;
+    // Load the preferred court before spawning the cars. Explicit captures and automated
+    // sessions start with predictable choices, independent of the player's save.
+    if (!FCString::Stristr(FCommandLine::Get(),TEXT("Automation RunTests")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("StyleScreens")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("StyleFrames")) &&
+        UGameplayStatics::DoesSaveGameExist(TEXT("PaddleControllerBindings"), 0))
+    {
+        if (const auto* Save = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(TEXT("PaddleControllerBindings"),0)))
+        {
+            Startup = Save->Preferences;
+            Startup.Clamp();
+            if (Startup.VisualStyle != FPaddlePreferences::NoStyleChosen)
+                Wanted = static_cast<EPaddleVisualStyle>(Startup.VisualStyle);
+        }
+    }
     FString Requested;
     if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) && !PaddleStyle::Parse(Requested, Wanted))
     {
         UE_LOG(LogPaddleGame, Warning, TEXT("Unknown -PaddleStyle=%s, using %s"), *Requested, PaddleStyle::GetName(Wanted));
     }
-    if (!SetVisualStyle(Wanted) && Wanted != EPaddleVisualStyle::Classic)
+    if (!SetVisualStyle(Wanted,PaddleGraphics::Resolve(Startup.GetGraphics(Wanted),Wanted)) && Wanted != EPaddleVisualStyle::Classic)
     {
         UE_LOG(LogPaddleGame, Warning, TEXT("Couldn't load %s, using Classic"), PaddleStyle::GetName(Wanted));
         SetVisualStyle(EPaddleVisualStyle::Classic);
@@ -372,6 +401,7 @@ void APaddleGameMode::StartDuel()
 
 void APaddleGameMode::ReturnToTraining()
 {
+    GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
     if (Bot)

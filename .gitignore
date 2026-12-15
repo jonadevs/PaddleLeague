@@ -24,3 +24,6 @@
 
 # Local Claude Code settings
 /.claude/settings.local.json
+
+# Generated from the outdoor material graphs before cooking
+/Content/PaddleLeague/Styles/Outdoor/M_*.uasset

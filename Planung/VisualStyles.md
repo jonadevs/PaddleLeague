@@ -295,7 +295,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
 
-**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. Build the two outdoor samples (07–08) next. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The outdoor samples (07–08) passed screenshot review. The motion check is still open. Keep 04–06 open for the remaining visual comparisons and motion checks. Change 16 and the first pass of 18–20 are implemented. Runtime and release checks are pending. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -322,11 +322,31 @@ Phase (b) ends here. Use the same corner, one goal end and a 20 m turf strip in 
 - [ ] **07 · Build the Stadium sample.** Add only the UVs, vertex colours, instancing and material generation needed for the sample. Show the Swiss skyline, striped turf, a patch of bending grass, fixed golden-hour light and both team colours. Record frame times with blades on and off.
 - [ ] **08 · Build the Alpine Dusk sample.** Reuse the same geometry, camera and sunlight direction. Add painted ridges, flat turf, cel shading and ink outlines. Compare visibility and rendering cost with outlines on and off. Capture both samples and Classic through the same five views below.
 
+**Editor preview · 15 December 2026.** The two sample actors share the existing Classic court builders, Modern Rally and Orbit. The far end has two stand sections, flags, a tree line and a fixed Alpine panorama. Stadium has a 20 × 8 m blade patch at kickoff. Alpine Dusk uses the same peaks, with banded shading and reversed hulls on the match meshes. The materials are transient editor graphs. Classic stays the default and no saved settings change.
+
+**Review on Mac.** With the UE 5.9 editor target built, run from the project root.
+
+```sh
+Tools/ReviewOutdoor.command Stadium
+Tools/ReviewOutdoor.command AlpineDusk
+Tools/ReviewOutdoor.command
+```
+
+The first two open Free Play individually. The last runs all three styles in separate processes and writes eight images per style to `Saved/StyleRuns`. It includes the five baseline poses, the front wheel and identical blue and orange car poses. Use `-NoSampleGrass` after Stadium or `-NoSampleInk` after AlpineDusk for the visual comparison. On Windows use `Tools/CaptureStyle.ps1 -Mode Review -Style Stadium`, then repeat for AlpineDusk and Classic. Run `PaddleLeague.Style.Swap` with `-StyleReview` to visit both samples during the paused match. Run Enclosure, LocalFade and WallView for each style.
+
+**Mac capture results · 15 December 2026.** The Terminal launch passed `PaddleLeague.Style.Samples` for all three styles. All 24 PNGs were verified at 2560 × 1440. The runs in `Saved/StyleRuns` are Classic `20261215T140655Z_61BB2FCB`, Stadium `20261215T140817Z_4DDE74ED` and Alpine Dusk `20261215T140925Z_62D93801`. The local comparison is in `Saved/StyleRuns/CourtReview.html`.
+
+Stadium loses blue body detail in the roof carry and the sparse grass has dark triangular tips at wheel height. Try softer fill and tune blade lighting before extending the turf. Alpine Dusk separates the car from the pitch more clearly, though the distant ball overlaps a bright cloud and cable grid. Review both in motion. Jona approved the visual direction and current level of detail from the Unreal screenshots on 15 December 2026 for the hobby version.
+
+**Mac regression results · 15 December 2026.** All 12 checks passed with `Tools/ReviewOutdoor.command Checks` on commit `c99b953`. Enclosure, LocalFade, WallView and Swap passed from Classic, Stadium and Alpine Dusk. These headless tests use a fixed simulation clock. The motion review remains open. Keep the 4K comparisons on the gaming PC.
+
 **One design review in Unreal.** Show the comparisons and timings to Jona together. Record approval or requested revisions here before expanding either venue. This review checks the actual result in motion. The concept images are already approved.
 
 ### Milestone 4 · Complete the venues
 
-Phase (c) proceeds in the agreed order. Work from the approved samples.
+**First playable pass · 15 December 2026.** The two outdoor venues now have stands at both ends, a tree line, ridge supports, lamps and a parked-car view. Stadium grass uses a moving 32 m window with world-fixed roots and a fading edge. The fill light, crowd and flag motion, pad shapes and Classic gallery detail have changed. The previous captures and 12 passes above predate this work. Review these changes in motion. Birds, moving clouds, haze and clippings remain optional polish.
+
+**Build and verification.** Unreal Header Tool, the Mac C++ compile, link and signature verification passed. A sandbox launch aborted in AppKit before Unreal loaded the project. Run `./Tools/ReviewOutdoor.command Playtest` in Terminal for the six tests per style and interactive menu. The new `Settings.StyleSwitch` and `Menu.Flow` tests have compiled but have no runtime result yet. Check packaged materials, Quit, saved court after restart and performance on Windows.
 
 - [ ] **09 · Enclose the shared outdoor court.** Complete the cable walls, 30.66 m ceiling, ridgeline supports, bank marks and local fade. Test both sides, corners, above the ceiling and behind goals. Check distant cables for shimmer and keep all 33 collision shapes unchanged.
 - [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
@@ -363,7 +383,7 @@ These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gamep
 
 [Windows packaging (PR 16)](https://github.com/jonadevs/PaddleLeague/pull/16) and [graphics persistence (PR 17)](https://github.com/jonadevs/PaddleLeague/pull/17) were tested together at `a29e18a`. Both staged file lists passed the DevProbe check. The packaged Development build passed 32/32 tests, including `Style.Swap`. The graphics migration script passed all three steps across two restarts. The editor passed 32/32 on repeat after one intermittent [wall-camera check](../TODO.md#8-keep-the-pitch-visible-through-wall-dribbles).
 
-The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. Testing the future menu’s Quit action remains part of 21b.
+The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. The updated smoke script exercises menu Quit and switching courts. Rerun it for 21b.
 
 The [overnight tools and verification](ClaudeHandover.md#integration-verification) cover strict fit measurements, GPU timing comparisons, per-style graphics tests and Release validation. The [art validation guide](ClaudeHandover.md#for-codex-validating-new-car-ball-and-venue-art) lists the commands for changes 03–08.
 

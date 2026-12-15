@@ -1,6 +1,16 @@
 # Paddle League
 
-Paddle League is an offline car-soccer game for Unreal Engine 5.9. Play a five-minute duel against a bot or practise solo in the indoor court.
+Paddle League is an offline car-soccer game for Unreal Engine 5.9. Play a five-minute duel against a bot or practise solo on any of three courts.
+
+## Start pitch-side
+
+Choose **Free Play**, **Play 1v1**, **Settings** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Backspace or B / Circle returns from Settings.
+
+In **Settings → Video**, change court and graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
+
+### On a Mac with the editor module built
+
+From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. The no-argument command still captures all three styles. Pass `Classic`, `Stadium` or `AlpineDusk` to go straight to Free Play.
 
 ## Open on Windows
 
@@ -16,7 +26,7 @@ Close Unreal Editor, then run this from the project folder in PowerShell:
 .\Tools\PackageWindows.ps1
 ```
 
-The script builds, cooks, stages and archives a Win64 **Shipping** build with Unreal's `RunUAT BuildCookRun`, using the packaging settings in `Config/DefaultGame.ini` (pak files, IoStore, compression and the Visual C++ prerequisites). Start the game with `Build\Windows\Shipping\PaddleLeague.exe`. The folder can be copied or zipped as a whole and runs without Unreal Editor. Packaged games keep their settings in `%LOCALAPPDATA%\PaddleLeague\Saved`, separate from the editor's.
+The script builds the editor module and runs the PaddleMaterials commandlet to generate the outdoor materials in the ignored Content/PaddleLeague/Styles/Outdoor directory. It then builds, cooks, stages and archives a Win64 **Shipping** build with Unreal's `RunUAT BuildCookRun`, using the packaging settings in `Config/DefaultGame.ini` (pak files, IoStore, compression and the Visual C++ prerequisites). Start the game with `Build\Windows\Shipping\PaddleLeague.exe`. The folder can be copied or zipped as a whole and runs without Unreal Editor. Packaged games keep their settings in `%LOCALAPPDATA%\PaddleLeague\Saved`, separate from the editor's.
 
 | Option | Effect |
 |---|---|
@@ -39,7 +49,7 @@ To run the automated tests against cooked content, package Development and start
 
 Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.log`. Search it for `Test Completed`.
 
-To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, quits, then starts the game again to check that the counter is still shown. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder. The test leaves your own settings alone.
+To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, cycles through Classic and Alpine Dusk, returns to the menu and uses Quit. On the second launch check for the FPS counter and Alpine Dusk. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder. The test leaves your own settings alone.
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 
@@ -62,11 +72,11 @@ The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGa
 
 ## Offline 1v1
 
-Start in free training and press **Enter** to face the copper bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. You defend the mint goal and score at the copper end. The goal that the ball enters determines the point, including own goals.
+Choose **Play 1v1** on the main menu or press **Enter** in Free Play to face the orange bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
-Both cars use the same boost pads. A square hit near maximum speed can put the other car out for 2.5 seconds. Open **F1 / Menu** to pause and choose **Leave for training** to abandon the duel. Training keeps its own goal count. The practice reset is inactive during a match.
+Both cars use the same boost pads. A square hit near maximum speed can put the other car out for 2.5 seconds. Open **F1 / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
 
 ## Controls
 
@@ -181,10 +191,10 @@ See the [Classic reference and capture instructions](Planung/ClassicBaseline/REA
 
 Use `PaddleLeague.Fit` to measure car and ball visuals against the physics, and `Tools/CaptureStyle.ps1 -Mode Fit` for preview images. See [Tools/FitChecks.md](Tools/FitChecks.md).
 
-Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car in the air and pads used, it swaps Classic for Classic three times and checks that bodies, velocities, mass, boost, pad timers, clock and score stay bit for bit, that no style or skin part collides with anything, that no components are left behind, and that a style that can't load keeps the current one.
+Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car in the air and pads used, it cycles through both other courts and returns to the starting court and checks that bodies, velocities, mass, boost, pad timers, clock and score stay bit for bit, that no style or skin part collides with anything, that no components are left behind, and that a style that can't load keeps the current one.
 
 Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` for graphics quality. They cover the presets, the per-style choice, the Grass and Environment detail overrides, repairs of bad saved data, Video → Restore defaults, the frame caps, and migration from a save written by the build before graphics settings. Run `.\Tools\TestGraphicsRestarts.ps1` to check that the choices survive two real restarts. The model lives in `PaddleGraphics.h`.
 
-The game starts in the Classic look. Add `-PaddleStyle=Classic` to choose a style by name (`Stadium` and `AlpineDusk` are planned; until they exist the game falls back to Classic with a warning). Styles change only what you see, see `Planung/VisualStyles.md`.
+Add `-Training` to skip the menu. Use `-PaddleStyle=Classic`, `-PaddleStyle=Stadium` or `-PaddleStyle=AlpineDusk` to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the nine style and preset combinations, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
 
 The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The sound generator is in `PaddleAudio.cpp`.

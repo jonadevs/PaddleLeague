@@ -8,6 +8,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "PaddleSkins.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -106,10 +108,18 @@ namespace PaddleBaseline
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
                 Start + FVector(-173, 131, 43), Start + FVector(5, 40, -20)}, Wall};
         }
-        return {Kickoff, {TEXT("LowDribble"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight+R+0.5),
+        TArray<FPose> Shots = {Kickoff, {TEXT("LowDribble"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight+R+0.5),
                 Carry + FVector(-410, 278, 256), Carry + FVector(0, 0, 123)}, Wall,
             {TEXT("BallSky"), Start, {-900, 0, 1840}, {-2390, 0, 110}, {-900, 0, 1840}},
             {TEXT("BallShadow"), {7190, -180, H}, {7780, 240, R}, {6740, -370, 340}, {7690, 100, R}}};
+        if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
+        {
+            const FVector Wheel = Start + FVector(APaddleCar::WheelBaseHalf, -APaddleCar::TrackHalf, APaddleCar::WheelRadius - H);
+            Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + FVector(70,-150,5), Wheel});
+            for (const TCHAR* Name : {TEXT("Blue"), TEXT("Orange")})
+                Shots.Add({Name, Start, {0, 0, R}, Start + FVector(221,-183,74), Start});
+        }
+        return Shots;
     }
 
     struct FTimes
@@ -149,9 +159,14 @@ namespace PaddleBaseline
         FString PendingImage, Rows;
         FTimes Frame, GameThread, RenderThread, GPU;
 
+        // Change just the tint on the parked body. The last review shot uses the
+        // opponent's colour without entering a duel, changing input or spawning a bot.
+        TWeakObjectPtr<UMaterialInstanceDynamic> Repainted;
+
         bool Finish(const TCHAR* Error = nullptr)
         {
             if (Error) Test.AddError(Error);
+            if (Repainted.IsValid()) Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(false));
             Player.SetViewTarget(&Car);
             Camera->Destroy();
             if (Probe) Probe->Destroy();
@@ -199,6 +214,19 @@ namespace PaddleBaseline
             if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
             if (Entered == 0)
             {
+                if (FCString::Strcmp(Pose.Name, TEXT("Orange")) == 0)
+                {
+                    for (USceneComponent* Child : Car.GetSkinRoot()->GetAttachChildren())
+                    {
+                        auto* Body = Cast<UStaticMeshComponent>(Child);
+                        if (!Body || Body->ComponentHasTag(TEXT("PaddleInk")) ||
+                            GetNameSafe(Body->GetStaticMesh()) != TEXT("SM_ModernRally")) continue;
+                        Repainted = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0));
+                        break;
+                    }
+                    if (!Repainted.IsValid()) return Finish(TEXT("Missing Modern Rally paint instance"));
+                    Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(true));
+                }
                 Entered = Now;
                 Camera->SetActorLocationAndRotation(Pose.Eye, (Pose.Aim - Pose.Eye).Rotation());
                 Player.SetViewTarget(Camera);

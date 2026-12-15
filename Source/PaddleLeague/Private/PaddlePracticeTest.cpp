@@ -5359,6 +5359,11 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
             else AddError(TEXT("Missing flag fabric or cross"));
             if (Outdoor->Grass)
             {
+                FLinearColor Tread;
+                TestTrue(TEXT("Grass contact follows the displayed wheel centres"),
+                    Outdoor->Grass->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Bank")), Tread)
+                    && FMath::IsNearlyEqual(double(Tread.G), APaddleCar::ShownWheelBaseHalf, .001)
+                    && FMath::IsNearlyEqual(double(Tread.B), APaddleCar::ShownTrackHalf, .001));
                 const FTransform Flat(FVector(0,0,APaddleCar::RideHeight));
                 const FVector Skid(1250,900,0);
                 Outdoor->SprayGrass(Flat, Skid, 0., .05, 0);
@@ -5369,6 +5374,10 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 Outdoor->SprayGrass(Flat, -Skid, 1., .05, 1);
                 Outdoor->UpdateClippings(.01);
                 TestTrue(TEXT("Both drivers throw clippings"), Outdoor->FlyingGrass.Num() == 6 && Outdoor->Clippings->IsVisible());
+                for (const auto& Piece : Outdoor->FlyingGrass)
+                    TestTrue(TEXT("Clippings originate at the rear tyres"),
+                        FMath::IsNearlyEqual(Piece.Start.X, -APaddleCar::ShownWheelBaseHalf, .001)
+                        && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), APaddleCar::ShownTrackHalf, .001));
                 Outdoor->UpdateClippings(.5);
                 TestTrue(TEXT("Clippings expire"), Outdoor->FlyingGrass.IsEmpty() && !Outdoor->Clippings->IsVisible());
             }
@@ -5469,7 +5478,27 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
     Player->ShowHome();
     TestTrue(TEXT("Free Play focused with no active play"), Player->IsHome() && World->IsPaused()
         && !Game->GetBot() && Player->GetHomeChoice() == 0 && Player->GetPawn()->IsHidden() && Game->GetBall()->IsHidden());
-    TestNotNull(TEXT("Separate display body"), Player->ParkedCar.Get());
+    if (TestNotNull(TEXT("Separate display body"), Player->ParkedCar.Get()))
+    {
+        const auto* Car = CastChecked<APaddleCar>(Player->GetPawn());
+        const auto* Display = Player->ParkedCar.Get();
+        TestTrue(TEXT("The parked car uses the gameplay body scale"),
+            Display->GetActorScale3D().Equals(Car->GetSkinRoot()->GetComponentScale(), .001));
+        TInlineComponentArray<USceneComponent*> Parts(Display);
+        int32 Hubs = 0;
+        for (const auto* Part : Parts)
+        {
+            if (!Part->ComponentHasTag(TEXT("WheelHub"))) continue;
+            ++Hubs;
+            const FVector Offset = Display->GetActorTransform().InverseTransformPositionNoScale(Part->GetComponentLocation());
+            TestTrue(TEXT("Parked wheels match the visible axle and track"),
+                FMath::IsNearlyEqual(FMath::Abs(Offset.X), APaddleCar::ShownWheelBaseHalf, .01)
+                && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), APaddleCar::ShownTrackHalf, .01));
+            TestTrue(TEXT("Parked tyres rest on the turf"),
+                FMath::Abs(Part->GetComponentLocation().Z - APaddleCar::ShownWheelRadius) < 1.5);
+        }
+        TestEqual(TEXT("Four parked wheels"), Hubs, 4);
+    }
     const double Start = World->GetTimeSeconds();
     SendAxis(*Player, EKeys::Gamepad_RightX, .9f);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(

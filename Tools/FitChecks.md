@@ -1,6 +1,6 @@
 # Car and ball fit checks
 
-Development-only checks for the new car and ball ([plan section 2.3](../Planung/VisualStyles.md#23-car-and-ball-fit-checks)). They measure the visual parts a skin hangs on the car and ball against the physics in `PaddleCar.h` and `PaddleBall.h`. The physics stays as it is: chassis box 181 × 130 × 58 cm, wheel radius 25 cm, ball radius 137 cm.
+Development-only checks for the car and ball ([plan section 2.3](../Planung/VisualStyles.md#23-car-and-ball-fit-checks)). They measure each skin against the current dimensions in `PaddleCar.h` and `PaddleBall.h`. Modern Rally's body and hubs use `APaddleCar::VisualScale` (about 0.6658). A 25 cm wheel in mesh space has a displayed radius of 16.64 cm. Orbit scales its mesh and inlays together to the 91.25 cm collision radius.
 
 The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests are in `PaddleFitTest.cpp`. Everything is compiled only where automation tests exist (editor and Development builds), never in Shipping.
 
@@ -33,22 +33,22 @@ The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests ar
 
 | Check | What it measures | Default tolerance | Proven today |
 |---|---|---|---|
-| Chassis box | Collision half extents (90.5, 65, 29) | 0.01 cm | Yes |
-| Skin root | At the chassis origin, unrotated, unscaled | 0.05 cm | Yes, also an offset root |
-| Hubs | Four hubs at X ±56.02, Y ±53.57, Z −32, unit scale | 0.05 cm | Yes |
-| Wheel radius | Largest outline radius around the axle | ±0.5 cm | Yes, also a 27 cm fixture |
+| Chassis box | Collision half extents (60.25, 43.35, 19.33) | 0.01 cm | Yes |
+| Skin root | At the chassis origin, unrotated, at the visual scale | 0.05 cm | Yes, also an offset root |
+| Hubs | Four hubs at X ±37.30, Y ±35.67, Z −21.31, at the visual scale | 0.05 cm | Yes |
+| Wheel radius | Largest outline radius around the axle in hub space | ±0.5 cm | Yes, also a 27 cm fixture |
 | Wheel roundness | Spread of the outline (convex hull seen along the axle) radii | 0.5 cm | Yes, also an oval and an off-centre wheel |
 | Wheel centred | Outline centre against the hub | 0.5 cm | Yes |
-| Uniform scale | Imported wheel meshes keep uniform scale | 0.1% | Yes with fixtures. Classic's engine primitives report N/A |
-| Ground contact | Lowest tyre point at Z −57 at every 15° of spin | ±0.75 cm | Yes |
+| Uniform scale | Imported wheel meshes keep uniform scale | 0.1% | Yes |
+| Ground contact | Lowest tyre point at Z −37.75 at every 15° of spin | ±0.75 cm | Yes |
 | Steering clearance | Body surface against each tyre's measured width profile, front wheels every 2° through ±28° | ≥ 0 cm | Yes, also a part in the wheel well |
 | Body against the box | Front, rear, sides and roof against the collision box; left-right centring | 2 cm outside, 4 cm inside | Yes, also a long bumper |
-| Boost plumes | Four plumes at Y ±30, Z −11.5, starting at X −89.5 | 1 cm | Yes |
-| Exhaust outlets | Marked outlets on (−89.5, ±30, −11.5) | 1 cm | Logic proven with a fixture. **Needs the new body's sockets or tags** |
+| Boost plumes | Four plumes at Y ±19.97, Z −7.66, starting at or behind X −59.59 | 1 cm | Yes |
+| Exhaust outlets | Marked outlets on (−59.59, ±19.97, −7.66) | 1 cm | Yes, both outlets tagged |
 | LODs | Wheel radius, roundness and centring for every LOD of a static mesh | as above | Logic only. **Needs imported meshes with LODs** |
 | Visual-only parts | No collision, no channel responses, no overlap events, no physics, no navigation, no welding | none allowed | Yes, also a colliding part |
 | Mass | A skin never changes the chassis mass, centre of mass or inertia | exact | Yes |
-| Ball | Collision radius 137, skin root at the centre, shell radius (median over 128 directions), no flat spots, proud details at most 2.5 cm, centred, visual-only | ±1 cm | Yes, also oval, 140 cm, off-centre and colliding fixtures |
+| Ball | Collision radius 91.25, skin root at the centre, shell radius (median over 128 directions), no flat spots, details protrude at most 2.5 cm, centred, visual-only | ±1 cm | Yes, also oval, oversized, off-centre and colliding fixtures |
 
 `PaddleLeague.Fit.Checks` proves each check: a car and ball built exactly to the rules pass everything with nothing unavailable, and each deliberate mistake fails the checks meant to catch it and no others.
 
@@ -56,10 +56,10 @@ Geometry comes from each mesh's CPU vertex copy. The editor always has it. In a 
 
 ## Modern Rally and Orbit in Classic
 
-On 15 December 2026 the editor measured all 50 car checks and 13 ball checks in strict mode. All passed.
+On 16 December 2026 the Mac editor passed all 50 car checks and 13 ball checks in strict mode at native scale in Classic, Stadium and Alpine Dusk.
 
-- The front tyres have at least 1.01 cm of sampled clearance across the steering sweep. The rear tyres have 1.41 cm. Both titanium outlets sit on the boost origins.
-- The median ball radius is 137.00 cm across 128 sampled directions. The inlays sit flush with the shell.
+- The front tyres have at least 0.67 cm of sampled clearance across the steering sweep. The rear tyres have 0.94 cm. Both titanium outlets sit on the boost origins.
+- The median ball radius is 91.25 cm across 128 sampled directions. The inlays sit flush with the shell.
 - The earlier primitive car had up to 12.2 cm of front wheel overlap and the old copper dots extended 3.15 cm beyond the ball. Those figures only apply to the original [baseline](../Planung/ClassicBaseline/README.md).
 
 ## Visual review

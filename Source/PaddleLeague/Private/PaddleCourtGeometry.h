@@ -18,6 +18,7 @@ namespace PaddleCourtGeometry
     constexpr double LidHeight = APaddleArena::RoofHeight + 8.0;
     constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth + 7.0;
     constexpr double GoalPostWidth = 56.0;
+    constexpr double GoalFrameDepth = 102.0;
     constexpr double BankLineAngle = UE_PI * 0.25;
 
     // A half plane A * u + B * v <= C of a flat region, used to clip cable panels and floor shapes.

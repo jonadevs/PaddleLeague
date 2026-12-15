@@ -159,7 +159,7 @@ void APaddleArena::BuildGoal(double Side)
     const double FullWidth = (GoalHalfWidth + GoalPostWidth) * 2.0;
 
     // The crossbar, the wall above the goal, and the pocket's roof and back.
-    AddCollisionBox(FVector(Mouth, 0, GoalHeight + GoalPostWidth * 0.5), FVector(102, FullWidth, GoalPostWidth));
+    AddCollisionBox(FVector(Mouth, 0, GoalHeight + GoalPostWidth * 0.5), FVector(GoalFrameDepth, FullWidth, GoalPostWidth));
     AddCollisionBox(FVector(Mouth, 0, (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - GoalPostWidth));
     AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 14), FVector(GoalDepth, FullWidth, 28));
@@ -168,7 +168,7 @@ void APaddleArena::BuildGoal(double Side)
     for (const double End : {-1.0, 1.0})
     {
         const double PostY = End * (GoalHalfWidth + GoalPostWidth * 0.5);
-        AddCollisionBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(102, GoalPostWidth, GoalHeight));
+        AddCollisionBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(GoalFrameDepth, GoalPostWidth, GoalHeight));
         AddCollisionBox(FVector(PocketCenter, PostY, GoalHeight * 0.5), FVector(GoalDepth, GoalPostWidth * 0.75, GoalHeight));
     }
     // The curves at the back, floor and roof. Hidden: the style draws the same mesh.

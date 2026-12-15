@@ -1177,7 +1177,10 @@ void APaddlePlayerController::BuildParkedCar()
     ParkedCar->AddInstanceComponent(Target.Root);
     ParkedCar->SetRootComponent(Target.Root);
     Target.Root->RegisterComponent();
-    ParkedCar->SetActorLocationAndRotation(FVector(-2750, -3650, APaddleCar::RideHeight + 1), FRotator(0, -120, 0));
+    // Both the body and hubs inherit the same design-to-world scale here.
+    ParkedCar->SetActorScale3D(FVector(APaddleCar::VisualScale));
+    ParkedCar->SetActorLocationAndRotation(FVector(-.36 * APaddleArena::HalfLength, -.59 * APaddleArena::HalfWidth,
+        APaddleCar::RideHeight + 1), FRotator(0, -120, 0));
     for (double Side : {-1., 1.})
     {
         for (double Axle : {-1., 1.})
@@ -1186,7 +1189,8 @@ void APaddlePlayerController::BuildParkedCar()
             ParkedCar->AddInstanceComponent(Hub);
             Hub->SetupAttachment(Target.Root);
             Hub->SetRelativeLocation(FVector(Axle * APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf,
-                APaddleCar::WheelRadius - APaddleCar::RideHeight));
+                APaddleCar::WheelRadius - APaddleCar::DesignRideHeight));
+            Hub->ComponentTags.Add(TEXT("WheelHub"));
             Hub->RegisterComponent();
             Target.Hubs.Add(Hub);
         }
@@ -1251,8 +1255,8 @@ void APaddlePlayerController::UpdateOrbit(float Delta)
     if (auto* Outdoor = Cast<APaddleOutdoorSample>(GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetStyle()))
         Outdoor->RevealLamps(1 - Settle);
     const float Yaw = 25 + Orbit + 5 * Settle;
-    const FVector Eye = ParkedCar->GetActorLocation() - FRotator(0, Yaw, 0).Vector() * (335 + 55 * Settle)
-        + FVector(0, 0, 46 + 18 * Settle);
+    const FVector Eye = ParkedCar->GetActorLocation() + APaddleCar::VisualScale *
+        (FVector(0, 0, 46 + 18 * Settle) - FRotator(0, Yaw, 0).Vector() * (335 + 55 * Settle));
     HomeCamera->SetActorLocationAndRotation(Eye, FRotator(-4 - Settle, Yaw - 13, 0));
 }
 

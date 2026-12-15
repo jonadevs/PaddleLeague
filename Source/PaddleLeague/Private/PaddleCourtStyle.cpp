@@ -156,7 +156,7 @@ void APaddleCourtStyle::BuildPads()
     {
         const bool bLarge = Spot.bLarge;
         const int32 Sides = bLarge ? 6 : 4;
-        const double Radius = bLarge ? 208. : 154.;
+        const double Radius = bLarge ? 208. : 144.;
         const FVector Origin(Spot.Position, 0.);
         PaddleVisuals::FMesh Charge, Core;
         for (int32 I = 0; I < Sides; ++I)
@@ -187,10 +187,10 @@ void APaddleCourtStyle::BuildPads()
                 Band(Bezels, 108, 6.5, 97, 6.5);
                 Band(Charge, 92, 7, 81, 7);
                 // A suspended, two-tone crystal reads above the grass at a low chase angle.
-                const FVector L = Origin + A*68. + FVector(0,0,108);
-                const FVector R = Origin + B*68. + FVector(0,0,108);
-                Core.AddTriangle(L, R, Origin+FVector(0,0,179));
-                Charge.AddTriangle(R, L, Origin+FVector(0,0,37));
+                const FVector L = Origin + A*52. + FVector(0,0,78);
+                const FVector R = Origin + B*52. + FVector(0,0,78);
+                Core.AddTriangle(L, R, Origin+FVector(0,0,132));
+                Charge.AddTriangle(R, L, Origin+FVector(0,0,24));
             }
             else
             {
@@ -356,7 +356,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     const FLinearColor NetLine = FMath::Lerp(Slate, Accent, 0.45f);
 
     // The frame and the wall above it stand where their collision is, and cast shadows like solid shapes.
-    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(153, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
+    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(GoalFrameDepth, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
@@ -381,7 +381,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
             AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
                 FVector(10, Width, 28), Accent);
         }
-        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(153, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
+        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(GoalFrameDepth, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
     }
 
     // Cable panels on the pocket's inner faces: the back, both sides and the roof. They stand a few centimetres
@@ -389,7 +389,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     {
         // Half the pocket's width between the side slabs' inner faces, and where the panels start behind the frame.
         const double Wide = GoalHalfWidth + PostWidth * 0.5 - PostWidth * 0.75 * 0.5;
-        const double Start = Side * 76.5;
+        const double Start = Side * GoalFrameDepth * .5;
         FCableSpec Spec;
         Spec.Rail = Accent * 0.7f;
         Spec.bEndPost = true;
@@ -409,7 +409,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         Spec.VCuts = {0.0, GoalHeight};
         AddCablePanel(Spec);
         // Sides, from the goal frame to the back.
-        const double Run = GoalDepth - 76.5;
+        const double Run = GoalDepth - GoalFrameDepth * .5;
         for (const double End : {-1.0, 1.0})
         {
             Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), 0.0);

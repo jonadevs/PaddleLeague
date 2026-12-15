@@ -123,7 +123,7 @@ Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-
 
 Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 
-See the [Classic reference and capture instructions](Planung/ClassicBaseline/README.md) for the five repeatable camera views and 4K frame-time tests.
+See the [Classic reference and capture instructions](Planung/ClassicBaseline/README.md) for the five repeatable camera views and 4K frame-time tests. Run `Tools/CaptureStyle.ps1 -Mode Probe` to check the [Blender asset workflow](Tools/Art/README.md) from the committed LFS packages.
 
 Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car in the air and pads used, it swaps Classic for Classic three times and checks that bodies, velocities, mass, boost, pad timers, clock and score stay bit for bit, that no style or skin part collides with anything, that no components are left behind, and that a style that can't load keeps the current one.
 

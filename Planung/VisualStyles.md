@@ -6,7 +6,7 @@
 
 **Outdoor styles.** Keep realistic Stadium and illustrated Alpine Dusk. Both will be selectable in **Settings → Video → Visual style** for Free Play and 1v1. The [approved gallery](Concepts/README.md#approved-refinements) guides the artwork. The game’s measured dimensions govern the mesh fit.
 
-**Baseline complete.** The [Classic report](ClassicBaseline/README.md) includes five images and native 4K fullscreen measurements. The only planned design review during development comes after both outdoor samples run in Unreal.
+**Milestone 1 complete.** The [Blender import and game preview](../Tools/Art/README.md) passed. The [Classic report](ClassicBaseline/README.md) includes five images and native 4K fullscreen measurements. The only planned design review during development comes after both outdoor samples run in Unreal.
 
 **Decisions from 14–15 December 2026**
 - **Assets.** Generate static meshes with levels of detail (LODs) and materials offline. Instance repeated parts. Keep court collision in `APaddleArena` and draw the venue in one active `APaddleCourtStyle`. Animated elements such as trails can still use runtime geometry.
@@ -154,10 +154,12 @@ Where the code differs from the sketch above:
 | Clear coat paint, turf stripes, grass that bends, cel bands, ink outlines, painted sky gradient, dithered fade | — | ✓ `UMaterial`. Material graphs can't be built in a packaged game, only in the editor. |
 | LOD, Nanite, distance fields (Lumen) | ✗ for procedural meshes | Static meshes |
 
-### 2.1 Planned asset workflow
+### 2.1 Asset workflow
 
-1. **Author the car in Blender.** Keep the generator and its run instructions in `Tools/Art/Car/`. Record the Blender version, export options, axes, units and material slot names with the script. Start from factory settings in background mode. Try FBX first and validate one import before detailing the panels.
-2. **Import into Unreal.** Use a checked-in editor script at `Tools/Art/BuildStyleAssets.py` to import the meshes, build material assets, generate static venue pieces and save under `Content/PaddleLeague/Styles/`. Verify the Python Editor Script Plugin is active for the authoring run. The project currently has no explicit entry for it. Run the same import twice and check for duplicate assets, changed pivots or reordered slots.
+The [development probe](../Tools/Art/README.md) establishes the FBX settings and scripted import for Blender 5.3.1 and UE 5.9. Keep production assets separate from `DevProbe`, which is excluded from cooking.
+
+1. **Author the car in Blender.** Keep the generator and its run instructions in `Tools/Art/Car/`. Record the Blender version, export options, axes, units and material slot names with the script. Start from factory settings in background mode. Use the tested FBX settings and validate the plain body and wheels before detailing the panels.
+2. **Import into Unreal.** Use a checked-in editor script at `Tools/Art/BuildStyleAssets.py` to import the meshes, build material assets, generate static venue pieces and save under `Content/PaddleLeague/Styles/`. The [authoring command](../Tools/Art/BuildStyleAssets.ps1) enables the Python Editor Script Plugin for that process. Run the same import twice and check for duplicate assets, changed pivots or reordered slots.
 3. **Ship the generated assets.** Commit the scripts as text and generated Unreal assets through the existing [Git LFS rules](../.gitattributes). Keep temporary exports outside Content. A fresh checkout with LFS files must run without Blender or editor scripting. Validate the cooked files again in item 11.
 
 ### 2.2 Materials and loading
@@ -272,7 +274,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 ## 4. Phased plan
 
-**Start with 01.** Each numbered change has one result to demonstrate. Aim for one small pull request per change, splitting further when useful. Update the checkbox and link the evidence when it passes. The numbers below are work order, independent of GitHub PR numbers. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Next up is 03, the plain car fit.** Each numbered change has one result to demonstrate. Aim for one small pull request per change, splitting further when useful. Update the checkbox and link the evidence when it passes. The numbers below are work order, independent of GitHub PR numbers. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -281,7 +283,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 ### Milestone 1 · Establish a baseline
 
 - [x] **01 · Capture Classic.** [Five camera views, 29 passing tests and native 4K fullscreen measurements](ClassicBaseline/README.md). Use run `20261215T010723Z_653F2316` for the comparisons below.
-- [ ] **02 · Prove the asset workflow.** Pass a simple dimensioned mesh and one material from Blender through Unreal into a development preview. Follow [the import workflow](#21-planned-asset-workflow). Reimport twice with identical units, axes, pivots, slots and asset paths. Verify LFS files load from a clean checkout without Blender. Classic should look identical.
+- [x] **02 · Prove the asset workflow.** [The probe and verification results](../Tools/Art/README.md#verification) cover a fresh import, two reimports, a clean GitHub checkout with LFS, a preview with Python disabled and the [Classic comparison](ClassicBaseline/README.md).
 
 ### Milestone 2 · Build the car and ball in Classic
 

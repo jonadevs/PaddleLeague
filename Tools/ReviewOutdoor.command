@@ -10,10 +10,27 @@ if [[ ! -x "$editor" ]]; then
     exit 1
 fi
 
+if [[ ${1:-} == Checks ]]; then
+    mkdir -p Saved/Logs
+    tests=(PaddleLeague.Camera.Enclosure PaddleLeague.Camera.LocalFade PaddleLeague.Camera.WallView PaddleLeague.Style.Swap)
+    for style in Classic Stadium AlpineDusk; do
+        log="$project/Saved/Logs/Checks-$style.log"
+        print "Checking $style cameras, enclosure and paused style swaps"
+        "$editor" "$project/PaddleLeague.uproject" -game "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
+            -StyleReview -NullRHI -UseFixedTimeStep -FPS=120 "-abslog=$log" \
+            "-ExecCmds=Automation RunTests ${(j:+:)tests}" '-TestExit=Automation Test Queue Empty'
+        for test in "${tests[@]}"; do
+            grep -F 'Test Completed. Result={Success}' "$log" | grep -F "Path={$test}" ||
+                { print -u2 "Missing or failed $test. See $log"; exit 1; }
+        done
+    done
+    exit 0
+fi
+
 if (( $# )); then
     case "$1" in
         Classic|Stadium|AlpineDusk) style="$1" ;;
-        *) print -u2 'Expected Classic, Stadium or AlpineDusk'; exit 2 ;;
+        *) print -u2 'Expected Classic, Stadium, AlpineDusk or Checks'; exit 2 ;;
     esac
     shift
     exec "$editor" "$project/PaddleLeague.uproject" -game "-PaddleStyle=$style" -windowed -ResX=1440 -ResY=810 "$@"

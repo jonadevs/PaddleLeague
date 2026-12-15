@@ -334,7 +334,11 @@ Tools/ReviewOutdoor.command
 
 The first two open Free Play individually. The last runs all three styles in separate processes and writes eight images per style to `Saved/StyleRuns`. It includes the five baseline poses, the front wheel and identical blue and orange car poses. Use `-NoSampleGrass` after Stadium or `-NoSampleInk` after AlpineDusk for the visual comparison. On Windows use `Tools/CaptureStyle.ps1 -Mode Review -Style Stadium`, then repeat for AlpineDusk and Classic. Run `PaddleLeague.Style.Swap` with `-StyleReview` to visit both samples during the paused match. Run Enclosure, LocalFade and WallView for each style.
 
-**Verification still open.** UnrealHeaderTool, arm64 compilation and module linking succeeded using the previous Mac build's compiler settings. Both panorama variants were checked for unpainted pixels. Blender previews used the generated skies and match meshes with simplified surroundings. macOS stopped the editor in AppKit before engine initialization in the development sandbox, so the shaders, gameplay checks, matched Unreal images and motion review are pending. Leave the 4K timing comparisons for the gaming PC. The Mac is for development and functional checks.
+**Mac capture results · 15 December 2026.** The Terminal launch passed `PaddleLeague.Style.Samples` for all three styles. All 24 PNGs were verified at 2560 × 1440. The runs in `Saved/StyleRuns` are Classic `20261215T140655Z_61BB2FCB`, Stadium `20261215T140817Z_4DDE74ED` and Alpine Dusk `20261215T140925Z_62D93801`. The local comparison is in `Saved/StyleRuns/CourtReview.html`.
+
+Stadium loses blue body detail in the roof carry and the sparse grass has dark triangular tips at wheel height. Try softer fill and tune blade lighting before extending the turf. Alpine Dusk separates the car from the pitch more clearly, though the distant ball overlaps a bright cloud and cable grid. Review both in motion. No style has been approved in engine yet.
+
+Run `Tools/ReviewOutdoor.command Checks` for the pending camera, collision and paused-swap tests. This uses a fixed simulation clock, without measuring performance. Keep the 4K comparisons on the gaming PC.
 
 **One design review in Unreal.** Show the comparisons and timings to Jona together. Record approval or requested revisions here before expanding either venue. This review checks the actual result in motion. The concept images are already approved.
 

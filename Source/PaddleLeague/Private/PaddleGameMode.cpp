@@ -363,7 +363,11 @@ bool APaddleGameMode::SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleG
     // 2. Hand over: the old fade puts every part back to opaque, the new style shows and its fade takes over,
     // the cars and the ball take its skins, and the old style goes. Arena, bodies, pads and match are untouched.
     APaddleCourtStyle* Previous = Style.Get();
-    if (IsValid(Previous)) Previous->GetSightFade().Restore();
+    if (IsValid(Previous))
+    {
+        Previous->GetSightFade().Restore();
+        Previous->SetActorHiddenInGame(true);
+    }
     Style = Next;
     Next->Activate();
     for (APaddleCar* Car : {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr})

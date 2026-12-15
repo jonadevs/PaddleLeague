@@ -3,6 +3,8 @@
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -5549,6 +5551,24 @@ namespace
         return Count;
     }
 
+    void CheckCourtLights(FAutomationTestBase& Test, APaddleCourtStyle& Style)
+    {
+        const bool bOutdoor = Style.GetStyle() != EPaddleVisualStyle::Classic;
+        int32 Lights = 0, Suns = 0;
+        for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+        {
+            if (!IsValid(*It) || !It->IsRegistered() || It->GetWorld() != Style.GetWorld()) continue;
+            ++Lights;
+            Test.TestTrue(TEXT("Only the active court has directional lights"), It->GetOwner() == &Style);
+            if (It->CastShadows) ++Suns;
+            if (bOutdoor)
+                Test.TestEqual(TEXT("Only the outdoor sun has forward shading priority"),
+                    It->ForwardShadingPriority, It->CastShadows ? 1 : 0);
+        }
+        Test.TestEqual(TEXT("One shadow-casting sun"), Suns, 1);
+        Test.TestEqual(TEXT("Only outdoor courts have directional fill"), Lights, bOutdoor ? 2 : 1);
+    }
+
     int32 CountComponents(const AActor* Actor)
     {
         TInlineComponentArray<UActorComponent*> Components(Actor);
@@ -5720,6 +5740,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 const int32 BallSkin = SkinParts(*Ball, Ball->GetSkinRoot(), nullptr).Num();
                 const FLinearColor BeforeLight = BallLight(*Ball);
                 TestEqual(TEXT("One style before the swaps"), CountStyles(World), 1);
+                CheckCourtLights(*this, *Game->GetStyle());
 
                 const EPaddleVisualStyle Initial = Game->GetStyle()->GetStyle();
                 TArray<EPaddleVisualStyle> Targets;
@@ -5736,6 +5757,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                     TestTrue(Label + TEXT(" replaces the old style"),
                         New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == Target);
                     TestTrue(Label + TEXT(" switches the fade"), Game->GetSightFade() == &New->GetSightFade());
+                    CheckCourtLights(*this, *New);
                     Compare(Before, Snapshot(Bodies), *Label);
                     if (Target != EPaddleVisualStyle::Classic)
                     {
@@ -5836,6 +5858,37 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
         Player->AdjustPreference(FPlayer::StyleRow, 1);
         const auto Active = Player->GetActiveVisualStyle();
         TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % 3);
+        if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
+        {
+            TestEqual(TEXT("One flag per outdoor stand"), Outdoor->FlagPoles.Num(), 4);
+            Outdoor->UpdateFlags(0.);
+            auto* Red = Outdoor->Flags->GetProcMeshSection(0);
+            auto* White = Outdoor->Flags->GetProcMeshSection(1);
+            if (Red && White && !Red->ProcVertexBuffer.IsEmpty() && !White->ProcVertexBuffer.IsEmpty())
+            {
+                const FVector Hoist = Red->ProcVertexBuffer[0].Position;
+                const FVector Cross = White->ProcVertexBuffer[0].Position;
+                Outdoor->UpdateFlags(.4);
+                TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
+                TestTrue(TEXT("The cross moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+            }
+            else AddError(TEXT("Missing flag fabric or cross"));
+            if (Outdoor->Grass)
+            {
+                const FTransform Flat(FVector(0,0,APaddleCar::RideHeight));
+                const FVector Skid(1250,900,0);
+                Outdoor->SprayGrass(Flat, Skid, 0., .05, 0);
+                Outdoor->SprayGrass(Flat, FVector(1500,0,0), 1., .05, 0);
+                Outdoor->SprayGrass(FTransform(FVector(0,0,500)), Skid, 1., .05, 0);
+                TestTrue(TEXT("No spray in the air or without a sideways slide"), Outdoor->FlyingGrass.IsEmpty());
+                Outdoor->SprayGrass(Flat, Skid, 1., .05, 0);
+                Outdoor->SprayGrass(Flat, -Skid, 1., .05, 1);
+                Outdoor->UpdateClippings(.01);
+                TestTrue(TEXT("Both drivers throw clippings"), Outdoor->FlyingGrass.Num() == 6 && Outdoor->Clippings->IsVisible());
+                Outdoor->UpdateClippings(.5);
+                TestTrue(TEXT("Clippings expire"), Outdoor->FlyingGrass.IsEmpty() && !Outdoor->Clippings->IsVisible());
+            }
+        }
         Player->SelectMenuRow(FPlayer::QualityRow);
         const auto Base = Player->Preferences.GetGraphics(Active).Preset;
         for (int32 Step = 1; Step <= 3; ++Step)
@@ -5845,6 +5898,15 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Preset applied to the active court"),
                 Player->Preferences.GetGraphics(Active).GetPreset() == Preset
                 && Game->GetStyle()->GetDetail() == PaddleGraphics::GetPresetDetail(Preset));
+            if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()); Outdoor && Outdoor->Grass)
+            {
+                const auto Detail = Outdoor->GetDetail();
+                TestEqual(TEXT("Flat turf hides blades"), Outdoor->TurfPatch->IsVisible(), Detail.Grass != 0);
+                FLinearColor Density;
+                TestTrue(TEXT("Grass density and breeze follow the preset"),
+                    Outdoor->Grass->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Density")), Density)
+                    && Density.R == (Detail.Grass == 2 ? 1.f : .4f) && Density.G == Detail.Environment * .5f);
+            }
         }
         TapKey(*Player, EKeys::Down);
         TapKey(*Player, EKeys::Right);

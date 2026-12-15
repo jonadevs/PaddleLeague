@@ -5,6 +5,7 @@
 #include "PaddleCourtGeometry.h"
 #include "PaddleSightFade.h"
 #include "PaddleStyle.h"
+#include "PaddleVisuals.h"
 #include "UObject/SoftObjectPath.h"
 #include "Commandlets/Commandlet.h"
 #include "PaddleCourtStyle.generated.h"
@@ -227,7 +228,7 @@ class APaddleOutdoorSample : public APaddleStyleClassic
 
 public:
     void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
-    void FocusGrass(const FVector& Position);
+    void FocusGrass(const AActor& Car);
     void RevealLamps(float Amount);
     FPaddleSkinAssets MatchAssets() const override;
     double ViewMargin(const FVector& Eye) const override;
@@ -238,22 +239,44 @@ protected:
     void Tick(float DeltaSeconds) override;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FPaddleStyleSwitchTest;
+#endif
     void BuildGrandstand(double Side, double End);
     TArray<FSoftObjectPath> RequiredAssets() const override;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UPrimitiveComponent>> Crowd;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInstanceDynamic>> Lamps;
+    TArray<FVector> FlagPoles;
+    PaddleVisuals::FMesh Cloth[2];
+    void UpdateFlags(double Time);
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UPrimitiveComponent>> Banners;
+    TObjectPtr<class UProceduralMeshComponent> Flags;
     float LastReveal = -1.f;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UPrimitiveComponent>> Forest;
     UPROPERTY(Transient)
     TObjectPtr<class UProceduralMeshComponent> TurfPatch;
     FVector2D PatchCenter = FVector2D::ZeroVector;
+    struct FClipping
+    {
+        FVector Start, Velocity;
+        double Age = 0.;
+        double Spin = 0.;
+    };
+    UPROPERTY(Transient)
+    TObjectPtr<class UInstancedStaticMeshComponent> Clippings;
+    TArray<FClipping> FlyingGrass;
+    TArray<FTransform> GrassTransforms;
+    FRandomStream GrassRandom{971};
+    double SprayRemainder[2] = {};
+    void SprayGrass(const FTransform& Pose, const FVector& Velocity, double Slide, double Dt, int32 Driver);
+    void UpdateClippings(double Dt);
     void BuildTreeLine();
     void BuildGrass();
+    void PositionGrass(const FVector& Position);
+    void SetGrassContact(FName Name, const AActor* Actor, double Height, FName Axis = NAME_None);
     void BuildSky();
     bool IsDusk() const { return GetStyle() == EPaddleVisualStyle::AlpineDusk; }
 

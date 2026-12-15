@@ -1,6 +1,7 @@
 #include "PaddleCourtStyle.h"
 
 #include "Components/DirectionalLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/StaticMesh.h"
@@ -23,6 +24,7 @@
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #endif
@@ -161,8 +163,9 @@ void APaddleOutdoorSample::BuildLighting()
         Part->SetupAttachment(GetRootComponent());
         Part->SetMobility(EComponentMobility::Movable);
     };
-    auto* Sun = NewObject<UDirectionalLightComponent>(this);
+    auto* Sun = NewObject<UDirectionalLightComponent>(this, TEXT("Sun"));
     Attach(Sun);
+    Sun->SetForwardShadingPriority(1);
     Sun->SetRelativeRotation(FRotator(-19,120,0));
     Sun->SetLightColor(Dusk ? SampleColor(255,174,124) : SampleColor(255,222,174));
     Sun->SetIntensity(Dusk ? 5.f : 6.5f);
@@ -176,8 +179,9 @@ void APaddleOutdoorSample::BuildLighting()
     Fill->RegisterComponent();
 
     // Soft reflected light from the opposite touchline preserves body detail in the goal shadows.
-    auto* Bounce = NewObject<UDirectionalLightComponent>(this);
+    auto* Bounce = NewObject<UDirectionalLightComponent>(this, TEXT("Bounce"));
     Attach(Bounce);
+    Bounce->SetAtmosphereSunLight(false);
     Bounce->SetRelativeRotation(FRotator(-27,-60,0));
     Bounce->SetLightColor(SampleColor(202,225,255));
     Bounce->SetIntensity(Dusk ? .82f : 1.25f);
@@ -309,11 +313,65 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
         }
     }
 
-    // Swiss cross on a square banner, visible from the pitch.
+    // The hoist is on the inside of the mast. Both colours use the same moving surface.
     Box(2390,10,1510,10,10,650,Frame);
-    Banners.Add(Box(2200,10,1650,360,9,360,SampleColor(221,33,38)));
-    Banners.Add(Box(2200,3,1650,220,7,66,FLinearColor::White));
-    Banners.Add(Box(2200,2,1650,66,8,220,FLinearColor::White));
+    FlagPoles.Add({X+End*2385,Y+Side*10,1650});
+}
+
+void APaddleOutdoorSample::UpdateFlags(double Time)
+{
+    // Five vertical bands put the edges of the cross on the fabric grid. Front and
+    // back share the same positions, including at the seam between red and white.
+    for (auto& Panel : Cloth)
+    {
+        Panel.Vertices.Reset();
+        Panel.Normals.Reset();
+        Panel.Triangles.Reset();
+    }
+    constexpr double Edges[] = {0, 70, 147, 213, 290, 360};
+    for (const FVector& Pole : FlagPoles)
+    {
+        const double Phase = Time * 3.8 + Pole.X * .0007 + Pole.Y * .0003;
+        const double Along = -FMath::Sign(Pole.X);
+        const auto Point = [&](double X, double Z)
+        {
+            const double U = X / 360.;
+            const double Wave = Phase - U * 7. + Z * .002;
+            const double Ripple = 31. * FMath::Sin(Wave) + 7. * FMath::Sin(2. * Wave - Time);
+            return Pole + FVector(Along * X * .97, U * Ripple,
+                Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U));
+        };
+        for (int32 Col = 0; Col < 5; ++Col)
+        {
+            for (int32 Strip = 0; Strip < 3; ++Strip)
+            {
+                const double X0 = FMath::Lerp(Edges[Col], Edges[Col+1], Strip / 3.);
+                const double X1 = FMath::Lerp(Edges[Col], Edges[Col+1], (Strip+1) / 3.);
+                FVector A = Point(X0, 0), B = Point(X1, 0);
+                for (int32 Row = 0; Row < 5; ++Row)
+                {
+                    const FVector C = Point(X1, Edges[Row+1]), D = Point(X0, Edges[Row+1]);
+                    const bool bCross = FMath::Abs(Col-2) + FMath::Abs(Row-2) <= 1;
+                    auto& Panel = Cloth[bCross ? 1 : 0];
+                    Panel.AddFace(A, B, C, D);
+                    Panel.AddFace(D, C, B, A);
+                    A = D;
+                    B = C;
+                }
+            }
+        }
+    }
+    if (!Flags)
+    {
+        Flags = PaddleVisuals::AddMesh(*this, Cloth[0], ColorMaterial, SampleColor(221,33,38));
+        Cloth[1].WriteTo(*Flags, false, 1);
+        PaddleVisuals::SetColor(*Flags, ColorMaterial, FLinearColor::White, 1);
+    }
+    else
+    {
+        for (int32 I = 0; I < 2; ++I)
+            Flags->UpdateMeshSection_LinearColor(I, Cloth[I].Vertices, Cloth[I].Normals, {}, {}, {});
+    }
 }
 
 void APaddleOutdoorSample::RevealLamps(float Amount)
@@ -366,34 +424,54 @@ static UMaterial* GrassSurface()
 {
     FSampleGraph Graph(TEXT("M_CourtGrass"));
     Graph.Material->TwoSided = true;
-    Graph.Output(MP_BaseColor,TEXT("return lerp(float3(.08,.15,.024),float3(.25,.38,.07),BladeUV.x);"),
+    // Both sides catch the light from above. Flipping the normal on the reverse
+    // side makes half of the blades turn black when the camera orbits the car.
+    Graph.Material->bTangentSpaceNormal = false;
+    Graph.Output(MP_Normal, TEXT("return float3(0.,0.,1.);"), {});
+    Graph.Output(MP_BaseColor,TEXT("return lerp(float3(.065,.14,.026),float3(.24,.37,.075),BladeUV.x)*(.68+.42*BladeUV.y);"),
         {{TEXT("BladeUV"),Graph.UV(0)}});
-    // A sliding 32 m window of blades. Wrap the roots in world coordinates, so moving
-    // the window never moves a visible blade. Shrink the outside ring before recycling it.
+    // Two overlapping windows concentrate fine blades at tyre height. Wrap the
+    // roots in world coordinates and sink the outer ring before recycling it.
     Graph.Output(MP_EmissiveColor,TEXT("return float3(.018,.034,.005) * BladeUV.x;"),
         {{TEXT("BladeUV"),Graph.UV(0)}});
     Graph.Output(MP_WorldPositionOffset, TEXT(R"(
-        float2 localRoot = (frac((RootXY-WindowCenter.xy)/3200.+.5)-.5)*3200.;
+        float span = RootNoise.y;
+        float2 localRoot = (frac((RootXY-WindowCenter.xy)/span+.5)-.5)*span;
         float2 worldRoot = localRoot + WindowCenter.xy;
         float2 p = abs(worldRoot);
-        float edge = min(7280.-p.x,min(5744.-p.y,11490.-p.x-p.y));
-        float stripe = fmod(floor((worldRoot.x+7680.)/1280.),2.);
-        float coverage = saturate((WindowCenter.z-length(localRoot))/300.) * saturate(edge/45.);
+        float edge = min(Pitch.x-p.x,min(Pitch.y-p.y,(Pitch.z-p.x-p.y)*.7071)) - Bank.x;
+        float stripe = fmod(floor((worldRoot.x+Pitch.x)*6./Pitch.x),2.);
+        float coverage = saturate((WindowCenter.z/3200.-length(localRoot)/span)*10.) * saturate(edge/45.);
         float mark = min(abs(length(p)-515.),abs(length(p)-565.));
-        if (mark<14. || p.x<7. || BladeUV.x>Density.x) coverage=0.;
-        float2 offset = float2(0,0);
-        float sink = 0;
-        float3 movers[3] = { BluePos.rgb, OrangePos.rgb, BallPos.rgb };
-        for(int i=0;i<3;i++){
-            float2 d = worldRoot - movers[i].xy;
-            float range = i==2 ? 55.0 : 105.0;
-            float contact = saturate(1.-length(d)/range)*saturate(1.-movers[i].z/40.);
-            offset += d/max(1.,length(d))*contact*6.;
-            sink = max(sink,contact);
+        if (mark<14. || p.x<7. || RootNoise.x>Density.x) coverage=0.;
+        // The gust crosses the field in world space. Only the tips move.
+        float gust = sin(dot(worldRoot,float2(.014,.007))-Clock*2.7)
+                   + .4*sin(dot(worldRoot,float2(.023,-.017))-Clock*4.1);
+        float2 offset = float2(.52,.21)*gust*Density.y;
+        float2 fromBall = worldRoot - BallPos.xy;
+        float ballDist = length(fromBall);
+        float sink = saturate(1.-ballDist/55.)*saturate(1.-BallPos.z/40.);
+        offset += fromBall/max(1.,ballDist)*sink*5.;
+        // Fold the car's local quadrants together to find the nearest tyre.
+        float3 cars[2] = { BluePos.rgb, OrangePos.rgb };
+        float3 axles[2] = { BlueAxis.rgb, OrangeAxis.rgb };
+        for(int i=0;i<2;i++){
+            float2 d = worldRoot - cars[i].xy;
+            if (dot(d,d)>14400. || cars[i].z>28.) continue;
+            float2 forward = axles[i].xy;
+            float2 side = float2(-forward.y,forward.x);
+            float2 local = float2(dot(d,forward),dot(d,side));
+            float2 tread = abs(local)-Bank.yz;
+            float pressure = saturate(1.-length(tread/float2(28.,17.)))*saturate(1.-abs(cars[i].z)/28.);
+            offset += side*sign(local.y)*clamp(tread.y*.15,-1.,1.)*pressure*6.;
+            sink = max(sink,pressure);
         }
-        float dz = stripe - (1.-coverage)*9. - sink*4.*BladeUV.y;
+        float dz = stripe - (1.-coverage)*9. - sink*4.3*BladeUV.y;
         return float3(localRoot-RootXY + offset*BladeUV.y, dz);
     )"), {{TEXT("Density"),Graph.Parameter(TEXT("Density"))}, {TEXT("WindowCenter"),Graph.Parameter(TEXT("Patch"))}, {TEXT("RootXY"),Graph.UV(1)}, {TEXT("BladeUV"),Graph.UV(0)},
+        {TEXT("Clock"),Graph.Node<UMaterialExpressionTime>()}, {TEXT("RootNoise"),Graph.UV(2)},
+        {TEXT("Pitch"),Graph.Parameter(TEXT("Pitch"))}, {TEXT("Bank"),Graph.Parameter(TEXT("Bank"))},
+        {TEXT("BlueAxis"),Graph.Parameter(TEXT("BlueAxis"))}, {TEXT("OrangeAxis"),Graph.Parameter(TEXT("OrangeAxis"))},
         {TEXT("BluePos"),Graph.Parameter(TEXT("Blue"))}, {TEXT("OrangePos"),Graph.Parameter(TEXT("Orange"))},
         {TEXT("BallPos"),Graph.Parameter(TEXT("Orbit"))}});
     return Graph.Finish(false);
@@ -408,30 +486,117 @@ void APaddleOutdoorSample::BuildGrass()
     auto* Surface = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_CourtGrass")));
 #endif
     TArray<FVector> Vertices, Normals;
-    TArray<FVector2D> Blade, Roots;
+    TArray<FVector2D> Blade, Roots, Noise;
     TArray<int32> Indices;
     FRandomStream Random(819);
-    // A fixed vertex budget independent of court area.
-    for (int32 I=0; I<165000; ++I)
+    constexpr int32 BladeCount = 165000;
+    Vertices.Reserve(BladeCount*3);
+    Normals.Reserve(BladeCount*3);
+    Indices.Reserve(BladeCount*3);
+    Blade.Reserve(BladeCount*3);
+    Roots.Reserve(BladeCount*3);
+    Noise.Reserve(BladeCount*3);
+    for (int32 I=0; I<BladeCount; ++I)
     {
-        const FVector2D Root(Random.FRandRange(-1600,1600),Random.FRandRange(-1600,1600));
+        const bool bClose = I < 72000;
+        const float HalfSpan = bClose ? 400.f : 1600.f;
+        const FVector2D Root(Random.FRandRange(-HalfSpan,HalfSpan),Random.FRandRange(-HalfSpan,HalfSpan));
         const double Angle = Random.FRand()*UE_TWO_PI;
-        const FVector Across(FMath::Cos(Angle)*.72,FMath::Sin(Angle)*.72,0);
+        const FVector Across = FVector(FMath::Cos(Angle),FMath::Sin(Angle),0) * (bClose ? .24 : .39);
         const FVector Base(Root,0.);
         const int32 K = Vertices.Num();
         Vertices.Append({Base-Across,Base+Across,Base+FVector(-Across.Y*3,Across.X*3,Random.FRandRange(2.4f,4.1f))});
-        const float Tone = Random.FRandRange(.44f,1.f);
+        const float Tone = Random.FRand();
+        const FVector2D Seed(Random.FRand(),HalfSpan*2.);
+        Noise.Append({Seed,Seed,Seed});
         Blade.Append({{Tone,0},{Tone,0},{Tone,1}});
         Roots.Append({Root,Root,Root});
         Normals.Append({FVector::UpVector,FVector::UpVector,FVector::UpVector});
         Indices.Append({K,K+1,K+2});
     }
     auto* Patch = PaddleVisuals::AddMesh(*this,{},Surface,FLinearColor::White);
-    Patch->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,Blade,Roots,{},{},{},{},false);
+    Patch->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,Blade,Roots,Noise,{},{},{},false);
     TurfPatch = Patch;
     Patch->SetBoundsScale(1.05f);
     Grass = Patch->CreateDynamicMaterialInstance(0,Surface);
-    FocusGrass(FVector(-2100,0,0));
+    Grass->SetVectorParameterValue(TEXT("Pitch"), FLinearColor(APaddleArena::HalfLength, APaddleArena::HalfWidth,
+        APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut));
+    Grass->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16.,
+        APaddleCar::WheelBaseHalf, APaddleCar::TrackHalf));
+    PositionGrass(FVector(-2100,0,0));
+
+    // A single, bounded instance pool shared by both cars. Its transforms are
+    // in world space so the grass stays behind when the driver turns or jumps.
+    Clippings = NewObject<UInstancedStaticMeshComponent>(this, TEXT("GrassClippings"));
+    AddInstanceComponent(Clippings);
+    Clippings->SetupAttachment(GetRootComponent());
+    Clippings->SetMobility(EComponentMobility::Movable);
+    Clippings->SetStaticMesh(CubeMesh);
+    Clippings->SetCollisionProfileName(TEXT("NoCollision"));
+    Clippings->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Clippings->SetGenerateOverlapEvents(false);
+    Clippings->SetCanEverAffectNavigation(false);
+    Clippings->SetCastShadow(false);
+    PaddleVisuals::SetColor(*Clippings, ColorMaterial, SampleColor(139,174,66));
+    Clippings->SetVisibility(false);
+    Clippings->RegisterComponent();
+    GrassTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), 64);
+    Clippings->AddInstances(GrassTransforms, false, true);
+    FlyingGrass.Reserve(GrassTransforms.Num());
+}
+
+void APaddleOutdoorSample::SprayGrass(const FTransform& Pose, const FVector& Velocity, double Slide, double Dt, int32 Driver)
+{
+    const FVector P = Pose.GetLocation();
+    const FVector Right = Pose.GetUnitAxis(EAxis::Y);
+    const double Slip = Velocity.Dot(Right);
+    const double Limit = APaddleArena::BankRadius + APaddleCar::HalfLength;
+    if (Slide <= 0. || FMath::Abs(Slip) < 180. || Pose.GetUnitAxis(EAxis::Z).Z < .97
+        || FMath::Abs(P.Z - APaddleCar::RideHeight) > 10.
+        || FMath::Abs(P.X) > APaddleArena::HalfLength - Limit || FMath::Abs(P.Y) > APaddleArena::HalfWidth - Limit
+        || FMath::Abs(P.X) + FMath::Abs(P.Y) > APaddleArena::HalfLength + APaddleArena::HalfWidth
+            - APaddleArena::CornerCut - UE_SQRT_2 * Limit) return;
+
+    double& Credit = SprayRemainder[Driver];
+    Credit += FMath::Min(Dt, .05) * Slide * FMath::Min(72., FMath::Abs(Slip) * .09);
+    while (Credit >= 1.)
+    {
+        Credit -= 1.;
+        if (FlyingGrass.Num() >= GrassTransforms.Num()) continue;
+        const double Side = GrassRandom.RandRange(0,1) ? 1. : -1.;
+        FClipping& Piece = FlyingGrass.AddDefaulted_GetRef();
+        Piece.Start = Pose.TransformPositionNoScale({-APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf, 0});
+        Piece.Start.Z = 3.;
+        Piece.Velocity = Velocity * .13 - Right * FMath::Sign(Slip) * GrassRandom.FRandRange(60,160);
+        Piece.Velocity.Z = GrassRandom.FRandRange(90,185);
+        Piece.Spin = GrassRandom.FRandRange(-24,24);
+    }
+}
+
+void APaddleOutdoorSample::UpdateClippings(double Dt)
+{
+    if (FlyingGrass.IsEmpty() && !Clippings->IsVisible()) return;
+    for (int32 I = FlyingGrass.Num()-1; I >= 0; --I)
+    {
+        FClipping& Piece = FlyingGrass[I];
+        Piece.Age += Dt;
+        const double T = Piece.Age;
+        const FVector P = Piece.Start + Piece.Velocity*T + FVector(0,0,.5*GetWorld()->GetGravityZ()*T*T);
+        if (P.Z <= 1. || T >= .42)
+        {
+            FlyingGrass.RemoveAtSwap(I, 1, EAllowShrinking::No);
+            if (I < FlyingGrass.Num()) GrassTransforms[I] = GrassTransforms[FlyingGrass.Num()];
+            continue;
+        }
+        const FQuat Rotation(FVector(0, .6, .8), Piece.Spin*(1.+T));
+        const double Fade = FMath::Clamp((.42-T)*10.,0.,1.);
+        GrassTransforms[I] = FTransform(Rotation, P, FVector(.045,.009,.004)*Fade);
+    }
+    Clippings->SetVisibility(!FlyingGrass.IsEmpty());
+    if (FlyingGrass.IsEmpty()) return;
+    for (int32 I = FlyingGrass.Num(); I < GrassTransforms.Num(); ++I)
+        GrassTransforms[I].SetScale3D(FVector::ZeroVector);
+    Clippings->BatchUpdateInstancesTransforms(0, GrassTransforms, true, true, true);
 }
 
 void APaddleOutdoorSample::Tick(float DeltaSeconds)
@@ -442,25 +607,26 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         const double Time = GetWorld()->GetTimeSeconds();
         for (int32 I = 0; I < Crowd.Num(); ++I)
             Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + I / 5)));
-        for (int32 I = 0; I < Banners.Num(); ++I)
-        {
-            const double Wave = FMath::Sin(Time * 1.8 + I / 3);
-            // The banner meshes share a centre. Keep the cross against the fabric.
-            Banners[I]->SetRelativeRotation(FRotator(2.5 * Wave, 6 * Wave, 0));
-        }
+        UpdateFlags(Time);
     }
-    if (!Grass) return;
+    if (!Grass || !GetDetail().Grass) return;
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = GetWorld()->GetFirstPlayerController();
-    const auto Set = [this](FName Name, const AActor* Actor, double Height)
+    if (GetDetail().Environment > 0)
     {
-        FVector P = IsValid(Actor) ? Actor->GetActorLocation() : FVector(0,0,10000);
-        Grass->SetVectorParameterValue(Name,FLinearColor(P.X,P.Y,P.Z-Height));
-    };
-    if (Player && Player->GetPawn()) FocusGrass(Player->GetPawn()->GetActorLocation());
-    Set(TEXT("Blue"),Player ? Player->GetPawn() : nullptr,APaddleCar::RideHeight);
-    Set(TEXT("Orange"),Game ? Game->GetBot() : nullptr,APaddleCar::RideHeight);
-    Set(TEXT("Orbit"),Game ? Game->GetBall() : nullptr,APaddleBall::Radius);
+        const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetBot() : nullptr };
+        for (int32 I=0; I<2; ++I)
+        {
+            const APaddleCar* Car = Cars[I];
+            if (IsValid(Car) && !Car->IsHidden() && Car->IsDriving())
+                SprayGrass(Car->GetActorTransform(), Car->GetVelocity(), Car->GetSlideBlend(), DeltaSeconds, I);
+        }
+        UpdateClippings(DeltaSeconds);
+    }
+    if (Player && IsValid(Player->GetPawn())) FocusGrass(*Player->GetPawn());
+    else SetGrassContact(TEXT("Blue"), nullptr, APaddleCar::RideHeight);
+    SetGrassContact(TEXT("Orange"), Game ? Game->GetBot() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
+    SetGrassContact(TEXT("Orbit"), Game ? Game->GetBall() : nullptr, APaddleBall::Radius);
 }
 
 void APaddleOutdoorSample::BuildVenue()
@@ -481,7 +647,6 @@ void APaddleOutdoorSample::BuildVenue()
                     FRotator(-S*19.65,0,0));
         }
     }
-    for (UPrimitiveComponent* Part : Banners) Part->SetMobility(EComponentMobility::Movable);
     RevealLamps(1);
     BuildTreeLine();
     BuildSky();
@@ -498,7 +663,26 @@ void APaddleOutdoorSample::BuildVenue()
     else if (!FParse::Param(FCommandLine::Get(),TEXT("NoSampleGrass"))) BuildGrass();
 }
 
-void APaddleOutdoorSample::FocusGrass(const FVector& Position)
+void APaddleOutdoorSample::SetGrassContact(FName Name, const AActor* Actor, double Height, FName Axis)
+{
+    const FVector P = IsValid(Actor) ? Actor->GetActorLocation() : FVector(0,0,10000);
+    Grass->SetVectorParameterValue(Name, FLinearColor(P.X,P.Y,P.Z-Height));
+    if (IsValid(Actor) && !Axis.IsNone())
+    {
+        const FVector Forward = Actor->GetActorForwardVector().GetSafeNormal2D();
+        Grass->SetVectorParameterValue(Axis, FLinearColor(Forward.X,Forward.Y,0));
+    }
+}
+
+void APaddleOutdoorSample::FocusGrass(const AActor& Car)
+{
+    // The parked car and paused court swaps need tyre contact even while Tick is suspended.
+    if (!Grass) return;
+    PositionGrass(Car.GetActorLocation());
+    SetGrassContact(TEXT("Blue"), &Car, APaddleCar::RideHeight, TEXT("BlueAxis"));
+}
+
+void APaddleOutdoorSample::PositionGrass(const FVector& Position)
 {
     if (!Grass) return;
     PatchCenter = FVector2D(Position);
@@ -514,14 +698,19 @@ void APaddleOutdoorSample::ApplyDetail(const FPaddleGraphicsDetail& Detail)
         Part->SetVisibility(Detail.Environment > 0);
         if (Detail.Environment < 2) Part->SetRelativeLocation(FVector::ZeroVector);
     }
-    if (Detail.Environment < 2)
-        for (UPrimitiveComponent* Part : Banners) Part->SetRelativeRotation(FRotator::ZeroRotator);
+    UpdateFlags(Detail.Environment == 2 ? GetWorld()->GetTimeSeconds() : 0.);
     for (int32 I=0; I<Forest.Num(); ++I) Forest[I]->SetVisibility(I<=Detail.Environment);
     if (Grass)
     {
+        if (!Detail.Grass || !Detail.Environment)
+        {
+            FlyingGrass.Reset();
+            SprayRemainder[0] = SprayRemainder[1] = 0.;
+            Clippings->SetVisibility(false);
+        }
         TurfPatch->SetVisibility(Detail.Grass>0);
-        Grass->SetVectorParameterValue(TEXT("Density"), FLinearColor(Detail.Grass==2 ? 1.f : .66f,0,0));
-        FocusGrass(FVector(PatchCenter,0.));
+        Grass->SetVectorParameterValue(TEXT("Density"), FLinearColor(Detail.Grass==2 ? 1.f : .4f,Detail.Environment * .5f,0));
+        PositionGrass(FVector(PatchCenter,0.));
     }
 }
 

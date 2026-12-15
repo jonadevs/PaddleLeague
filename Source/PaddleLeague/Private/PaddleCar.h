@@ -72,6 +72,7 @@ public:
     FVector GetBallCamGlideSide() const { return GlideSide; }
     bool IsLookingBack() const { return bRearView; }
     bool IsDriving() const { return bOnDrivingSurface; }
+    double GetSlideBlend() const { return SlideBlend; }
     double GetBoostCharge() const { return BoostCharge; }
     // The supersonic state (speed reached, with its grace period after a small dip). The HUD chevrons and the
     // camera pullback follow it for the car being watched.

@@ -336,7 +336,7 @@ bool APaddlePlayerController::SelectStyle(EPaddleVisualStyle Wanted)
     if (bHome) BuildParkedCar();
     else if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
     {
-        if (GetPawn()) Outdoor->FocusGrass(GetPawn()->GetActorLocation());
+        if (GetPawn()) Outdoor->FocusGrass(*GetPawn());
     }
     return true;
 }
@@ -1192,7 +1192,7 @@ void APaddlePlayerController::BuildParkedCar()
         }
     }
     PaddleSkins::ClassicCar(false, Style->MatchAssets()).Build(Target);
-    if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style)) Outdoor->FocusGrass(ParkedCar->GetActorLocation());
+    if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style)) Outdoor->FocusGrass(*ParkedCar);
 }
 
 void APaddlePlayerController::ShowHome()

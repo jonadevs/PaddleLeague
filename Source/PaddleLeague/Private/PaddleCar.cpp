@@ -1542,10 +1542,10 @@ void APaddleCar::UpdatePlumes()
     {
         UStaticMeshComponent* Plume = BoostPlumes[Index];
         const bool bCore = Index % 2 == 1;
-        const double Length = (bCore ? 1.94 : 1.72) * BoostVisualStrength;
+        const double Length = (bCore ? 1.32 : 1.85) * BoostVisualStrength;
         Plume->SetVisibility(BoostVisualStrength > 0.018);
         Plume->SetRelativeLocation(FVector(ExhaustX - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, ExhaustZ));
-        const double Width = (bCore ? 0.13 : 0.18) * FMath::Sqrt(BoostVisualStrength);
+        const double Width = (bCore ? 0.095 : 0.124) * FMath::Sqrt(BoostVisualStrength);
         Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
     }
 }

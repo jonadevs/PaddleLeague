@@ -6,6 +6,7 @@
 #include "PaddleBall.generated.h"
 
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
 class USphereComponent;
 class UStaticMesh;
@@ -85,6 +86,13 @@ protected:
 private:
     double LastCarHit = -1.0;
     double LastFloorHit = -1.0;
+    // Presentation only. Snapshot the team so a despawn cannot change the colour of the last touch.
+    TWeakObjectPtr<UMaterialInstanceDynamic> InlayMaterial;
+    FLinearColor InlayColor = FLinearColor::Black;
+    bool bOrangeTouch = false;
+    double FlashTime = -1.0;
+    void UpdateInlays();
+
     double LastTouchTime = -1.0;
     TWeakObjectPtr<const APaddleCar> LastTouchCar;
     // Physics step clock, for rules that must not depend on the frame rate.

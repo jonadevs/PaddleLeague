@@ -26,8 +26,8 @@ The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests ar
 
    `-FitStrict` turns every failed check of the live car and ball into a test error. So is every **required** check that could not be measured: missing CPU mesh data, unmarked exhausts, an unreadable tyre or shell, or a report with no checks at all. A strict run therefore never passes without measuring. Each error names the check, what it needs and how to fix it. Only checks that genuinely don't apply are **optional**: today, uniform scale on wheels built from engine primitives. The report marks gaps `N/A (required)` or `N/A (optional)`.
 
-   Without `-FitStrict`, `PaddleLeague.Fit.Current` reports failures as warnings and only logs unmeasured checks. That is because the Classic car predates these rules (see below), and because packaged builds normally have no CPU mesh data. Use `-FitStrict` for the new assets, in the editor. `PaddleLeague.Fit.Strict` proves these rules with synthetic reports.
-4. Look at the result: `.\Tools\CaptureStyle.ps1 -Mode Fit` renders seven previews at 2560 × 1440 offscreen into `Saved/StyleRuns/<run>/`: front, side, rear, elevated, the front-left wheel at tyre height, the ball on the roof and the ball on the ground. Add `-Style Stadium` once Stadium exists. It runs without a desktop and takes about half a minute.
+   Without `-FitStrict`, `PaddleLeague.Fit.Current` reports failures as warnings and only logs unmeasured checks. Packaged builds normally have no CPU mesh data. Use `-FitStrict` for the new assets, in the editor. `PaddleLeague.Fit.Strict` proves these rules with synthetic reports.
+4. Look at the result: `.\Tools\CaptureStyle.ps1 -Mode Fit` renders ten previews at 2560 × 1440 offscreen into `Saved/StyleRuns/<run>/`: front, side, rear, elevated, both full-lock angles, rolled boost, the front-left wheel at tyre height, the ball on the roof and the ball on the ground. Add `-Style Stadium` once Stadium exists. It runs without a desktop and takes about half a minute.
 
 ## What is checked
 
@@ -54,17 +54,14 @@ The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests ar
 
 Geometry comes from each mesh's CPU vertex copy. The editor always has it. In a packaged build, only static meshes with **Allow CPU Access** have it; otherwise those checks report unavailable rather than passing. Run the fit checks in the editor. For this reason `PaddleLeague.Fit.Checks`, whose fixtures are engine shapes without CPU access, is compiled only into editor builds. A packaged Development game still runs `PaddleLeague.Fit.Current` as a report.
 
-## What Classic shows today
+## Modern Rally and Orbit in Classic
 
-`PaddleLeague.Fit.Current` on the current Classic car and ball (15 December 2026): 43 passed, 2 failed and 5 unavailable for the car; 12 passed and 1 failed for the ball.
+On 15 December 2026 the editor measured all 50 car checks and 13 ball checks in strict mode. All passed.
 
-- **Front tyres reach into the body at full lock.** Each front tyre passes up to 12.2 cm into the body loft (`BuildLoft` in `PaddleSkins.cpp`) near (59, ±42, −22) at 24–28° of steering. It's hidden inside the hull in play, so nothing looks wrong, but the new car needs real wheel wells.
-- **Copper dots stand 3.15 cm proud of the ball** (140.15 cm against the 139.5 cm limit). That's the Classic design; the new ball's inlays should stay within 2.5 cm.
-- **Not measurable on Classic:** no exhaust outlets are marked, and Classic shapes its wheels from engine primitives, so the uniform-scale check doesn't apply.
-- Everything else fits: wheels are round at 25.00 cm and touch the ground within 0.05 cm through a full turn; the body is within 1 cm of the box on every side.
+- The front tyres have at least 1.01 cm of sampled clearance across the steering sweep. The rear tyres have 1.41 cm. Both titanium outlets sit on the boost origins.
+- The median ball radius is 137.00 cm across 128 sampled directions. The inlays sit flush with the shell.
+- The earlier primitive car had up to 12.2 cm of front wheel overlap and the old copper dots extended 3.15 cm beyond the ball. Those figures only apply to the original [baseline](../Planung/ClassicBaseline/README.md).
 
-## Not covered
+## Visual review
 
-- Steering previews. The capture pins the car every frame, which resets its steering, so the clearance check covers steering numerically instead.
-- Gaps between the tyres and the body seen from outside, team colours and the parked preview. Judge those from the previews.
-- Visual changes during boost, air roll and a paused style change. `PaddleLeague.Style.Swap` covers the swap. Check the plume against the outlet in a rendered boost shot.
+The fit previews pin the hubs at ±28 degrees for the two three-quarter views. The boost view holds the car at 42 degrees of roll with both plumes at full extension. These are fixed poses. Check motion, the camera and transitions in play. The paused swap test checks that the inlay colour survives rebuilding the skin.

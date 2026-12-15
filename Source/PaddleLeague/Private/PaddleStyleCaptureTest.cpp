@@ -36,6 +36,8 @@ namespace PaddleBaseline
         const TCHAR* Name;
         FVector Car, Ball, Eye, Aim;
         bool bWall = false;
+        double Lock = 0.0;
+        bool bRollingBoost = false;
     };
 
     static const FVector ProbeOrigin(500, 500, 0);
@@ -80,6 +82,10 @@ namespace PaddleBaseline
                 {TEXT("FitSide"), Start, Ball, Start + FVector(0, -350, 15), Start},
                 {TEXT("FitRear"), Start, Ball, Start + FVector(-320, 0, 40), Start},
                 {TEXT("FitElevated"), Start, Ball, Start + FVector(-190, -220, 230), Start},
+                {TEXT("FitTurn"), Start, Ball, Start + FVector(166, -154, 57), Start, false, 28.0},
+                {TEXT("FitHatch"), Start, Ball, Start + FVector(-172, 142, 64), Start, false, -28.0},
+                {TEXT("FitBoost"), Start + FVector(0, 0, 350), Ball, Start + FVector(-355, 167, 432),
+                    Start + FVector(-78, 0, 350), false, 0.0, true},
                 {TEXT("FitFrontWheel"), Start, Ball, Wheel + FVector(70, -150, 5), Wheel},
                 {TEXT("FitRoofCarry"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight + R + 0.5), Carry + FVector(0, -620, 150), Carry + FVector(0, 0, 110)},
                 {TEXT("FitBallGround"), Start, Ball, Ball + FVector(0, -430, -100), Ball + FVector(0, 0, -60)}};
@@ -199,7 +205,18 @@ namespace PaddleBaseline
                 SettleFrames = 0;
             }
             // Pin the subjects, including during wall and airborne shots, while the world keeps ticking.
-            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : 0), Pose.Car));
+            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : Pose.bRollingBoost ? 42 : 0), Pose.Car));
+            // Pose only the visible parts after ResetTo, without applying steering or thrust.
+            if (Pose.Lock != 0.0)
+            {
+                for (USceneComponent* Hub : Car.GetWheelHubs())
+                    if (Hub->GetRelativeLocation().X > 0) Hub->SetRelativeRotation(FRotator(0, Pose.Lock, 0));
+            }
+            if (Pose.bRollingBoost)
+            {
+                Car.BoostVisualStrength = 1.0;
+                Car.UpdatePlumes();
+            }
             Game.GetBall()->ResetTo(Pose.Ball);
 
             ++SettleFrames;

@@ -1,4 +1,43 @@
-# Blender to Unreal development check
+# Match art in Blender and Unreal
+
+## Modern Rally and Orbit
+
+The playable car and ball are in [Content/PaddleLeague/Styles/Match](../../Content/PaddleLeague/Styles/Match). Git LFS supplies the four meshes and shared material. No Blender installation or runtime Python is needed to play. The packaging settings cook this folder explicitly because the skins load their meshes by name.
+
+![Modern Rally taking both locks, boosting and carrying Orbit in Classic](ModernRally.png)
+
+### Regenerate the meshes
+
+Close Unreal Editor and build PaddleLeagueEditor Win64 Development. Run these commands in order from the project root.
+
+```powershell
+.\Tools\Art\BuildMatchAssets.ps1
+.\Tools\CaptureStyle.ps1 -Mode Fit
+```
+
+The first command runs Blender 5.3 with factory settings in the background. [BuildMatchMeshes.py](Car/BuildMatchMeshes.py) writes four FBX files into `Saved/Art/Match`. [BuildMatchAssets.py](BuildMatchAssets.py) imports those files, checks the bounds, binds the shared material and saves the packages. Reimports reuse the material. The first creation of the material needs an offscreen renderer. Override the Blender executable with `-Blender` and Unreal Engine folder with `-Engine`.
+
+The second command captures ten poses. Run the [strict fit checks](../FitChecks.md) before committing a change. Check the LFS packages and generators in together. Keep the FBX intermediates in Saved.
+
+- Author in centimetres, +X forward, +Y right and +Z up. The generator converts to Blender coordinates before export. The body origin is the chassis centre. Each wheel spins around local Y and faces +Y. The left wheels use a 180° yaw. Each outlet origin is at the boost emitter.
+- Each mesh has one material slot. UV0 supplies tangents and UV1 is reserved. UV2 stores linear red and green, UV3 blue and roughness, UV4 metallic and emission, and UV5.x the tint weight. Avoid automatic Nanite simplification here. The first import changed the silhouette in the fallback mesh and lost surface data in the preview.
+- The dynamic `Color` parameter supplies the team paint or inlay colour. Only tagged ball geometry receives touch updates. Hard contacts from 1,100 cm/s of normal velocity change trigger a quarter-second pulse. The marker and physics use their original components.
+
+### First playable checks on 15 December 2026
+
+All 35 editor tests passed with strict fitting at 60, 120, 200 and 240 fixed FPS. At 120 FPS the four shot summaries and wall-dribble camera summary matched the earlier validation log from the same day. The comparison used the recorded values at log precision.
+
+The offscreen timing run used Classic at 3840 × 2160 and 100% render scale. The table compares [the original baseline](../../Planung/ClassicBaseline/Offscreen.csv) with [the first playable build](ModernRally-Offscreen.csv). It includes the change to Classic floor fill and directional shadows as well as both skins.
+
+| View | Original median | New median | New p95 | New average FPS |
+|---|---:|---:|---:|---:|
+| Kickoff | 13.24 ms | 13.97 ms | 14.40 ms | 71.5 |
+| Grass | 13.01 ms | 13.80 ms | 14.40 ms | 72.3 |
+| Wall | 11.28 ms | 11.72 ms | 12.32 ms | 85.3 |
+
+All three views stayed inside 16.67 ms at the 95th percentile. None met 5 ms. Budget for another measurement when the outdoor lighting, grass and style presets arrive.
+
+## Development scale probe
 
 This is a scale probe for change 02. The blue wedge belongs only in the development preview. It has no gameplay collision and its folder is excluded from cooking.
 

@@ -1,6 +1,8 @@
 #include "PaddleBall.h"
 
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
@@ -92,6 +94,18 @@ void APaddleBall::ApplySkin(const FPaddleBallSkin& Skin)
     SkinRoot->GetChildrenComponents(true, Previous);
     for (USceneComponent* Part : Previous) Part->DestroyComponent();
     if (Skin.Build) Skin.Build(*this, *SkinRoot);
+    InlayMaterial.Reset();
+    for (USceneComponent* Child : SkinRoot->GetAttachChildren())
+    {
+        if (UStaticMeshComponent* Part = Cast<UStaticMeshComponent>(Child);
+            Part && Part->ComponentHasTag(TEXT("TouchInlays")))
+        {
+            InlayMaterial = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+            InlayColor = FLinearColor::Black;
+            UpdateInlays();
+            break;
+        }
+    }
     // The marker keeps its meshes and only takes the skin's colours.
     PaddleVisuals::SetColor(*GroundRing, ColorMaterial, Skin.MarkerRing);
     PaddleVisuals::SetColor(*HeightArcs, ColorMaterial, Skin.MarkerArcs);
@@ -242,9 +256,26 @@ void APaddleBall::RebuildHeightMarker(double Spread)
     bMarkerBuilt = true;
 }
 
+void APaddleBall::UpdateInlays()
+{
+    UMaterialInstanceDynamic* Material = InlayMaterial.Get();
+    if (!Material) return;
+    const FLinearColor Hue = LastTouchTime < 0.0 ? FLinearColor(0.42f, 0.58f, 0.65f)
+        : bOrangeTouch ? FLinearColor(1.0f, 0.15f, 0.012f) : FLinearColor(0.008f, 0.35f, 1.0f);
+    const float Flash = FlashTime < 0.0 ? 0.0f
+        : FMath::Clamp(1.0 - (GetWorld()->GetTimeSeconds() - FlashTime) / 0.25, 0.0, 1.0);
+    const FLinearColor Color = Hue * (1.0f + 2.0f * Flash * Flash);
+    if (!Color.Equals(InlayColor))
+    {
+        Material->SetVectorParameterValue(TEXT("Color"), Color);
+        InlayColor = Color;
+    }
+}
+
 void APaddleBall::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateInlays();
     FHeightCue Cue = MeasureHeightCue();
     for (UProceduralMeshComponent* Part : {GroundRing.Get(), HeightArcs.Get(), HeightNotch.Get()})
     {
@@ -319,6 +350,8 @@ void APaddleBall::ResetTo(const FVector& Location)
     LastFloorHit = -1.0;
     LastTouchTime = -1.0;
     LastTouchCar.Reset();
+    FlashTime = -1.0;
+    UpdateInlays();
     LastCarHitStep = -1.0;
     LastTouchStep = -1.0;
     bHasExpectedVelocity = false;
@@ -395,6 +428,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     }
 
     LastTouchCar = Hitter;
+    bOrangeTouch = Hitter->IsBotDriver();
     LastTouchTime = GetWorld()->GetTimeSeconds();
     LastTouchStep = SimTime;
 
@@ -405,6 +439,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     }
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
+    if (Change >= 1100.0) FlashTime = LastCarHit;
     Hitter->PlayContact(Change);
 
     // Give firm strikes more pace without affecting controlled first touches.

@@ -295,7 +295,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
 
-**Progress.** Changes 01–02, 15 and 21a are complete. Change 03 is the first pending task. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. Build the two outdoor samples (07–08) next. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -308,7 +308,9 @@ If time runs short, defer cabin detail, reactive grass, crowd animation, airborn
 
 ### Milestone 2 · Build the car and ball in Classic
 
-- [ ] **03 · Fit a plain car body and wheels.** Preview the unpainted body and four independent wheels on the existing hubs. Use the [fit checks](#23-car-and-ball-fit-checks). Show side, front and rear views at rest, full steering lock and during a roof carry. Correct the model if contact looks wrong. Leave physics untouched.
+- [x] **03 · Fit a plain car body and wheels.** Preview the unpainted body and four independent wheels on the existing hubs. Use the [fit checks](#23-car-and-ball-fit-checks). Show side, front and rear views at rest, full steering lock and during a roof carry. Correct the model if contact looks wrong. Leave physics untouched.
+The new car passed all 50 strict checks and the ball passed all 13. The fit previews cover the two full-lock angles, a rolled boost pose and floor and roof contact. The existing shot and match tests now check the inlays on real touches, including a hard strike, a soft push, an orange save and a reset. The paused swap test checks their colour after rebuilding. Detailed cabin and LOD comparisons, moving air rolls, a separate wall-bounce colour check and a side-by-side camera review remain open.
+
 - [ ] **04 · Finish Modern Rally.** Follow the [sporty revision](Concepts/Modern-Rally-sport.png) for panels, graphite wheels, lamps, diffuser and twin titanium outlets. Add team colours and LODs. Compare cabin costs, check both boost plumes through an air roll and run the paused swap test. Make this the shared car only when it passes.
 - [ ] **05 · Fit the ball.** Apply the [white shell and recessed seams](Concepts/Ball-blue-touch.png) at the existing 137 cm radius. Check floor and roof contact, spin and the height marker in both cameras. Compare the same dribble and shot against 01.
 - [ ] **06 · Light the last touch.** Drive the inlays from existing contact events. Check blue and orange touches, hard shots, wall bounces, a paused style change and a neutral reset. Verify the effect changes no contact result. Repeat the Classic timing run to isolate the cost of the new skins.

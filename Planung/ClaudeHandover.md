@@ -2,6 +2,8 @@
 
 **Integrated on 15 December 2026.** PRs [#18](https://github.com/jonadevs/PaddleLeague/pull/18), [#19](https://github.com/jonadevs/PaddleLeague/pull/19), [#20](https://github.com/jonadevs/PaddleLeague/pull/20) and [#21](https://github.com/jonadevs/PaddleLeague/pull/21) are on `main` at `ac4609c`. Both `Fit` and `Profile` are available in `Tools/CaptureStyle.ps1`. The sections below preserve the original handover and subsequent corrections in chronological order. Earlier test counts and merge instructions describe the state at each checkpoint.
 
+**Afternoon session.** For the controller defaults and the non-visual tasks merged as #24–#28, see the [afternoon session](#afternoon-session-15-december-controls-and-non-visual-tasks).
+
 Start with the [final release results](#combined-release-validation-final), [art validation guide](#for-codex-validating-new-car-ball-and-venue-art) and [corrected lighting report](ClassicBaseline/PerformanceReport.md#lighting-in-detail). The four fixed-step editor runs verify gameplay at those simulation rates. For measured rendering speed, see the [native fullscreen results](ClassicBaseline/README.md#fullscreen-baseline).
 
 ## 1. Tasks
@@ -405,3 +407,81 @@ They must sit within 1 cm of (X −89.5, Y ±30, Z −11.5) in chassis space, wh
   - The physics (mass, hitbox, wheel radius, ball radius) is code and must not change. A skin never changes mass or inertia, and the tests check that.
 - **Development-only assets:** keep test or probe assets under `Content/PaddleLeague/Styles/DevProbe/`. `ValidateProject.ps1 -Level Release` fails if any of them ship.
 - **Large binaries:** keep `.uasset`, `.fbx` and `.blend` files in Git LFS. `ValidateProject.ps1` fails on missing or pointer LFS files.
+
+## Afternoon session (15 December): controls and non-visual tasks
+
+While Codex was out of usage, Claude did the controller defaults and then the non-visual items from TODO.md. At Jona's request, PRs #24–#28 were merged into `main` with merge commits and no conflicts. The resulting `main` is at `7219193`.
+
+### Pull requests
+
+| PR | Task | State |
+|---|---|---|
+| [#24](https://github.com/jonadevs/PaddleLeague/pull/24) | Jona's controller layout as the default | Done and merged. New profiles and **Restore defaults** use it; saved bindings still take priority. |
+| [#25](https://github.com/jonadevs/PaddleLeague/pull/25) | Natural wall-aerial test | Investigated, no code change. The natural version can't replace the placed ball yet. |
+| [#26](https://github.com/jonadevs/PaddleLeague/pull/26) | Roof tests in rendered runs | Investigated, no code change. Not reproduced in 16 rendered runs. |
+| [#27](https://github.com/jonadevs/PaddleLeague/pull/27) | Roof dribble measurements (item 6) | Done: [RoofDribbleMeasurements.md](RoofDribbleMeasurements.md) |
+| [#28](https://github.com/jonadevs/PaddleLeague/pull/28) | Ball-height checks (item 7) | Done: two new checks in `PaddleLeague.Control.BallHeightCue` |
+
+### The five non-visual items Jona approved
+
+| # | Item | State |
+|---|---|---|
+| 1 | Roof dribble measurements (item 6) | **Done** (#27). Jona's playtest is still open. |
+| 2 | Ball-height checks (item 7) | **Done** (#28). Contrast on grass and indoor flooring is still to judge by eye. |
+| 3 | Settings independence tests (item 10) | **Not started.** Work stopped after item 2 at Jona's request. |
+| 4 | First-launch migration to Stadium · Quality (item 10) | **Not started** |
+| 5 | Matches that repeat exactly (fixed-rate physics) | **Not started** |
+
+### Findings
+
+- **Controller defaults:** one graphics test compared its old-save fixture against the current defaults and broke when they changed. It now checks the buttons the fixture stores.
+- **Wall-aerial test:** without the placed ball, only the 1175 cm/s approach connects. At 1225 and 1350 cm/s the car meets the ball on the bank before the scripted jump height. Results also split between 60/120 and 200/240 FPS, because the test's driver reacts to the smoothed on-screen pose once per frame rather than inside the physics step. Details are in TODO.md.
+- **Rendered roof tests:**
+  - **Runs:** all four roof tests passed in 16 rendered runs, at 60 to 240 FPS, at 1280 × 720 and 2560 × 1440, in several test orders and with screenshot captures.
+  - **Suspected race ruled out:** car and ball resets and launches are read in the physics step without going through the step input. A temporary log of all 127 of them showed each take effect on the same step in normal and rendered runs, so the race doesn't happen in practice.
+  - **Side finding:** the WallView camera smoothness check failed once in a rendered full-suite run at 120 FPS. That is the one-off failure from TODO item 8, now also seen in a rendered run.
+- **Roof dribble:**
+  - A 30 cm side start on a parked car reaches the edge in 0.51 s, meeting the half-second target, and mirrored starts match.
+  - The sides roll off faster than the hood or rear: 0.51 s against 0.64 s.
+  - **Open question:** a ball 1 cm right of centre on a parked car rolls off after 2.3 s, but 1 cm left it stays on. Cause unknown.
+- **Ball height:**
+  - **Bounce:** dropped from 3 m, the reading matches the ball every frame and reaches zero at each bounce.
+  - **Both arcs past the car:** during a roof carry, all 92 points of each arc are in view past the car and ball, in car cam and ball cam.
+  - **Car bounds:** a car's combined bounds include its world-space speed trails, about 95 m long, so the check uses the car's own parts instead.
+
+### Tests on the merged `main`
+
+Built from `7219193` and run with the full suite (35 tests, `-NullRHI -UseFixedTimeStep`):
+
+| FPS | Result |
+|---|---|
+| 60 | First run: 34/35. `RoofDribble.UncorrectedRollOff` failed "right 15 cm at 1400 cm/s: mirrored starts give mirrored paths". An identical rerun of the same build passed 35/35. |
+| 120 | 35/35 |
+| 200 | 35/35 |
+| 240 | 35/35 |
+
+**The 60 FPS failure looks like test variance, not a regression:**
+- **Margin:** in the passing rerun, the right and left 15 cm runs differed by one 60 FPS frame in contact loss (0.017 s, limit 0.02 s) and by 3.7 cm at the exit point (limit 4 cm). The test samples once per frame, so at 60 FPS the check sits close to its limit, and the first run crossed it.
+- **Not from today's merges:** the roof test and the physics are unchanged. Its throttle uses the accelerate binding, which is still the right trigger after #24.
+- **Same build, different results:** the identical rerun passing shows that results can vary from run to run even with a fixed step and without rendering. This may be the same flakiness as *Roof tests in rendered runs*, so the note in TODO.md now records it.
+- **Not fixed:** the test is unchanged. Options are to compare the mirrored runs on physics-step data rather than per-frame samples, or to find the run-to-run variation.
+
+### Next steps for items 3–5
+
+- **3. Settings independence:**
+  - First list what `PaddleLeague.Settings.Graphics`, `Settings.GraphicsModel` and `Settings.Video` already cover; change 15 tested much of it.
+  - Then add the missing cases from item 10: changing quality never changes the FPS cap or display settings, a failed load keeps the previous selection, and a paused match keeps its score, clock, velocities and boost across a swap.
+- **4. First-launch migration:**
+  - Saves without style fields already load as `NoStyleChosen` and fall back to the build's default style.
+  - Prepare the switch so new players start in **Stadium · Quality** once Stadium ships, and add a test with a pre-style save.
+  - It can't be switched on before the venue exists.
+- **5. Matches that repeat exactly:**
+  - Move the goal, kickoff and respawn decisions into the physics step, and add a test that plays the same scripted match twice and compares the results.
+  - This changes *when* a goal registers by up to one physics step, so playtest afterwards.
+  - The same work would let the wall-aerial test's driver act inside the step (#25).
+
+### Notes
+
+- The editor is built from the merged `main`.
+- The `-PaddleBallScreens` runs rewrote the capture images in `Saved/Screenshots/WindowsEditor` (untracked).
+- No user settings, saves or packaged builds were changed. The packaged builds in `Build\Windows` don't have the new controller defaults until they are packaged again.

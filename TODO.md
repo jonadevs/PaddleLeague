@@ -95,6 +95,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 - [ ] **Always show the cable enclosure.** Carry the fine wall mesh across the entire playable ceiling in both outdoor styles. Make the pattern readable even when the ball is on the ground. Keep the existing ceiling and wall collision everywhere. Echo the mountain ridgeline in the supports and give the bank a continuous contrasting line with small distance marks. *Done for the current indoor court; the outdoor styles, mountain ridgeline and outdoor scenery follow with item 10.*
 - [x] **Fade locally.** Fade only the small patch of cables and supports blocking the camera’s view. Leave the far wall and overhead pattern visible. Restore opacity gradually as the camera moves clear. Check for shimmer at distance. Extend the apron, stands and scenery past the camera’s travel, including behind goals. In Classic, keep the indoor look with a second, recessed wall beyond the cables.
 - [ ] **Review framing and visibility separately.** Replay the same approach on both walls, diagonal corners, goal backs and ceiling transitions. Reverse slowly across the old cut point and jump away at speed. Check that the ball stays centered, the car is in the lower half, wheel contact is readable and no panel pops out or exposes a void. Keep stiffness limited to camera switches.
+  - **Intermittent test result · 15 December 2026.** At 120 FPS, one editor run of `PaddleLeague.Camera.WallView` measured a dribble camera offset speed of 5,397 cm/s (limit 2,500). The packaged run, two isolated editor repeats and a full editor rerun all measured 2,173 cm/s. Recheck if the jump recurs. Keep the existing threshold.
 
 ### 9. Show supersonic speed while spinning
 
@@ -108,7 +109,9 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 **Direction.** Study [how the grass looks at tire height](https://www.gamesradar.com/games/sports/rocket-league-is-the-first-game-shown-off-in-unreal-engine-6-and-its-as-shiny-as-youd-expect/) and [how light reflects off the cars](https://www.pushsquare.com/news/2026/05/is-this-our-first-glimpse-of-ps6-rocket-league-for-unreal-engine-6-surprise-teased). The official previews to review together are [A New Era](https://www.youtube.com/watch?v=1t9IMJrEe-8) and [Unreal Engine 6 — Tested By The Pros](https://www.youtube.com/watch?v=wni1ef73fOU). Explore this direction in the current UE5.9 project, with our own scenery, car and field markings. The cars stay blue and orange.
 
-**Implementation order for items 10 and 11.** Follow the [21 small changes and their tests](Planung/VisualStyles.md#4-phased-plan). Milestone 1 is complete with the [Classic baseline](Planung/ClassicBaseline/README.md) and [verified asset workflow](Tools/Art/README.md#verification). Next is change 03, fitting the plain car and wheels. Use this TODO for feature requirements and the linked plan for progress on individual changes.
+**Option C · Balanced first playable version (15 December 2026).** Prioritize Modern Rally, the ball and realistic Stadium. Start Alpine Dusk and the pitch-side menu with simpler versions, and keep the Classic venue with the new car and ball. Aim for two development days once work resumes. Keep the [full checklist and tests](Planung/VisualStyles.md#4-phased-plan) for later refinements.
+
+**Progress.** The [Classic baseline](Planung/ClassicBaseline/README.md), [asset workflow](Tools/Art/README.md#verification), saved graphics choices (15) and Windows packaging (21a) are complete. Change 03, fitting the plain car and wheels, is next.
 
 | Milestone | Changes | Result |
 |---|---|---|

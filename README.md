@@ -25,8 +25,8 @@ The script builds, cooks, stages and archives a Win64 **Shipping** build with Un
 | `-Zip` | Also writes `Build\Windows\PaddleLeague-<version>-Win64-<configuration>.zip` for sharing. |
 | `-Clean` | Rebuilds the game and cooks all content from scratch. |
 | `-Engine <folder>` | Uses another Unreal Engine 5.9 install, either its root or its `Engine` folder. The default is `%USERPROFILE%\Epic Games\UE_5.9`. |
-| `-OutputDir <folder>` | Writes builds somewhere else. Paths with spaces work. |
-| `-KeepStaging` | Keeps `Saved\StagedBuilds` (removed by default to save about 0.5 GB). |
+| `-OutputDir <folder>` | Writes builds somewhere else. Each configuration folder is reserved for its generated build and replaced on success. Paths with spaces work. |
+| `-KeepStaging` | Keeps this run’s staging folder under `Saved\StagedBuilds`. |
 
 Before it starts, the script checks the engine version, that no editor has the project open, that the Content packages are real files rather than Git LFS pointers (run `git lfs pull` if not) and that at least 15 GB are free. It prints each stage with the elapsed time and writes the full output to `Saved\Logs\Package-<configuration>-<time>.log`. The previous build of the same configuration is replaced only after the new one has been archived and checked. The check fails the build if the game executable or the IoStore container is missing, or if any development-only `DevProbe` asset was staged. A first or `-Clean` run compiles the game and editor targets and takes several minutes; later runs only rebuild and cook what changed.
 
@@ -39,7 +39,7 @@ To run the automated tests against cooked content, package Development and start
 
 Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.log`. Search it for `Test Completed`.
 
-To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, quits, then starts the game again to check that the counter is still shown. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. The script backs up `%LOCALAPPDATA%\PaddleLeague` first and restores it afterwards, so your own settings stay as they were.
+To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, quits, then starts the game again to check that the counter is still shown. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder. The test leaves your own settings alone.
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 

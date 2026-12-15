@@ -57,8 +57,10 @@ $project = Join-Path $root 'PaddleLeague.uproject'
 if (-not $OutputDir) { $OutputDir = Join-Path $root 'Build\Windows' }
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 $final = Join-Path $OutputDir $Configuration
-$archive = Join-Path $OutputDir ".$Configuration-incoming"
-$staging = Join-Path $root 'Saved\StagedBuilds'
+$runId = [guid]::NewGuid().ToString('N')
+$archive = Join-Path $OutputDir ".$Configuration-incoming-$runId"
+$stageRoot = Join-Path $root 'Saved\StagedBuilds'
+$staging = Join-Path $stageRoot $runId
 $logDir = Join-Path $root 'Saved\Logs'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $log = Join-Path $logDir "Package-$Configuration-$stamp.log"
@@ -81,7 +83,29 @@ function Get-FreeGB([string]$Path) {
     return [math]::Round((New-Object IO.DriveInfo $drive).AvailableFreeSpace / 1GB, 1)
 }
 
+# Only operate on a direct child of the selected output or staging directory.
+function Assert-PackageFolder([string]$ParentDir, [string]$Path) {
+    $parentPath = (Get-Item -LiteralPath $ParentDir -Force).FullName.TrimEnd('\')
+    $item = Get-Item -LiteralPath $Path -Force
+    if (!$item.PSIsContainer -or $item.Parent.FullName.TrimEnd('\') -ne $parentPath -or
+        ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $Path -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1)) {
+        throw "Unsafe package directory: $Path"
+    }
+}
+
+function Assert-PreviousBuild {
+    if (!(Test-Path -LiteralPath $final)) { return }
+    Assert-PackageFolder $OutputDir $final
+    foreach ($file in @('PaddleLeague.exe', 'PaddleLeague\Content\Paks\PaddleLeague-Windows.utoc', 'Manifest_UFSFiles_Win64.txt')) {
+        if (!(Test-Path -LiteralPath (Join-Path $final $file) -PathType Leaf)) {
+            throw "Refusing to replace an unrecognized folder at $final. Choose another -OutputDir."
+        }
+    }
+}
+
 # ---------------------------------------------------------------- prerequisites
+Assert-PreviousBuild
 Write-Step "Paddle League Win64 $Configuration package"
 
 if (-not (Test-Path -LiteralPath $project)) { Stop-Package "Project file not found at $project." }
@@ -141,7 +165,7 @@ foreach ($path in @($root, $OutputDir)) {
 Write-Step "Free space: $(Get-FreeGB $root) GB on $([IO.Path]::GetPathRoot($root))"
 
 New-Item -ItemType Directory -Force -Path $logDir, $OutputDir | Out-Null
-if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Recurse -Force }
+New-Item -ItemType Directory -Path $archive, $staging | Out-Null
 
 # ---------------------------------------------------------------- RunUAT
 $uatArgs = @(
@@ -210,18 +234,35 @@ if (Test-Path -LiteralPath $manifest) {
     if ($leaks.Count -gt 0) { Stop-Package "Development-only DevProbe files were staged: $($leaks[0].Line)" }
     Write-Step 'Checked the staged file list: no DevProbe assets.'
 } else {
-    Write-Step 'No staged file list was archived, so the DevProbe check was skipped.'
+    Stop-Package 'Missing staged file list. Cannot verify DevProbe exclusion.'
 }
 
 $readme = Join-Path $PSScriptRoot 'Packaging\README.txt'
 if (Test-Path -LiteralPath $readme) { Copy-Item -LiteralPath $readme -Destination (Join-Path $incoming 'README.txt') -Force }
 
-if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Recurse -Force }
-Move-Item -LiteralPath $incoming -Destination $final
-if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Recurse -Force }
-
-if (-not $KeepStaging -and (Test-Path -LiteralPath (Join-Path $staging 'Windows'))) {
-    Remove-Item -LiteralPath (Join-Path $staging 'Windows') -Recurse -Force
+Assert-PackageFolder $OutputDir $archive
+if ($incoming -ne $archive) { Assert-PackageFolder $archive $incoming }
+Assert-PreviousBuild
+$previous = Join-Path $OutputDir ".$Configuration-previous-$runId"
+if (Test-Path -LiteralPath $final) { Move-Item -LiteralPath $final -Destination $previous }
+try {
+    Move-Item -LiteralPath $incoming -Destination $final
+} catch {
+    if ((Test-Path -LiteralPath $previous) -and !(Test-Path -LiteralPath $final)) {
+        Assert-PackageFolder $OutputDir $previous
+        Move-Item -LiteralPath $previous -Destination $final
+    }
+    throw
+}
+foreach ($folder in @($archive, $previous)) {
+    if (Test-Path -LiteralPath $folder) {
+        Assert-PackageFolder $OutputDir $folder
+        Remove-Item -LiteralPath $folder -Recurse -Force
+    }
+}
+if (!$KeepStaging -and (Test-Path -LiteralPath $staging)) {
+    Assert-PackageFolder $stageRoot $staging
+    Remove-Item -LiteralPath $staging -Recurse -Force
 }
 
 $size = (Get-ChildItem -LiteralPath $final -Recurse -File | Measure-Object Length -Sum).Sum

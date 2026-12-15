@@ -8,10 +8,8 @@
     the Video tab and close it again. A second launch checks that a setting changed in the first one is still
     set. Screenshots of the primary monitor go to Saved\PackageSmoke\<time>\.
 
-    The game takes keyboard focus while it runs, so don't type during the test. Packaged games keep their
-    settings in %LOCALAPPDATA%\PaddleLeague. The script backs that folder up first and puts it back exactly
-    afterwards, so the player's own settings are never changed. Check the screenshots yourself: the script
-    only checks that the game starts, stays running, reacts to input and quits cleanly.
+    The game takes keyboard focus while it runs, so don't type during the test. Both launches use the
+    same isolated Unreal -UserDir under the screenshot folder. Check the screenshots for the expected UI.
 
 .EXAMPLE
     .\Tools\SmokeTestPackage.ps1
@@ -32,8 +30,11 @@ if (-not $OutputDir) { $OutputDir = Join-Path $root 'Build\Windows' }
 $exe = Join-Path $OutputDir "$Configuration\PaddleLeague.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "No packaged game at $exe. Run Tools\PackageWindows.ps1 first." }
 if (Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue) { throw 'Paddle League is already running. Close it first.' }
-$shots = Join-Path $root ("Saved\PackageSmoke\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-New-Item -ItemType Directory -Force -Path $shots | Out-Null
+$shots = Join-Path $root ("Saved\PackageSmoke\" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$userDir = Join-Path $shots 'TestProfile'
+$binary = if ($Configuration -eq 'Shipping') { 'PaddleLeague-Win64-Shipping.exe' } else { 'PaddleLeague.exe' }
+$gamePath = (Resolve-Path -LiteralPath (Join-Path $OutputDir "$Configuration\PaddleLeague\Binaries\Win64\$binary")).Path
+New-Item -ItemType Directory -Path $userDir | Out-Null
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -73,9 +74,14 @@ function Save-Shot([string]$Name) {
     Write-Host "  screenshot $path"
 }
 
+function Get-TestGame {
+    Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $gamePath -or $_.Path -eq $exe }
+}
+
 function Stop-Game {
     # Close any game this script started, so it can't write the player's settings after they are restored.
-    foreach ($process in @(Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue)) {
+    foreach ($process in @(Get-TestGame)) {
         if ($process.MainWindowHandle -ne 0) { $process.CloseMainWindow() | Out-Null }
         if (-not $process.WaitForExit(20000)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     }
@@ -83,7 +89,7 @@ function Stop-Game {
 
 function Invoke-Session([string]$Name, [string[]]$Steps) {
     Write-Host "Session '$Name'"
-    $launcher = Start-Process -FilePath $exe -PassThru
+    $launcher = Start-Process -FilePath $exe -ArgumentList ('-UserDir="' + $userDir + '"') -PassThru
     try {
         Invoke-Steps $Name $Steps $launcher
     } catch {
@@ -98,7 +104,7 @@ function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
     while (-not $game -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500
         if ($launcher.HasExited) { throw "The game exited during startup with code $($launcher.ExitCode)." }
-        $game = Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+        $game = Get-TestGame | Where-Object { $_.Path -eq $gamePath -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     }
     if (-not $game) { throw "No game window within $StartTimeout s." }
     $window = $game.MainWindowHandle
@@ -107,10 +113,12 @@ function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
         $kind, $arg = $step -split ':', 2
         [PaddleSmokeInput]::Focus($window)
         Start-Sleep -Milliseconds 150
+        if ([PaddleSmokeInput]::GetForegroundWindow() -ne $window) { throw 'Game lost focus. Stopping input.' }
         switch ($kind) {
             'wait' { Start-Sleep -Milliseconds ([int]$arg) }
             'tap' {
                 foreach ($k in $arg -split ',') {
+                    if ([PaddleSmokeInput]::GetForegroundWindow() -ne $window) { throw 'Game lost focus. Stopping input.' }
                     [PaddleSmokeInput]::Key($keys[$k], $false); Start-Sleep -Milliseconds 80
                     [PaddleSmokeInput]::Key($keys[$k], $true); Start-Sleep -Milliseconds 220
                 }
@@ -134,14 +142,13 @@ function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
     Write-Host '  quit cleanly (exit code 0)'
 }
 
-# Screenshots and input need an unlocked desktop. A locked session or a remote session without a display fails here.
-try { Save-Shot 'desktop-check'; Remove-Item -LiteralPath (Join-Path $shots 'desktop-check.png') }
-catch { Remove-Item -LiteralPath $shots -Recurse -Force; throw "Can't capture the screen ($($_.Exception.Message)). Unlock Windows and run the test from the signed-in desktop." }
+# Verify access to the interactive desktop before launching without saving a desktop image.
+$pixel = New-Object Drawing.Bitmap 1, 1
+$graphics = [Drawing.Graphics]::FromImage($pixel)
+try { $graphics.CopyFromScreen(0, 0, 0, 0, $pixel.Size) }
+catch { throw "Unlock Windows and run the test from the signed-in desktop." }
+finally { $graphics.Dispose(); $pixel.Dispose() }
 
-$userData = Join-Path $env:LOCALAPPDATA 'PaddleLeague'
-$backup = Join-Path ([IO.Path]::GetTempPath()) ("PaddleLeagueSmokeBackup-" + [Guid]::NewGuid().ToString('N'))
-$hadUserData = Test-Path -LiteralPath $userData
-if ($hadUserData) { Copy-Item -LiteralPath $userData -Destination $backup -Recurse }
 try {
     # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on.
     Invoke-Session 'first' @(
@@ -149,19 +156,13 @@ try {
         'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
         'tap:F1', 'wait:600', 'tap:Tab,Tab,Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps', 'tap:F1', 'wait:800')
+    if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
+        throw 'No settings save in the test profile. Check the input and -UserDir.'
+    }
     # A fresh launch must show the FPS counter in the upper right.
     Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept')
 } finally {
     Stop-Game
-    Start-Sleep -Seconds 2
-    if (Test-Path -LiteralPath $userData) { Remove-Item -LiteralPath $userData -Recurse -Force }
-    if (Test-Path -LiteralPath $userData) { throw "Couldn't clear $userData. The original is kept in $backup." }
-    if ($hadUserData) {
-        New-Item -ItemType Directory -Path $userData | Out-Null
-        Copy-Item -Path (Join-Path $backup '*') -Destination $userData -Recurse
-        Remove-Item -LiteralPath $backup -Recurse -Force
-    }
-    Write-Host "Restored $userData to its state before the test."
 }
 Write-Host ''
 Write-Host "Done. Check the screenshots in $shots" -ForegroundColor Green

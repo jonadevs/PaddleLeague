@@ -2581,6 +2581,102 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
         }));
     }
 
+    // A real bounce: dropped from 3 m on flat pitch, the reading follows the ball every frame, reaches
+    // zero at the bounce, stays shown and the arcs always match it.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0, Lag = 0.0, Lowest = 1e9, Mismatch = 0.0,
+        Frames = 0, Hidden = 0, Bounces = 0, bFalling = true]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        if (Began < 0.0)
+        {
+            Began = Now;
+            Car->ResetTo(FTransform(FVector(-3000, 3000, APaddleCar::RideHeight)));
+            Ball->ResetTo(CueSpot + FVector(0, 0, APaddleBall::Radius + 300.0));
+            return false;
+        }
+        if (Ball->IsSettling()) return false;
+        const APaddleBall::FHeightCue& Cue = Ball->GetHeightCue();
+        const double Actual = Ball->GetActorLocation().Z - APaddleBall::Radius;
+        ++Frames;
+        if (!Cue.bValid || !Ball->IsHeightMarkerVisible()) ++Hidden;
+        Lag = FMath::Max(Lag, FMath::Abs(Cue.Height - FMath::Max(Actual, 0.0)));
+        Lowest = FMath::Min(Lowest, Cue.Height);
+        Mismatch = FMath::Max(Mismatch, FMath::Abs(Cue.Spread - APaddleBall::SpreadForHeight(Cue.Height)));
+        const double Rise = Ball->GetVelocity().Z;
+        if (bFalling && Rise > 50.0) { ++Bounces; bFalling = false; }
+        else if (!bFalling && Rise < -50.0) bFalling = true;
+        if (Now - Began < 2.5) return false;
+        AddInfo(FString::Printf(TEXT("Bounce: %d frames, %d bounces, reading off by up to %.2f cm, lowest %.2f cm, arcs off by up to %.3f deg"),
+            Frames, Bounces, Lag, Lowest, Mismatch));
+        TestTrue(TEXT("The dropped ball bounced"), Bounces >= 1);
+        TestEqual(TEXT("The marker stays shown through a bounce"), Hidden, 0);
+        TestTrue(FString::Printf(TEXT("The reading follows a bouncing ball every frame (off by %.2f cm)"), Lag), Lag < 1.0);
+        TestTrue(FString::Printf(TEXT("A bounce reads about zero (%.2f cm)"), Lowest), Lowest < 3.0);
+        TestTrue(FString::Printf(TEXT("The arcs match the reading through a bounce (%.3f deg)"), Mismatch), Mismatch < 0.26);
+        return true;
+    }));
+
+    // Normal carry on a parked car: some of both the left and the right arc stays in view past the car and
+    // the ball, in car cam and in ball cam. The car's full bounds stand in for its body.
+    for (int32 View = 0; View < 2; ++View)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
+        {
+            const double Now = World->GetTimeSeconds();
+            const bool bBallCam = View == 1;
+            if (Began < 0.0)
+            {
+                Began = Now;
+                PlaceOnRoof(*Game, *Car, *Ball, FVector2D::ZeroVector, 0.0);
+                if (Car->IsBallCameraActive() != bBallCam) TapKey(*Player, EKeys::V);
+                return false;
+            }
+            const bool bSettled = !Ball->IsSettling() && !Car->IsSettling() && ViewRoof(*Car, *Ball).bContact;
+            if (!bSettled || Now - Began < 1.5)
+            {
+                if (Now - Began < 3.0) return false;
+                AddError(TEXT("The ball never settled on the roof for the view check"));
+                return true;
+            }
+            const FMinimalViewInfo& Eye = Player->PlayerCameraManager->GetCameraCacheView();
+            const FVector Right = FRotationMatrix(Eye.Rotation).GetUnitAxis(EAxis::Y);
+            // The car's own parts, in the car's frame. Leave out anything bigger than a car: the speed trails
+            // are drawn in world space and would cover the whole pitch.
+            const FTransform CarPose = Car->GetActorTransform();
+            FBox Body(ForceInit);
+            Car->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* Part)
+            {
+                if (!Part->IsVisible()) return;
+                const FBox Box = Part->CalcBounds(Part->GetComponentTransform().GetRelativeTransform(CarPose)).GetBox();
+                if (!Box.IsValid || Box.GetSize().GetMax() > 400.0) return;
+                Body += Box;
+            });
+            const FVector LocalEye = CarPose.InverseTransformPosition(Eye.Location);
+            int32 Seen[2] = {0, 0};
+            int32 Total[2] = {0, 0};
+            for (const FVector& Point : MarkerPoints(*Meshes[1], true))
+            {
+                const int32 Side = (Point - Ball->GetActorLocation()).Dot(Right) > 0.0 ? 1 : 0;
+                ++Total[Side];
+                const FVector LocalPoint = CarPose.InverseTransformPosition(Point);
+                const bool bCar = FMath::LineBoxIntersection(Body, LocalEye, LocalPoint, LocalPoint - LocalEye);
+                const FVector Ray = Point - Eye.Location;
+                const bool bBall = FMath::LineSphereIntersection(Eye.Location, Ray.GetSafeNormal(), Ray.Size(),
+                    Ball->GetActorLocation(), APaddleBall::Radius);
+                if (!bCar && !bBall) ++Seen[Side];
+            }
+            AddInfo(FString::Printf(TEXT("%s carry: left arc %d of %d points in view, right arc %d of %d"),
+                bBallCam ? TEXT("Ball cam") : TEXT("Car cam"), Seen[0], Total[0], Seen[1], Total[1]));
+            TestTrue(TEXT("The car cam / ball cam check uses the intended camera"), Car->IsBallCameraActive() == bBallCam);
+            TestTrue(TEXT("Both arcs are drawn"), Total[0] > 0 && Total[1] > 0);
+            TestTrue(FString::Printf(TEXT("%s: the left arc shows past the car"), bBallCam ? TEXT("Ball cam") : TEXT("Car cam")),
+                Seen[0] >= Total[0] / 2);
+            TestTrue(FString::Printf(TEXT("%s: the right arc shows past the car"), bBallCam ? TEXT("Ball cam") : TEXT("Car cam")),
+                Seen[1] >= Total[1] / 2);
+            return true;
+        }));
+    }
+
     // No surface below: nothing to measure, so no marker.
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
     {

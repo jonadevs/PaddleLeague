@@ -1,6 +1,20 @@
 # Classic reference · 15 December 2026
 
-**Change 01 is in progress.** The five visual references and an offscreen timing run are saved. The remaining check is an uncontested 3840 × 2160 fullscreen run. Keep comparison data separate by presentation mode.
+**Change 01 complete.** The native 4K fullscreen results below are the reference for later changes. Keep offscreen runs separate.
+
+## Fullscreen baseline
+
+[Raw frame times](Fullscreen.csv) · run `20261215T010723Z_653F2316` · Classic at 3840 × 2160 on the 240 Hz primary monitor. Rocket League was closed. Unreal verified the fullscreen viewport, 100% render scale, dynamic resolution off, VSync off and no frame cap. The tested game build includes the capture code at `5383124`.
+
+| View | Frames | Median ms | p95 ms | Median GPU ms | Average FPS |
+|---|---:|---:|---:|---:|---:|
+| Kickoff | 745 | 13.45 | 14.05 | 12.25 | 74.5 |
+| Grass at tyre height | 760 | 13.19 | 13.78 | 12.02 | 75.9 |
+| Wall | 868 | 11.53 | 12.80 | 10.36 | 86.8 |
+
+Average FPS is frames divided by elapsed time. All three p95 frame times were below the 16.67 ms target for 60 FPS. Every median exceeded the 5 ms budget for 200 FPS. Even GPU time alone exceeded that budget. Profile the GPU before expanding detail. This is the current Classic build at engine quality level 3, before the new graphics presets.
+
+The first fullscreen attempt reported 2560 × 1440 due to desktop scaling. The runner now enables high-DPI mode for unattended Unreal and requests explicit fullscreen for this process only. Neither the rejected runs nor the offscreen timings are part of the baseline.
 
 ## Reproduce
 
@@ -47,4 +61,4 @@ Run `20261215T005812Z_160C12B8`. All five images were inspected after camera val
 | Grass at tyre height | 767 | 13.01 | 13.76 | 76.6 |
 | Wall | 887 | 11.28 | 11.78 | 88.7 |
 
-For the [roadmap baseline](../VisualStyles.md#4-phased-plan), run Fullscreen on the 4K screen with other games closed. Verify the mode, resolution and all three views, save that run’s CSV separately and record any hardware or settings changes.
+Use the [measurement protocol](../VisualStyles.md#evidence-for-each-change) for comparisons. Record any hardware, driver or settings changes.

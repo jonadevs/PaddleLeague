@@ -21,7 +21,13 @@ if ($Mode -eq 'Screens') {
 } else {
     $test += 'FrameTimes'
     $options = '-StyleFrames','-ResX=3840','-ResY=2160'
-    if ($Mode -eq 'Fullscreen') { $options += '-fullscreen' } else { $options += '-RenderOffscreen' }
+    if ($Mode -eq 'Fullscreen') {
+        # Use physical pixels even when the Windows desktop is scaled (e.g. 150% on a 4K monitor).
+        # Explicit 'f' selects fullscreen even if the user's preferred mode is borderless.
+        $options += '-fullscreen','-Res=3840x2160f','-ini:Engine:[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True,[/Script/Engine.UserInterfaceSettings]:bAllowHighDpiWhenUnattended=True'
+    } else {
+        $options += '-RenderOffscreen'
+    }
 }
 $commands = "r.ScreenPercentage 100,r.DynamicRes.OperationMode 0,r.VSync 0,t.MaxFPS 0,Automation RunTests $test"
 Write-Output "Running $test ($Style, $Mode). Log: $log"

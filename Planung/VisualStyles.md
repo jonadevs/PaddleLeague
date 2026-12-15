@@ -6,7 +6,7 @@
 
 **Outdoor styles.** Keep realistic Stadium and illustrated Alpine Dusk. Both will be selectable in **Settings → Video → Visual style** for Free Play and 1v1. The [approved gallery](Concepts/README.md#approved-refinements) guides the artwork. The game’s measured dimensions govern the mesh fit.
 
-**In progress.** [Change 01 results](ClassicBaseline/README.md) include the original Classic images and offscreen timings. Finish the fullscreen measurement before replacing artwork. The only planned design review during development comes after both outdoor samples run in Unreal.
+**Baseline complete.** The [Classic report](ClassicBaseline/README.md) includes five images and native 4K fullscreen measurements. The only planned design review during development comes after both outdoor samples run in Unreal.
 
 **Decisions from 14–15 December 2026**
 - **Assets.** Generate static meshes with levels of detail (LODs) and materials offline. Instance repeated parts. Keep court collision in `APaddleArena` and draw the venue in one active `APaddleCourtStyle`. Animated elements such as trails can still use runtime geometry.
@@ -280,7 +280,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 ### Milestone 1 · Establish a baseline
 
-- [ ] **01 · Capture Classic.** [Five images and offscreen measurements saved](ClassicBaseline/README.md). Fullscreen run pending. Build the current editor target and run the [existing playtests](../README.md#playtest), including Practice, Duel, Settings.Video, Style.Swap and the three camera checks below. Record the commit, hardware, build, settings and known failures. Add repeatable camera poses and frame-time capture using the measurement protocol below. Save the original images and timings before replacing any artwork.
+- [x] **01 · Capture Classic.** [Five camera views, 29 passing tests and native 4K fullscreen measurements](ClassicBaseline/README.md). Use run `20261215T010723Z_653F2316` for the comparisons below.
 - [ ] **02 · Prove the asset workflow.** Pass a simple dimensioned mesh and one material from Blender through Unreal into a development preview. Follow [the import workflow](#21-planned-asset-workflow). Reimport twice with identical units, axes, pivots, slots and asset paths. Verify LFS files load from a clean checkout without Blender. Classic should look identical.
 
 ### Milestone 2 · Build the car and ball in Classic

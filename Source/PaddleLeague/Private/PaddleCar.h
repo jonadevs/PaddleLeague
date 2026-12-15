@@ -113,6 +113,7 @@ public:
     void StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court, APaddleBall* Ball, bool bCanDrive, bool bKickoff);
     void SetStepControls(const FPaddleControls& In) { StepControls = In; }
     PaddlePhysics::FBody* GetStepBody() const;
+    Chaos::FGeometryParticleHandle* GetStepHandle() const;
     // Set the velocity from inside the next physics step, after any pending reset has arrived.
     void Launch(const FVector& Velocity);
     void ApplyPendingMove();

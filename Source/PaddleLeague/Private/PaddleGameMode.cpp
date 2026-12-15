@@ -1,5 +1,6 @@
 #include "PaddleGameMode.h"
 
+#include "Chaos/ContactModification.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Misc/Crc.h"
@@ -78,7 +79,8 @@ struct FPaddleStepInput : public Chaos::FSimCallbackInput
 };
 
 class FPaddleStepCallback : public Chaos::TSimCallbackObject<FPaddleStepInput, Chaos::FSimCallbackNoOutput,
-    Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::RunOnFrozenGameThread>
+    Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::ContactModification
+        | Chaos::ESimCallbackOptions::RunOnFrozenGameThread>
 {
 public:
     TWeakObjectPtr<APaddleGameMode> Mode;
@@ -96,6 +98,15 @@ private:
         if (APaddleGameMode* Game = Mode.Get())
         {
             Game->RunStep(GetDeltaTime_Internal(), Latest);
+        }
+    }
+
+    // Each step, after the contacts are found and before they are solved.
+    void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
+    {
+        if (APaddleGameMode* Game = Mode.Get())
+        {
+            Game->ModifyContacts(Modifier);
         }
     }
 
@@ -181,6 +192,13 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
     }
     if (StepBall) StepBall->EndStep(DeltaTime);
     if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleTime, Cars);
+}
+
+void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
+{
+    if (!IsValid(Ball)) return;
+    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(Bot) ? Bot.Get() : nullptr};
+    Ball->ModifyCarContacts(Modifier, Cars);
 }
 
 void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)

@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Chaos/ContactModification.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "ProceduralMeshComponent.h"
@@ -360,6 +361,8 @@ void APaddleBall::ClearTouches()
     LastTouchStep = -1.0;
     bHasExpectedVelocity = false;
     StepAcceleration = FVector::ZeroVector;
+    PendingPush = FVector::ZeroVector;
+    PushTurns.Reset();
 }
 
 void APaddleBall::ResetInStep(const FVector& Location)
@@ -390,18 +393,85 @@ void APaddleBall::ResetTo(const FVector& Location)
     Body->WakeAllRigidBodies();
 }
 
+double APaddleBall::PushScale(double RelativeSpeed)
+{
+    const double Speed = RelativeSpeed / PaddlePhysics::SpeedScale;
+    if (Speed <= 500.0) return 0.65;
+    if (Speed <= 2300.0) return FMath::Lerp(0.65, 0.55, (Speed - 500.0) / 1800.0);
+    return FMath::Lerp(0.55, 0.30, FMath::Min(1.0, (Speed - 2300.0) / 2300.0));
+}
+
+void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, TArrayView<APaddleCar* const> Cars)
+{
+    Chaos::FGeometryParticleHandle* BallHandle = Pending.IsReady() ? PaddlePhysics::StepHandle(Body->BodyInstance) : nullptr;
+    const PaddlePhysics::FBody* Ball = BallHandle ? PaddlePhysics::StepBody(Body->BodyInstance) : nullptr;
+    if (!Ball) return;
+    for (Chaos::FContactPairModifier& Pair : Modifier.GetContacts(BallHandle))
+    {
+        if (Pair.GetIsProbe()) continue;
+        const Chaos::FGeometryParticleHandle* Other = Pair.GetOtherParticle(BallHandle);
+        const APaddleCar* Hitter = nullptr;
+        for (const APaddleCar* Car : Cars)
+        {
+            if (Car && !Car->IsOut() && Car->GetStepHandle() == Other) Hitter = Car;
+        }
+        const PaddlePhysics::FBody* CarBody = Hitter ? Hitter->GetStepBody() : nullptr;
+        if (!CarBody) continue;
+        Pair.ModifyRestitution(CarContactRestitution);
+        Pair.ModifyStaticFriction(CarContactFriction);
+        Pair.ModifyDynamicFriction(CarContactFriction);
+
+        if (Pair.GetNumContacts() <= 0) continue;
+        const int32 Deepest = Pair.GetDeepestContactIndex();
+        if (Pair.GetSeparation(Deepest) > PushTouchGap) continue;
+        FPushTurn* Turn = PushTurns.FindByPredicate([Hitter](const FPushTurn& Entry) { return Entry.Car == Hitter; });
+        if (!Turn)
+        {
+            Turn = &PushTurns.AddDefaulted_GetRef();
+            Turn->Car = Hitter;
+            Turn->Step = Steps - 2;
+        }
+        if (Steps <= Turn->Step + 1) continue;
+
+        // The poses the contact was found at, so both centres are from the same moment.
+        const int32 BallIndex = Pair.GetParticlePair()[0] == BallHandle ? 0 : 1;
+        const FTransform BallPose = Pair.GetShapeToWorld(BallIndex);
+        const FTransform CarPose = Pair.GetShapeToWorld(1 - BallIndex);
+        const FVector Toward = BallPose.GetLocation() - CarPose.TransformPosition(APaddleCar::MassOffset());
+        const FVector Relative = FVector(Ball->V()) - FVector(CarBody->V());
+        // The contact normal, turned to point from the car into the ball.
+        Chaos::FVec3 Location0, Location1;
+        Pair.GetWorldContactLocations(Deepest, Location0, Location1);
+        const FVector OnBall = BallIndex == 0 ? FVector(Location0) : FVector(Location1);
+        FVector Normal = Pair.GetWorldNormal(Deepest);
+        if (Normal.Dot(BallPose.GetLocation() - OnBall) < 0.0) Normal = -Normal;
+        if (-Relative.Dot(Normal) < PushMinApproach) continue;
+        const double Speed = FMath::Min(Relative.Size(), PushMaxSpeed);
+        const FVector Forward = CarPose.GetUnitAxis(EAxis::X);
+        FVector Direction = (Toward * FVector(1.0, 1.0, PushHeightScale)).GetSafeNormal();
+        Direction = (Direction - Forward * (Direction.Dot(Forward) * (1.0 - PushForwardScale))).GetSafeNormal();
+        PendingPush += Direction * (Speed * PushScale(Speed));
+        Turn->Step = Steps;
+    }
+}
+
 void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
 {
     RoofCar = nullptr;
+    ++Steps;
+    const FVector Push = PendingPush;
+    PendingPush = FVector::ZeroVector;
     PaddlePhysics::FBody* Ball = PaddlePhysics::StepBody(Body->BodyInstance);
     if (!Ball) return;
     StepTime = SimTime;
     const FVector Center = Ball->X();
-    const FVector Velocity = Ball->V();
     // The velocity change the last step made that gravity and our own pushes don't explain
     // is the contact impulse, the same quantity a hit event reports.
-    const FVector Impulse = bHasExpectedVelocity ? Velocity - ExpectedVelocity : FVector::ZeroVector;
+    const FVector Impulse = bHasExpectedVelocity ? FVector(Ball->V()) - ExpectedVelocity : FVector::ZeroVector;
     bHasExpectedVelocity = false;
+    // The car's extra push from the last solve lands now, after the contact was solved without it.
+    if (!Push.IsZero()) Ball->SetV((FVector(Ball->V()) + Push).GetClampedToMaxSize(PaddlePhysics::BallLimit));
+    const FVector Velocity = Ball->V();
 
     const APaddleCar* Hitter = nullptr;
     const PaddlePhysics::FBody* HitterBody = nullptr;
@@ -443,7 +513,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastTouchTime = GetWorld()->GetTimeSeconds();
     LastTouchStep = SimTime;
 
-    const double Change = FMath::Abs(Impulse.Dot(HitNormal));
+    const double Change = FMath::Abs((Impulse + Push).Dot(HitNormal));
     if (Change < 100.0 || SimTime - LastCarHitStep < 0.10)
     {
         return;
@@ -452,28 +522,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastCarHit = GetWorld()->GetTimeSeconds();
     if (Change >= 1100.0) FlashTime = LastCarHit;
     Hitter->PlayContact(Change);
-
-    // Give firm strikes more pace without affecting controlled first touches.
-    const double Extra = 0.13 * FMath::SmoothStep(1100.0, 3200.0, Change);
-    const FVector Outgoing = (Velocity * (1.0 + Extra)).GetClampedToMaxSize(PaddlePhysics::BallLimit);
-    if (Extra > 0) Ball->SetV(Outgoing);
-
-    // A rolling ball now meets the top edge of the shallow chassis. Redirect
-    // grounded bumper contacts along the pitch, keeping their speed and azimuth.
-    const FVector Offset = HitterPose.InverseTransformPositionNoScale(Center);
-    if (!Hitter->IsDriving() || Offset.X < APaddleCar::HalfLength || FMath::Abs(Offset.Z + APaddleCar::RideHeight - Radius) > 24.0)
-    {
-        return;
-    }
-    const FVector Up = HitterPose.GetUnitAxis(EAxis::Z);
-    const double Speed = Outgoing.Size();
-    const double SquareHit = FMath::Abs(HitNormal.Dot(HitterPose.GetUnitAxis(EAxis::X)));
-    const double Lift = FMath::Min(790.0, Change * 0.235) * FMath::SmoothStep(850.0, 2050.0, Change) * SquareHit;
-    if (Lift < Speed && Outgoing.Dot(Up) >= 0.0)
-    {
-        const FVector Along = FVector::VectorPlaneProject(Outgoing, Up).GetSafeNormal();
-        Ball->SetV(Along * FMath::Sqrt(Speed * Speed - Lift * Lift) + Up * Lift);
-    }
+    LastHitVelocity = Velocity;
 }
 
 PaddlePhysics::FBody* APaddleBall::GetStepBody() const
@@ -485,7 +534,11 @@ void APaddleBall::ApplyPendingMove()
 {
     PaddlePhysics::FBody* Ball = PaddlePhysics::StepBody(Body->BodyInstance);
     // A launch is not a contact, so do not compare against the velocity expected before it.
-    if (Ball && Pending.Apply(*Ball)) bHasExpectedVelocity = false;
+    if (Ball && Pending.Apply(*Ball))
+    {
+        bHasExpectedVelocity = false;
+        PendingPush = FVector::ZeroVector;
+    }
 }
 
 void APaddleBall::Launch(const FVector& Velocity)

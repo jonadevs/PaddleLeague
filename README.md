@@ -43,6 +43,23 @@ To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 
+## Validate the project
+
+`.\Tools\ValidateProject.ps1` runs the checks in one go. Close Unreal Editor first. Each level includes the one before:
+
+| Level | What it runs | Time |
+|---|---|---|
+| `-Level Quick` (default) | Prerequisites (Unreal 5.9, 15 GB free, no other Unreal on the project), Git LFS content, the editor build and focused tests | About 1–3 minutes |
+| `-Level Full` | The whole suite at 120, 60 and 240 FPS, the three-restart graphics check and the offscreen asset probe | About 20 minutes |
+| `-Level Release` | Packages Development and Shipping into `Saved\ValidateBuild` (your `Build\Windows` builds stay untouched), runs the suite in the packaged Development game, checks the Shipping layout and that no DevProbe asset shipped, then lists the checks to do by hand | Longer the first time |
+
+- **Results:** each step reports **passed**, **failed**, **skipped** or **unavailable**.
+- **Exit codes:** 0 everything ran and passed, 1 something failed, 2 a tool was missing.
+- **Logs:** a `Summary.md` and every log go to `Saved\Validate\<time>\`.
+- **Settings:** your settings and saves are backed up first and restored if a test changed them. The packaged game uses its own user folder.
+- **Builds:** they wait for any other Unreal build instead of running in parallel, and rebuild only what changed. `-SkipBuild` uses the editor binaries as they are.
+- **Unattended:** nothing needs the desktop, so it is safe to run while the screen is locked. The interactive smoke test stays a manual step.
+
 ## Offline 1v1
 
 Start in free training and press **Enter** to face the copper bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. You defend the mint goal and score at the copper end. The goal that the ball enters determines the point, including own goals.

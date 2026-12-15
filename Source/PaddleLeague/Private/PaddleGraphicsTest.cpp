@@ -381,8 +381,9 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
             && P.BallCamStiffness == 60);
         TestTrue(TEXT("Old video settings kept"), P.DisplayMode == 2 && P.RenderScale == 75 && P.GameFPS == 144
             && P.IdleFPS == 30 && P.bVSync && P.bShowFPS);
-        TestTrue(TEXT("Old bindings kept"), Player->GetBinding(EPaddleControl::Boost) == DefaultBindings()[static_cast<int32>(EPaddleControl::Jump)]
-            && Player->GetBinding(EPaddleControl::Jump) == DefaultBindings()[static_cast<int32>(EPaddleControl::Boost)]);
+        // The fixture was saved with Boost on X / Square and Jump on B / Circle; it must not follow later default changes.
+        TestTrue(TEXT("Old bindings kept"), Player->GetBinding(EPaddleControl::Boost) == EKeys::Gamepad_FaceButton_Left
+            && Player->GetBinding(EPaddleControl::Jump) == EKeys::Gamepad_FaceButton_Right);
         TestEqual(TEXT("No style chosen yet: the build's default stays"), P.VisualStyle, FPaddlePreferences::NoStyleChosen);
         TestTrue(TEXT("Every style starts at Quality"), P.Graphics == TArray<FPaddleGraphicsChoice>(
             {FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()}));

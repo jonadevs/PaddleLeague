@@ -42,17 +42,17 @@ namespace
             {TEXT("Reverse"), EKeys::Gamepad_LeftTriggerAxis},
             {TEXT("Steer left"), EKeys::Gamepad_LeftStick_Left},
             {TEXT("Steer right"), EKeys::Gamepad_LeftStick_Right},
-            {TEXT("Powerslide"), EKeys::Gamepad_FaceButton_Bottom},
-            {TEXT("Reset practice"), EKeys::Gamepad_FaceButton_Top},
-            {TEXT("Boost"), EKeys::Gamepad_FaceButton_Right},
-            {TEXT("Jump"), EKeys::Gamepad_FaceButton_Left},
+            {TEXT("Powerslide"), EKeys::Gamepad_LeftShoulder},
+            {TEXT("Reset practice"), EKeys::Gamepad_Special_Left},
+            {TEXT("Boost"), EKeys::Gamepad_RightShoulder},
+            {TEXT("Jump"), EKeys::Gamepad_FaceButton_Bottom},
             {TEXT("Pitch up"), EKeys::Gamepad_LeftStick_Down},
             {TEXT("Pitch down"), EKeys::Gamepad_LeftStick_Up},
-            {TEXT("Air roll"), EKeys::Gamepad_RightThumbstick},
-            {TEXT("Air roll left"), EKeys::Gamepad_LeftShoulder},
-            {TEXT("Air roll right"), EKeys::Gamepad_RightShoulder},
-            {TEXT("Ball camera"), EKeys::Gamepad_Special_Left},
-            {TEXT("Rear view (hold)"), EKeys::Gamepad_LeftThumbstick}
+            {TEXT("Air roll"), EKeys::Invalid},
+            {TEXT("Air roll left"), EKeys::Gamepad_LeftThumbstick},
+            {TEXT("Air roll right"), EKeys::Gamepad_RightThumbstick},
+            {TEXT("Ball camera"), EKeys::Gamepad_FaceButton_Top},
+            {TEXT("Rear view (hold)"), EKeys::Gamepad_FaceButton_Left}
         };
         static_assert(UE_ARRAY_COUNT(Definitions) == APaddlePlayerController::ControlCount);
         return Definitions[static_cast<int32>(Control)];
@@ -505,7 +505,7 @@ void APaddlePlayerController::LoadSettings()
                         EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top,
                         EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right})
                     {
-                        if (!LoadedBindings.Contains(Key))
+                        if (Key == EKeys::Invalid || !LoadedBindings.Contains(Key))
                         {
                             LoadedBindings.Add(Key);
                             break;

@@ -3614,12 +3614,18 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-    TestEqual(TEXT("Restore defaults assigns the right trigger"),
-        Player->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_RightTriggerAxis);
-    TestEqual(TEXT("Restore defaults assigns the boost button"),
-        Player->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Right);
-    TestEqual(TEXT("Restore defaults assigns the jump button"),
-        Player->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_FaceButton_Left);
+    const TArray<FKey> ExpectedDefaults = {
+        EKeys::Gamepad_RightTriggerAxis, EKeys::Gamepad_LeftTriggerAxis,
+        EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right,
+        EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_Special_Left,
+        EKeys::Gamepad_RightShoulder, EKeys::Gamepad_FaceButton_Bottom,
+        EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_LeftStick_Up, EKeys::Invalid,
+        EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
+        EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_FaceButton_Left
+    };
+    TestTrue(TEXT("Fresh controller uses the full default layout"),
+        GetDefault<APaddlePlayerController>()->Bindings == ExpectedDefaults);
+    TestTrue(TEXT("Restore defaults uses the full default layout"), Player->Bindings == ExpectedDefaults);
     TapKey(*Player, EKeys::Gamepad_RightShoulder);
     TestEqual(TEXT("Right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
     SendAxis(*Player, EKeys::Gamepad_LeftX, -0.85f);
@@ -3631,6 +3637,9 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     {
         TapKey(*Player, EKeys::Gamepad_DPad_Down);
     }
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    TestEqual(TEXT("The unbound modifier can be assigned"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Gamepad_FaceButton_Right);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestEqual(TEXT("Y clears the selected gamepad action"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -3762,23 +3771,26 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             UPaddleControllerSave* Legacy = NewObject<UPaddleControllerSave>();
             Legacy->Bindings = Player->Bindings;
             Legacy->Bindings.SetNum(static_cast<int32>(EPaddleControl::Boost));
-            Legacy->Bindings[static_cast<int32>(EPaddleControl::Powerslide)] = EKeys::Gamepad_FaceButton_Right;
+            Legacy->Bindings[static_cast<int32>(EPaddleControl::Powerslide)] = EKeys::Gamepad_RightShoulder;
             if (TestTrue(TEXT("The test can create a pre-boost save"), UGameplayStatics::SaveGameToSlot(Legacy, LegacySlot, 0)))
             {
                 Reloaded = SpawnController(LegacySlot);
                 if (TestNotNull(TEXT("A player controller can load the pre-boost save"), Reloaded))
                 {
                     TestEqual(TEXT("The former brake binding carries over to powerslide"),
-                        Reloaded->GetBinding(EPaddleControl::Powerslide), EKeys::Gamepad_FaceButton_Right);
+                        Reloaded->GetBinding(EPaddleControl::Powerslide), EKeys::Gamepad_RightShoulder);
                     TestEqual(TEXT("The existing steering binding is preserved"),
                         Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
                     TestEqual(TEXT("Boost gets a free button when its default is taken"),
-                        Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_RightShoulder);
+                        Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_DPad_Up);
+                    TestEqual(TEXT("Legacy saves leave the modifier unbound"),
+                        Reloaded->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
                     Reloaded->Destroy();
                 }
             }
             Legacy->Bindings = Player->Bindings;
             Legacy->Bindings.SetNum(static_cast<int32>(EPaddleControl::Jump));
+            Legacy->Bindings[static_cast<int32>(EPaddleControl::Powerslide)] = EKeys::Gamepad_FaceButton_Bottom;
             if (TestTrue(TEXT("The test can create a pre-jump save"), UGameplayStatics::SaveGameToSlot(Legacy, LegacySlot, 0)))
             {
                 Reloaded = SpawnController(LegacySlot);
@@ -3802,7 +3814,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 Player->GetGamepadValue(EPaddleControl::SteerLeft) > 0.5f);
             SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Released);
             SendAxis(*Player, EKeys::Gamepad_RightY, 0.0f);
-            SendKey(*Player, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
+            SendKey(*Player, EKeys::Gamepad_Special_Left, IE_Pressed);
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15f));
@@ -3811,7 +3823,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         {
             TestTrue(TEXT("The gamepad reset returns the car to its starting position"),
                 Car->GetActorLocation().Equals(CarStart, 10.0));
-            SendKey(*Player, EKeys::Gamepad_FaceButton_Top, IE_Released);
+            SendKey(*Player, EKeys::Gamepad_Special_Left, IE_Released);
             SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Pressed);
             return true;
         }));

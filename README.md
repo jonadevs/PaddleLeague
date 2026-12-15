@@ -75,21 +75,23 @@ Both cars use the same boost pads. A square hit near maximum speed can put the o
 | Accelerate | W or ↑ | Right trigger |
 | Reverse | S or ↓ | Left trigger |
 | Steer | A / D or ← / → | Left stick |
-| Powerslide | Space | A / Cross |
-| Boost | Left Shift | B / Circle |
-| Jump | E | X / Square |
+| Powerslide | Space | LB / L1 |
+| Boost | Left Shift | RB / R1 |
+| Jump | E | A / Cross |
 | Air pitch | W / S or ↑ / ↓ | Left stick up / down |
 | Air yaw | A / D or ← / → | Left stick left / right |
-| Air roll modifier | Left Ctrl | Right stick click / R3 |
-| Air roll left / right | Q / C | LB / L1 and RB / R1 |
-| Ball camera | V | View / Create |
-| Rear view (hold) | B | Left stick click / L3 |
-| Reset the car and ball | R | Y / Triangle |
+| Air roll modifier | Left Ctrl | Unbound |
+| Air roll left / right | Q / C | Left stick click / L3 and right stick click / R3 |
+| Ball camera | V | Y / Triangle |
+| Rear view (hold) | B | X / Square |
+| Reset the car and ball | R | View / Create |
 | Pause and open settings | F1 | Menu / Options |
+
+New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority.
 
 Open **Settings** to edit the **Driving** or **Aerial & camera** bindings. Switch tabs with Tab or the shoulder buttons. Select a row with A / Cross or Enter, then press or move the new gamepad input. If another action already uses it, the two bindings swap. To clear a gamepad binding, select its row and press Y / Triangle or Delete, or click **Clear binding**. Changes save automatically.
 
-In **View & stick**, select a row with Up / Down and adjust it with Left / Right or the on-screen buttons. Raise **Ball cam stiffness** for quicker transitions between chase and ball cam. Once locked, ball cam aims directly at the ball at every stiffness. When the camera moves behind a wall or the ceiling, only the patch between the camera and your car or the ball fades out, and it fades back in once the view clears. In ball cam the camera also eases a little to one side during a wall climb so you can see your wheels against the wall. **Restore defaults** here resets camera distance (4.39 m), horizontal field of view (86°), stick dead zone (18%) and ball cam stiffness (80%). On **Driving** and **Aerial & camera** it resets the controller bindings. Hold **B** or **L3** for a quick look behind you from either camera.
+In **View & stick**, select a row with Up / Down and adjust it with Left / Right or the on-screen buttons. Raise **Ball cam stiffness** for quicker transitions between chase and ball cam. Once locked, ball cam aims directly at the ball at every stiffness. When the camera moves behind a wall or the ceiling, only the patch between the camera and your car or the ball fades out, and it fades back in once the view clears. In ball cam the camera also eases a little to one side during a wall climb so you can see your wheels against the wall. **Restore defaults** here resets camera distance (4.39 m), horizontal field of view (86°), stick dead zone (18%) and ball cam stiffness (80%). On **Driving** and **Aerial & camera** it resets the controller bindings. Hold **B** or **X / Square** for a quick look behind you from either camera.
 
 In **Video**, choose a display mode, a **Resolution**, a **Render scale** and a gameplay limit of **30, 60, 120, 144, 165, 200, 240 or 360 FPS**, **Match monitor** or **Uncapped**. The default is **200 FPS** with **VSync** and **Show FPS** off. On Windows, **Match monitor** uses the current refresh rate of the screen containing the game window.
 

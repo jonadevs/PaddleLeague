@@ -77,27 +77,15 @@ function Invoke-Step([string]$Name, [int]$MinDepth, [scriptblock]$Body, [switch]
     if ($Blocking -and $outcome[0] -in 'Failed', 'Unavailable') { $script:blocked = $Name }
 }
 
-# Reads automation results from a log: passed and failed test names, and the first errors.
-function Read-TestLog([string]$Log) {
-    if (-not (Test-Path -LiteralPath $Log)) { return @('Failed', 'no log written', $Log) }
-    $done = @(Select-String -LiteralPath $Log -Pattern 'Test Completed\. Result=\{(\w+)\} Name=\{[^}]*\} Path=\{([^}]*)\}')
-    $passed = @($done | Where-Object { $_.Matches[0].Groups[1].Value -eq 'Success' })
-    $failed = @($done | Where-Object { $_.Matches[0].Groups[1].Value -ne 'Success' } | ForEach-Object { $_.Matches[0].Groups[2].Value })
-    if ($done.Count -eq 0) { return @('Failed', 'no test completed; see the log', $Log) }
-    if ($failed.Count) {
-        $first = @(Select-String -LiteralPath $Log -Pattern 'LogAutomationController: Error: (?!Test Completed)(.*)' | Select-Object -First 3 |
-            ForEach-Object { ($_.Matches[0].Groups[1].Value -replace ' \[[A-Z]:\\.*$', '') })
-        return @('Failed', "$($passed.Count) passed, $($failed.Count) failed: $($failed -join ', '). $($first -join ' | ')", $Log)
-    }
-    @('Passed', "$($passed.Count) tests passed", $Log)
-}
+. (Join-Path $PSScriptRoot 'ValidateProject.Checks.ps1')   # Read-TestLog, Test-LfsListing, Get-DebugFiles
 
 function Invoke-EditorTests([string]$Filter, [int]$Fps, [string]$Tag) {
     $log = Join-Path $runDir "Tests-$Tag.log"
     $arguments = @($project, '-game', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-nosplash', '-UseFixedTimeStep', "-FPS=$Fps",
         "-ExecCmds=Automation RunTests $Filter", '-TestExit=Automation Test Queue Empty', "-abslog=$log")
     & $editor @arguments *> (Join-Path $runDir "Tests-$Tag.out.txt")
-    Read-TestLog $log
+    $outcome = Read-TestLog $log $LASTEXITCODE
+    @($outcome[0], $outcome[1], $log)
 }
 
 # ---- Settings snapshot --------------------------------------------------------------------------------------
@@ -130,15 +118,14 @@ try {
         @('Passed', "Unreal 5.9, $freeGb GB free, no other Unreal on this project")
     }
     Invoke-Step 'Git LFS content' 1 -Blocking {
-        if (-not (Get-Command git-lfs -ErrorAction SilentlyContinue) -and -not (git lfs version 2>$null)) { return @('Unavailable', 'Git LFS is not installed') }
-        $tracked = @(git -C $root lfs ls-files --name-only 2>$null)
-        $pointers = @($tracked | Where-Object {
-            $path = Join-Path $root $_
-            (Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -lt 1024 -and
-                ((Get-Content -LiteralPath $path -TotalCount 1) -like 'version https://git-lfs*')
-        })
-        if ($pointers.Count) { return @('Failed', "$($pointers.Count) of $($tracked.Count) LFS files are pointers, not content (first: $($pointers[0])). Run git lfs pull.") }
-        @('Passed', "$($tracked.Count) LFS files present")
+        $ErrorActionPreference = 'Continue'   # git writes warnings to stderr; the exit codes decide.
+        $null = & git lfs version 2>&1
+        if ($LASTEXITCODE -ne 0) { return @('Unavailable', 'Git LFS is not installed: install it, then run git lfs install and git lfs pull') }
+        $listing = @(& git -C $root lfs ls-files 2>&1)
+        $code = $LASTEXITCODE
+        $attributes = Join-Path $root '.gitattributes'
+        $patterns = if (Test-Path -LiteralPath $attributes) { @(Select-String -LiteralPath $attributes -Pattern 'filter=lfs').Count } else { 0 }
+        Test-LfsListing $root @($listing | ForEach-Object { "$_" }) $code $patterns
     }
     Invoke-Step 'Editor build' 1 -Blocking {
         if ($SkipBuild) { return @('Skipped', 'skipped with -SkipBuild') }
@@ -194,9 +181,8 @@ try {
                     "`"-UserDir=$(Join-Path $runDir 'PackagedUser')`"", "`"-abslog=$log`"")
                 # The packaged game is a window program: PowerShell would not wait for it without -Wait.
                 $game = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-                $outcome = Read-TestLog $log
-                if ($game.ExitCode -ne 0 -and $outcome[0] -eq 'Passed') { return @('Failed', "tests passed but the game exited with $($game.ExitCode)", $log) }
-                $outcome
+                $outcome = Read-TestLog $log $game.ExitCode
+                @($outcome[0], $outcome[1], $log)
             }
         }
     }
@@ -209,7 +195,7 @@ try {
         if ($missing.Count) { return @('Failed', "missing: $($missing -join ', ')") }
         $probe = @(Get-ChildItem -LiteralPath $ship -Recurse -File | Where-Object { $_.FullName -match 'DevProbe' })
         if ($probe.Count) { return @('Failed', "DevProbe files in the Shipping build: $($probe[0].FullName)") }
-        $debug = @(Get-ChildItem -LiteralPath $ship -Recurse -File -Include *.pdb, *.debug)
+        $debug = Get-DebugFiles $ship
         $size = [math]::Round(((Get-ChildItem -LiteralPath $ship -Recurse -File | Measure-Object Length -Sum).Sum) / 1GB, 2)
         @('Passed', "launcher, Shipping executable and IoStore containers present, no DevProbe files, $($debug.Count) debug files, $size GB")
     }

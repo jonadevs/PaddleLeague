@@ -53,7 +53,7 @@ The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGa
 | `-Level Full` | The whole suite at 120, 60, 200 and 240 FPS, the three-restart graphics check and the offscreen asset probe | About 20 minutes |
 | `-Level Release` | Packages Development and Shipping into `Saved\ValidateBuild` (your `Build\Windows` builds stay untouched), runs the suite in the packaged Development game, checks the Shipping layout and that no DevProbe asset shipped, then lists the checks to do by hand | Longer the first time |
 
-- **Results:** each step reports **passed**, **failed**, **skipped** or **unavailable**.
+- **Results:** each step reports **passed**, **failed**, **skipped** or **unavailable**. A test run passes only if Unreal reports the whole queue finished, every queued test reported a result and the process exited cleanly. Git LFS fails on missing files, pointer files or a failed listing. `.\Tools\TestValidateProject.ps1` proves these checks with synthetic logs and folders.
 - **Exit codes:** 0 everything ran and passed, 1 something failed, 2 a tool was missing.
 - **Logs:** a `Summary.md` and every log go to `Saved\Validate\<time>\`.
 - **Settings:** your settings and saves are backed up first and restored if a test changed them. The packaged game uses its own user folder.

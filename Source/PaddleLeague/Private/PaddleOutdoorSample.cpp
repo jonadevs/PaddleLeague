@@ -2,7 +2,6 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Components/PostProcessComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -31,8 +30,15 @@
 
 namespace
 {
-    constexpr double StandCenter = APaddleArena::RecessHalfWidth + 500;
-    constexpr double TreeRadius = 11300;
+    // The stand, roof and flags share a single set of authored coordinates.
+    // Keep the relative size of a bay when the playable touchline changes.
+    constexpr double StandScale = APaddleArena::HalfLength / 7680.;
+    constexpr double StandCenter = APaddleArena::RecessHalfWidth + 500 * StandScale;
+    constexpr double TreeRadius = 11300 * StandScale;
+    FVector StandPoint(double Side, double X, double Depth, double Height)
+    {
+        return FVector(0,Side*StandCenter,0) + FVector(X,Side*Depth,Height)*StandScale;
+    }
 
     FLinearColor SampleColor(int32 R, int32 G, int32 B)
     {
@@ -188,20 +194,6 @@ void APaddleOutdoorSample::BuildLighting()
     Bounce->SetCastShadows(false);
     Bounce->SetSpecularScale(.15f);
     Bounce->RegisterComponent();
-
-    auto* Exposure = NewObject<UPostProcessComponent>(this);
-    Attach(Exposure);
-    Exposure->bUnbound = true;
-    auto& Settings = Exposure->Settings;
-    Settings.bOverride_AutoExposureMethod = true;
-    Settings.AutoExposureMethod = AEM_Manual;
-    Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-    Settings.AutoExposureApplyPhysicalCameraExposure = false;
-    Settings.bOverride_AutoExposureBias = true;
-    Settings.AutoExposureBias = 0;
-    Settings.bOverride_BloomIntensity = true;
-    Settings.BloomIntensity = .18f;
-    Exposure->RegisterComponent();
 }
 
 namespace
@@ -319,9 +311,9 @@ void APaddleOutdoorSample::BuildLampHaze()
     for (int32 Bay=-3; Bay<=3; ++Bay)
     {
         const int32 K = Vertices.Num();
-        const FVector Top(End*(2780+Bay*820), Side*(StandCenter-480), 1164);
-        const FVector Bottom = Top + FVector(0,-Side*200,-475);
-        const FVector Half(330,0,0);
+        const FVector Top = StandPoint(Side, End*(2780+Bay*820), -480, 1164);
+        const FVector Bottom = Top + FVector(0,-Side*200,-475)*StandScale;
+        const FVector Half(330*StandScale,0,0);
         Vertices.Append({Top-Half, Top+Half, Bottom+Half, Bottom-Half});
         UV.Append({{-1,0},{1,0},{1,1},{-1,1}});
         for (int32 I=0; I<4; ++I) Bays.Emplace(Bay+3,0);
@@ -390,11 +382,10 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
 {
     // Mirrored bays flank both goal ends. Leave the corner open to the valley.
     const FLinearColor Frame = IsDusk() ? SampleColor(31,35,73) : SampleColor(42,52,61);
-    const double Y = Side*StandCenter;
     const double X = End*2780;
     const auto Box = [&](double DX, double DY, double Z, double L, double W, double H, FLinearColor Color)
     {
-        return AddBox({X+DX*End,Y+Side*DY,Z},{L,W,H},Color);
+        return AddBox(StandPoint(Side,X+DX*End,DY,Z),FVector(L,W,H)*StandScale,Color);
     };
     Box(0,270,141,5220,1050,290,Frame);
     Box(0,-267,172,5220,26,44,End>0 ? Palette.Copper : Palette.Mint);
@@ -410,9 +401,9 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
         for (int32 Seat=-40; Seat<=40; ++Seat)
         {
             if (Seat%14==0 || Random.FRand()<.11f) continue;
-            const FVector Center(X+Seat*63,Y+Side*D,Z+81+Random.FRandRange(-6,6));
-            Fans[Random.RandRange(0,3)].AddBox(Center,FQuat::Identity,{21,15,37});
-            Fans[4].AddBox(Center+FVector(0,0,49),FQuat::Identity,{13,12,14});
+            const FVector Center = StandPoint(Side,X+Seat*63,D,Z+81+Random.FRandRange(-6,6));
+            Fans[Random.RandRange(0,3)].AddBox(Center,FQuat::Identity,FVector(21,15,37)*StandScale);
+            Fans[4].AddBox(Center+FVector(0,0,49*StandScale),FQuat::Identity,FVector(13,12,14)*StandScale);
         }
     }
     const FLinearColor Colors[] = {Palette.Copper,Palette.Mint,Palette.Chalk,SampleColor(108,99,132),SampleColor(209,154,112)};
@@ -429,7 +420,7 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
 
     // The hoist is on the inside of the mast. Both colours use the same moving surface.
     Box(2390,10,1510,10,10,650,Frame);
-    FlagPoles.Add({X+End*2385,Y+Side*10,1650});
+    FlagPoles.Add(StandPoint(Side,X+End*2385,10,1650));
 }
 
 void APaddleOutdoorSample::UpdateFlags(double Time)
@@ -453,7 +444,7 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
             const double Wave = Phase - U * 7. + Z * .002;
             const double Ripple = 31. * FMath::Sin(Wave) + 7. * FMath::Sin(2. * Wave - Time);
             return Pole + FVector(Along * X * .97, U * Ripple,
-                Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U));
+                Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U))*StandScale;
         };
         for (int32 Col = 0; Col < 5; ++Col)
         {
@@ -509,9 +500,9 @@ void APaddleOutdoorSample::BuildTreeLine()
     for (int32 I=0; I<1220; ++I)
     {
         const double Angle = Random.FRandRange(-UE_PI,UE_PI);
-        const double Distance = Random.FRandRange(TreeRadius,16900.);
-        const double Height = Random.FRandRange(480,1190) + FMath::Abs(FMath::Sin(Angle))*980.;
-        const FVector Center(Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),-100);
+        const double Distance = Random.FRandRange(TreeRadius,16900.*StandScale);
+        const double Height = (Random.FRandRange(480,1190) + FMath::Abs(FMath::Sin(Angle))*980.)*StandScale;
+        const FVector Center(Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),-100*StandScale);
         for (int32 Tier=0; Tier<6; ++Tier)
         {
             auto& Mesh = Trees[Random.RandRange(0,2)];
@@ -522,7 +513,7 @@ void APaddleOutdoorSample::BuildTreeLine()
                 const double A = J*UE_TWO_PI/12 + Tier*.27;
                 const double Radius = (.153-.019*Tier)*Height*Random.FRandRange(.76f,1.2f);
                 const FVector Point = J==12 ? First : Center + FVector(Radius*FMath::Cos(A),Radius*FMath::Sin(A),
-                    (.03+.13*Tier)*Height + Random.FRandRange(-57,57));
+                    (.03+.13*Tier)*Height + Random.FRandRange(-57,57)*StandScale);
                 if (J==0) First = Point;
                 else Mesh.AddTriangle(Previous,Point,Tip);
                 Previous = Point;
@@ -577,7 +568,7 @@ static UMaterial* GrassSurface()
             float2 side = float2(-forward.y,forward.x);
             float2 local = float2(dot(d,forward),dot(d,side));
             float2 tread = abs(local)-Bank.yz;
-            float pressure = saturate(1.-length(tread/float2(28.,17.)))*saturate(1.-abs(cars[i].z)/28.);
+            float pressure = saturate(1.-length(tread/float2(19.,11.)))*saturate(1.-abs(cars[i].z)/19.);
             offset += side*sign(local.y)*clamp(tread.y*.15,-1.,1.)*pressure*6.;
             sink = max(sink,pressure);
         }
@@ -637,8 +628,8 @@ void APaddleOutdoorSample::BuildGrass()
     Grass->SetVectorParameterValue(TEXT("Pitch"), FLinearColor(APaddleArena::HalfLength, APaddleArena::HalfWidth,
         APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut));
     Grass->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16.,
-        APaddleCar::WheelBaseHalf, APaddleCar::TrackHalf));
-    PositionGrass(FVector(-2100,0,0));
+        APaddleCar::ShownWheelBaseHalf, APaddleCar::ShownTrackHalf));
+    PositionGrass(FVector(-1400,0,0));
 
     // A single, bounded instance pool shared by both cars. Its transforms are
     // in world space so the grass stays behind when the driver turns or jumps.
@@ -680,7 +671,7 @@ void APaddleOutdoorSample::SprayGrass(const FTransform& Pose, const FVector& Vel
         if (FlyingGrass.Num() >= GrassTransforms.Num()) continue;
         const double Side = GrassRandom.RandRange(0,1) ? 1. : -1.;
         FClipping& Piece = FlyingGrass.AddDefaulted_GetRef();
-        Piece.Start = Pose.TransformPositionNoScale({-APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf, 0});
+        Piece.Start = Pose.TransformPositionNoScale({-APaddleCar::ShownWheelBaseHalf, Side * APaddleCar::ShownTrackHalf, 0});
         Piece.Start.Z = 3.;
         Piece.Velocity = Velocity * .13 - Right * FMath::Sign(Slip) * GrassRandom.FRandRange(60,160);
         Piece.Velocity.Z = GrassRandom.FRandRange(90,185);
@@ -757,10 +748,16 @@ void APaddleOutdoorSample::BuildVenue()
         {
             const double X = 1580.*Bay;
             const double Height = 3270. + 140.*FMath::Cos(Bay*UE_PI);
-            AddBox({X,Side*StandCenter,Height*.5},{28,32,Height},Palette.Post);
+            AddBox(StandPoint(Side,X,0,Height*.5),FVector(28,32,Height)*StandScale,Palette.Post);
+            // Adjacent summits differ in height. Meet at a shared saddle so the
+            // ends connect even when viewed from the wall or from above.
+            const FVector Peak = StandPoint(Side,X,0,Height);
             for (double S : {-1.,1.})
-                AddBox({X+395*S,Side*StandCenter,Height-141},{848,26,22},Palette.Post,
-                    FRotator(-S*19.65,0,0));
+            {
+                const FVector Valley = StandPoint(Side,X+790*S,0,2850.);
+                const FVector Span = Valley-Peak;
+                AddBox((Peak+Valley)*.5,{Span.Size()+8.*StandScale,26*StandScale,22*StandScale},Palette.Post,Span.Rotation());
+            }
         }
     }
     BuildLampHaze();
@@ -875,7 +872,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 double APaddleOutdoorSample::ViewMargin(const FVector& Eye) const
 {
     // Bound the near edge of the roof fascia (473 cm) and the widest lower branches.
-    return FMath::Min(StandCenter - 473. - FMath::Abs(Eye.Y), TreeRadius - 430. - Eye.Size2D());
+    return FMath::Min(StandCenter - 473.*StandScale - FMath::Abs(Eye.Y), TreeRadius - 430.*StandScale - Eye.Size2D());
 }
 
 FPaddleSkinAssets APaddleOutdoorSample::MatchAssets() const

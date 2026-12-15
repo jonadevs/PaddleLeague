@@ -40,6 +40,8 @@ namespace PaddleBaseline
         bool bWall = false;
         double Lock = 0.0;
         bool bRollingBoost = false;
+        int32 PadIndex = INDEX_NONE;
+        bool bCollectPad = false;
     };
 
     static const FVector ProbeOrigin(500, 500, 0);
@@ -73,53 +75,71 @@ namespace PaddleBaseline
     {
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
-        const FVector Start(-2100, 0, H);
+        const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
+        const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
+        const FVector Wheel = Start + FVector(APaddleCar::ShownWheelBaseHalf, -APaddleCar::ShownTrackHalf,
+            APaddleCar::ShownWheelRadius - H);
+        // Close-up offsets were composed in the same design coordinates as the car mesh.
+        const auto Detail = [](double X, double Y, double Z) { return FVector(X,Y,Z)*APaddleCar::VisualScale; };
         if (bFit)
         {
             // Car and ball fit previews (Tools/FitChecks.md): the parked car from each side, a wheel at tyre height,
             // the ball resting on the roof and on the ground. The ball waits at the centre spot for the car views.
-            const FVector Carry(4600, 4050, H), Ball(0, 0, R);
-            const FVector Wheel = Start + FVector(APaddleCar::WheelBaseHalf, -APaddleCar::TrackHalf, APaddleCar::WheelRadius - H);
-            return {{TEXT("FitFront"), Start, Ball, Start + FVector(320, 0, 40), Start},
-                {TEXT("FitSide"), Start, Ball, Start + FVector(0, -350, 15), Start},
-                {TEXT("FitRear"), Start, Ball, Start + FVector(-320, 0, 40), Start},
-                {TEXT("FitElevated"), Start, Ball, Start + FVector(-190, -220, 230), Start},
-                {TEXT("FitTurn"), Start, Ball, Start + FVector(166, -154, 57), Start, false, 28.0},
-                {TEXT("FitHatch"), Start, Ball, Start + FVector(-172, 142, 64), Start, false, -28.0},
-                {TEXT("FitBoost"), Start + FVector(0, 0, 350), Ball, Start + FVector(-355, 167, 432),
-                    Start + FVector(-78, 0, 350), false, 0.0, true},
-                {TEXT("FitFrontWheel"), Start, Ball, Wheel + FVector(70, -150, 5), Wheel},
-                {TEXT("FitRoofCarry"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight + R + 0.5), Carry + FVector(0, -620, 150), Carry + FVector(0, 0, 110)},
-                {TEXT("FitBallGround"), Start, Ball, Ball + FVector(0, -430, -100), Ball + FVector(0, 0, -60)}};
+            const FVector Ball(0,0,R);
+            return {{TEXT("FitFront"), Start, Ball, Start + Detail(320, 0, 40), Start},
+                {TEXT("FitSide"), Start, Ball, Start + Detail(0, -350, 15), Start},
+                {TEXT("FitRear"), Start, Ball, Start + Detail(-320, 0, 40), Start},
+                {TEXT("FitElevated"), Start, Ball, Start + Detail(-190, -220, 230), Start},
+                {TEXT("FitTurn"), Start, Ball, Start + Detail(166, -154, 57), Start, false, 28.0},
+                {TEXT("FitHatch"), Start, Ball, Start + Detail(-172, 142, 64), Start, false, -28.0},
+                {TEXT("FitBoost"), Start + Detail(0, 0, 350), Ball, Start + Detail(-355, 167, 432),
+                    Start + Detail(-78, 0, 350), false, 0.0, true},
+                {TEXT("FitFrontWheel"), Start, Ball, Wheel + Detail(70, -150, 5), Wheel},
+                {TEXT("FitRoofCarry"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight + R + 0.5), Carry + Detail(0, -620, 150), Carry + Detail(0, 0, 110)},
+                {TEXT("FitBallGround"), Start, Ball, Ball + Detail(0, -430, -100), Ball + Detail(0, 0, -60)}};
         }
         if (bProbe)
         {
             return {{TEXT("Probe"), Start, {0, 0, R},
                 ProbeOrigin + FVector(135, -88, 85), ProbeOrigin + FVector(30, 20, 20)}};
         }
-        const FVector Carry(4600, 4050, H);
         const FPose Kickoff{TEXT("Kickoff"), Start, {0, 0, R},
             Start + FVector(-610, 0, 254) * FPaddlePreferences::CameraScale,
             Start + FVector(445, 0, -8) * FPaddlePreferences::CameraScale};
-        const FPose Wall{TEXT("Wall"), {3000, Side-H, 940}, {3540, Side-R, 1040},
-            {2540, Side-350, 1090}, {3540, Side-R, 1040}, true};
+        const FPose Wall{TEXT("Wall"), {2000, Side-H, 627}, {2360, Side-R, 693},
+            {1693, Side-233, 727}, {2360, Side-R, 693}, true};
         if (bTiming)
         {
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
-                Start + FVector(-173, 131, 43), Start + FVector(5, 40, -20)}, Wall};
+                Start + Detail(-173, 131, 43), Start + Detail(5, 40, -20)}, Wall};
         }
         TArray<FPose> Shots = {Kickoff, {TEXT("LowDribble"), Carry, Carry + FVector(0, 0, APaddleCar::RoofHeight+R+0.5),
-                Carry + FVector(-410, 278, 256), Carry + FVector(0, 0, 123)}, Wall,
-            {TEXT("BallSky"), Start, {-900, 0, 1840}, {-2390, 0, 110}, {-900, 0, 1840}},
-            {TEXT("BallShadow"), {7190, -180, H}, {7780, 240, R}, {6740, -370, 340}, {7690, 100, R}}};
+                Carry + Detail(-410, 278, 256), Carry + Detail(0, 0, 123)}, Wall,
+            {TEXT("BallSky"), Start, {-600, 0, 1227}, {-1593, 0, 73}, {-600, 0, 1227}},
+            {TEXT("BallShadow"), {4793, -120, H}, {5187, 160, R}, {4493, -247, 227}, {5127, 67, R}}};
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
-            const FVector Wheel = Start + FVector(APaddleCar::WheelBaseHalf, -APaddleCar::TrackHalf, APaddleCar::WheelRadius - H);
-            Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + FVector(70,-150,5), Wheel});
+            Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});
+            // Drive the real pickup state for matched views. Move the car back
+            // behind the camera before capture, well inside the recharge time.
+            const auto Pads = PaddleCourtGeometry::BoostPadLayout();
+            for (const bool bLarge : {false,true})
+            {
+                const int32 Pad = Pads.IndexOfByPredicate([bLarge](const auto& Spot) { return Spot.bLarge == bLarge; });
+                if (Pad == INDEX_NONE) continue;
+                const FVector P(Pads[Pad].Position,0.);
+                for (const bool bEmpty : {false,true})
+                {
+                    const TCHAR* Name = bLarge ? (bEmpty ? TEXT("LargeEmpty") : TEXT("LargeReady"))
+                        : (bEmpty ? TEXT("SmallEmpty") : TEXT("SmallReady"));
+                    Shots.Add({Name, P+FVector(-620,-190,H), {0,0,R}, P+FVector(-410,-155,240),
+                        P+FVector(0,0,45), false, 0., false, Pad, bEmpty});
+                }
+            }
             for (const TCHAR* Name : {TEXT("Blue"), TEXT("Orange")})
-                Shots.Add({Name, Start, {0, 0, R}, Start + FVector(221,-183,74), Start});
+                Shots.Add({Name, Start, {0, 0, R}, Start + Detail(221,-183,74), Start});
             for (const TCHAR* Name : {TEXT("GrandstandHigh"), TEXT("GrandstandLow")})
-                Shots.Add({Name, Start, {0, 0, R}, {-2100, 1850, 490}, {-2100, 6900, 1280}});
+                Shots.Add({Name, Start, {0, 0, R}, {-1400, 1233, 327}, {-1400, 4600, 853}});
         }
         return Shots;
     }
@@ -245,7 +265,9 @@ namespace PaddleBaseline
                 SettleFrames = 0;
             }
             // Pin the subjects, including during wall and airborne shots, while the world keeps ticking.
-            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : Pose.bRollingBoost ? 42 : 0), Pose.Car));
+            const FVector CarPosition = Pose.bCollectPad && SettleFrames < 8
+                ? FVector(Pose.Aim.X, Pose.Aim.Y, APaddleCar::RideHeight) : Pose.Car;
+            Car.ResetTo(FTransform(FRotator(0, 0, Pose.bWall ? -90 : Pose.bRollingBoost ? 42 : 0), CarPosition));
             // Pose only the visible parts after ResetTo, without applying steering or thrust.
             if (Pose.Lock != 0.0)
             {
@@ -261,6 +283,8 @@ namespace PaddleBaseline
 
             ++SettleFrames;
             if (bTiming ? Now - Entered < 2.0 : SettleFrames < 60) return false;
+            if (Pose.PadIndex != INDEX_NONE && Game.GetArena()->IsPadAvailable(Pose.PadIndex) == Pose.bCollectPad)
+                return Finish(TEXT("Unexpected pad state in boost pad review"));
             const FMinimalViewInfo& View = Player.PlayerCameraManager->GetCameraCacheView();
             if (!View.Location.Equals(Pose.Eye, 0.1) || !View.Rotation.Equals((Pose.Aim - Pose.Eye).Rotation(), 0.1))
             {

@@ -88,7 +88,12 @@ namespace
     {
         if (UStaticMesh* Orbit = MatchMesh(TEXT("SM_Orbit")))
         {
-            MatchPart(Ball, Orbit, FTransform::Identity, FLinearColor::White, &Root, Assets)->ComponentTags.Add(TEXT("TouchInlays"));
+            // Orbit was authored for the previous court. Fit the mesh and ink
+            // together, leaving the collision sphere and marker at native scale.
+            const double MeshRadius = Orbit->GetBoundingBox().GetExtent().GetMax();
+            const double Scale = MeshRadius > UE_SMALL_NUMBER ? APaddleBall::Radius / MeshRadius : 1.;
+            MatchPart(Ball, Orbit, FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Scale)),
+                FLinearColor::White, &Root, Assets)->ComponentTags.Add(TEXT("TouchInlays"));
         }
         else
         {

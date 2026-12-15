@@ -1,6 +1,7 @@
 #include "PaddleCourtStyle.h"
 
 #include "Algo/BinarySearch.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -93,6 +94,30 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
     Court = &InCourt;
     GraphicsDetail = Detail;
     BuildLighting();
+    // Keep fine cable lines and ball seams readable at every quality level.
+    // A menu camera can still opt into its own focus distance.
+    auto* Post = NewObject<UPostProcessComponent>(this);
+    Post->SetupAttachment(GetRootComponent());
+    Post->bUnbound = true;
+    auto& Settings = Post->Settings;
+    Settings.bOverride_BloomIntensity = true;
+    Settings.BloomIntensity = .18f;
+    Settings.bOverride_LensFlareIntensity = true;
+    Settings.LensFlareIntensity = .035f;
+    Settings.bOverride_FilmGrainIntensity = true;
+    Settings.FilmGrainIntensity = 0.f;
+    Settings.bOverride_DepthOfFieldFocalDistance = true;
+    Settings.DepthOfFieldFocalDistance = 0.f;
+    if (GetStyle() != EPaddleVisualStyle::Classic)
+    {
+        Settings.bOverride_AutoExposureMethod = true;
+        Settings.AutoExposureMethod = AEM_Manual;
+        Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+        Settings.AutoExposureApplyPhysicalCameraExposure = false;
+        Settings.bOverride_AutoExposureBias = true;
+        Settings.AutoExposureBias = 0;
+    }
+    Post->RegisterComponent();
     BuildCourt();
     BuildVenue();
     BuildPads();
@@ -123,25 +148,64 @@ void APaddleCourtStyle::SyncPads()
 
 void APaddleCourtStyle::BuildPads()
 {
-    const auto AddPad = [&](const FVector2D& Position, bool bLarge)
+    // Batch the permanent sockets by finish. Each charge is a separate mesh so
+    // its entire silhouette switches with the arena's existing pickup state.
+    PaddleVisuals::FMesh Bases, Bezels, Inlays;
+    UMaterialInterface* Glow = GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get();
+    for (const FPadSpot& Spot : BoostPadLayout())
     {
-        const FRotator Turn(0, 45, 0);
-        const double Scale = bLarge ? 1.4 : 1.0;
-        AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Palette.PadBase, Turn);
-        AddBox(FVector(Position, 5.0), FVector(176 * Scale, 176 * Scale, 3), Palette.PadEdge, Turn);
-        // A second rim distinguishes the six large pads even while the charge is gone.
-        if (bLarge)
+        const bool bLarge = Spot.bLarge;
+        const int32 Sides = bLarge ? 6 : 4;
+        const double Radius = bLarge ? 208. : 144.;
+        const FVector Origin(Spot.Position, 0.);
+        PaddleVisuals::FMesh Charge, Core;
+        for (int32 I = 0; I < Sides; ++I)
         {
-            AddBox(FVector(Position, 3.2), FVector(287, 287, 4), Palette.PadBase);
-            AddBox(FVector(Position, 5.2), FVector(222, 222, 3), Palette.PadEdge);
+            const auto Axis = [Sides](int32 K)
+            {
+                const double Angle = UE_TWO_PI*K/Sides;
+                return FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
+            };
+            const FVector A = Axis(I), B = Axis(I+1);
+            const auto Band = [&](PaddleVisuals::FMesh& Mesh, double Outer, double Top, double Inner, double Bottom,
+                                  double Gap = 0.)
+            {
+                const FVector L = FMath::Lerp(A,B,Gap), R = FMath::Lerp(B,A,Gap);
+                const FVector High = Origin + FVector(0,0,Top), Low = Origin + FVector(0,0,Bottom);
+                Mesh.AddFace(High+L*Outer, High+R*Outer, Low+R*Inner, Low+L*Inner);
+            };
+            // A recessed, dark well stays readable on both painted and grass courts.
+            Bases.AddTriangle(Origin+FVector(0,0,6), Origin+A*Radius+FVector(0,0,6), Origin+B*Radius+FVector(0,0,6));
+            Band(Bases, Radius, 0, Radius, 6);
+            Band(Bezels, Radius, 6, Radius-12, 10);
+            Band(Bezels, Radius-12, 10, Radius-22, 10);
+            Band(Bases, Radius-22, 10, Radius-28, 6);
+            Band(Inlays, Radius-14, 10.5, Radius-20, 10.5, .28);
+            Band(Charge, Radius-32, 7, Radius-51, 7, .07);
+            if (bLarge)
+            {
+                Band(Bezels, 108, 6.5, 97, 6.5);
+                Band(Charge, 92, 7, 81, 7);
+                // A suspended, two-tone crystal reads above the grass at a low chase angle.
+                const FVector L = Origin + A*52. + FVector(0,0,78);
+                const FVector R = Origin + B*52. + FVector(0,0,78);
+                Core.AddTriangle(L, R, Origin+FVector(0,0,132));
+                Charge.AddTriangle(R, L, Origin+FVector(0,0,24));
+            }
+            else
+            {
+                Band(Charge, 76, 7, 62, 16);
+                Core.AddTriangle(Origin+FVector(0,0,16), Origin+A*62.+FVector(0,0,16), Origin+B*62.+FVector(0,0,16));
+            }
         }
-        const FRotator Rotation = bLarge ? FRotator(35.26, 45, 0) : Turn;
-        const FVector Size = bLarge ? FVector(92, 92, 92) : FVector(134, 134, 5);
-        auto* Charge = AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation);
-        if (GlowMaterial) PaddleVisuals::SetColor(*Charge, GlowMaterial, Palette.PadCharge * 2.4f);
-        PadIndicators.Add(Charge);
-    };
-    for (const FPadSpot& Spot : BoostPadLayout()) AddPad(Spot.Position, Spot.bLarge);
+        auto* Indicator = PaddleVisuals::AddMesh(*this, Charge, Glow, Palette.PadCharge * 1.6f);
+        Core.WriteTo(*Indicator, false, 1);
+        PaddleVisuals::SetColor(*Indicator, Glow, FLinearColor(3.2f, 2.2f, .65f), 1);
+        PadIndicators.Add(Indicator);
+    }
+    PaddleVisuals::AddMesh(*this, Bases, ColorMaterial, Palette.PadBase);
+    PaddleVisuals::AddMesh(*this, Bezels, ColorMaterial, Palette.PadEdge);
+    PaddleVisuals::AddMesh(*this, Inlays, ColorMaterial, Palette.Chalk);
 }
 
 void APaddleCourtStyle::BuildCourt()
@@ -292,7 +356,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     const FLinearColor NetLine = FMath::Lerp(Slate, Accent, 0.45f);
 
     // The frame and the wall above it stand where their collision is, and cast shadows like solid shapes.
-    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(153, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
+    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(GoalFrameDepth, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
     AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
@@ -317,7 +381,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
             AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
                 FVector(10, Width, 28), Accent);
         }
-        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(153, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
+        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(GoalFrameDepth, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
     }
 
     // Cable panels on the pocket's inner faces: the back, both sides and the roof. They stand a few centimetres
@@ -325,7 +389,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     {
         // Half the pocket's width between the side slabs' inner faces, and where the panels start behind the frame.
         const double Wide = GoalHalfWidth + PostWidth * 0.5 - PostWidth * 0.75 * 0.5;
-        const double Start = Side * 76.5;
+        const double Start = Side * GoalFrameDepth * .5;
         FCableSpec Spec;
         Spec.Rail = Accent * 0.7f;
         Spec.bEndPost = true;
@@ -345,7 +409,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         Spec.VCuts = {0.0, GoalHeight};
         AddCablePanel(Spec);
         // Sides, from the goal frame to the back.
-        const double Run = GoalDepth - 76.5;
+        const double Run = GoalDepth - GoalFrameDepth * .5;
         for (const double End : {-1.0, 1.0})
         {
             Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), 0.0);
@@ -421,7 +485,9 @@ void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
         {
             const double Low = bAcross ? U0 : V0;
             const double High = bAcross ? U1 : V1;
-            for (double C = FMath::CeilToDouble(Low / Spec.Pitch) * Spec.Pitch; C <= High; C += Spec.Pitch)
+            // Adjacent patches must never draw the same boundary strand twice.
+            const bool bLast = bAcross ? I+2 == Spec.UCuts.Num() : J+2 == Spec.VCuts.Num();
+            for (double C = FMath::CeilToDouble(Low / Spec.Pitch) * Spec.Pitch; C < High || (bLast && C == High); C += Spec.Pitch)
             {
                 const FVector2D From = bAcross ? FVector2D(C, V0 - 1.0) : FVector2D(U0 - 1.0, C);
                 const FVector2D To = bAcross ? FVector2D(C, V1 + 1.0) : FVector2D(U1 + 1.0, C);
@@ -433,7 +499,8 @@ void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
         Emit(Posts, FVector2D(U0, V0), FVector2D(U0, V1), Spec.PostWidth, Spec.PostDepth, 0.0, Spec.Region, true);
         if (Spec.bEndPost && I + 2 == Spec.UCuts.Num()) Emit(Posts, FVector2D(U1, V0), FVector2D(U1, V1), Spec.PostWidth, Spec.PostDepth, 0.0, Spec.Region, true);
         // Rails along the bottom of each tier and, if asked, the top of the panel. Keep the one on the floor above it.
-        const double RailLow = FMath::Max(V0, Spec.RailWidth * 0.5);
+        // Only upright panels start at the floor. Lid V is signed court Y.
+        const double RailLow = Spec.V.Z > .99 ? FMath::Max(V0, Spec.RailWidth * .5) : V0;
         Emit(Rails, FVector2D(U0, RailLow), FVector2D(U1, RailLow), Spec.RailWidth, Spec.RailDepth, 0.0, Spec.Region, true);
         if (Spec.bTopRail && J + 2 == Spec.VCuts.Num())
         {
@@ -495,8 +562,8 @@ void APaddleCourtStyle::BuildCableLid()
     Spec.U = FVector::ForwardVector;
     Spec.V = FVector::RightVector;
     Spec.Rail = Palette.LidRail;
-    // The lid is mostly seen at a grazing angle, where a fine weave beats against the pixels. Sparse and chunky.
-    Spec.Pitch = 200.0;
+    // Match the outdoor wall spacing. Classic retains its wider roof grid.
+    Spec.Pitch = GetStyle() == EPaddleVisualStyle::Classic ? 200. : 140.;
     Spec.StrandWidth = 14.0;
     Spec.StrandDepth = 6.0;
     Spec.PostWidth = Spec.RailWidth = 10.0;

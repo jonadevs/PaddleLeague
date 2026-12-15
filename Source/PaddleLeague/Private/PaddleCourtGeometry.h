@@ -9,15 +9,15 @@
 // the collision, so what you see is exactly what you touch.
 namespace PaddleCourtGeometry
 {
-    constexpr double WallHeight = APaddleArena::GoalHeight + 190.0;
+    constexpr double WallHeight = APaddleArena::GoalHeight + 127.0;
     constexpr double WallThickness = 120.0;
     // The cable enclosure sits just behind the playing face, inside the wall's collision, so nothing can touch it.
     constexpr double CableSetback = 5.0;
     // Cable patches: two bays of the old gallery wide, and tiers of about 8 m. The lid is cut like the beams above it.
-    constexpr double PatchTier = 800.0;
+    constexpr double PatchTier = 540.0;
     constexpr double LidHeight = APaddleArena::RoofHeight + 8.0;
-    constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth + 10.5;
-    constexpr double GoalPostWidth = 84.0;
+    constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth + 7.0;
+    constexpr double GoalPostWidth = 56.0;
     constexpr double BankLineAngle = UE_PI * 0.25;
 
     // A half plane A * u + B * v <= C of a flat region, used to clip cable panels and floor shapes.

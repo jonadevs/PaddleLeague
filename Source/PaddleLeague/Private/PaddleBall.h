@@ -20,30 +20,26 @@ class APaddleBall : public AActor
     GENERATED_BODY()
 
 public:
-    static constexpr double Radius = 137.0;
-    static constexpr float LinearDamping = 0.055f;
-    // A ball resting on a roof is pushed outward in the plane of the roof, so a carry has to be steered.
-    // The push grows with the distance from the middle of the roof, like the top of a dome.
-    static constexpr double RoofSpread = 8.0;        // 1/s^2, push per cm of offset
-    static constexpr double RoofDeadZone = 0.5;      // cm, ignores contact jitter around the middle
-    static constexpr double RoofPushLimit = 720.0;   // cm/s^2, so a slip becomes a roll, not a launch
-    static constexpr double RoofContactGap = 3.0;    // cm between ball and roof that still counts as resting
+    // The reference ball (RocketSim c2baacb RLConst.h), in cm, kg and s.
+    static constexpr double Radius = 91.25;
+    // Bullet's drag of 0.03 multiplies the velocity by 0.97 each second; Chaos takes off c * dt each step instead.
+    static constexpr double Drag = 0.03;
+    static const float LinearDamping;
+    static constexpr double Friction = 0.35;
+    static constexpr double Restitution = 0.6;
 
-    // Car hits follow the reference game (Planung/RLFeelResearch.md). The contact between car and ball is dead
-    // and grips. On top of it the ball gets an extra push of s * the relative speed, along the line from the car's
-    // centre of mass to the ball's centre, flattened and with less of the car's forward direction in it. Only
-    // positions and linear velocities count, so the same approach always gives the same shot.
+    // Car hits follow the reference. The contact between car and ball is dead and grips (friction 2, restitution 0).
+    // On top of it the ball gets an extra push of s * the relative speed, along the line from the car's centre of
+    // mass to the ball's centre, flattened and with less of the car's forward direction in it, added after the
+    // solve. A car pushes at most every other step.
     static constexpr double CarContactFriction = 2.0;
     static constexpr double CarContactRestitution = 0.0;
     static constexpr double PushHeightScale = 0.35;
     static constexpr double PushForwardScale = 0.65;
-    static constexpr double PushMaxSpeed = 4600.0 * PaddlePhysics::SpeedScale;   // cm/s of relative speed
-    static constexpr double PushTouchGap = 1.5;                                  // cm, still touching
-    // Only a touch where car and ball come together pushes. A ball resting or rolling on a roof meets it at the
-    // few cm/s gravity adds in a step or two: pushing that would make the ball hover, creep forward (the centre of
-    // mass sits behind the middle of the roof) and hop as it rolls. cm/s along the contact normal.
-    static constexpr double PushMinApproach = 20.0;
-    // s for a relative speed in cm/s: 0.65 up to 500 (reference units), 0.55 at 2300, 0.30 at 4600.
+    static constexpr double PushMaxSpeed = 4600.0;   // cm/s of relative speed
+    // Bullet reports a contact until the shapes are this far apart (its contact breaking threshold).
+    static constexpr double PushTouchGap = 1.0;
+    // s for a relative speed in cm/s: 0.65 up to 500, 0.55 at 2300, 0.30 at 4600.
     static double PushScale(double RelativeSpeed);
 
     // What the ground marker shows: the ball's height above the playable surface straight below it.
@@ -92,14 +88,15 @@ public:
     void ResetInStep(const FVector& Location);
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
     bool HasKickoffTouch() const { return LastTouchStep >= 0.0; }
-    // Called inside the fixed physics step with the car's step state, while the car is on its wheels.
-    void ApplyBallControl(const APaddleCar& Car, const FTransform& CarPose, const FVector& CarVelocity, bool bBoosting);
     // Car contact rules for one fixed physics step: BeginStep runs before the cars step, EndStep after.
     void BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars);
     void EndStep(double DeltaSeconds);
-    // Inside the solve, before contacts are resolved: car contacts get the hit rules above. The push is added at
-    // the start of the next step, so the solve itself sees the velocities the bodies arrived with.
+    // Inside the solve, before contacts are resolved: car contacts get the hit rules above.
     void ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, TArrayView<APaddleCar* const> Cars);
+    // After the solve: the extra hit push, then the speed and spin limits (the reference's _FinishPhysicsTick).
+    void FinishStep();
+    // The extra push of the last hit, for tests.
+    FVector GetLastPush() const { return LastPush; }
 
 protected:
     void BeginPlay() override;
@@ -127,6 +124,7 @@ private:
     // A car pushes at most every other step, so a contact that lasts doesn't push on every step.
     int64 Steps = 0;
     FVector PendingPush = FVector::ZeroVector;
+    FVector LastPush = FVector::ZeroVector;
     struct FPushTurn
     {
         const APaddleCar* Car = nullptr;
@@ -135,9 +133,6 @@ private:
     TArray<FPushTurn, TInlineAllocator<2>> PushTurns;
     FVector ExpectedVelocity = FVector::ZeroVector;
     bool bHasExpectedVelocity = false;
-    FVector StepAcceleration = FVector::ZeroVector;
-    // The car whose roof supports the ball in the current step, found once for all cars in BeginStep.
-    const APaddleCar* RoofCar = nullptr;
     PaddlePhysics::FPendingMove Pending;
     bool bShowPending = false;
     FVector ShowTarget = FVector::ZeroVector;

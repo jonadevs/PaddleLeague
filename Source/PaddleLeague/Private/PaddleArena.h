@@ -7,6 +7,7 @@
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
+class APaddleCar;
 
 // The court's collision and boost pads. Nothing here draws: every shape is a hidden collision component, and the
 // active visual style (APaddleCourtStyle, see PaddleStyle.h) draws the court around it. The banks and goal curves
@@ -18,17 +19,22 @@ class APaddleArena : public AActor
 
 public:
 
-    // Playable dimensions in cm at 1.5x, rounded to the design table.
-    static constexpr double HalfLength = 7680.0;
-    static constexpr double HalfWidth = 6144.0;
-    static constexpr double GoalHalfWidth = 1339.0;
-    static constexpr double GoalHeight = 964.0;
-    static constexpr double GoalDepth = 1320.0;
-    static constexpr double RoofHeight = 3066.0;
-    static constexpr double CornerCut = 1728.0;
-    static constexpr double BankRadius = 384.0;
+    // Playable dimensions in cm, at the reference's native size (RocketSim c2baacb, the standard soccar arena).
+    static constexpr double HalfLength = 5120.0;
+    static constexpr double HalfWidth = 4096.0;
+    static constexpr double GoalHalfWidth = 892.755;
+    static constexpr double GoalHeight = 642.775;
+    static constexpr double GoalDepth = 880.0;
+    static constexpr double RoofHeight = 2048.0;
+    static constexpr double CornerCut = 1152.0;
+    static constexpr double BankRadius = 256.0;
+    // A goal counts once the ball's centre is a radius past this line (the reference's score threshold).
+    static constexpr double GoalLine = 5124.25;
+    // The court's surface, as the reference's arena meshes have it. Cars and the ball bring their own.
+    static constexpr double Friction = 0.6;
+    static constexpr double Restitution = 0.3;
 
-    // Preserve the original kickoff layout as fractions of the pitch.
+    // Floor marks are laid out as fractions of the pitch.
     static constexpr double LayoutX = HalfLength / 4500.0;
     static constexpr double LayoutY = HalfWidth / 3000.0;
 
@@ -36,7 +42,7 @@ public:
     // it (cm), past anywhere the camera travels (the wall runs peak near 3.5 m outside at the default boom, 4.7 m
     // at the longest). The room's inner faces: side walls, end walls (beyond the goal backs), the diagonals
     // (|x| + |y|, which is sqrt 2 times the offset beyond the corner faces) and the roof.
-    static constexpr double RecessDistance = 750.0;
+    static constexpr double RecessDistance = 500.0;
     static constexpr double RecessHalfWidth = HalfWidth + RecessDistance;
     static constexpr double RecessHalfLength = HalfLength + GoalDepth + RecessDistance;
     static constexpr double RecessDiagonal = HalfLength + HalfWidth - CornerCut + 1.41421356237 * RecessDistance;
@@ -46,7 +52,9 @@ public:
 
     APaddleArena();
     void ResetBoostPads();
-    // Boost pickups for one fixed physics step, timed on the physics clock.
+    // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
+    // mass is inside a pad's cylinder takes it; a car that touched the pad on the step before only needs its box
+    // to overlap the pad's (smaller) box.
     void StepBoostPads(double SimTime, TArrayView<class APaddleCar* const> Cars);
     // Pads in the order of PaddleCourtGeometry::BoostPadLayout. The style shows each pad's state.
     int32 NumBoostPads() const { return BoostPads.Num(); }
@@ -66,6 +74,7 @@ private:
         bool bLarge;
         double ReadyAt = 0.0;
         bool bAvailable = true;
+        const APaddleCar* LockedCar = nullptr;
     };
 
     void BuildCourt();
@@ -82,4 +91,7 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> ColorMaterial;
+
+    UPROPERTY()
+    TObjectPtr<class UPhysicalMaterial> Surface;
 };

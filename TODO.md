@@ -117,7 +117,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 | 3. Outdoor samples | 07–08 | One in-engine review of both samples before building full venues |
 | 4. Complete venues | 09–14 | Shared enclosure, Stadium, Alpine Dusk, then Classic polish |
 | 5. Settings and performance | 15–17 | Safe switching, saved choices and native 4K measurements |
-| 6. Menu and release | 18–21 | Pitch-side start screen and standalone Windows build |
+| 6. Menu and release | 18–21b | Pitch-side start screen and standalone Windows build (packaging script done in 21a) |
 
 - [x] Add resolution and render scale to Video ([PR #10](https://github.com/jonadevs/PaddleLeague/pull/10)).
 - [x] Separate court visuals from collision, move Classic into the style framework and test swapping in a paused duel ([PR #11](https://github.com/jonadevs/PaddleLeague/pull/11)). Classic remains the only playable style for now.
@@ -156,7 +156,8 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 - [ ] Show the selection clearly for keyboard, gamepad and mouse. Free Play starts training. Play 1v1 starts the existing bot countdown. Settings returns to the same selection and previews any style change on the parked car. Quit closes the standalone game and ends only the play session in the editor.
 - [ ] **Keep quick switching.** Enter in Free Play starts 1v1. Preserve the mode button and View / Create shortcut in the pause menu. Before leaving a live match for Free Play or the main menu, ask “Leave this match?” with **Stay** focused. Cancel or Back keeps the match paused with the score and clock intact. Confirm once to leave. Allow switching from Free Play or a finished match without confirmation.
 - [ ] Keep the menu separate from training and duel states. No active match clock, pickups, car controls or gameplay HUD behind it. Use the existing menu frame cap (60 FPS by default). Add **Main Menu** to pause and match results. Keep Resume and Rematch quick to reach. Returning from Settings should restore focus to the button that opened it. A held confirm button must not also jump, start a match or select a second action.
-- [ ] Play ambient stadium sound in the menu (crowd murmur, wind, floodlight hum), no music. Keep one bot level. Add a repeatable [Windows Shipping packaging script](Planung/VisualStyles.md#5-from-art-review-to-the-pitch-side-menu) using the existing project settings. Verify all styles load with the editor closed.
+- [ ] Play ambient stadium sound in the menu (crowd murmur, wind, floodlight hum), no music. Keep one bot level. Verify all styles load with the editor closed (change 21b).
+- [x] **Windows packaging (change 21a).** `.\Tools\PackageWindows.ps1` packages a Shipping build into `Build\Windows\Shipping` ([README](README.md#package-a-windows-build)), and `.\Tools\SmokeTestPackage.ps1` plays a scripted session in it. Native fullscreen now uses physical pixels on scaled desktops.
 - [ ] Test cold launch, focus and Back navigation, leaving and re-entering each mode, a saved style after restart and Quit in a packaged build. Give existing gameplay tests an explicit training start so they continue testing gameplay.
 
 **Regression checks.** Repeat the dribble, wall, camera and match checks at 60, 120, 200 and 240 FPS. Keep the fixed-rate physics backlog separate.

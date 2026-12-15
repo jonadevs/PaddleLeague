@@ -6,6 +6,14 @@ Playtest builds are **Windows only**; Jona decided on 15 December 2026 not to sh
 
 **Tagline** (Short description field): Fast, physics-driven car soccer: boost, jump, flip and ride the walls.
 
+## Look and images (15 December 2026)
+
+`Tools/MakeItchArt.ps1` builds all images into `Saved/ItchArt` from the latest `Tools/CaptureStyle.ps1 -Mode Review` renders of each court and the latest smoke-test menu screenshot. Regenerate and re-upload them when the courts, car or menu change visibly.
+
+- **Edit game:** cover image `cover.jpg` (Alpine Dusk car with the two-tone logo) and six screenshots: the Alpine Dusk menu, Stadium wall ride, Alpine Dusk dribble, Stadium orange car, Classic dribble and Alpine Dusk wall.
+- **Edit theme:** colors BG `#08111f`, BG 2 `#0f1d33`, text `#d6e2f0`, link `#5fd4f4`, headers `#ffffff`, buttons `#ff7a1a`. Body font Lato (large), header font Saira Condensed (Google font). Banner `banner.jpg` (Stadium wall shot with the logo), replacing the page title. Background `background.jpg` (darkened Alpine Dusk sky), repeat None, Fixed.
+- In the browser, the upload buttons open a native file picker. An agent driving Chrome can catch the page's file input in JavaScript instead of letting it open, then pass the file to it.
+
 ---
 
 **Fast, physics-driven car soccer. Boost, jump, flip and ride the walls to put an oversized ball in the goal.**

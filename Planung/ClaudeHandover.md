@@ -1,4 +1,4 @@
-# Claude overnight handover (15 December 2026)
+# Claude handover (15 December 2026)
 
 This is the work on the Option C backlog from the night of 15 December 2026. Main was at `2149bba` when work started. Each task has its own branch and pull request, all left open for Codex. Nothing was merged into main, nothing was force-pushed, and no build or test output was committed.
 
@@ -81,7 +81,7 @@ Every pair merges cleanly except #18 with #19 (checked with `git merge-tree`). A
 - **GPU-bound.** The GPU takes about 12 ms; the game thread 0.6–1.0 ms.
 - **Kickoff split:**
   - TSR 4.25 ms: Epic anti-aliasing keeps the history at 7680×4320;
-  - deferred lighting 4.0 ms: 29 light passes, including 26 rect strips with 8 shadowed;
+  - deferred lighting 4.0 ms: 29 light passes in view out of 31 lights (28 rect strips with 8 shadowed, 2 bounce lights, the sun; corrected in the final session);
   - base pass 1.4 ms;
   - SSAO 0.9 ms;
   - SSR almost free.
@@ -255,3 +255,152 @@ The user allowed this session to run past the 09:00 reset to finish this task.
 - **Lighting figures:** single profiled frames, offscreen. Which light is which is inferred from coverage, because every light carries the actor's name. Clustered deferred shading may need a startup setting rather than a console change; it was not pursued.
 - **Interactive checks:** none done; `-Level Release` lists them.
 - **`PerformanceReport.md` (#19):** it does not have these lighting results yet. Copy them in when merging, or after.
+## Codex review corrections (15 December, 09:15–09:45)
+
+From now on, Claude handles technical development and Codex handles art, the visual work, review and integration. These corrections answer Codex's review of #18–#21.
+
+### Changes and commits
+
+| PR | New commit | What changed |
+|---|---|---|
+| [#18](https://github.com/jonadevs/PaddleLeague/pull/18) | `c517d8e` | **Strict fit validation:** each check is now required or optional; only uniform scale on engine-primitive wheels is optional. `PaddleFit::Judge`: without `-FitStrict`, the behaviour is unchanged (misses are warnings, unmeasured checks only logged), and packaged builds pass. With `-FitStrict`, misses, unmeasured required checks and an empty report are errors, each saying what is needed and how to fix it. Steering clearance now reports an unmeasured wheel instead of skipping it. New test `PaddleLeague.Fit.Strict`, synthetic, which also runs packaged; `Fit.Checks` asserts strict behaviour on the unmarked-exhaust fixture |
+| [#19](https://github.com/jonadevs/PaddleLeague/pull/19) | `96c1fcf` | **Report corrected:** Classic creates **31** lights (28 strips with 8 shadowed, 2 bounce, the sun). After view culling a frame renders 29 (Kickoff), 28 (Grass) or 13 (Wall) light passes; "26 strips" was wrong. New section **Lighting in detail**, keeping measured results apart from estimates and hypotheses: cheaper shadow filtering, shadow projection, fewer shadowed strips, coverage and attenuation radius, emissive replacements, bounce alternatives, static lighting, Stadium and Alpine Dusk. Offscreen and fullscreen are kept separate |
+| [#21](https://github.com/jonadevs/PaddleLeague/pull/21) | `6c1f1a8` | **A. Test runs:** pass only if Unreal's log shows the queue finished (`Found N`, `Queue Empty M`), N = M = results, no test started without completing, and exit code 0. Empty, malformed and missing logs fail. **B. LFS:** fails on missing tracked files, pointer files (marked `-` by git, or by content), a failed listing, or LFS rules with nothing listed; no Git LFS is Unavailable. **C. Debug files:** counted by extension. Windows PowerShell 5.1 ignores `-Include` with `-LiteralPath`, so all 29 Shipping files were counted; the real count is **0**. **D.** The PR description now lists 200 FPS and these fixes. Checks are in `Tools/ValidateProject.Checks.ps1`; `Tools/TestValidateProject.ps1` proves them with 23 synthetic cases |
+| [#20](https://github.com/jonadevs/PaddleLeague/pull/20) | none | No changes |
+
+Branch heads: #18 `c517d8e`, #19 `96c1fcf`, #20 `ca34424`, #21 `6c1f1a8`. Each PR has a comment describing its new commit.
+
+### Test results
+
+- **`TestValidateProject.ps1`:** 23/23. It also reads the real logs correctly: the 34-test editor run and the 33-test packaged run pass, and the 08:44 packaged run with the `Fit.Checks` failure still fails. The real LFS check sees 38 files; real Shipping debug files: 0.
+- **#18 branch alone (editor):** 35/35 at 120 FPS.
+- **`Fit.Current -FitStrict` on Classic:** fails as intended, on two clearance misses, the ball details and the unmeasured exhaust. Without `-FitStrict` it passes.
+- **`ValidateProject.ps1` Quick** on the #21 branch: 3 passed.
+
+### Combined Release validation (final)
+
+`local/integration-check` was recreated from `origin/main` (`2149bba`), then #18, #19, #20 and #21 were merged in, with the `CaptureStyle.ps1` line resolved to keep both `Fit` and `Profile`. It is local only, not pushed. The project built, and `-Level Release` gave **14 passed, 0 failed, 1 skipped** (interactive), in `Saved\Validate\20261215-093503\Summary.md`:
+
+- **Editor:** focused tests 7/7. Whole suite **35/35 at each of 60, 120, 200 and 240 FPS**, every run confirmed complete. Graphics restarts and the asset probe passed.
+- **Packaging:** Development and Shipping both built into `Saved\ValidateBuild`. **Packaged Development suite 34/34**, including `Fit.Current` and `Fit.Strict`. Shipping layout correct, **0 debug files, no DevProbe files**.
+- **User settings:** an SHA-256 fingerprint of `Saved\Config` and `Saved\SaveGames` before and after shows no existing file changed. The only additions are 15 `CrashReportClient.ini` files that Unreal creates per session. The editor build's change to `EditorPerProjectUserSettings.ini` was put back by the script.
+- **Playable builds:** every file in `Build\Windows\Development` and `Build\Windows\Shipping` is unchanged (size and timestamp). Only Unreal's cook logs in `Build\Windows\FileOpenOrder` were rewritten, as on every package.
+- **Interactive checks:** skipped, as instructed.
+
+### Remaining concerns
+
+- **#19 then #18:** #19 still conflicts with #18 on one line in `CaptureStyle.ps1`; resolve it as above.
+- **Light identities:** per-light lighting costs are measured, but which light is which is inferred from coverage, because every light is named after its actor.
+- **WallView:** the one-off Dribble divergence (TODO.md item 8) never recurred, including 4 × 35-test combined runs.
+- **Synthetic test labels:** a synthetic label in `Fit.Strict` uses "91.25 cm" as an example ball value. It is only test text, but the real ball radius is 137 cm.
+
+### Ready for Codex
+
+All four PRs are open, pushed and verified together. Suggested order: #18, then #19 (resolve the one line), #20, #21, then this branch's docs.
+## For Codex: validating new car, ball and venue art
+
+Run everything from the project folder in PowerShell, with Unreal Editor closed. These steps assume #18–#21 are merged. Each command runs without the desktop.
+
+### 1. Build the editor and check the project
+
+```powershell
+.\Tools\ValidateProject.ps1                  # Quick: prerequisites, LFS, editor build, focused tests (~1-3 min)
+.\Tools\ValidateProject.ps1 -Level Full      # whole suite at 60/120/200/240 FPS, restarts, asset probe (~5 min)
+```
+
+### 2. Validate a newly imported car or ball (strict)
+
+```powershell
+$editor = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+& $editor "$PWD\PaddleLeague.uproject" -game -NullRHI -NoGamepad -Unattended -NoSound -stdout -UseFixedTimeStep -FPS=120 -FitStrict `
+    '-ExecCmds=Automation RunTests PaddleLeague.Fit' '-TestExit=Automation Test Queue Empty' -log=FitChecks.log
+Select-String Saved\Logs\FitChecks.log -Pattern 'LogPaddleFit|Result=|Error:'
+```
+
+- **What runs:** `Fit.Current` measures whichever car and ball the session loads. Add `-PaddleStyle=Stadium` (or `AlpineDusk`) once that style skins the car.
+- **Reading the output:** every check prints `PASS`, `FAIL`, `N/A (required)` or `N/A (optional)`, with the expected and actual value.
+- **Strict mode:** with `-FitStrict`, a `FAIL` or `N/A (required)` fails the test. A strict run can't pass without measuring.
+- **Expected failures today:** Classic still fails strict mode on its front tyres (12 cm into the body), the ball's copper dots (0.65 cm too proud) and the unmarked exhausts. A new car and ball should get **0 failed and 0 required N/A**.
+
+### 3. Capture the fit previews
+
+```powershell
+.\Tools\CaptureStyle.ps1 -Mode Fit                      # Classic
+.\Tools\CaptureStyle.ps1 -Mode Fit -Style Stadium       # once Stadium exists
+```
+
+It renders seven 2560 × 1440 images offscreen into `Saved\StyleRuns\<run>\`, in about 30 seconds: front, side, rear, elevated, the front-left wheel at tyre height, the ball on the car roof, and the ball on the ground. Steered wheels are not rendered (the capture pins the car); the strict fit check covers steering numerically.
+
+### 4. Exhaust outlets
+
+Mark both outlets one of two ways:
+- **Sockets:** add sockets named `Exhaust_L` and `Exhaust_R` (any name starting with `Exhaust`) to the body static mesh, in Blender (an Empty named `SOCKET_Exhaust_L` exported with the FBX) or in the Unreal mesh editor;
+- **Tags:** give the outlet components the tag `PaddleExhaust`.
+
+They must sit within 1 cm of (X −89.5, Y ±30, Z −11.5) in chassis space, where the boost plumes start. Unmarked outlets are `N/A (required)`, which fails strict mode.
+
+### 5. Wheels and steering clearance (checked by step 2)
+
+| Check | Requirement |
+|---|---|
+| Radius | 25 cm ± 0.5 |
+| Roundness | Outer outline seen along the axle, spread ≤ 0.5 cm |
+| Centring | Centre within 0.5 cm of the hub |
+| Pivot and axle | Pivot at the wheel centre, axle along Unreal Y |
+| Scale | Uniform scale (an imported mesh with non-uniform scale fails) |
+| Hubs | X ±56.02, Y ±53.57, Z −32; code-placed: attach to `Target.Hubs` |
+| Ground contact | Lowest point within 0.75 cm of Z −57 at every spin angle |
+| Steering clearance | Front wheels sweep ±28° in 2° steps: the body must never enter the tyre's measured width profile. Model real wheel wells; the failure names the nearest body point and part |
+| LODs | Every LOD of a wheel mesh is checked for radius, roundness and centring |
+
+### 6. Ball (checked by step 2)
+
+| Check | Requirement |
+|---|---|
+| Collision | Collision radius 137 cm (code, unchanged) |
+| Shell | Median shell radius 137 cm ± 1 |
+| Flat spots | No direction below 136 cm |
+| Details | Seams, inlays and dots at most 2.5 cm proud (≤ 139.5 cm) |
+| Pivot and centring | Pivot at the ball centre, shell centred within 0.5 cm |
+| Visual only | Every skin part has no collision and no overlap events |
+
+### 7. Compare performance with Classic
+
+```powershell
+.\Tools\CaptureStyle.ps1 -Mode Offscreen -Style Stadium     # or -Mode Fullscreen (takes over the screen; not while away)
+.\Tools\CompareStylePerformance.ps1                          # newest run against the committed Classic baseline of the same mode
+.\Tools\CompareStylePerformance.ps1 -Against Previous -Markdown -Html
+.\Tools\CaptureStyle.ps1 -Mode Profile -Style Stadium        # one ProfileGPU split per view
+.\Tools\SummarizeGpuProfile.ps1
+```
+
+- **Capture modes:** compare offscreen with offscreen and fullscreen with fullscreen. The tool refuses mixed modes, resolutions or scales.
+- **Budgets:** 5.00 ms (200 FPS, Low) and 16.67 ms (60 FPS, High) at 4K.
+- **Lighting:** read `Planung/ClassicBaseline/PerformanceReport.md`, "Lighting in detail", before lighting a venue.
+
+### 8. Which checks need editor-only geometry
+
+- **Editor only:** every geometry check (wheels, steering clearance, body against the box, ball shell) reads the CPU copy of each mesh, which editor builds always have. `PaddleLeague.Fit.Checks` exists only in editor builds.
+- **Packaged Development builds:** `Fit.Current` runs non-strict and reports geometry as `N/A`, unless a mesh has **Allow CPU Access**. Turn that on only if you really need packaged fit checks: it costs memory.
+- **Always run strict fit checks in the editor**, as in step 2.
+- **Without geometry:** hub positions, skin-root pivots, plumes, visual-only flags and mass are checked anywhere.
+
+### 9. Blender constraints
+
+- **Units and axes:**
+  - Model in centimetres, or export at a scale where 1 Unreal unit is 1 cm.
+  - Unreal axes are +X forward, +Y right, +Z up. Check the FBX forward and up settings with the previews.
+  - Apply transforms before export.
+- **Body:**
+  - The pivot is at the chassis origin, the centre of the 181 × 130 × 58 cm collision box (half extents 90.5, 65, 29).
+  - Bumpers, sides and roof sit at most 2 cm outside and at most 4 cm inside that box. The box is the hitbox: the body should read as the hitbox.
+- **Wheels:**
+  - Separate meshes, one per hub or one shared mesh.
+  - The pivot is at the wheel centre with the axle along Y.
+  - Keep uniform scale and the dimensions above.
+- **Ball:** a separate shell, with the pivot at the centre.
+- **No collision on visual meshes:**
+  - Import without generated collision, or make sure the skin code sets them to no collision. The visual-only check catches collision, overlaps and physics.
+  - The physics (mass, hitbox, wheel radius, ball radius) is code and must not change. A skin never changes mass or inertia, and the tests check that.
+- **Development-only assets:** keep test or probe assets under `Content/PaddleLeague/Styles/DevProbe/`. `ValidateProject.ps1 -Level Release` fails if any of them ship.
+- **Large binaries:** keep `.uasset`, `.fbx` and `.blend` files in Git LFS. `ValidateProject.ps1` fails on missing or pointer LFS files.

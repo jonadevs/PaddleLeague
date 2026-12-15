@@ -50,7 +50,7 @@ The code is in `Source/PaddleLeague/Private/PaddleFitCheck.h/.cpp`; the tests ar
 
 `PaddleLeague.Fit.Checks` proves each check: a car and ball built exactly to the rules pass everything with nothing unavailable, and each deliberate mistake fails the checks meant to catch it and no others.
 
-Geometry comes from each mesh's CPU vertex copy. The editor always has it. In a packaged build, only static meshes with **Allow CPU Access** have it; otherwise those checks report unavailable rather than passing. Run the fit checks in the editor.
+Geometry comes from each mesh's CPU vertex copy. The editor always has it. In a packaged build, only static meshes with **Allow CPU Access** have it; otherwise those checks report unavailable rather than passing. Run the fit checks in the editor. For this reason `PaddleLeague.Fit.Checks`, whose fixtures are engine shapes without CPU access, is compiled only into editor builds. A packaged Development game still runs `PaddleLeague.Fit.Current` as a report.
 
 ## What Classic shows today
 

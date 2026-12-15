@@ -163,6 +163,9 @@ namespace PaddleFitFixtures
     }
 }
 
+// The fixtures are engine basic shapes, whose vertices are only readable on the CPU in editor builds: a cooked game
+// drops that copy, so every geometry check would be unavailable. This test therefore exists only in editor builds.
+#if WITH_EDITOR
 // Proves each check with fixtures: a car and ball built to the rules pass, and one deliberate fault each fails the
 // check meant to catch it. Uses the player's car and the ball, then puts the style's own skins back.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFitChecksTest, "PaddleLeague.Fit.Checks",
@@ -296,6 +299,7 @@ bool FPaddleFitChecksTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Mass properties unchanged after the fixtures"), After.Mass == Before.Mass && After.Centre.Equals(Before.Centre, 1e-4));
     return true;
 }
+#endif // WITH_EDITOR
 
 // Measures the live car, bot and ball of the style on screen, and logs every measurement with expected and actual
 // values. Run it with the new car and ball to see exactly what is off.

@@ -82,13 +82,14 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
         {TEXT("Square 500"), 500.0, 0.0, 150.0},
         {TEXT("Square 1000"), 1000.0, 0.0, 150.0},
         {TEXT("Square 1400"), 1400.0, 0.0, 150.0},
-        {TEXT("Square 2300"), 2300.0, 0.0, 150.0},
+        // At full speed a short run-up can reach the ball before the reset has settled. Start these farther back.
+        {TEXT("Square 2300"), 2300.0, 0.0, 400.0},
         // The same hit with the ball a little to the side and the contact on another step.
         {TEXT("Square 1400 left"), 1400.0, -4.0, 157.0},
         {TEXT("Square 1400 right"), 1400.0, 4.0, 163.0},
         {TEXT("Offset 1400 100"), 1400.0, 100.0, 150.0},
         {TEXT("Corner 1400 160"), 1400.0, 160.0, 150.0},
-        {TEXT("Corner 2300 160"), 2300.0, 160.0, 150.0},
+        {TEXT("Corner 2300 160"), 2300.0, 160.0, 400.0},
     };
     TSharedRef<TArray<FHitOutcome>> Results = MakeShared<TArray<FHitOutcome>>();
     Results->SetNum(UE_ARRAY_COUNT(Cases));
@@ -123,6 +124,11 @@ bool FPaddleBallHitTest::RunTest(const FString& Parameters)
                 }
                 // The step that handled the hit has finished by the next frame.
                 if (Now - HitAt < 0.03) return false;
+                if (CarVelocity.IsZero())
+                {
+                    AddError(FString::Printf(TEXT("%s: the car's speed was never read before the hit"), Case.Name));
+                    return true;
+                }
                 FHitOutcome& Result = (*Results)[Index];
                 Result.CarSpeed = CarVelocity.Size();
                 Result.Exit = Ball->GetLastHitVelocity();

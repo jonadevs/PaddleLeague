@@ -55,6 +55,10 @@ namespace
     // Camera pullback at supersonic speed: fraction of the camera distance, seconds to ease in or out.
     constexpr double PullbackFraction = 0.03;
     constexpr double PullbackSeconds = 0.2;
+    // Ball cam boom: the camera's rise above the car for a level ball at the set distance (before CameraScale; about
+    // 1.8 m at default, as high as the car cam), and the share of a high ball's elevation the boom follows.
+    constexpr double BallCamHeight = 254.0;
+    constexpr double BallCamFollow = 0.5;
 }
 
 APaddleCar::APaddleCar()
@@ -1200,72 +1204,39 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         else HeadingSwing = -1.0;
         CameraOrbit = BallCameraHeading.Rotation();
         CameraAnchor = TargetAnchor;
-        // Solve the viewing triangle for the angle between the car and ball
-        // at the camera. Elevate the boom when the car is above the ball.
         int32 Width = 0, Height = 0;
         if (Player) Player->GetViewportSize(Width, Height);
         const double Aspect = Width > 0 && Height > 0 ? double(Height) / Width : 9.0 / 16.0;
         const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)) * Aspect);
-        const double Separation = FMath::Min(0.31, HalfVertical * 0.63);
-        // While the heading holds for a ball near overhead, or swings round, the ball can be behind the boom's
-        // plane. Measure its elevation in that plane once it is above the car, so the triangle stays on the right side.
-        const double Above = FMath::SmoothStep(0., 100., Delta.Z);
-        const double Elevation = FMath::Lerp(FMath::Atan2(Delta.Z, Delta.Size2D()),
-            FMath::Atan2(Delta.Z, FVector::DotProduct(Delta, BallCameraHeading)), Above);
-        const double Angle = FMath::Clamp(Separation - Elevation
-            + FMath::Asin(FMath::Min(0.9, Distance * FMath::Sin(Separation) / FMath::Max(1., Delta.Size()))), -1.15, 1.45);
-        const FVector Boom = FVector::UpVector * FMath::Sin(Angle) - BallCameraHeading * FMath::Cos(Angle);
-        Destination = Position + Boom * Distance;
-        // If a high ball needs a camera below the floor, slide back along the floor instead, just far enough to
-        // keep the car within the lower three quarters of the frame. Ease into and out of the slide over a quarter
-        // second, and ease the slide distance too, so the camera never jumps back the moment the boom reaches the
-        // floor or the car climbs past the ball on a wall. A reset of the ball or a camera switch is a cut.
-        const bool bBelowFloor = Destination.Z < 40.;
+        // The reference game's rig (Planung/RLFeelResearch.md): a boom of the set length from the car, turned toward
+        // the ball and raised by a set height. Its tilt follows a ball below the car fully, so the car stays below
+        // the ball in the frame, but only part of a ball's rise above it: a high ball tilts the view up and lets the
+        // car sink toward the bottom of the frame, or out of it, instead of sending the camera away. The aim always
+        // stays on the ball, and the camera never goes farther than the boom.
+        // The elevation is measured from the pivot above the car, so a ball on the ground beside the car is below it
+        // and the camera rises to look over the car instead of having it cover the ball. While the heading holds for
+        // a ball near overhead, or swings round, the ball can be behind the boom's plane. Measure its elevation in
+        // that plane once it is above the pivot, so the tilt stays on the right side.
+        const FVector FromPivot = BallPosition - TargetAnchor;
+        const double Above = FMath::SmoothStep(0., 100., FromPivot.Z);
+        const double Elevation = FMath::Lerp(FMath::Atan2(FromPivot.Z, FromPivot.Size2D()),
+            FMath::Atan2(FromPivot.Z, FMath::Max(1., FVector::DotProduct(FromPivot, BallCameraHeading))), Above);
+        const double TargetTilt = FMath::Clamp(FMath::Atan2(BallCamHeight * CameraScale, Distance)
+            - Elevation * (Elevation < 0.0 ? 1.0 : BallCamFollow), -0.9, 1.45);
+        // A ball nearly overhead swings its elevation quickly, so the boom eases after it (about 0.1 s) while the
+        // aim stays exact. A reset ball or a camera switch is a cut.
         const bool bCut = !bCameraInitialized || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
         LastBallPosition = BallPosition;
-        const double OnBoom = Distance * FMath::Cos(Angle);
-        double Back = OnBoom;
-        if (bBelowFloor)
-        {
-            const double Lowest = HalfVertical * 0.74;
-            const double Along = FVector::DotProduct(Delta, BallCameraHeading);
-            const auto Spread = [&](double Away)
-            {
-                return FMath::Atan2(BallPosition.Z - 40., Away + Along) - FMath::Atan2(Position.Z - 40., Away);
-            };
-            double Far = FMath::Max(Back, 9000.);
-            if (Spread(Back) > Lowest)
-            {
-                if (Spread(Far) > Lowest) Back = Far;
-                for (int32 Step = 0; Step < 30 && Back < Far; ++Step)
-                {
-                    const double Mid = (Back + Far) * 0.5;
-                    (Spread(Mid) > Lowest ? Back : Far) = Mid;
-                }
-            }
-        }
-        if (bCut)
-        {
-            FloorSlide = bBelowFloor ? 1. : 0.;
-            SlideBack = Back;
-        }
-        else
-        {
-            FloorSlide = FMath::FInterpConstantTo(FloorSlide, bBelowFloor ? 1. : 0., static_cast<double>(DeltaTime), 4.);
-            SlideBack = FMath::Max(OnBoom, FMath::FInterpTo(SlideBack, Back, static_cast<double>(DeltaTime), 6.));
-        }
+        BallCamTilt = bCut ? TargetTilt : FMath::FInterpTo(BallCamTilt, TargetTilt, static_cast<double>(DeltaTime), 10.);
+        const double Tilt = BallCamTilt;
+        const FVector Boom = FVector::UpVector * FMath::Sin(Tilt) - BallCameraHeading * FMath::Cos(Tilt);
+        Destination = Position + Boom * Distance;
         Destination.Z = FMath::Max(Destination.Z, 40.);
-        if (FloorSlide > 0.)
-        {
-            FVector Slide = Position - BallCameraHeading * SlideBack;
-            Slide.Z = 40.;
-            Destination = FMath::Lerp(Destination, Slide, FMath::SmoothStep(0., 1., FloorSlide));
-        }
         Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
             FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
-        // The view is already constrained while the camera slides back for a high ball, glides round the car,
-        // or looks along a wall or the ceiling. Those states each ease in and out, so the pullback does too.
-        Constraint = FMath::Max3(FMath::SmoothStep(0., 1., FloorSlide), FMath::SmoothStep(0., 0.05, GlideAngle), GlideSurface);
+        // The view is already constrained while the camera glides round the car or looks along a wall or the
+        // ceiling. Those states each ease in and out, so the pullback does too.
+        Constraint = FMath::Max(FMath::SmoothStep(0., 0.05, GlideAngle), GlideSurface);
     }
     else
     {

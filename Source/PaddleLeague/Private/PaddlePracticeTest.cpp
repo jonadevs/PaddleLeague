@@ -1171,6 +1171,8 @@ namespace
     const FVector RoofRunStart(-4130, -1200, APaddleCar::RideHeight);
     // Puts the ball on the roof at an offset from the middle, with car and ball at the same speed, dropped from a
     // millimetre.
+    // A parked carry sits over the centre of mass (APaddleCar::MassOffset): the reference's touch push points away
+    // from it, so a ball resting anywhere else on a parked roof slowly drifts off.
     void PlaceOnRoof(APaddleGameMode& Game, APaddleCar& Car, APaddleBall& Ball, const FVector2D& Offset, double Speed)
     {
         Game.ResetPractice(Car);
@@ -1695,7 +1697,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         {
             Paddle->Preferences.BallCamStiffness = Stiffness;
             Game->ResetPractice(*Car);
-            Ball->ResetTo(FVector(-2100, 2000, 140));
+            Ball->ResetTo(FVector(Car->GetActorLocation().X, 1333, 93));
             Car->CalcCamera(0.f, View);
             Car->ToggleBallCamera();
             Car->CalcCamera(0.1f, View);
@@ -1703,9 +1705,11 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             Car->CalcCamera(0.5f, View);
             Car->ToggleBallCamera();
             Car->CalcCamera(0.1f, View);
+            AddInfo(FString::Printf(TEXT("Switch to ball cam, stiffness %d: view %s from %s, car %s"), Stiffness,
+                *View.Rotation.Vector().ToCompactString(), *View.Location.ToCompactString(), *Car->GetActorLocation().ToCompactString()));
             TestEqual(TEXT("Stiffness changes switch time to ball cam"), View.Rotation.Vector().Y > 0.98, Stiffness == 100);
             Car->CalcCamera(0.5f, View);
-            Ball->ResetTo(FVector(-2100, 0, 2700));
+            Ball->ResetTo(FVector(Car->GetActorLocation().X, 0, 1800));
             Car->CalcCamera(0.016f, View);
             const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
             // As in the reference game, a high ball tilts the view up and the car sinks low in the frame, or out of
@@ -1730,8 +1734,8 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                     Began = Now;
                     Paddle->Preferences.BallCamStiffness = Stiffness;
                     Game->ResetPractice(*Car);
-                    Ball->ResetTo(FVector(-1200, -4250, 200));
-                    Ball->Launch(FVector(0, 8200, 600));
+                    Ball->ResetTo(FVector(-800, -2833, 133));
+                    Ball->Launch(FVector(0, 5467, 400));
                     return false;
                 }
                 if (Now - Began < 0.12) return false;
@@ -1753,51 +1757,43 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 return true;
             }));
     }
-
-    // Gentle nudges, from run-ups that touch the ball at about 300, 420 and 500 cm/s. From about 600 cm/s the hit push
-    // lifts the ball by itself (PaddleLeague.Practice.BallHits), so it is in the air before the boost can pop it.
-    for (double Gap : {65., 45., 25.})
+    // A catch: a ball dropped onto the roof of a car cruising at full throttle settles there for a dribble. With the
+    // reference's touch push a ball touched from the ground always rolls away ahead of the car (2 to 4 m for run-ups
+    // from 180 to 450 cm/s), so a dribble starts from a ball in the air, as in the reference game.
+    for (double Drop : {10., 25., 45.})
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-            [=, this, Start = -1., Touch = -1., Peak = 0., Carry = 0., bCapture = false, bBoost = false, bCoast = false]() mutable
+            [=, this, Dropped = -1., Peak = 0., Carry = 0., bCapture = false]() mutable
             {
                 const double Now = World->GetTimeSeconds();
-                if (Start < 0)
+                const double Cruise = PaddlePhysics::MotorLimit;
+                if (Dropped < 0)
                 {
-                    Start = Now;
+                    // Car and ball placed together, over the centre of mass, at full-throttle speed (PaddleLeague.Reference.RoofCarry).
+                    Dropped = Now;
                     Game->ResetPractice(*Car);
-                    Car->ResetTo(FTransform(FVector(-APaddleCar::HalfLength - APaddleBall::Radius - Gap, 0, APaddleCar::RideHeight)));
+                    Car->ResetTo(FTransform(RoofRunStart));
+                    Ball->ResetTo(RoofRunStart + FVector(APaddleCar::MassOffset().X, 0, APaddleCar::RoofHeight + APaddleBall::Radius + Drop));
+                    Car->Launch(FVector(Cruise, 0, 0));
+                    Ball->Launch(FVector(Cruise, 0, 0));
                     SendKey(*Player, EKeys::W, IE_Pressed);
                     return false;
                 }
-                if (Touch < 0 && Ball->HasKickoffTouch()) Touch = Now;
-                const double Age = Now - Touch;
-                if (Touch >= 0 && Age > 0.10 && !bBoost)
-                {
-                    SendKey(*Player, EKeys::LeftShift, IE_Pressed);
-                    bBoost = true;
-                }
-                if (bBoost && Age > 0.35 && !bCoast)
-                {
-                    SendKey(*Player, EKeys::LeftShift, IE_Released);
-                    SendKey(*Player, EKeys::W, IE_Released);
-                    bCoast = true;
-                }
+                const double Age = Now - Dropped;
                 const FVector Relative = Ball->GetActorLocation() - Car->GetActorLocation();
                 Peak = FMath::Max(Peak, Relative.Z);
                 if (FMath::Abs(Relative.X) < APaddleCar::HalfLength && FMath::Abs(Relative.Y) < APaddleCar::HalfWidth
                     && FMath::Abs(Relative.Z - APaddleBall::Radius - APaddleCar::RoofHeight) < 20)
                     Carry += World->GetDeltaSeconds();
-                if (Gap == 65 && Touch >= 0 && Age >= 0.75 && !bCapture)
+                if (Drop == 25 && Age >= 0.75 && !bCapture)
                 {
                     Capture(TEXT("Hood.png"));
                     bCapture = true;
                 }
-                if (Start + 2.0 > Now && (Touch < 0 || Age < 1.25)) return false;
-                AddInfo(FString::Printf(TEXT("Control: gap %.0f peak %.0f carry %.2fs end %s"), Gap, Peak, Carry, *Relative.ToCompactString()));
-                TestTrue(TEXT("A soft touch and boost set up a dribble"), Carry > 0.4);
-                if (bBoost && !bCoast) SendKey(*Player, EKeys::LeftShift, IE_Released);
-                if (!bCoast) SendKey(*Player, EKeys::W, IE_Released);
+                if (Age < 1.25) return false;
+                AddInfo(FString::Printf(TEXT("Control: drop %.0f peak %.0f carry %.2fs end %s"), Drop, Peak, Carry, *Relative.ToCompactString()));
+                TestTrue(TEXT("A ball dropped on a cruising car is carried"), Carry > 0.9);
+                SendKey(*Player, EKeys::W, IE_Released);
                 Game->ResetPractice(*Car);
                 return true;
             }));
@@ -1914,7 +1910,7 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
     }
     const bool bTracking = Car->IsBallCameraActive();
     const double Carry = APaddleBall::CarryHeight();
-    TestEqual(TEXT("Normal carry height comes from the car's dimensions"), Carry, 86.0);
+    TestEqual(TEXT("Normal carry height comes from the car's dimensions"), Carry, APaddleCar::RideHeight + APaddleCar::RoofHeight);
 
     // The marker is only a picture: it has no collision and ignores the camera channel.
     TArray<UProceduralMeshComponent*> Meshes;
@@ -1978,7 +1974,7 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
         if (Began < 0.0)
         {
             Began = Now;
-            PlaceOnRoof(*Game, *Car, *Ball, FVector2D::ZeroVector, 0.0);
+            PlaceOnRoof(*Game, *Car, *Ball, FVector2D(APaddleCar::MassOffset().X, 0.0), 0.0);
             return false;
         }
         const bool bSettled = !Ball->IsSettling() && !Car->IsSettling() && ViewRoof(*Car, *Ball).bContact;
@@ -2018,7 +2014,7 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Both carry readings put the arcs at the notch"), FMath::Abs(Low.ArcExtent - Low.NotchAngle) < 1.6);
         }
     });
-    Sweep({0.0, 86.0, 106.0, 200.0, 400.0, 800.0, 1500.0, 2400.0},
+    Sweep({0.0, Carry, Carry + 20.0, 133.0, 267.0, 533.0, 1000.0, 1600.0},
         [=, this](int32 Index, const FCueSample& Sample)
         {
             State->Lob.Add(Sample);
@@ -2029,10 +2025,10 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
             if (Index + 1 == 8)
             {
                 const double Lowest = State->Lob[0].Spread;
-                TestTrue(TEXT("The first 200 cm uses half the scale or more"),
+                TestTrue(TEXT("The first 133 cm uses half the scale or more"),
                     State->Lob[3].Spread - Lowest >= 0.5 * (Sample.Spread - Lowest));
                 const double CarrySlope = (State->Lob[2].Spread - State->Lob[1].Spread) / 20.0;
-                const double HighSlope = (Sample.Spread - State->Lob[6].Spread) / 900.0;
+                const double HighSlope = (Sample.Spread - State->Lob[6].Spread) / 600.0;
                 TestTrue(FString::Printf(TEXT("A high lob is on the compressed scale (%.4f vs %.4f deg/cm)"), HighSlope, CarrySlope),
                     HighSlope < 0.1 * CarrySlope);
                 TestTrue(TEXT("The arcs stay short of a closed circle at the roof"), Sample.Spread < 88.0 && Sample.ArcExtent < 88.5);
@@ -2105,7 +2101,8 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
 
     // Over the curved bank the marker lies on the surface, never inside it, and the reading is the vertical
     // distance from the bottom of the ball to the bank below it.
-    for (const double Gap : {260.0, 190.0, 150.0})
+    // Inside the bank's 256 cm radius, at three slopes.
+    for (const double Gap : {170.0, 140.0, 110.0})
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0]() mutable
         {
@@ -2199,7 +2196,7 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
             if (Began < 0.0)
             {
                 Began = Now;
-                PlaceOnRoof(*Game, *Car, *Ball, FVector2D::ZeroVector, 0.0);
+                PlaceOnRoof(*Game, *Car, *Ball, FVector2D(APaddleCar::MassOffset().X, 0.0), 0.0);
                 if (Car->IsBallCameraActive() != bBallCam) TapKey(*Player, EKeys::V);
                 return false;
             }
@@ -2207,6 +2204,7 @@ bool FPaddleHeightCueTest::RunTest(const FString& Parameters)
             if (!bSettled || Now - Began < 1.5)
             {
                 if (Now - Began < 3.0) return false;
+                AddInfo(FString::Printf(TEXT("View roof never settled: ball %s car %s gap %.1f ballSettling %d carSettling %d"), *Ball->GetActorLocation().ToCompactString(), *Car->GetActorLocation().ToCompactString(), ViewRoof(*Car, *Ball).Gap, Ball->IsSettling(), Car->IsSettling()));
                 AddError(TEXT("The ball never settled on the roof for the view check"));
                 return true;
             }
@@ -3774,8 +3772,8 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     Game->ResetPractice(*Car);
                     if (Run == ERun::GoalBack)
                     {
-                        Car->ResetTo(FTransform(FVector(APaddleArena::HalfLength - 500, 350, APaddleCar::RideHeight)));
-                        Car->Launch(FVector(2600, 0, 0));
+                        Car->ResetTo(FTransform(FVector(APaddleArena::HalfLength - 333, 233, APaddleCar::RideHeight)));
+                        Car->Launch(FVector(1733, 0, 0));
                     }
                     else
                     {
@@ -3815,13 +3813,13 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                 {
                     if (Run == ERun::GoalBack)
                     {
-                        Track.bRoof |= Track.bWall && Up.Z < -0.85 && Position.Z > APaddleArena::GoalHeight - 160;
+                        Track.bRoof |= Track.bWall && Up.Z < -0.85 && Position.Z > APaddleArena::GoalHeight - 107;
                         if (Track.bWall && !Track.bShot)
                         {
                             Capture(TEXT("Back"));
                             Track.bShot = true;
                         }
-                        if ((Track.bRoof && Position.X < APaddleArena::HalfLength - 100) || Age > 3.0) Track.Stage = 3;
+                        if ((Track.bRoof && Position.X < APaddleArena::HalfLength - 67) || Age > 3.0) Track.Stage = 3;
                     }
                     else if (Run == ERun::Ceiling)
                     {
@@ -4091,13 +4089,14 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     const TArray<FRay> Rays = {
         {FVector(600, 0, 1500), FVector(0, 1, 0), APaddleArena::HalfWidth, TEXT("right wall")},
         {FVector(600, 0, 1500), FVector(0, -1, 0), APaddleArena::HalfWidth, TEXT("left wall")},
-        {FVector(0, 3000, 1500), FVector(1, 0, 0), APaddleArena::HalfLength, TEXT("end wall")},
+        {FVector(0, 2000, 1000), FVector(1, 0, 0), APaddleArena::HalfLength, TEXT("end wall")},
         {FVector(0, 0, 1500), FVector(0, 0, 1), APaddleArena::RoofHeight - 1500, TEXT("ceiling")},
-        {FVector(4000, 2000, 2500), FVector(0, 0, 1), APaddleArena::RoofHeight - 2500, TEXT("ceiling by a beam")},
+        {FVector(2667, 1333, 1667), FVector(0, 0, 1), APaddleArena::RoofHeight - 1667, TEXT("ceiling by a beam")},
         {FVector(0, 0, 1500), FVector(1, 1, 0).GetSafeNormal(),
             (APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut) / UE_SQRT_2, TEXT("corner")},
         {FVector(APaddleArena::HalfLength - 200, 0, APaddleArena::GoalHeight * 0.5), FVector(1, 0, 0), APaddleArena::GoalDepth + 200, TEXT("goal back")},
-        {FVector(APaddleArena::HalfLength - 400, 0, 1000), FVector(1, 0, 0), 400 - 153 * 0.5, TEXT("crossbar")},
+        // The native goal is a flat opening in the end wall, so above it a ray meets the wall itself.
+        {FVector(APaddleArena::HalfLength - 400, 0, 1000), FVector(1, 0, 0), 400, TEXT("wall above the goal")},
     };
     const auto CheckRays = [&](const TCHAR* When)
     {
@@ -4257,12 +4256,12 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
-    TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 300);
+    TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
     TestTrue(TEXT("A cable patch is a few draw calls"), Cables > 0 && Sections <= 3 * Cables);
     TestEqual(TEXT("Cable parts have no collision"), Collides, 0);
     TestEqual(TEXT("Visual-only parts ignore camera, visibility and probe channels"), Responds, 0);
 
-    // Collision is exactly the old set of shapes.
+    // Collision is exactly the native court's set of shapes (RocketSim's standard arena, flat faces).
     uint32 Fingerprint = 0;
     int32 Shapes = 0;
     for (const UPrimitiveComponent* Primitive : Primitives)
@@ -4280,7 +4279,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
     TestTrue(FString::Printf(TEXT("Collision shapes are unchanged (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
-        Shapes == 33 && Fingerprint == 264075078u);
+        Shapes == 33 && Fingerprint == 1946210667u);
 
     // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
     const auto Covered = [&](const FVector& Point)
@@ -4300,31 +4299,31 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     const double Back = APaddleArena::HalfLength + APaddleArena::GoalDepth;
     const TArray<TPair<const TCHAR*, FVector>> Boundary = {
         {TEXT("right wall"), FVector(600, APaddleArena::HalfWidth + 5, 1500)},
-        {TEXT("left wall"), FVector(-3000, -APaddleArena::HalfWidth - 5, 2400)},
-        {TEXT("right wall low"), FVector(4000, APaddleArena::HalfWidth + 5, 100)},
-        {TEXT("right wall top"), FVector(-4000, APaddleArena::HalfWidth + 5, APaddleArena::RoofHeight - 200)},
-        {TEXT("end wall"), FVector(Mouth + 5, 3500, 1500)},
-        {TEXT("far end wall"), FVector(-Mouth - 5, -3500, 2600)},
+        {TEXT("left wall"), FVector(-2000, -APaddleArena::HalfWidth - 5, 1600)},
+        {TEXT("right wall low"), FVector(2667, APaddleArena::HalfWidth + 5, 100)},
+        {TEXT("right wall top"), FVector(-2667, APaddleArena::HalfWidth + 5, APaddleArena::RoofHeight - 200)},
+        {TEXT("end wall"), FVector(Mouth + 5, 2333, 1000)},
+        {TEXT("far end wall"), FVector(-Mouth - 5, -2333, 1733)},
         {TEXT("corner face"), FVector(Diagonal * 0.5 + 5 / UE_SQRT_2 * 0.0 + 3, Diagonal * 0.5, 1500)},
         {TEXT("opposite corner"), FVector(-Diagonal * 0.5 - 3, Diagonal * 0.5, 900)},
-        {TEXT("above the goal"), FVector(Mouth + 5, 0, 2000)},
+        {TEXT("above the goal"), FVector(Mouth + 5, 0, 1333)},
         {TEXT("goal back"), FVector(Back + 5, 0, 500)},
-        {TEXT("goal back, other end"), FVector(-Back - 5, 800, 700)},
-        {TEXT("goal side"), FVector(8300, APaddleArena::GoalHalfWidth + 15, 500)},
-        {TEXT("goal side, other"), FVector(-8300, -APaddleArena::GoalHalfWidth - 15, 500)},
-        {TEXT("goal roof"), FVector(8300, 0, APaddleArena::GoalHeight + 5)},
+        {TEXT("goal back, other end"), FVector(-Back - 5, 533, 467)},
+        {TEXT("goal side"), FVector(Mouth + 400, APaddleArena::GoalHalfWidth + 15, 333)},
+        {TEXT("goal side, other"), FVector(-Mouth - 400, -APaddleArena::GoalHalfWidth - 15, 333)},
+        {TEXT("goal roof"), FVector(Mouth + 400, 0, APaddleArena::GoalHeight + 5)},
         {TEXT("ceiling centre"), FVector(0, 0, APaddleArena::RoofHeight + 8)},
-        {TEXT("ceiling corner"), FVector(7000, 5000, APaddleArena::RoofHeight + 8)},
-        {TEXT("ceiling by the end"), FVector(-7500, 0, APaddleArena::RoofHeight + 8)},
+        {TEXT("ceiling corner"), FVector(4667, 3333, APaddleArena::RoofHeight + 8)},
+        {TEXT("ceiling by the end"), FVector(-5000, 0, APaddleArena::RoofHeight + 8)},
     };
     for (const TPair<const TCHAR*, FVector>& Spot : Boundary)
     {
         TestTrue(FString::Printf(TEXT("Cables cover the %s"), Spot.Key), Covered(Spot.Value));
     }
     // And no cable where the court is open: the middle of the pitch, the goal mouth and the corners' outsides.
-    TestFalse(TEXT("No cables across the pitch"), Covered(FVector(0, 0, 1500)));
-    TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 500)));
-    TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 900, Diagonal * 0.5 + 900, 1500)));
+    TestFalse(TEXT("No cables across the pitch"), Covered(FVector(0, 0, 1000)));
+    TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 333)));
+    TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 600, Diagonal * 0.5 + 600, 1000)));
 
     // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows. The
     // style measures the camera's room as its view margin.

@@ -122,19 +122,20 @@ void APaddleBall::ApplySkin(const FPaddleBallSkin& Skin)
 namespace
 {
     // The marker's bands, in cm beyond the ball's radius. The ring marks the footprint, the arcs sit just
-    // outside it and the notch ticks cross the arc band.
-    constexpr double RingInner = 19.0;
-    constexpr double RingOuter = 27.0;
-    constexpr double ArcInner = 31.0;
-    constexpr double ArcOuter = 53.0;
-    constexpr double NotchInner = 25.0;
-    constexpr double NotchOuter = 65.0;
+    // outside it and the notch ticks cross the arc band. Two thirds of the bands drawn for the earlier 137 cm
+    // ball, so the marker keeps its proportions on the native 91.25 cm ball.
+    constexpr double RingInner = 12.7;
+    constexpr double RingOuter = 18.0;
+    constexpr double ArcInner = 20.7;
+    constexpr double ArcOuter = 35.3;
+    constexpr double NotchInner = 16.7;
+    constexpr double NotchOuter = 43.3;
     constexpr double NotchHalfWidth = 1.6;   // degrees
     constexpr double MarkerLift = 7.0;       // cm above the surface, along its normal
     constexpr double SpreadMin = 4.0;        // degrees at ground level
     constexpr double SpreadMax = 88.0;       // degrees at the roof; the two arcs nearly close into a circle
-    constexpr double LinearRange = 150.0;    // cm covered by the detailed part of the scale
-    constexpr double FarScale = 600.0;       // cm, how quickly the compressed part of the scale saturates
+    constexpr double LinearRange = 100.0;    // cm covered by the detailed part of the scale
+    constexpr double FarScale = 400.0;       // cm, how quickly the compressed part of the scale saturates
     constexpr double SpreadQuantum = 0.25;   // degrees, redraw granularity
 }
 

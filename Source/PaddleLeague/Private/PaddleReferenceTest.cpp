@@ -967,6 +967,58 @@ bool FPaddleRefTouchTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefRoofTest, "PaddleLeague.Reference.RoofCarry",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefRoofTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    // A ball resting on the roof of a car held at a steady speed, over its centre of mass. The car-ball friction (2)
+    // keeps the contact from slipping, so the relative speed and with it the extra push stay small; the ball only
+    // rolls back under its drag (0.0305/s of its speed, 5/7 of that as rolling), about 22 cm/s^2 at 1000 cm/s.
+    for (const double Speed : {0.0, 1000.0})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 120;
+        const FVector Mass(-2000, LaneY, Ref::CarRestHeight);
+        const double Above = -APaddleCar::MassOffset().Z + APaddleCar::RoofHeight + Ref::BallRadius + 0.05;
+        Script->Setup = [=](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, Mass, FRotator::ZeroRotator, FVector(Speed, 0, 0));
+            PlaceBall(Ball, Mass + FVector(0, 0, Above), FVector(Speed, 0, 0));
+        };
+        Script->Act = [Speed](int64 Step, APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall&)
+        {
+            if (PaddlePhysics::FBody* Body = Car.GetStepBody())
+            {
+                Body->SetV(FVector(Speed, 0, FVector(Body->V()).Z));
+            }
+        };
+        RunScript(*this, W, Script, [this, Speed, Above](const FPaddleScript& S)
+        {
+            FString Trace;
+            double Farthest = 0.0, Highest = 0.0;
+            for (int32 Row = 0; Row < S.Trace.Num(); ++Row)
+            {
+                const FVector Relative = S.Trace[Row].BallPosition - S.Trace[Row].Car.Position;
+                Farthest = FMath::Max(Farthest, FMath::Abs(Relative.X));
+                Highest = FMath::Max(Highest, Relative.Z - Above);
+                if (Row % 12 == 0)
+                {
+                    Trace += FString::Printf(TEXT(" [%d rel %s v %s w %s]"), Row, *Relative.ToCompactString(),
+                        *(S.Trace[Row].BallVelocity - S.Trace[Row].Car.Velocity).ToCompactString(), *S.Trace[Row].BallSpin.ToCompactString());
+                }
+            }
+            AddInfo(FString::Printf(TEXT("Roof carry at %.0f: farthest %.1f cm, highest %.2f cm;%s"), Speed, Farthest, Highest, *Trace));
+            TestTrue(FString::Printf(TEXT("At %.0f cm/s the ball stays over the roof for a second"), Speed), Farthest < 20.0);
+            TestTrue(FString::Printf(TEXT("At %.0f cm/s the ball stays on the roof"), Speed), Highest < 2.0);
+        });
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefCarsTest, "PaddleLeague.Reference.BumpsAndDemolitions",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

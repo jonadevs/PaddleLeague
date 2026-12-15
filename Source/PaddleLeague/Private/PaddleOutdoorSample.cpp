@@ -13,16 +13,18 @@
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
 
-#if WITH_EDITOR
 #include "Engine/Texture2D.h"
+#include "PaddleAlpineSky.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "UObject/SavePackage.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
-#include "PaddleAlpineSky.h"
 #endif
 
 namespace
@@ -35,11 +37,36 @@ namespace
         return FLinearColor::FromSRGBColor(FColor(R,G,B));
     }
 
+    [[maybe_unused]] FString OutdoorPath(const TCHAR* Name)
+    {
+        return FString::Printf(TEXT("/Game/PaddleLeague/Styles/Outdoor/%s.%s"), Name, Name);
+    }
+
 #if WITH_EDITOR
-    // Transient shaders for the art review. No editor import step or change to the cooked match assets.
+    // Normally transient. The packaging commandlet builds the same graphs in named packages.
+    bool bCookingCourts = false;
+    template<UMaterial* (*Build)()>
+    UMaterial* PreviewSurface()
+    {
+        // Keep compiled graphs while the editor is switching between courts. Allow GC to reclaim unused graphs.
+        static TWeakObjectPtr<UMaterial> Surface;
+        if (!Surface.IsValid()) Surface = Build();
+        return Surface.Get();
+    }
     struct FSampleGraph
     {
-        UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+        UMaterial* Material;
+        explicit FSampleGraph(const TCHAR* Name)
+        {
+            if (bCookingCourts)
+            {
+                const FString Path = FPackageName::ObjectPathToPackageName(OutdoorPath(Name));
+                UPackage* Package = CreatePackage(*Path);
+                Package->FullyLoad();
+                Material = NewObject<UMaterial>(Package, Name, RF_Public | RF_Standalone);
+            }
+            else Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+        }
 
         template<typename T> T* Node()
         {
@@ -83,21 +110,21 @@ namespace
         {
             if (bUnlit) Material->SetShadingModel(MSM_Unlit);
             Material->PostEditChange();
-            Material->EnsureIsComplete();
+            if (!bCookingCourts && FApp::CanEverRender()) Material->EnsureIsComplete();
             return Material;
         }
     };
 
     UMaterial* CelSurface()
     {
-        FSampleGraph Graph;
+        FSampleGraph Graph(TEXT("M_DuskPaint"));
         // Match UVs 2..5 carry RGB, roughness, metallic, emission and team mask.
         // Leave inlays and lamps independent of lighting so the last touch is still readable.
         Graph.Output(MP_EmissiveColor, TEXT(R"(
             float3 baseRGB = float3(RedGreen, BlueRough.x) + TeamTint.rgb * PaintMask.x;
             float key = dot(UnitNormal, normalize(float3(.47,-.82,.33)));
             float3 shade = key > .55 ? float3(1.62,1.31,1.08) :
-                (key > -.08 ? float3(.95,.92,1.09) : float3(.43,.45,.74));
+                (key > -.08 ? float3(.95,.92,1.09) : float3(.55,.57,.81));
             float glint = step(.87,key) * MetalGlow.x * (1.-BlueRough.y);
             return baseRGB * (shade + MetalGlow.y) + float3(.53,.36,.19)*glint;
         )"), {{TEXT("RedGreen"),Graph.UV(2)}, {TEXT("BlueRough"),Graph.UV(3)},
@@ -108,7 +135,7 @@ namespace
 
     UMaterial* InkSurface()
     {
-        FSampleGraph Graph;
+        FSampleGraph Graph(TEXT("M_Ink"));
         Graph.Output(MP_WorldPositionOffset, TEXT("return ShellNormal * 1.25;"),
             {{TEXT("ShellNormal"), Graph.Node<UMaterialExpressionVertexNormalWS>()}});
         Graph.Output(MP_EmissiveColor, TEXT("return InkColor.rgb;"), {{TEXT("InkColor"),Graph.Parameter(TEXT("Color"))}});
@@ -144,9 +171,19 @@ void APaddleOutdoorSample::BuildLighting()
 
     auto* Fill = NewObject<USkyLightComponent>(this);
     Attach(Fill);
-    Fill->SetIntensity(Dusk ? .68f : .52f);
-    Fill->SetLightColor(SampleColor(193,217,255));
+    Fill->SetIntensity(Dusk ? 1.1f : 1.24f);
+    Fill->SetLightColor(SampleColor(223,235,255));
     Fill->RegisterComponent();
+
+    // Soft reflected light from the opposite touchline preserves body detail in the goal shadows.
+    auto* Bounce = NewObject<UDirectionalLightComponent>(this);
+    Attach(Bounce);
+    Bounce->SetRelativeRotation(FRotator(-27,-60,0));
+    Bounce->SetLightColor(SampleColor(202,225,255));
+    Bounce->SetIntensity(Dusk ? .82f : 1.25f);
+    Bounce->SetCastShadows(false);
+    Bounce->SetSpecularScale(.15f);
+    Bounce->RegisterComponent();
 
     auto* Exposure = NewObject<UPostProcessComponent>(this);
     Attach(Exposure);
@@ -163,23 +200,44 @@ void APaddleOutdoorSample::BuildLighting()
     Exposure->RegisterComponent();
 }
 
-void APaddleOutdoorSample::BuildSky()
+namespace
 {
 #if WITH_EDITOR
+    UMaterial* SkySurface()
+    {
+        FSampleGraph Graph(TEXT("M_AlpineSky"));
+        Graph.Material->bIsSky = true;
+        Graph.Material->TwoSided = true;
+        auto* Panorama = Graph.Node<UMaterialExpressionTextureSampleParameter2D>();
+        Panorama->ParameterName = TEXT("SkyMap");
+        Panorama->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        Graph.Output(MP_EmissiveColor, TEXT("return Landscape.rgb * 1.28;"), {{TEXT("Landscape"),Panorama}});
+        return Graph.Finish();
+    }
+#endif
+}
+
+void APaddleOutdoorSample::BuildSky()
+{
     using namespace PaddleAlpineSky;
-    auto Pixels = Paint(IsDusk());
-    auto* Texture = UTexture2D::CreateTransient(Width, Height, PF_R8G8B8A8, NAME_None,
-        TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.data()), Pixels.size()*sizeof(Pixel)));
-    Texture->SRGB = true;
-    Texture->AddressY = TA_Clamp;
-    Texture->UpdateResource();
-    FSampleGraph Graph;
-    Graph.Material->bIsSky = true;
-    Graph.Material->TwoSided = true;
-    auto* Panorama = Graph.Node<UMaterialExpressionTextureSample>();
-    Panorama->Texture = Texture;
-    Graph.Output(MP_EmissiveColor, TEXT("return Landscape.rgb * 1.28;"), {{TEXT("Landscape"),Panorama}});
-    auto* SkyMaterial = Graph.Finish();
+    // Two immutable panoramas, reused while toggling styles. The material instance keeps its map alive.
+    static TWeakObjectPtr<UTexture2D> Maps[2];
+    auto& Cached = Maps[IsDusk() ? 1 : 0];
+    if (!Cached.IsValid())
+    {
+        auto Pixels = Paint(IsDusk());
+        auto* Texture = UTexture2D::CreateTransient(Width, Height, PF_R8G8B8A8, NAME_None,
+            TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.data()), Pixels.size()*sizeof(Pixel)));
+        Texture->SRGB = true;
+        Texture->AddressY = TA_Clamp;
+        Texture->UpdateResource();
+        Cached = Texture;
+    }
+#if WITH_EDITOR
+    auto* SkyMaterial = PreviewSurface<SkySurface>();
+#else
+    auto* SkyMaterial = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_AlpineSky")));
+#endif
 
     // Indexed sphere with a duplicated meridian for wrapping. Close the underside for sky reflections.
     TArray<FVector> Vertices, Normals;
@@ -206,21 +264,22 @@ void APaddleOutdoorSample::BuildSky()
     }
     auto* Dome = PaddleVisuals::AddMesh(*this, {}, SkyMaterial, FLinearColor::White);
     Dome->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,{},{},false);
-#endif
+    auto* SkyInstance = Dome->CreateDynamicMaterialInstance(0, SkyMaterial);
+    SkyInstance->SetTextureParameterValue(TEXT("SkyMap"), Cached.Get());
 }
 
-void APaddleOutdoorSample::BuildGrandstand(double Side)
+void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
 {
-    // One grandstand bay on either side of the far end. Leave the corner open to the valley.
+    // Mirrored bays flank both goal ends. Leave the corner open to the valley.
     const FLinearColor Frame = IsDusk() ? SampleColor(31,35,73) : SampleColor(42,52,61);
     const double Y = Side*StandCenter;
-    constexpr double X = 3120;
+    const double X = End*2780;
     const auto Box = [&](double DX, double DY, double Z, double L, double W, double H, FLinearColor Color)
     {
-        return AddBox({X+DX,Y+Side*DY,Z},{L,W,H},Color);
+        return AddBox({X+DX*End,Y+Side*DY,Z},{L,W,H},Color);
     };
     Box(0,270,141,5220,1050,290,Frame);
-    Box(0,-267,172,5220,26,44,Palette.Copper);
+    Box(0,-267,172,5220,26,44,End>0 ? Palette.Copper : Palette.Mint);
     Box(0,404,1200,5320,1720,67,Frame)->SetCastShadow(true);
     Box(0,-461,1190,5320,24,24,Palette.Chalk);
     PaddleVisuals::FMesh Fans[5];
@@ -239,22 +298,33 @@ void APaddleOutdoorSample::BuildGrandstand(double Side)
         }
     }
     const FLinearColor Colors[] = {Palette.Copper,Palette.Mint,Palette.Chalk,SampleColor(108,99,132),SampleColor(209,154,112)};
-    for (int32 I=0; I<5; ++I) PaddleVisuals::AddMesh(*this,Fans[I],ColorMaterial,Colors[I]);
+    for (int32 I=0; I<5; ++I) Crowd.Add(PaddleVisuals::AddMesh(*this,Fans[I],ColorMaterial,Colors[I]));
     for (int32 Bay=-3; Bay<=3; ++Bay)
     {
         Box(Bay*820,960,598,30,30,1196,Frame);
         for (int32 Bulb=-2; Bulb<=2; ++Bulb)
         {
             auto* Lamp = Box(Bay*820+Bulb*58,-421,1135,42,38,34,Palette.Chalk);
-            PaddleVisuals::SetColor(*Lamp,GlowMaterial,FLinearColor(7.f,3.8f,1.5f));
+            if (auto* Light = Lamp->CreateDynamicMaterialInstance(0, GlowMaterial)) Lamps.Add(Light);
         }
     }
 
     // Swiss cross on a square banner, visible from the pitch.
     Box(2390,10,1510,10,10,650,Frame);
-    Box(2200,10,1650,360,9,360,SampleColor(221,33,38));
-    Box(2200,3,1650,220,7,66,FLinearColor::White);
-    Box(2200,2,1650,66,8,220,FLinearColor::White);
+    Banners.Add(Box(2200,10,1650,360,9,360,SampleColor(221,33,38)));
+    Banners.Add(Box(2200,3,1650,220,7,66,FLinearColor::White));
+    Banners.Add(Box(2200,2,1650,66,8,220,FLinearColor::White));
+}
+
+void APaddleOutdoorSample::RevealLamps(float Amount)
+{
+    if (FMath::IsNearlyEqual(Amount,LastReveal)) return;
+    LastReveal = Amount;
+    for (int32 Index = 0; Index < Lamps.Num(); ++Index)
+    {
+        const float Intensity = FMath::Clamp(Amount * 1.65f - (Index / 5 % 7) * .1f, 0.f, 1.f);
+        Lamps[Index]->SetVectorParameterValue(TEXT("Color"), FLinearColor(7.f,3.8f,1.5f) * Intensity);
+    }
 }
 
 // Broken tree line behind the goal. Batch the branch tiers by shade so the forest
@@ -263,11 +333,11 @@ void APaddleOutdoorSample::BuildTreeLine()
 {
     PaddleVisuals::FMesh Trees[3];
     FRandomStream Random(728);
-    for (int32 I=0; I<520; ++I)
+    for (int32 I=0; I<1220; ++I)
     {
-        const double Angle = Random.FRandRange(-1.04f,1.04f);
+        const double Angle = Random.FRandRange(-UE_PI,UE_PI);
         const double Distance = Random.FRandRange(TreeRadius,16900.);
-        const double Height = Random.FRandRange(480,1190) + FMath::Abs(Angle)*930.;
+        const double Height = Random.FRandRange(480,1190) + FMath::Abs(FMath::Sin(Angle))*980.;
         const FVector Center(Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),-100);
         for (int32 Tier=0; Tier<6; ++Tier)
         {
@@ -288,64 +358,97 @@ void APaddleOutdoorSample::BuildTreeLine()
     }
     const FLinearColor Fir[] = {SampleColor(27,56,48),SampleColor(45,76,62),SampleColor(68,95,71)};
     const FLinearColor Blue[] = {SampleColor(21,37,77),SampleColor(26,55,92),SampleColor(47,76,109)};
-    for (int32 I=0; I<3; ++I) PaddleVisuals::AddMesh(*this,Trees[I],ColorMaterial,IsDusk() ? Blue[I] : Fir[I]);
+    for (int32 I=0; I<3; ++I) Forest.Add(PaddleVisuals::AddMesh(*this,Trees[I],ColorMaterial,IsDusk() ? Blue[I] : Fir[I]));
 }
 
-void APaddleOutdoorSample::BuildGrass()
-{
 #if WITH_EDITOR
-    FSampleGraph Graph;
+static UMaterial* GrassSurface()
+{
+    FSampleGraph Graph(TEXT("M_CourtGrass"));
     Graph.Material->TwoSided = true;
-    Graph.Output(MP_BaseColor,TEXT("return lerp(float3(.044,.094,.012),float3(.28,.44,.066),BladeUV.x);"),
+    Graph.Output(MP_BaseColor,TEXT("return lerp(float3(.08,.15,.024),float3(.25,.38,.07),BladeUV.x);"),
         {{TEXT("BladeUV"),Graph.UV(0)}});
-    // UV1 holds the root in court centimetres. The roots never move, only the tips.
+    // A sliding 32 m window of blades. Wrap the roots in world coordinates, so moving
+    // the window never moves a visible blade. Shrink the outside ring before recycling it.
+    Graph.Output(MP_EmissiveColor,TEXT("return float3(.018,.034,.005) * BladeUV.x;"),
+        {{TEXT("BladeUV"),Graph.UV(0)}});
     Graph.Output(MP_WorldPositionOffset, TEXT(R"(
+        float2 localRoot = (frac((RootXY-WindowCenter.xy)/3200.+.5)-.5)*3200.;
+        float2 worldRoot = localRoot + WindowCenter.xy;
+        float2 p = abs(worldRoot);
+        float edge = min(7280.-p.x,min(5744.-p.y,11490.-p.x-p.y));
+        float stripe = fmod(floor((worldRoot.x+7680.)/1280.),2.);
+        float coverage = saturate((WindowCenter.z-length(localRoot))/300.) * saturate(edge/45.);
+        float mark = min(abs(length(p)-515.),abs(length(p)-565.));
+        if (mark<14. || p.x<7. || BladeUV.x>Density.x) coverage=0.;
         float2 offset = float2(0,0);
         float sink = 0;
         float3 movers[3] = { BluePos.rgb, OrangePos.rgb, BallPos.rgb };
         for(int i=0;i<3;i++){
-            float2 d = RootXY - movers[i].xy;
+            float2 d = worldRoot - movers[i].xy;
             float range = i==2 ? 55.0 : 105.0;
             float contact = saturate(1.-length(d)/range)*saturate(1.-movers[i].z/40.);
             offset += d/max(1.,length(d))*contact*6.;
             sink = max(sink,contact);
         }
-        return float3(offset,-sink*5.)*BladeUV.y;
-    )"), {{TEXT("RootXY"),Graph.UV(1)}, {TEXT("BladeUV"),Graph.UV(0)},
+        float dz = stripe - (1.-coverage)*9. - sink*4.*BladeUV.y;
+        return float3(localRoot-RootXY + offset*BladeUV.y, dz);
+    )"), {{TEXT("Density"),Graph.Parameter(TEXT("Density"))}, {TEXT("WindowCenter"),Graph.Parameter(TEXT("Patch"))}, {TEXT("RootXY"),Graph.UV(1)}, {TEXT("BladeUV"),Graph.UV(0)},
         {TEXT("BluePos"),Graph.Parameter(TEXT("Blue"))}, {TEXT("OrangePos"),Graph.Parameter(TEXT("Orange"))},
         {TEXT("BallPos"),Graph.Parameter(TEXT("Orbit"))}});
-    auto* Surface = Graph.Finish(false);
+    return Graph.Finish(false);
+}
+#endif
+
+void APaddleOutdoorSample::BuildGrass()
+{
+#if WITH_EDITOR
+    auto* Surface = PreviewSurface<GrassSurface>();
+#else
+    auto* Surface = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_CourtGrass")));
+#endif
     TArray<FVector> Vertices, Normals;
     TArray<FVector2D> Blade, Roots;
     TArray<int32> Indices;
     FRandomStream Random(819);
-    // 20 x 8 metres along the camera and wheel line at kickoff. Keep paint clear.
-    for (int32 I=0; I<95000; ++I)
+    // A fixed vertex budget independent of court area.
+    for (int32 I=0; I<165000; ++I)
     {
-        const FVector2D Root(Random.FRandRange(-3110,-1110),Random.FRandRange(-400,400));
-        const double Z = Root.X < -2560 ? 1. : 0.;
-        const double Fade = FMath::Min3(1., (400.-FMath::Abs(Root.Y))*.005,
-            (1000.-FMath::Abs(Root.X+2110.))*.0027);
+        const FVector2D Root(Random.FRandRange(-1600,1600),Random.FRandRange(-1600,1600));
         const double Angle = Random.FRand()*UE_TWO_PI;
-        const FVector Across(FMath::Cos(Angle)*.6,FMath::Sin(Angle)*.6,0);
-        const FVector Base(Root,Z);
+        const FVector Across(FMath::Cos(Angle)*.72,FMath::Sin(Angle)*.72,0);
+        const FVector Base(Root,0.);
         const int32 K = Vertices.Num();
-        Vertices.Append({Base-Across,Base+Across,Base+FVector(-Across.Y*3,Across.X*3,Random.FRandRange(3,6)*Fade)});
+        Vertices.Append({Base-Across,Base+Across,Base+FVector(-Across.Y*3,Across.X*3,Random.FRandRange(2.4f,4.1f))});
         const float Tone = Random.FRandRange(.44f,1.f);
-        Blade.Append({{Tone*.24,0},{Tone*.24,0},{Tone,1}});
+        Blade.Append({{Tone,0},{Tone,0},{Tone,1}});
         Roots.Append({Root,Root,Root});
         Normals.Append({FVector::UpVector,FVector::UpVector,FVector::UpVector});
         Indices.Append({K,K+1,K+2});
     }
     auto* Patch = PaddleVisuals::AddMesh(*this,{},Surface,FLinearColor::White);
     Patch->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,Blade,Roots,{},{},{},{},false);
-    Grass = Cast<UMaterialInstanceDynamic>(Patch->GetMaterial(0));
-#endif
+    TurfPatch = Patch;
+    Patch->SetBoundsScale(1.05f);
+    Grass = Patch->CreateDynamicMaterialInstance(0,Surface);
+    FocusGrass(FVector(-2100,0,0));
 }
 
 void APaddleOutdoorSample::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (GetDetail().Environment == 2)
+    {
+        const double Time = GetWorld()->GetTimeSeconds();
+        for (int32 I = 0; I < Crowd.Num(); ++I)
+            Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + I / 5)));
+        for (int32 I = 0; I < Banners.Num(); ++I)
+        {
+            const double Wave = FMath::Sin(Time * 1.8 + I / 3);
+            // The banner meshes share a centre. Keep the cross against the fabric.
+            Banners[I]->SetRelativeRotation(FRotator(2.5 * Wave, 6 * Wave, 0));
+        }
+    }
     if (!Grass) return;
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = GetWorld()->GetFirstPlayerController();
@@ -354,6 +457,7 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         FVector P = IsValid(Actor) ? Actor->GetActorLocation() : FVector(0,0,10000);
         Grass->SetVectorParameterValue(Name,FLinearColor(P.X,P.Y,P.Z-Height));
     };
+    if (Player && Player->GetPawn()) FocusGrass(Player->GetPawn()->GetActorLocation());
     Set(TEXT("Blue"),Player ? Player->GetPawn() : nullptr,APaddleCar::RideHeight);
     Set(TEXT("Orange"),Game ? Game->GetBot() : nullptr,APaddleCar::RideHeight);
     Set(TEXT("Orbit"),Game ? Game->GetBall() : nullptr,APaddleBall::Radius);
@@ -363,17 +467,95 @@ void APaddleOutdoorSample::BuildVenue()
 {
     BuildCableLid();
     AddBox({0,0,-94},{38000,38000,60},Palette.Turf);
-    BuildGrandstand(-1);
-    BuildGrandstand(1);
+    for (double Side : {-1.,1.})
+    {
+        for (double End : {-1.,1.}) BuildGrandstand(Side,End);
+        // Steel ridgeline outside the camera clearance. No part participates in physics.
+        for (int32 Bay=-3; Bay<=3; ++Bay)
+        {
+            const double X = 1580.*Bay;
+            const double Height = 3270. + 140.*FMath::Cos(Bay*UE_PI);
+            AddBox({X,Side*StandCenter,Height*.5},{28,32,Height},Palette.Post);
+            for (double S : {-1.,1.})
+                AddBox({X+395*S,Side*StandCenter,Height-141},{848,26,22},Palette.Post,
+                    FRotator(-S*19.65,0,0));
+        }
+    }
+    for (UPrimitiveComponent* Part : Banners) Part->SetMobility(EComponentMobility::Movable);
+    RevealLamps(1);
     BuildTreeLine();
     BuildSky();
-#if WITH_EDITOR
     if (IsDusk())
     {
-        Cel = CelSurface();
-        if (!FParse::Param(FCommandLine::Get(),TEXT("NoSampleInk"))) Ink = InkSurface();
+#if WITH_EDITOR
+        Cel = PreviewSurface<CelSurface>();
+        if (!FParse::Param(FCommandLine::Get(),TEXT("NoSampleInk"))) Ink = PreviewSurface<InkSurface>();
+#else
+        Cel = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_DuskPaint")));
+        Ink = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_Ink")));
+#endif
     }
-    else if (GetDetail().Grass && !FParse::Param(FCommandLine::Get(),TEXT("NoSampleGrass"))) BuildGrass();
+    else if (!FParse::Param(FCommandLine::Get(),TEXT("NoSampleGrass"))) BuildGrass();
+}
+
+void APaddleOutdoorSample::FocusGrass(const FVector& Position)
+{
+    if (!Grass) return;
+    PatchCenter = FVector2D(Position);
+    TurfPatch->SetWorldLocation(FVector(PatchCenter,0.));
+    Grass->SetVectorParameterValue(TEXT("Patch"), FLinearColor(Position.X,Position.Y,GetDetail().Grass==2 ? 1520.f : 980.f));
+}
+
+void APaddleOutdoorSample::ApplyDetail(const FPaddleGraphicsDetail& Detail)
+{
+    Super::ApplyDetail(Detail);
+    for (UPrimitiveComponent* Part : Crowd)
+    {
+        Part->SetVisibility(Detail.Environment > 0);
+        if (Detail.Environment < 2) Part->SetRelativeLocation(FVector::ZeroVector);
+    }
+    if (Detail.Environment < 2)
+        for (UPrimitiveComponent* Part : Banners) Part->SetRelativeRotation(FRotator::ZeroRotator);
+    for (int32 I=0; I<Forest.Num(); ++I) Forest[I]->SetVisibility(I<=Detail.Environment);
+    if (Grass)
+    {
+        TurfPatch->SetVisibility(Detail.Grass>0);
+        Grass->SetVectorParameterValue(TEXT("Density"), FLinearColor(Detail.Grass==2 ? 1.f : .66f,0,0));
+        FocusGrass(FVector(PatchCenter,0.));
+    }
+}
+
+TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
+{
+    TArray<FSoftObjectPath> Paths;
+#if !WITH_EDITOR
+    Paths.Emplace(OutdoorPath(TEXT("M_AlpineSky")));
+    if (IsDusk())
+    {
+        Paths.Emplace(OutdoorPath(TEXT("M_DuskPaint")));
+        Paths.Emplace(OutdoorPath(TEXT("M_Ink")));
+    }
+    else Paths.Emplace(OutdoorPath(TEXT("M_CourtGrass")));
+#endif
+    return Paths;
+}
+
+int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
+{
+#if WITH_EDITOR
+    TGuardValue<bool> Cooking(bCookingCourts,true);
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&GrassSurface})
+    {
+        UMaterial* Mat = Make();
+        const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),
+            FPackageName::GetAssetPackageExtension());
+        FSavePackageArgs Save;
+        Save.TopLevelFlags = RF_Public | RF_Standalone;
+        if (!UPackage::SavePackage(Mat->GetOutermost(),Mat,*File,Save)) return 1;
+    }
+    return 0;
+#else
+    return 1;
 #endif
 }
 
@@ -383,14 +565,7 @@ double APaddleOutdoorSample::ViewMargin(const FVector& Eye) const
     return FMath::Min(StandCenter - 473. - FMath::Abs(Eye.Y), TreeRadius - 430. - Eye.Size2D());
 }
 
-void APaddleOutdoorSample::SkinCar(APaddleCar& Car, bool bBot) const
+FPaddleSkinAssets APaddleOutdoorSample::MatchAssets() const
 {
-    Car.ApplySkin(PaddleSkins::ClassicCar(bBot, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh,
-        ConeMesh, SphereMesh, Cel, Ink}));
-}
-
-void APaddleOutdoorSample::SkinBall(APaddleBall& Ball) const
-{
-    Ball.ApplySkin(PaddleSkins::ClassicBall({ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh,
-        ConeMesh, SphereMesh, Cel, Ink}));
+    return {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, SphereMesh, Cel, Ink};
 }

@@ -295,7 +295,7 @@ As checked on 15 December 2026, [NVIDIA’s DLSS package](https://developer.nvid
 
 If time runs short, defer cabin detail, reactive grass, crowd animation, airborne particles, elaborate menu transitions, Classic polish and extended performance experiments. Keep the gameplay regression suite, save migration, basic frame-time checks and visual inspection of each playable build. The native 4K targets remain goals to measure.
 
-**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The outdoor samples (07–08) passed screenshot review. The motion check is still open. Keep 04–06 open for the remaining visual comparisons and motion checks. Changes 16 and 21b still depend on playable styles. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
+**Progress.** Changes 01–02, 15 and 21a are complete. The [Option C car and ball](../Tools/Art/README.md#modern-rally-and-orbit) are playable in Classic. The outdoor samples (07–08) passed screenshot review. The motion check is still open. Keep 04–06 open for the remaining visual comparisons and motion checks. Change 16 and the first pass of 18–20 are implemented. Runtime and release checks are pending. [TODO](../TODO.md#10-choose-a-visual-style) tracks features and [the gallery](Concepts/README.md) records the approved art direction.
 
 **Already complete · phase (a).** Resolution and render scale merged in PR #10. PR #11 separated the Classic visuals from collision and added `PaddleLeague.Style.Swap`. Blender 5.3.1 and its background Python and FBX tools were checked locally. The concepts are approved. Only Classic is playable today.
 
@@ -344,7 +344,9 @@ Stadium loses blue body detail in the roof carry and the sparse grass has dark t
 
 ### Milestone 4 · Complete the venues
 
-Phase (c) proceeds in the agreed order. Work from the approved samples.
+**First playable pass · 15 December 2026.** The two outdoor venues now have stands at both ends, a tree line, ridge supports, lamps and a parked-car view. Stadium grass uses a moving 32 m window with world-fixed roots and a fading edge. The fill light, crowd and flag motion, pad shapes and Classic gallery detail have changed. The previous captures and 12 passes above predate this work. Review these changes in motion. Birds, moving clouds, haze and clippings remain optional polish.
+
+**Build and verification.** Unreal Header Tool, the Mac C++ compile, link and signature verification passed. A sandbox launch aborted in AppKit before Unreal loaded the project. Run `./Tools/ReviewOutdoor.command Playtest` in Terminal for the six tests per style and interactive menu. The new `Settings.StyleSwitch` and `Menu.Flow` tests have compiled but have no runtime result yet. Check packaged materials, Quit, saved court after restart and performance on Windows.
 
 - [ ] **09 · Enclose the shared outdoor court.** Complete the cable walls, 30.66 m ceiling, ridgeline supports, bank marks and local fade. Test both sides, corners, above the ceiling and behind goals. Check distant cables for shimmer and keep all 33 collision shapes unchanged.
 - [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
@@ -381,7 +383,7 @@ These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gamep
 
 [Windows packaging (PR 16)](https://github.com/jonadevs/PaddleLeague/pull/16) and [graphics persistence (PR 17)](https://github.com/jonadevs/PaddleLeague/pull/17) were tested together at `a29e18a`. Both staged file lists passed the DevProbe check. The packaged Development build passed 32/32 tests, including `Style.Swap`. The graphics migration script passed all three steps across two restarts. The editor passed 32/32 on repeat after one intermittent [wall-camera check](../TODO.md#8-keep-the-pitch-visible-through-wall-dribbles).
 
-The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. Testing the future menu’s Quit action remains part of 21b.
+The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. The updated smoke script exercises menu Quit and switching courts. Rerun it for 21b.
 
 The [overnight tools and verification](ClaudeHandover.md#integration-verification) cover strict fit measurements, GPU timing comparisons, per-style graphics tests and Release validation. The [art validation guide](ClaudeHandover.md#for-codex-validating-new-car-ball-and-venue-art) lists the commands for changes 03–08.
 

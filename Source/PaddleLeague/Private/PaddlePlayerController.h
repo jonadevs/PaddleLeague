@@ -66,7 +66,7 @@ struct FPaddlePreferences
     bool bShowFPS = false;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
     // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
-    // (APaddleGameMode::DefaultVisualStyle). Change 16 adds the selector and makes Stadium that default.
+    // (APaddleGameMode::DefaultVisualStyle).
     static constexpr int32 NoStyleChosen = -1;
     UPROPERTY()
     int32 VisualStyle = NoStyleChosen;
@@ -113,7 +113,7 @@ public:
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
     static constexpr int32 FirstVideo = FirstPreference + 4;
-    static constexpr int32 VideoCount = 7;
+    static constexpr int32 VideoCount = 11;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -128,6 +128,10 @@ public:
         VSyncRow,
         IdleFpsRow,
         ShowFpsRow,
+        StyleRow,
+        QualityRow,
+        EnvironmentRow,
+        GrassRow,
         EndRow
     };
     static_assert(DisplayModeRow == FirstVideo && EndRow == FirstVideo + VideoCount);
@@ -146,6 +150,15 @@ public:
     static FString GetControlLabel(EPaddleControl Control);
     static FString GetBindingLabel(const FKey& Key);
 
+    bool IsHome() const { return bHome; }
+    bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
+    int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
+    void ShowHome();
+    void RequestHome();
+    void HighlightHome(int32 Choice);
+    void ChooseHome(int32 Choice);
+    void OrbitBy(float Degrees);
+    bool SelectStyle(EPaddleVisualStyle Style);
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
     int32 GetSelectedRow() const { return SelectedRow; }
@@ -165,7 +178,7 @@ public:
     // The style on screen, whose graphics choice is applied. Before a game mode exists, the build's default.
     EPaddleVisualStyle GetActiveVisualStyle() const;
     // Saves one style's graphics choice (repaired by FPaddleGraphicsChoice::Clamp) and applies it if that style is
-    // on screen. False, with nothing changed, if the save fails. Settings > Video calls this from change 16.
+    // on screen. False, with nothing changed, if the save fails.
     bool SetGraphicsChoice(EPaddleVisualStyle Style, const FPaddleGraphicsChoice& Choice);
 
 protected:
@@ -175,6 +188,8 @@ protected:
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class FPaddleHomeTest;
+    friend class FPaddleStyleSwitchTest;
     friend class FPaddleVideoTest;
     friend class FPaddleGraphicsTest;
     friend class FPaddleGraphicsRestartTest;
@@ -184,6 +199,29 @@ private:
     friend class FPaddleSupersonicTest;
 #endif
 
+    enum class EExit : uint8 { None, Training, Home };
+    EExit PendingExit = EExit::None;
+    int32 HomeChoice = 0;
+    int32 LeaveChoice = 0;
+    bool bHome = false;
+    bool bOldCameraPaused = false;
+    float Orbit = 0, OrbitStick = 0;
+    double LastOrbit = 0;
+    float Settle = 0;
+    float BlendRemaining = 0;
+    bool bEnterDuel = false;
+    void FinishEntry();
+    UPROPERTY(Transient)
+    TObjectPtr<class ACameraActor> HomeCamera;
+    UPROPERTY(Transient)
+    TObjectPtr<AActor> ParkedCar;
+    UPROPERTY(Transient)
+    TObjectPtr<class UPaddleAudio> Ambience;
+    void BuildParkedCar();
+    void UpdateOrbit(float Delta);
+    void LeaveHome(bool bDuel);
+    void HandleHomeInput(const FInputKeyEventArgs& Args, bool bAxisWasDeflected);
+    void RequestExit(EExit Destination);
     void ToggleControlsMenu();
     void SetMenuVisible(bool bVisible);
     void SelectMenuRow(int32 Row);

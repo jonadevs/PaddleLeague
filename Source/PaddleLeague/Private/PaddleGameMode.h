@@ -38,6 +38,7 @@ class APaddleGameMode : public AGameModeBase
 public:
     APaddleGameMode();
 
+    void StartPlay() override;
     void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
@@ -59,7 +60,7 @@ public:
     const APaddleBall* GetBall() const { return Ball.Get(); }
 
     // The style a session starts in, unless -PaddleStyle=<Stadium|Classic|AlpineDusk> asks for another.
-    static constexpr EPaddleVisualStyle DefaultVisualStyle = EPaddleVisualStyle::Classic;
+    static constexpr EPaddleVisualStyle DefaultVisualStyle = EPaddleVisualStyle::Stadium;
     // The active visual style (PaddleCourtStyle.h) and its sight fade, which the player controller drives.
     APaddleCourtStyle* GetStyle() const { return Style.Get(); }
     FPaddleSightFade* GetSightFade() const;

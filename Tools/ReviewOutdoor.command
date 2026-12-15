@@ -10,13 +10,19 @@ if [[ ! -x "$editor" ]]; then
     exit 1
 fi
 
-if [[ ${1:-} == Checks ]]; then
+if [[ ${1:-} == Home ]]; then
+    shift
+    exec "$editor" "$project/PaddleLeague.uproject" -game -windowed -ResX=1440 -ResY=810 "$@"
+fi
+
+if [[ ${1:-} == Checks || ${1:-} == Playtest ]]; then
     mkdir -p Saved/Logs
-    tests=(PaddleLeague.Camera.Enclosure PaddleLeague.Camera.LocalFade PaddleLeague.Camera.WallView PaddleLeague.Style.Swap)
+    tests=(PaddleLeague.Camera.Enclosure PaddleLeague.Camera.LocalFade PaddleLeague.Camera.WallView PaddleLeague.Style.Swap
+           PaddleLeague.Settings.StyleSwitch PaddleLeague.Menu.Flow)
     for style in Classic Stadium AlpineDusk; do
         log="$project/Saved/Logs/Checks-$style.log"
-        print "Checking $style cameras, enclosure and paused style swaps"
-        "$editor" "$project/PaddleLeague.uproject" -game "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
+        print "Checking $style cameras, enclosure, style swaps, settings and menu"
+        "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
             -StyleReview -NullRHI -UseFixedTimeStep -FPS=120 "-abslog=$log" \
             "-ExecCmds=Automation RunTests ${(j:+:)tests}" '-TestExit=Automation Test Queue Empty'
         for test in "${tests[@]}"; do
@@ -24,23 +30,28 @@ if [[ ${1:-} == Checks ]]; then
                 { print -u2 "Missing or failed $test. See $log"; exit 1; }
         done
     done
+    print "All 18 functional checks passed."
+    if [[ $1 == Playtest ]]; then
+        shift
+        exec "$project/Tools/ReviewOutdoor.command" Home "$@"
+    fi
     exit 0
 fi
 
 if (( $# )); then
     case "$1" in
         Classic|Stadium|AlpineDusk) style="$1" ;;
-        *) print -u2 'Expected Classic, Stadium, AlpineDusk or Checks'; exit 2 ;;
+        *) print -u2 'Expected Classic, Stadium, AlpineDusk, Home, Checks or Playtest'; exit 2 ;;
     esac
     shift
-    exec "$editor" "$project/PaddleLeague.uproject" -game "-PaddleStyle=$style" -windowed -ResX=1440 -ResY=810 "$@"
+    exec "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -windowed -ResX=1440 -ResY=810 "$@"
 fi
 
 mkdir -p Saved/Logs
 for style in Classic Stadium AlpineDusk; do
     log="$project/Saved/Logs/Review-$style.log"
     print "Capturing $style"
-    "$editor" "$project/PaddleLeague.uproject" -game "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
+    "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
         -StyleReview -StyleScreens -RenderOffscreen -ResX=2560 -ResY=1440 -ForceRes -UseFixedTimeStep -FPS=120 \
         '-ExecCmds=r.ScreenPercentage 100,r.DynamicRes.OperationMode 0,Automation RunTests PaddleLeague.Style.Samples' \
         '-TestExit=Automation Test Queue Empty' "-abslog=$log"

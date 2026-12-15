@@ -8,6 +8,11 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleAudio.h"
+#include "PaddleSkins.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddleSightFade.h"
@@ -258,7 +263,7 @@ void APaddlePlayerController::RefreshFrameLimit()
     if (!CanApplyVideo()) return;
     const int32 Refresh = Preferences.GameFPS == FPaddlePreferences::MatchMonitor ? MonitorRefreshRate() : 0;
     // Keep the temporary menu/background cap out of the saved gameplay limit.
-    GEngine->SetMaxFPS(Preferences.FrameLimit(Refresh, bControlsMenuOpen, bFocused));
+    GEngine->SetMaxFPS(Preferences.FrameLimit(Refresh, bControlsMenuOpen || bHome, bFocused));
 }
 
 void APaddlePlayerController::OnFocusChanged(bool bActive)
@@ -306,6 +311,34 @@ void APaddlePlayerController::ApplyGraphics()
         Settings->ScalabilityQuality = Levels;
         Settings->ScalabilityQuality.ResolutionQuality = Scale;
     }
+}
+
+bool APaddlePlayerController::SelectStyle(EPaddleVisualStyle Wanted)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game || static_cast<int32>(Wanted) >= PaddleGraphics::StyleCount) return false;
+    const auto Old = GetActiveVisualStyle();
+    const int32 Saved = Preferences.VisualStyle;
+    if (Old != Wanted && !Game->SetVisualStyle(Wanted, PaddleGraphics::Resolve(Preferences.GetGraphics(Wanted),Wanted)))
+    {
+        MenuFeedback = TEXT("Could not load this court. Keeping the current style.");
+        return false;
+    }
+    Preferences.VisualStyle = static_cast<int32>(Wanted);
+    if (!SaveBindings(Bindings))
+    {
+        Preferences.VisualStyle = Saved;
+        if (Old != Wanted) Game->SetVisualStyle(Old,PaddleGraphics::Resolve(Preferences.GetGraphics(Old),Old));
+        if (bHome) BuildParkedCar();
+        return false;
+    }
+    ApplyGraphics();
+    if (bHome) BuildParkedCar();
+    else if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
+    {
+        if (GetPawn()) Outdoor->FocusGrass(GetPawn()->GetActorLocation());
+    }
+    return true;
 }
 
 bool APaddlePlayerController::SetGraphicsChoice(EPaddleVisualStyle Style, const FPaddleGraphicsChoice& Choice)
@@ -435,9 +468,22 @@ FString APaddlePlayerController::GetRenderScaleLabel() const
 
 FString APaddlePlayerController::GetRowDescription(int32 Row) const
 {
-    // One line each: the Video tab has little room under its seven rows.
+    const auto Active = GetActiveVisualStyle();
     switch (Row)
     {
+    case StyleRow: return TEXT("Switch courts without restarting the current game.");
+    case QualityRow:
+        if (Preferences.GetGraphics(Active).IsCustom())
+            return FString::Printf(TEXT("Custom settings based on %s. Press Enter or A to restore that preset."),
+                PaddleGraphics::GetPresetName(Preferences.GetGraphics(Active).GetPreset()));
+        switch (Preferences.GetGraphics(Active).GetPreset())
+        {
+        case EPaddleGraphicsPreset::Performance: return TEXT("Flat turf and fewer distant details. Keeps car and ball shadows.");
+        case EPaddleGraphicsPreset::Balanced: return TEXT("Keeps nearby detail and reduces distant scenery and reflections.");
+        default: return TEXT("Full scenery, richer lighting and reflections. A preset resets custom detail.");
+        }
+    case GrassRow: return TEXT("Choose flat, sparse or dense grass near the car.");
+    case EnvironmentRow: return TEXT("Adjust scenery detail independently of the quality preset.");
     case DisplayModeRow: return TEXT("Fullscreen owns the monitor. Borderless covers the desktop.");
     case ResolutionRow:
         return IsResolutionFixed() ? TEXT("Borderless always uses the desktop size. Use Fullscreen to change it.")
@@ -447,7 +493,8 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case GameFpsRow: return TEXT("Highest frame rate while playing. Render scale never changes it.");
     case VSyncRow: return TEXT("Waits for each screen refresh to avoid tearing. May add input delay.");
     case ShowFpsRow: return TEXT("Puts a frame counter in the upper right.");
-    default: return TEXT("The lower limit applies in menus and while the window is inactive.");
+    case IdleFpsRow: return TEXT("The lower limit applies in menus and while the window is inactive.");
+    default: return {};
     }
 }
 
@@ -466,6 +513,15 @@ void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation
 
 void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
 {
+    if (bHome)
+    {
+        // The match stays paused during the entire blend, including the first kickoff.
+        const float Dt = FMath::Clamp(float(FApp::GetDeltaTime()), 0.f, 0.08f);
+        if (BlendRemaining <= 0) UpdateOrbit(Dt);
+        Super::UpdateCameraManager(Dt);
+        if (BlendRemaining > 0 && (BlendRemaining -= Dt) <= 0) FinishEntry();
+        return;
+    }
     Super::UpdateCameraManager(DeltaSeconds);
     APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     FPaddleSightFade* Fade = Game ? Game->GetSightFade() : nullptr;
@@ -598,7 +654,7 @@ FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
 
 float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
 {
-    if (bControlsMenuOpen || !PlayerInput)
+    if (bHome || bControlsMenuOpen || !PlayerInput)
     {
         return 0.0f;
     }
@@ -642,6 +698,21 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
         }
     }
 
+    if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
+    {
+        if (BlendRemaining <= 0) HandleHomeInput(Args, bAxisWasDeflected);
+        return true;
+    }
+    if (Args.Event == IE_Pressed && !bCapturingBinding && !bHome
+        && (Args.Key == EKeys::M || Args.Key == EKeys::Gamepad_FaceButton_Left))
+    {
+        const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (bControlsMenuOpen || (Game && Game->GetPhase() == EDuelPhase::Finished))
+        {
+            RequestHome();
+            return true;
+        }
+    }
     if (Args.Key == EKeys::F1 || Args.Key == EKeys::Gamepad_Special_Right)
     {
         if (Args.Event == IE_Pressed)
@@ -678,6 +749,8 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
             return true;
         }
     }
+    // A held menu confirmation can keep producing repeats after focus moves to gameplay.
+    if (Args.Event == IE_Repeat && (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom)) return true;
     return Super::InputKey(Args);
 }
 
@@ -689,18 +762,19 @@ bool APaddlePlayerController::IsInDuel() const
 
 void APaddlePlayerController::SwitchMode()
 {
-    if (!bControlsMenuOpen || bCapturingBinding) return;
+    if (!bControlsMenuOpen || bCapturingBinding || bHome) return;
+    if (IsInDuel()) return RequestExit(EExit::Training);
     ToggleControlsMenu();
     if (APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
     {
-        if (Game->IsDuel()) Game->ReturnToTraining();
-        else Game->StartDuel();
+        Game->StartDuel();
     }
 }
 
 void APaddlePlayerController::FlushPressedKeys()
 {
     Super::FlushPressedKeys();
+    OrbitStick = 0;
     DeflectedAxes.Reset();
     AxesAwaitingNeutral.Reset();
 }
@@ -708,14 +782,15 @@ void APaddlePlayerController::FlushPressedKeys()
 void APaddlePlayerController::ToggleControlsMenu()
 {
     const bool bOpening = !bControlsMenuOpen;
-    if (SetPause(bOpening))
+    if (bHome || SetPause(bOpening))
     {
         bControlsMenuOpen = bOpening;
         bCapturingBinding = false;
         MenuFeedback.Reset();
         Super::FlushPressedKeys();
         AxesAwaitingNeutral = DeflectedAxes;
-        SetMenuVisible(bOpening);
+        OrbitStick = 0;
+        SetMenuVisible(bOpening || bHome);
         RefreshFrameLimit();
     }
 }
@@ -727,6 +802,8 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
         FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
     }
+    if (Ambience) Ambience->Stop();
+    if (bHome) GetWorld()->bIsCameraMoveableWhenPaused = bOldCameraPaused;
     SetMenuVisible(false);
     Super::EndPlay(EndPlayReason);
 }
@@ -740,20 +817,26 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
         return;
     }
 
+    if (ControlsMenu.IsValid())
+    {
+        Viewport->RemoveViewportWidgetContent(ControlsMenu.ToSharedRef());
+        ControlsMenu.Reset();
+    }
     SetShowMouseCursor(bVisible);
     if (bVisible)
     {
-        ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
+        if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
+            ControlsMenu = SNew(SPaddleHome).Player(this);
+        else
+            ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
         Viewport->AddViewportWidgetContent(ControlsMenu.ToSharedRef(), 100);
         FInputModeGameAndUI InputMode;
         InputMode.SetWidgetToFocus(ControlsMenu);
         InputMode.SetHideCursorDuringCapture(false);
         SetInputMode(InputMode);
     }
-    else if (ControlsMenu.IsValid())
+    else
     {
-        Viewport->RemoveViewportWidgetContent(ControlsMenu.ToSharedRef());
-        ControlsMenu.Reset();
         SetInputMode(FInputModeGameOnly());
     }
 }
@@ -781,6 +864,24 @@ void APaddlePlayerController::SelectMenuSection(int32 Section)
 void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
 {
     SelectMenuRow(Row);
+    MenuFeedback.Reset();
+    if (Row >= StyleRow && Row < EndRow)
+    {
+        const auto Active = GetActiveVisualStyle();
+        const auto Next = [Direction](int32 Level) { return (Level+Direction+3)%3; };
+        if (Row == StyleRow)
+        {
+            SelectStyle(static_cast<EPaddleVisualStyle>(Next(static_cast<int32>(Active))));
+            return;
+        }
+        auto Choice = Preferences.GetGraphics(Active);
+        const auto Detail = PaddleGraphics::Resolve(Choice,Active);
+        if (Row == QualityRow) Choice.SelectPreset(static_cast<EPaddleGraphicsPreset>(Next(Choice.Preset)));
+        if (Row == GrassRow && !Choice.SetGrass(Next(Detail.Grass),Active)) return;
+        if (Row == EnvironmentRow) Choice.SetEnvironment(Next(Detail.Environment));
+        SetGraphicsChoice(Active,Choice);
+        return;
+    }
     const FPaddlePreferences Previous = Preferences;
     if (Row == DistanceRow) Preferences.Distance += Direction * 25;
     if (Row == FieldOfViewRow) Preferences.FieldOfView += Direction * 2;
@@ -839,7 +940,8 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     }
     else if (Row >= FirstPreference)
     {
-        AdjustPreference(Row, 1);
+        const bool bRestorePreset = Row == QualityRow && Preferences.GetGraphics(GetActiveVisualStyle()).IsCustom();
+        AdjustPreference(Row, bRestorePreset ? 0 : 1);
     }
     else if (Row == ControlCount && MenuSection >= 2)
     {
@@ -941,7 +1043,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     {
         // Only wrap through this tab and the two shared footer actions.
         const int32 First = MenuSection == 2 ? FirstPreference : FirstVideo;
-        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : VideoCount;
+        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : VideoCount - (PaddleGraphics::HasGrass(GetActiveVisualStyle()) ? 0 : 1);
         const int32 Local = SelectedRow >= First ? SelectedRow - First : Count + SelectedRow - ControlCount;
         const int32 Next = (Local + (bDown ? 1 : Count + 1)) % (Count + 2);
         SelectMenuRow(Next < Count ? First + Next : ControlCount + Next - Count);
@@ -1056,4 +1158,218 @@ bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
     }
     Bindings = MoveTemp(Save->Bindings);
     return true;
+}
+
+void APaddlePlayerController::BuildParkedCar()
+{
+    if (ParkedCar) ParkedCar->Destroy();
+    ParkedCar = nullptr;
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    auto* Style = Cast<APaddleStyleClassic>(Game->GetStyle());
+    if (!Style) return;
+
+    // Only the display meshes and hubs. There is no second simulated pawn or driver.
+    ParkedCar = GetWorld()->SpawnActor<AActor>();
+    if (!ParkedCar) return;
+    FPaddleCarSkinTarget Target;
+    Target.Car = ParkedCar;
+    Target.Root = NewObject<USceneComponent>(ParkedCar);
+    ParkedCar->AddInstanceComponent(Target.Root);
+    ParkedCar->SetRootComponent(Target.Root);
+    Target.Root->RegisterComponent();
+    ParkedCar->SetActorLocationAndRotation(FVector(-2750, -3650, APaddleCar::RideHeight + 1), FRotator(0, -120, 0));
+    for (double Side : {-1., 1.})
+    {
+        for (double Axle : {-1., 1.})
+        {
+            auto* Hub = NewObject<USceneComponent>(ParkedCar);
+            ParkedCar->AddInstanceComponent(Hub);
+            Hub->SetupAttachment(Target.Root);
+            Hub->SetRelativeLocation(FVector(Axle * APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf,
+                APaddleCar::WheelRadius - APaddleCar::RideHeight));
+            Hub->RegisterComponent();
+            Target.Hubs.Add(Hub);
+        }
+    }
+    PaddleSkins::ClassicCar(false, Style->MatchAssets()).Build(Target);
+    if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style)) Outdoor->FocusGrass(ParkedCar->GetActorLocation());
+}
+
+void APaddlePlayerController::ShowHome()
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
+    Game->ReturnToTraining();
+    if (auto* Fade = Game->GetSightFade()) Fade->Restore();
+    bHome = true;
+    PendingExit = EExit::None;
+    bControlsMenuOpen = bCapturingBinding = false;
+    HomeChoice = 0;
+    Orbit = OrbitStick = 0;
+    Settle = 1;
+    bOldCameraPaused = GetWorld()->bIsCameraMoveableWhenPaused;
+    GetWorld()->bIsCameraMoveableWhenPaused = true;
+    bShouldPerformFullTickWhenPaused = true;
+    Super::FlushPressedKeys();
+    GetPawn()->SetActorHiddenInGame(true);
+    if (Game->GetBall()) Game->GetBall()->SetActorHiddenInGame(true);
+    BuildParkedCar();
+    HomeCamera = GetWorld()->SpawnActor<ACameraActor>();
+    HomeCamera->GetCameraComponent()->SetFieldOfView(67.f);
+    HomeCamera->GetCameraComponent()->SetConstraintAspectRatio(false);
+    UpdateOrbit(0);
+    SetViewTarget(HomeCamera);
+    if (!Ambience)
+    {
+        Ambience = NewObject<UPaddleAudio>(this);
+        AddInstanceComponent(Ambience);
+        Ambience->Inputs->Menu.Store(true);
+        Ambience->bIsUISound = true;
+        Ambience->RegisterComponent();
+    }
+    Ambience->Start();
+    SetMenuVisible(true);
+    RefreshFrameLimit();
+}
+
+void APaddlePlayerController::OrbitBy(float Degrees)
+{
+    if (!bHome || bControlsMenuOpen || BlendRemaining > 0) return;
+    LastOrbit = FPlatformTime::Seconds();
+    Orbit = FRotator::NormalizeAxis(Orbit + Degrees);
+}
+
+void APaddlePlayerController::UpdateOrbit(float Delta)
+{
+    if (!ParkedCar || !HomeCamera) return;
+    if (!bControlsMenuOpen)
+    {
+        if (FMath::Abs(OrbitStick) > 0.18f) OrbitBy(OrbitStick * Delta * 95);
+        else if (FPlatformTime::Seconds() - LastOrbit > 3.) Orbit = FMath::FInterpTo(Orbit, 0.f, Delta, 2.8f);
+    }
+    Settle = FMath::FInterpTo(Settle, 0.f, Delta, 4.f);
+    if (auto* Outdoor = Cast<APaddleOutdoorSample>(GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetStyle()))
+        Outdoor->RevealLamps(1 - Settle);
+    const float Yaw = 25 + Orbit + 5 * Settle;
+    const FVector Eye = ParkedCar->GetActorLocation() - FRotator(0, Yaw, 0).Vector() * (335 + 55 * Settle)
+        + FVector(0, 0, 46 + 18 * Settle);
+    HomeCamera->SetActorLocationAndRotation(Eye, FRotator(-4 - Settle, Yaw - 13, 0));
+}
+
+void APaddlePlayerController::LeaveHome(bool bDuel)
+{
+    bEnterDuel = bDuel;
+    BlendRemaining = 0.4f;
+    Ambience->Stop();
+    if (auto* Outdoor = Cast<APaddleOutdoorSample>(GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetStyle()))
+        Outdoor->RevealLamps(1);
+    SetMenuVisible(false);
+    GetPawn()->SetActorHiddenInGame(false);
+    if (auto* Ball = GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetBall()) Ball->SetActorHiddenInGame(false);
+    SetViewTargetWithBlend(GetPawn(), BlendRemaining, VTBlend_Cubic, 0, true);
+}
+
+void APaddlePlayerController::FinishEntry()
+{
+    BlendRemaining = 0;
+    bHome = false;
+    SetViewTarget(GetPawn());
+    HomeCamera->Destroy();
+    HomeCamera = nullptr;
+    if (ParkedCar) ParkedCar->Destroy();
+    ParkedCar = nullptr;
+    bShouldPerformFullTickWhenPaused = false;
+    GetWorld()->bIsCameraMoveableWhenPaused = bOldCameraPaused;
+    Super::FlushPressedKeys();
+    AxesAwaitingNeutral = DeflectedAxes;
+    if (bEnterDuel) GetWorld()->GetAuthGameMode<APaddleGameMode>()->StartDuel();
+    SetPause(false);
+    RefreshFrameLimit();
+}
+
+void APaddlePlayerController::RequestHome()
+{
+    if (!bHome && !bCapturingBinding) RequestExit(EExit::Home);
+}
+
+void APaddlePlayerController::RequestExit(EExit Destination)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game) return;
+    if (Game->IsDuel() && Game->GetPhase() != EDuelPhase::Finished)
+    {
+        PendingExit = Destination;
+        LeaveChoice = 0;
+        SetMenuVisible(true);
+    }
+    else if (Destination == EExit::Home) ShowHome();
+    else
+    {
+        Game->ReturnToTraining();
+        ToggleControlsMenu();
+    }
+}
+
+void APaddlePlayerController::HighlightHome(int32 Choice)
+{
+    if (IsConfirmingLeave()) LeaveChoice = FMath::Clamp(Choice, 0, 1);
+    else HomeChoice = FMath::Clamp(Choice, 0, 3);
+}
+
+void APaddlePlayerController::ChooseHome(int32 Choice)
+{
+    if (IsConfirmingLeave())
+    {
+        const EExit Destination = PendingExit;
+        PendingExit = EExit::None;
+        if (Choice != 1) SetMenuVisible(true);
+        else if (Destination == EExit::Home) ShowHome();
+        else
+        {
+            GetWorld()->GetAuthGameMode<APaddleGameMode>()->ReturnToTraining();
+            ToggleControlsMenu();
+        }
+        return;
+    }
+    if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
+    HighlightHome(Choice);
+    if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
+    else if (Choice == 2) ToggleControlsMenu();
+    else if (Choice == 3)
+    {
+#if WITH_EDITOR
+        if (GetWorld()->WorldType == EWorldType::PIE)
+        {
+            // Let the editor queue the end of this play session after the current input event.
+            if (auto* Viewport = GetWorld()->GetGameViewport())
+                Viewport->OnCloseRequested().Broadcast(Viewport->Viewport);
+            return;
+        }
+#endif
+        UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+    }
+}
+
+void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bool bAxisWasDeflected)
+{
+    FKey Key = Args.Key;
+    if (Args.Event == IE_Axis)
+    {
+        if (Key == EKeys::Gamepad_RightX && bHome) OrbitStick = Args.AmountDepressed;
+        if (bAxisWasDeflected || FMath::Abs(Args.AmountDepressed) < NeutralThreshold) return;
+        if (Key == EKeys::Gamepad_LeftY) Key = Args.AmountDepressed < 0 ? EKeys::Down : EKeys::Up;
+        if (Key == EKeys::Gamepad_LeftX && IsConfirmingLeave()) Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
+    }
+    else if (Args.Event != IE_Pressed) return;
+    const int32 Count = IsConfirmingLeave() ? 2 : 4;
+    if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
+        (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
+        HighlightHome((GetHomeChoice() + 1) % Count);
+    else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up ||
+        (IsConfirmingLeave() && (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left)))
+        HighlightHome((GetHomeChoice() + Count - 1) % Count);
+    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
+    else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
+        Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right || Key == EKeys::F1)) ChooseHome(0);
+    else if (bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
 }

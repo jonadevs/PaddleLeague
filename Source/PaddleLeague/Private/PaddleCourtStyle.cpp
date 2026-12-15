@@ -68,11 +68,8 @@ TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle St
     switch (Style)
     {
     case EPaddleVisualStyle::Classic: return APaddleStyleClassic::StaticClass();
-#if WITH_EDITOR
-    // Preview only via -PaddleStyle. No entry in saved preferences or the player menu.
     case EPaddleVisualStyle::Stadium: return APaddleStadiumSample::StaticClass();
     case EPaddleVisualStyle::AlpineDusk: return APaddleDuskSample::StaticClass();
-#endif
     default: return nullptr;
     }
 }
@@ -99,6 +96,7 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
     BuildCourt();
     BuildVenue();
     BuildPads();
+    ApplyDetail(Detail);
     SyncPads();
     return true;
 }
@@ -131,9 +129,17 @@ void APaddleCourtStyle::BuildPads()
         const double Scale = bLarge ? 1.4 : 1.0;
         AddBox(FVector(Position, 3.0), FVector(218 * Scale, 218 * Scale, 4), Palette.PadBase, Turn);
         AddBox(FVector(Position, 5.0), FVector(176 * Scale, 176 * Scale, 3), Palette.PadEdge, Turn);
+        // A second rim distinguishes the six large pads even while the charge is gone.
+        if (bLarge)
+        {
+            AddBox(FVector(Position, 3.2), FVector(287, 287, 4), Palette.PadBase);
+            AddBox(FVector(Position, 5.2), FVector(222, 222, 3), Palette.PadEdge);
+        }
         const FRotator Rotation = bLarge ? FRotator(35.26, 45, 0) : Turn;
         const FVector Size = bLarge ? FVector(92, 92, 92) : FVector(134, 134, 5);
-        PadIndicators.Add(AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation));
+        auto* Charge = AddBox(FVector(Position, bLarge ? 104.0 : 8.0), Size, Palette.PadCharge, Rotation);
+        if (GlowMaterial) PaddleVisuals::SetColor(*Charge, GlowMaterial, Palette.PadCharge * 2.4f);
+        PadIndicators.Add(Charge);
     };
     for (const FPadSpot& Spot : BoostPadLayout()) AddPad(Spot.Position, Spot.bLarge);
 }

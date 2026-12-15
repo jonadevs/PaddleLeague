@@ -30,7 +30,7 @@ New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $failed = $false
 foreach ($step in 1..3) {
     $log = Join-Path $logs "GraphicsRestart-$step.log"
-    $arguments = @($project, '-game', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-stdout',
+    $arguments = @($project, '-game', '-Training', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-stdout',
         '-UseFixedTimeStep', '-FPS=120', "-PaddleGraphicsRestart=$step",
         '-ExecCmds=Automation RunTests PaddleLeague.Settings.GraphicsRestart', '-TestExit=Automation Test Queue Empty')
     & $editor @arguments *> $log

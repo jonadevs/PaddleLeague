@@ -96,6 +96,10 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 - [x] **Fade locally.** Fade only the small patch of cables and supports blocking the camera’s view. Leave the far wall and overhead pattern visible. Restore opacity gradually as the camera moves clear. Check for shimmer at distance. Extend the apron, stands and scenery past the camera’s travel, including behind goals. In Classic, keep the indoor look with a second, recessed wall beyond the cables.
 - [ ] **Review framing and visibility separately.** Replay the same approach on both walls, diagonal corners, goal backs and ceiling transitions. Reverse slowly across the old cut point and jump away at speed. Check that the ball stays centered, the car is in the lower half, wheel contact is readable and no panel pops out or exposes a void. Keep stiffness limited to camera switches.
   - **Intermittent test result · 15 December 2026.** At 120 FPS, one editor run of `PaddleLeague.Camera.WallView` measured a dribble camera offset speed of 5,397 cm/s (limit 2,500). The packaged run, two isolated editor repeats and a full editor rerun all measured 2,173 cm/s. Recheck if the jump recurs. Keep the existing threshold.
+  - **Investigation · 15 December 2026.** In 18 more runs at 120 FPS, including four under CPU load, the dribble lasted 970 frames and the camera offset peaked at 2,173 cm/s. The failed run lasted 966 frames and the camera moved 170 cm sideways while the car and ball stayed at X = 600.
+    - Varying test order, frame rate and CPU load did not reproduce the spike. The cause remains unknown.
+    - A key press reaching the game window could switch camera modes without moving the car. There is no evidence that one occurred.
+    - **Next if it recurs:** keep the log, note whether anyone used the PC, and compare the Dribble line (frames, eye travel, fastest step) with the passing values above.
 
 ### 9. Show supersonic speed while spinning
 
@@ -111,7 +115,7 @@ The car, ball and court now use **S = 1.5**. All dimensions below are in centime
 
 **Option C · Balanced first playable version (15 December 2026).** Prioritize Modern Rally, the ball and realistic Stadium. Start Alpine Dusk and the pitch-side menu with simpler versions, and keep the Classic venue with the new car and ball. Aim for two development days once work resumes. Keep the [full checklist and tests](Planung/VisualStyles.md#4-phased-plan) for later refinements.
 
-**Progress.** The [Classic baseline](Planung/ClassicBaseline/README.md), [asset workflow](Tools/Art/README.md#verification), saved graphics choices (15) and Windows packaging (21a) are complete. Change 03, fitting the plain car and wheels, is next.
+**Progress.** The [Classic baseline](Planung/ClassicBaseline/README.md), [asset workflow](Tools/Art/README.md#verification), saved graphics choices (15) and Windows packaging (21a) are complete. Change 03, fitting the plain car and wheels, is next. See the [integrated tools and test results](Planung/ClaudeHandover.md#integration-verification).
 
 | Milestone | Changes | Result |
 |---|---|---|

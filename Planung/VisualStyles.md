@@ -344,7 +344,7 @@ Phase (c) proceeds in the agreed order. Work from the approved samples.
   - Quality maps to engine level 3 in every group, as the game used before, so Classic looks the same.
   - The session still starts in `APaddleGameMode::DefaultVisualStyle` (Classic). The saved style is stored but not yet used at startup.
 - [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Set `FPaddlePreferences::VisualStyle` when the player picks a style and call `SetGraphicsChoice` from the rows. Start the session in the saved style. Make `DefaultVisualStyle` Stadium, so first launch and saves without style data (`NoStyleChosen`) get Stadium Quality. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
-  - When changing the default, update `PaddleLeague.Settings.GraphicsRestart` to test a second style distinct from the active one. It currently uses Classic as the active style and Stadium as the second. Preserve the numeric order of `EPaddleVisualStyle` so existing graphics choices stay with their styles. Check HUD legibility at native 4K with 150% Windows scaling before changing the current HUD scale cap.
+  - `PaddleLeague.Settings.GraphicsRestart` now selects a second style distinct from the active one. Repeat it when changing the default. Preserve the numeric order of `EPaddleVisualStyle` so existing graphics choices stay with their styles. Check HUD legibility at native 4K with 150% Windows scaling before changing the current HUD scale cap.
 - [ ] **17 · Verify all styles.** In phase (e), test all nine style and preset pairs plus Stadium Quality with flat grass and low environment detail. Swap while paused, restart and compare the same plays. Publish the performance table, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS. Record any target misses at native resolution.
 
 ### Milestone 6 · Add the menu and Windows build
@@ -362,6 +362,8 @@ These changes cover [item 11](../TODO.md#11-start-pitch-side). Keep direct gamep
 [Windows packaging (PR 16)](https://github.com/jonadevs/PaddleLeague/pull/16) and [graphics persistence (PR 17)](https://github.com/jonadevs/PaddleLeague/pull/17) were tested together at `a29e18a`. Both staged file lists passed the DevProbe check. The packaged Development build passed 32/32 tests, including `Style.Swap`. The graphics migration script passed all three steps across two restarts. The editor passed 32/32 on repeat after one intermittent [wall-camera check](../TODO.md#8-keep-the-pitch-visible-through-wall-dribbles).
 
 The Shipping test used a fresh, isolated profile. Its screenshots showed Free Play, driving, a 1v1 with boost, native 3840 × 2160 at 100% render scale, Show FPS toggled on and the counter still visible after restarting. Both sessions exited cleanly by closing the window. Testing the future menu’s Quit action remains part of 21b.
+
+The [overnight tools and verification](ClaudeHandover.md#integration-verification) cover strict fit measurements, GPU timing comparisons, per-style graphics tests and Release validation. The [art validation guide](ClaudeHandover.md#for-codex-validating-new-car-ball-and-venue-art) lists the commands for changes 03–08.
 
 ### Evidence for each change
 

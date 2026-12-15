@@ -73,9 +73,26 @@ function Save-Shot([string]$Name) {
     Write-Host "  screenshot $path"
 }
 
+function Stop-Game {
+    # Close any game this script started, so it can't write the player's settings after they are restored.
+    foreach ($process in @(Get-Process -Name 'PaddleLeague*' -ErrorAction SilentlyContinue)) {
+        if ($process.MainWindowHandle -ne 0) { $process.CloseMainWindow() | Out-Null }
+        if (-not $process.WaitForExit(20000)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Invoke-Session([string]$Name, [string[]]$Steps) {
     Write-Host "Session '$Name'"
     $launcher = Start-Process -FilePath $exe -PassThru
+    try {
+        Invoke-Steps $Name $Steps $launcher
+    } catch {
+        Stop-Game
+        throw
+    }
+}
+
+function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
     $deadline = (Get-Date).AddSeconds($StartTimeout)
     $game = $null
     while (-not $game -and (Get-Date) -lt $deadline) {
@@ -117,6 +134,10 @@ function Invoke-Session([string]$Name, [string[]]$Steps) {
     Write-Host '  quit cleanly (exit code 0)'
 }
 
+# Screenshots and input need an unlocked desktop. A locked session or a remote session without a display fails here.
+try { Save-Shot 'desktop-check'; Remove-Item -LiteralPath (Join-Path $shots 'desktop-check.png') }
+catch { Remove-Item -LiteralPath $shots -Recurse -Force; throw "Can't capture the screen ($($_.Exception.Message)). Unlock Windows and run the test from the signed-in desktop." }
+
 $userData = Join-Path $env:LOCALAPPDATA 'PaddleLeague'
 $backup = Join-Path ([IO.Path]::GetTempPath()) ("PaddleLeagueSmokeBackup-" + [Guid]::NewGuid().ToString('N'))
 $hadUserData = Test-Path -LiteralPath $userData
@@ -131,6 +152,7 @@ try {
     # A fresh launch must show the FPS counter in the upper right.
     Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept')
 } finally {
+    Stop-Game
     Start-Sleep -Seconds 2
     if (Test-Path -LiteralPath $userData) { Remove-Item -LiteralPath $userData -Recurse -Force }
     if (Test-Path -LiteralPath $userData) { throw "Couldn't clear $userData. The original is kept in $backup." }

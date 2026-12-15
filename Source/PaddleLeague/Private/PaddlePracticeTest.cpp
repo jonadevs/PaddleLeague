@@ -5323,7 +5323,8 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
         for (const UPrimitiveComponent* Part : Parts)
         {
             Collides += Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision || Part->IsCollisionEnabled();
-            for (int32 Channel = 0; Channel < ECC_MAX; ++Channel)
+            // ECC_MAX also counts ECC_OverlapAll_Deprecated, which has no slot in the response array, so stop before it.
+            for (int32 Channel = 0; Channel < ECC_OverlapAll_Deprecated; ++Channel)
             {
                 Responds += Part->GetCollisionResponseToChannel(static_cast<ECollisionChannel>(Channel)) != ECR_Ignore;
             }

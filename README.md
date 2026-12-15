@@ -8,6 +8,41 @@ Paddle League is an offline car-soccer game for Unreal Engine 5.9. Play a five-m
 2. Open `PaddleLeague.uproject` and choose **Yes** if Unreal asks to rebuild the project module.
 3. Press **Play** in Unreal Editor and click inside the game viewport. The startup level is empty in edit mode. The court, ball, and car spawn when play begins.
 
+## Package a Windows build
+
+Close Unreal Editor, then run this from the project folder in PowerShell:
+
+```powershell
+.\Tools\PackageWindows.ps1
+```
+
+The script builds, cooks, stages and archives a Win64 **Shipping** build with Unreal's `RunUAT BuildCookRun`, using the packaging settings in `Config/DefaultGame.ini` (pak files, IoStore, compression and the Visual C++ prerequisites). Start the game with `Build\Windows\Shipping\PaddleLeague.exe`. The folder can be copied or zipped as a whole and runs without Unreal Editor. Packaged games keep their settings in `%LOCALAPPDATA%\PaddleLeague\Saved`, separate from the editor's.
+
+| Option | Effect |
+|---|---|
+| `-Configuration Development` | Packages a Development build into `Build\Windows\Development` instead. It keeps logging, the console and the automation tests (see below). |
+| `-Shortcut` | Creates or updates **Paddle League** on the desktop. |
+| `-Zip` | Also writes `Build\Windows\PaddleLeague-<version>-Win64-<configuration>.zip` for sharing. |
+| `-Clean` | Rebuilds the game and cooks all content from scratch. |
+| `-Engine <folder>` | Uses another Unreal Engine 5.9 install, either its root or its `Engine` folder. The default is `%USERPROFILE%\Epic Games\UE_5.9`. |
+| `-OutputDir <folder>` | Writes builds somewhere else. Each configuration folder is reserved for its generated build and replaced on success. Paths with spaces work. |
+| `-KeepStaging` | Keeps this run’s staging folder under `Saved\StagedBuilds`. |
+
+Before it starts, the script checks the engine version, that no editor has the project open, that the Content packages are real files rather than Git LFS pointers (run `git lfs pull` if not) and that at least 15 GB are free. It prints each stage with the elapsed time and writes the full output to `Saved\Logs\Package-<configuration>-<time>.log`. The previous build of the same configuration is replaced only after the new one has been archived and checked. The check fails the build if the game executable or the IoStore container is missing, or if any development-only `DevProbe` asset was staged. A first or `-Clean` run compiles the game and editor targets and takes several minutes; later runs only rebuild and cook what changed.
+
+To run the automated tests against cooked content, package Development and start its game binary directly:
+
+```powershell
+.\Tools\PackageWindows.ps1 -Configuration Development
+& '.\Build\Windows\Development\PaddleLeague\Binaries\Win64\PaddleLeague.exe' -nullrhi -unattended -nosound -NoGamepad -UseFixedTimeStep -FPS=120 '-ExecCmds=Automation RunTests PaddleLeague' '-TestExit=Automation Test Queue Empty'
+```
+
+Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.log`. Search it for `Test Completed`.
+
+To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, quits, then starts the game again to check that the counter is still shown. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder. The test leaves your own settings alone.
+
+The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
+
 ## Offline 1v1
 
 Start in free training and press **Enter** to face the copper bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. You defend the mint goal and score at the copper end. The goal that the ball enters determines the point, including own goals.

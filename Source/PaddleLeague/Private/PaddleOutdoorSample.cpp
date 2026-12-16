@@ -10,6 +10,7 @@
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleGameMode.h"
+#include "PaddleLan.h"
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
 
@@ -813,11 +814,12 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     }
     if (TurfMaterials.IsEmpty()) return;
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     auto* Player = GetWorld()->GetFirstPlayerController();
     UpdateTurfContacts(Player ? Player->GetPawn() : nullptr);
     if (Grass && GetDetail().Grass && GetDetail().Environment > 0)
     {
-        const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetBot() : nullptr };
+        const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetOrangeCar() : Lan ? Lan->Blue.Get() : nullptr };
         for (int32 I=0; I<2; ++I)
         {
             const APaddleCar* Car = Cars[I];
@@ -907,10 +909,11 @@ void APaddleOutdoorSample::SetGrassContact(FName Name, const AActor* Actor, doub
 void APaddleOutdoorSample::UpdateTurfContacts(const AActor* Driver)
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     if (IsValid(Driver)) PositionGrass(Driver->GetActorLocation());
     SetGrassContact(TEXT("Blue"), Driver, APaddleCar::RideHeight, TEXT("BlueAxis"));
-    SetGrassContact(TEXT("Orange"), Game ? Game->GetBot() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
-    SetGrassContact(TEXT("Orbit"), Game ? Game->GetBall() : nullptr, APaddleBall::Radius);
+    SetGrassContact(TEXT("Orange"), Game ? Game->GetOrangeCar() : Lan ? Lan->Blue.Get() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
+    SetGrassContact(TEXT("Orbit"), PaddleLan::LocalBall(GetWorld()), APaddleBall::Radius);
 }
 
 void APaddleOutdoorSample::FocusGrass(const AActor& Car)

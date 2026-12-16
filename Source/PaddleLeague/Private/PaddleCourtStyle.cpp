@@ -7,6 +7,9 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/PackageName.h"
 #include "PaddleArena.h"
+#include "PaddleCar.h"
+#include "PaddleBall.h"
+#include "Engine/World.h"
 #include "PaddleVisuals.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -22,6 +25,42 @@ namespace
     constexpr double GoalDepth = APaddleArena::GoalDepth;
     constexpr double RoofHeight = APaddleArena::RoofHeight;
     constexpr double CornerCut = APaddleArena::CornerCut;
+}
+
+bool APaddleCourtStyle::Swap(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail,
+    APaddleArena* Arena, TObjectPtr<APaddleCourtStyle>& Active, APaddleCar* Blue, APaddleCar* Orange, APaddleBall* Ball)
+{
+    const TSubclassOf<APaddleCourtStyle> Class = APaddleCourtStyle::ClassFor(NewStyle);
+    if (!Class || !IsValid(Arena)) return false;
+
+    // 1. Build the new style hidden. If anything is missing, the current one stays as it is.
+    FActorSpawnParameters SpawnParameters;
+    SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    APaddleCourtStyle* Next = Arena->GetWorld()->SpawnActor<APaddleCourtStyle>(Class, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParameters);
+    if (!Next) return false;
+    if (!Next->Build(*Arena, Detail))
+    {
+        Next->Destroy();
+        return false;
+    }
+
+    // 2. Hand over: the old fade puts every part back to opaque, the new style shows and its fade takes over,
+    // the cars and the ball take its skins, and the old style goes. Arena, bodies, pads and match are untouched.
+    APaddleCourtStyle* Previous = Active.Get();
+    if (IsValid(Previous))
+    {
+        Previous->GetSightFade().Restore();
+        Previous->SetActorHiddenInGame(true);
+    }
+    Active = Next;
+    Next->Activate();
+    for (APaddleCar* Car : {Blue, Orange})
+    {
+        if (IsValid(Car) && Car->HasActorBegunPlay()) Next->SkinCar(*Car, Car == Orange);
+    }
+    if (IsValid(Ball) && Ball->HasActorBegunPlay()) Next->SkinBall(*Ball);
+    if (IsValid(Previous)) Previous->Destroy();
+    return true;
 }
 
 const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)

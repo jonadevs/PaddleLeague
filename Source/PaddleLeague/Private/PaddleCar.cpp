@@ -1,4 +1,5 @@
 #include "PaddleCar.h"
+#include "PaddleLan.h"
 #include "PaddleScript.h"
 
 #include "Camera/CameraTypes.h"
@@ -43,6 +44,9 @@ APaddleCar::APaddleCar()
 {
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickGroup = TG_PrePhysics;
+    bReplicates = true;
+    bAlwaysRelevant = true;
+    SetReplicateMovement(false);
     bUseControllerRotationYaw = false;
     bUseControllerRotationPitch = false;
     bUseControllerRotationRoll = false;
@@ -135,23 +139,35 @@ void APaddleCar::BeginPlay()
     // The limit itself is applied after the solve (FinishStep); this only stops a runaway inside it.
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed * 2.0);
     PaddlePhysics::NeverSleep(Chassis->BodyInstance);
+    if (!HasAuthority())
+    {
+        Chassis->SetSimulatePhysics(false);
+        Chassis->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
     BuildEffects();
     // The active style skins the car. Without the game mode (another level), use the Classic look.
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
     {
-        Style->SkinCar(*this, bBot);
+        Style->SkinCar(*this, bOrange);
     }
     else
     {
-        ApplySkin(PaddleSkins::ClassicCar(bBot, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr}));
+        ApplySkin(PaddleSkins::ClassicCar(bOrange, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr}));
     }
-    if (!bBot) CourtAudio->Start();
+    if (!bBot && HasAuthority()) CourtAudio->Start();
+}
+
+void APaddleCar::SetOrange()
+{
+    bOrange = true;
+    if (!HasAuthority()) CourtAudio->Start();
+    else if (HasActorBegunPlay()) CourtAudio->Stop();
 }
 
 void APaddleCar::PlayContact(double Speed) const
 {
-    if (bBot)
+    if (bBot || (HasAuthority() && bOrange))
     {
         const APlayerController* Local = GetWorld()->GetFirstPlayerController();
         if (const APaddleCar* Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr)
@@ -194,6 +210,25 @@ void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
     PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Released, this, &APaddleCar::ReleaseBallKey);
 }
 
+FVector APaddleCar::GetVelocity() const
+{
+    return HasAuthority() ? Super::GetVelocity() : DisplayVelocity;
+}
+
+void APaddleCar::ReceiveControls(const FPaddleControls& Input)
+{
+    Controls = Input;
+    LastPacket = GetWorld()->GetTimeSeconds();
+}
+
+FPaddleControls APaddleCar::RemoteInput() const
+{
+    if (GetWorld()->GetTimeSeconds() - LastPacket < 0.25) return Controls;
+    FPaddleControls Neutral;
+    Neutral.JumpPresses = Controls.JumpPresses;
+    return Neutral;
+}
+
 void APaddleCar::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -220,11 +255,19 @@ void APaddleCar::Tick(float DeltaSeconds)
     UpdateJumpBurst(DeltaSeconds);
 
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
-    if (Player && !bBot) UpdateCameraInput(DeltaSeconds, *Player);
+    auto* Player = Cast<APaddlePlayerController>(GetController());
+    const bool bLocal = Player && Player->IsLocalController() && !bBot;
+    if (bLocal) UpdateCameraInput(DeltaSeconds, *Player);
+    if (bLocal && Player->IsLan() && (Player->IsControlsMenuOpen() || IsOut()))
+    {
+        const uint32 Presses = Controls.JumpPresses;
+        Controls = {};
+        Controls.JumpPresses = Presses;
+        if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
+    }
     if (IsOut() || (Mode && !Mode->CanDrive()))
     {
-        if (!bBot && Mode) Mode->SubmitStepInput(Controls);
+        if (bLocal && Mode) Mode->SubmitStepInput(Controls);
         CourtAudio->Inputs->Speed.Store(0);
         CourtAudio->Inputs->Throttle.Store(0);
         CourtAudio->Inputs->Boost.Store(0);
@@ -238,7 +281,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     };
 
     // Sample the controls for the physics steps until the next frame. The bot sets its own inside the step.
-    if (!bBot)
+    if (bLocal && !Player->IsControlsMenuOpen())
     {
         Controls.Throttle = FMath::Clamp(Axis(TEXT("Throttle"))
             + Gamepad(EPaddleControl::Accelerate) - Gamepad(EPaddleControl::Reverse), -1.0f, 1.0f);
@@ -255,11 +298,11 @@ void APaddleCar::Tick(float DeltaSeconds)
         if (bPadJump && !bGamepadJumpHeld) ++Controls.JumpPresses;
         bGamepadJumpHeld = bPadJump;
         Controls.bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
-        if (Mode) Mode->SubmitStepInput(Controls);
+        if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
+    if (bLocal && Mode) Mode->SubmitStepInput(Controls);
 
-
-    const bool bResetPressed = Gamepad(EPaddleControl::ResetPractice) > 0.5f;
+    const bool bResetPressed = bLocal && !Player->IsLan() && Gamepad(EPaddleControl::ResetPractice) > 0.5f;
     if (bResetPressed && !bGamepadResetHeld)
     {
         ResetPractice();
@@ -277,7 +320,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
     }
     UpdateBoostVisuals(DeltaSeconds, bBoosting);
-    CourtAudio->Inputs->Throttle.Store(FMath::Abs(Pedal));
+    CourtAudio->Inputs->Throttle.Store(FMath::Abs(HasAuthority() ? Pedal : Controls.Throttle));
     CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, Velocity.Size() / PaddlePhysics::MaxSpeed));
     CourtAudio->Inputs->Boost.Store(bBoosting ? 1.0f : 0.0f);
 }
@@ -393,7 +436,7 @@ void APaddleCar::Demolish()
     // Out of play on this very step: the body waits far below the court, each car at its own spot.
     // Changing its collision from the game thread would only reach the physics a few steps later.
     Pending = {};
-    PaddlePhysics::Teleport(*Body, FTransform(FVector(bBot ? 6000.0 : -6000.0, 0.0, -40000.0)));
+    PaddlePhysics::Teleport(*Body, FTransform(FVector(bOrange ? 6000.0 : -6000.0, 0.0, -40000.0)));
     ResetDrivingState();
 }
 
@@ -784,6 +827,7 @@ void APaddleCar::UpdateJump(PaddlePhysics::FBody& Body, bool bJumpPressed, doubl
         JumpTime = 0.0;
         PaddlePhysics::AddVelocity(Body, Up * JumpImpulse);
         PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * RestMassHeight, Up, 1.0});
+        ++JumpSerial;
         if (!bBot) CourtAudio->Inputs->Jump.Store(1.0f);
     }
     if (bJumping)
@@ -839,6 +883,7 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             const double Roll = StepControls.Roll;
             const FVector Up = Rotation.GetUpVector();
             PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * (RestMassHeight * 0.6), Up, 0.65});
+            ++JumpSerial;
             if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);
             if (FMath::Abs(Pitch) + FMath::Abs(Yaw) + FMath::Abs(Roll) >= DodgeDeadZone)
             {
@@ -1441,8 +1486,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
     const FVector Nose = CameraNose;
     const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;
-    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) && Game ? Game->GetBall() : nullptr;
+    const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) ? PaddleLan::LocalBall(GetWorld()) : nullptr;
     FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && CameraUp.Z < 0.0)
         ? CameraOrbit.Vector() : FlatForward;
     const float SwitchSeconds = 0.042f * (20 - Settings.TransitionSpeed);
@@ -1836,7 +1880,7 @@ void APaddleCar::ResetPractice()
 {
     if (APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
     {
-        Game->ResetPractice(*this);
+        if (!Game->IsLan()) Game->ResetPractice(*this);
     }
 }
 
@@ -1888,7 +1932,6 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     FPaddleCarSkinTarget Target;
     Target.Car = this;
     Target.Root = SkinRoot;
-    Target.bBot = bBot;
     for (USceneComponent* Hub : WheelHubs) Target.Hubs.Add(Hub);
     if (Skin.Build) Skin.Build(Target);
     BoostPlumes.Append(Target.Plumes);

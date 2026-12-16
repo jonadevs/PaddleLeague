@@ -89,6 +89,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                                     [
                                         SNew(STextBlock).Text_Lambda([this]
                                         {
+                                            if (Player.IsValid() && Player->IsLan()) return FText::FromString(TEXT("Leave LAN match   /   View"));
                                             return FText::FromString(Player.IsValid() && Player->IsInDuel()
                                                 ? TEXT("Leave for training   /   View") : TEXT("Play 1v1 vs bot   /   View"));
                                         }).Font(Font(12, true)).ColorAndOpacity(Ink)

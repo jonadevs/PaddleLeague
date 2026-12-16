@@ -50,6 +50,10 @@ class APaddleCourtStyle : public AActor
 public:
     APaddleCourtStyle();
 
+    // Shared by offline, listen host and guest. Only presentation changes.
+    static bool Swap(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail,
+        APaddleArena* Arena, TObjectPtr<APaddleCourtStyle>& Active, APaddleCar* Blue, APaddleCar* Orange, APaddleBall* Ball);
+
     // The concrete class for a style, or null where that style isn't built yet.
     static TSubclassOf<APaddleCourtStyle> ClassFor(EPaddleVisualStyle Style);
     virtual EPaddleVisualStyle GetStyle() const PURE_VIRTUAL(APaddleCourtStyle::GetStyle, return EPaddleVisualStyle::Classic;);
@@ -63,7 +67,7 @@ public:
     const FPaddleGraphicsDetail& GetDetail() const { return GraphicsDetail; }
 
     // Builds the car's and the ball's skins. Can run again at any time; the old skin is replaced.
-    virtual void SkinCar(APaddleCar& Car, bool bBot) const PURE_VIRTUAL(APaddleCourtStyle::SkinCar, );
+    virtual void SkinCar(APaddleCar& Car, bool bOrange) const PURE_VIRTUAL(APaddleCourtStyle::SkinCar, );
     virtual void SkinBall(APaddleBall& Ball) const PURE_VIRTUAL(APaddleCourtStyle::SkinBall, );
 
     // How far a camera at Eye is from the nearest solid scenery the style draws around the court (cm, negative
@@ -193,7 +197,7 @@ public:
     virtual FPaddleSkinAssets MatchAssets() const;
     void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Classic; }
-    void SkinCar(APaddleCar& Car, bool bBot) const override;
+    void SkinCar(APaddleCar& Car, bool bOrange) const override;
     void SkinBall(APaddleBall& Ball) const override;
     // Inside the recessed hall: APaddleArena::RecessMargin.
     double ViewMargin(const FVector& Eye) const override;

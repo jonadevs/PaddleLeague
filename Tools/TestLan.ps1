@@ -1,0 +1,63 @@
+# Run a host and guest on loopback. Both processes must see the same goal and finish,
+# vote for a rematch, and the host must return to waiting when the guest exits.
+[CmdletBinding()]
+param(
+    [string]$Game,
+    [switch]$Render,
+    [int]$Port = 17991,
+    [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Force -Path $run | Out-Null
+Write-Host "LAN test logs in $run"
+$project = ''
+if (!$Game) {
+    $Game = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+    $project = '"' + (Join-Path $root 'PaddleLeague.uproject') + '" '
+}
+function Start-LanPlayer([string]$Side, [string]$Url) {
+    $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    if ($project) {
+        # Two editor processes cannot share the same local tools listener.
+        $toolsPort = if ($Side -eq 'Blue') { 17992 } else { 17993 }
+        $options += " -ModelContextProtocolPort=$toolsPort"
+    }
+    if ($Render) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
+    $options += ' -abslog="' + "$run\$Side.log" + '" -UserDir="' + "$run\$Side" + '"'
+    Start-Process -FilePath $Game -ArgumentList $options -PassThru -WindowStyle Hidden
+}
+function Wait-LanEvent($Process, [string]$Side, [string]$Event) {
+    $log = "$run\$Side.log"
+    $until = (Get-Date).AddSeconds(90)
+    while ((Get-Date) -lt $until) {
+        if ((Test-Path $log) -and (Select-String -Quiet -SimpleMatch $Event $log)) { return }
+        if ($Process.HasExited) { break }
+        Start-Sleep -Milliseconds 300
+    }
+    throw "Missing $Event in $log"
+}
+$blue = $orange = $null
+try {
+    $blue = Start-LanPlayer Blue '/Engine/Maps/Entry?listen'
+    Wait-LanEvent $blue Blue 'LAN waiting for opponent'
+    $orange = Start-LanPlayer Orange "127.0.0.1:$Port"
+    Wait-LanEvent $orange Orange 'LAN TEST guest passed'
+    Wait-LanEvent $blue Blue 'LAN TEST host passed'
+    foreach ($process in @($orange, $blue)) {
+        if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'LAN process failed to exit cleanly' }
+    }
+    foreach ($side in 'Blue','Orange') {
+        $log = "$run\$side.log"
+        if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
+        if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
+            throw "Missing $side kickoff view"
+        }
+        (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
+    }
+} finally {
+    foreach ($p in @($orange, $blue)) {
+        if ($p -and !$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+    }
+}

@@ -1,0 +1,19 @@
+Paddle League - Multiplayer 0.1 / Windows Development
+
+Use the same extracted build on two PCs on the same trusted local network.
+No account, rented server or internet matchmaking is needed.
+
+1. One player opens Host LAN.cmd. Copy the IPv4 address for the active network.
+   Wait for the game to display WAITING FOR OPPONENT.
+2. The other player opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
+   The host plays blue. The guest plays orange. Kickoff starts once both are loaded.
+3. At the result, both press Enter or A / Cross for a rematch.
+   During play use F1 / Menu, then M / X and confirm to leave. Settings do not pause play.
+   If the guest leaves the host waits for a new player. Closing the host ends the session.
+
+If joining fails, check both builds match and both PCs can communicate on the LAN.
+The host listens on UDP 7777. Use a private LAN only. Do not expose this build to the internet.
+Launch PaddleLeague.exe directly for the normal offline menu.
+
+This prototype displays the host's simulation. The guest may notice input delay.
+No internet lobby, prediction, split screen or 2v2 yet.

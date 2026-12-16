@@ -8,6 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleLan.h"
 #include "PaddleAudio.h"
 #include "PaddleSkins.h"
 #include "Camera/CameraActor.h"
@@ -366,8 +367,7 @@ bool APaddlePlayerController::CanApplyGraphics() const
 
 EPaddleVisualStyle APaddlePlayerController::GetActiveVisualStyle() const
 {
-    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr;
+    const APaddleCourtStyle* Style = PaddleLan::LocalStyle(GetWorld());
     return Style ? Style->GetStyle() : APaddleGameMode::DefaultVisualStyle;
 }
 
@@ -375,8 +375,7 @@ void APaddlePlayerController::ApplyGraphics()
 {
     const EPaddleVisualStyle Active = GetActiveVisualStyle();
     const FPaddleGraphicsChoice& Choice = Preferences.GetGraphics(Active);
-    APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
+    if (APaddleCourtStyle* Style = PaddleLan::LocalStyle(GetWorld()))
     {
         Style->ApplyDetail(PaddleGraphics::Resolve(Choice, Active));
     }
@@ -396,10 +395,16 @@ void APaddlePlayerController::ApplyGraphics()
 bool APaddlePlayerController::SelectStyle(EPaddleVisualStyle Wanted)
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (!Game || static_cast<int32>(Wanted) >= PaddleGraphics::StyleCount) return false;
+    auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if ((!Game && !Lan) || static_cast<int32>(Wanted) >= PaddleGraphics::StyleCount) return false;
+    const auto SetStyle = [&](EPaddleVisualStyle Style)
+    {
+        const auto Detail = PaddleGraphics::Resolve(Preferences.GetGraphics(Style), Style);
+        return Game ? Game->SetVisualStyle(Style, Detail) : Lan->SetVisualStyle(Style, Detail);
+    };
     const auto Old = GetActiveVisualStyle();
     const int32 Saved = Preferences.VisualStyle;
-    if (Old != Wanted && !Game->SetVisualStyle(Wanted, PaddleGraphics::Resolve(Preferences.GetGraphics(Wanted),Wanted)))
+    if (Old != Wanted && !SetStyle(Wanted))
     {
         MenuFeedback = TEXT("Could not load this court. Keeping the current style.");
         return false;
@@ -408,13 +413,13 @@ bool APaddlePlayerController::SelectStyle(EPaddleVisualStyle Wanted)
     if (!SaveBindings(Bindings))
     {
         Preferences.VisualStyle = Saved;
-        if (Old != Wanted) Game->SetVisualStyle(Old,PaddleGraphics::Resolve(Preferences.GetGraphics(Old),Old));
+        if (Old != Wanted) SetStyle(Old);
         if (bHome) BuildParkedCar();
         return false;
     }
     ApplyGraphics();
     if (bHome) BuildParkedCar();
-    else if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
+    else if (auto* Outdoor = Cast<APaddleOutdoorSample>(PaddleLan::LocalStyle(GetWorld())))
     {
         if (GetPawn()) Outdoor->FocusGrass(*GetPawn());
     }
@@ -603,8 +608,7 @@ void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation
 {
     Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
     // The active style's fade. After a style swap it is the new style's, so no part of the old one stays hidden.
-    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (const FPaddleSightFade* Fade = Game ? Game->GetSightFade() : nullptr) Fade->AddHidden(HiddenComponents);
+    if (auto* Style = PaddleLan::LocalStyle(GetWorld())) Style->GetSightFade().AddHidden(HiddenComponents);
 }
 
 void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
@@ -619,14 +623,15 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
         return;
     }
     Super::UpdateCameraManager(DeltaSeconds);
-    APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    FPaddleSightFade* Fade = Game ? Game->GetSightFade() : nullptr;
+    if (!IsLocalController()) return;
+    auto* Style = PaddleLan::LocalStyle(GetWorld());
+    FPaddleSightFade* Fade = Style ? &Style->GetSightFade() : nullptr;
     if (!Fade || !PlayerCameraManager) return;
     // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
     // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
     TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
     if (const APaddleCar* Car = Cast<APaddleCar>(GetPawn())) Targets.Add({Car->GetViewPose().GetLocation(), 40.0, 70.0});
-    if (const APaddleBall* Ball = Game->GetBall()) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
+    if (const APaddleBall* Ball = PaddleLan::LocalBall(GetWorld())) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
     Fade->Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }
 
@@ -688,10 +693,11 @@ static bool IsPaddleStyleCapture()
 void APaddlePlayerController::BeginPlay()
 {
     Super::BeginPlay();
+    if (GetNetMode() == NM_ListenServer && !IsLocalController()) return;
 #if WITH_DEV_AUTOMATION_TESTS
     // Dedicated capture runs use the command-line viewport, clock and default HUD.
     // Avoid loading a player's video preferences or saving benchmark settings over them.
-    if (IsPaddleStyleCapture())
+    if (IsPaddleStyleCapture() || FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
     {
         return;
     }
@@ -819,7 +825,8 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
         && (Args.Key == EKeys::M || Args.Key == EKeys::Gamepad_FaceButton_Left))
     {
         const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-        if (bControlsMenuOpen || (Game && Game->GetPhase() == EDuelPhase::Finished))
+        auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+        if (bControlsMenuOpen || (Lan && Lan->Score.Phase == EDuelPhase::Finished) || (Game && Game->GetPhase() == EDuelPhase::Finished))
         {
             RequestHome();
             return true;
@@ -855,6 +862,15 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
     if (Args.Event == IE_Pressed && (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom))
     {
         APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>())
+        {
+            if (Lan->Score.Phase == EDuelPhase::Finished)
+            {
+                ServerLanReady();
+                return true;
+            }
+            return Super::InputKey(Args);
+        }
         if (Game && (Game->GetPhase() == EDuelPhase::Finished || (!Game->IsDuel() && Args.Key == EKeys::Enter)))
         {
             Game->StartDuel();
@@ -869,7 +885,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
 bool APaddlePlayerController::IsInDuel() const
 {
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    return Game && Game->IsDuel();
+    return IsLan() || (Game && Game->IsDuel());
 }
 
 void APaddlePlayerController::SwitchMode()
@@ -894,7 +910,7 @@ void APaddlePlayerController::FlushPressedKeys()
 void APaddlePlayerController::ToggleControlsMenu()
 {
     const bool bOpening = !bControlsMenuOpen;
-    if (bHome || SetPause(bOpening))
+    if (bHome || IsLan() || SetPause(bOpening))
     {
         bControlsMenuOpen = bOpening;
         bCapturingBinding = false;
@@ -1430,6 +1446,18 @@ void APaddlePlayerController::RequestHome()
 void APaddlePlayerController::RequestExit(EExit Destination)
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>())
+    {
+        if (Lan->Score.Phase == EDuelPhase::Finished || Lan->Score.Phase == EDuelPhase::Training)
+            UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+        else
+        {
+            PendingExit = EExit::Home;
+            LeaveChoice = 0;
+            SetMenuVisible(true);
+        }
+        return;
+    }
     if (!Game) return;
     if (Game->IsDuel() && Game->GetPhase() != EDuelPhase::Finished)
     {
@@ -1458,6 +1486,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         const EExit Destination = PendingExit;
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
+        else if (IsLan()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
         else if (Destination == EExit::Home) ShowHome();
         else
         {

@@ -69,9 +69,9 @@ FPaddleSkinAssets APaddleStyleClassic::MatchAssets() const
     return {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, SphereMesh};
 }
 
-void APaddleStyleClassic::SkinCar(APaddleCar& Car, bool bBot) const
+void APaddleStyleClassic::SkinCar(APaddleCar& Car, bool bOrange) const
 {
-    Car.ApplySkin(PaddleSkins::ClassicCar(bBot, MatchAssets()));
+    Car.ApplySkin(PaddleSkins::ClassicCar(bOrange, MatchAssets()));
 }
 
 void APaddleStyleClassic::SkinBall(APaddleBall& Ball) const

@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "PaddleCar.h"
 #include "PaddleGameMode.h"
+#include "PaddleLan.h"
 #include "PaddlePlayerController.h"
 
 extern ENGINE_API float GAverageFPS;
@@ -56,8 +57,9 @@ void APaddleControlsHUD::DrawHUD()
         Camera = TEXT("Rear view");
     }
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    const bool bDuel = Game && Game->IsDuel();
-    const FString Hint(bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
+    const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    const bool bDuel = Lan || (Game && Game->IsDuel());
+    const FString Hint(Lan ? TEXT("LAN    F1 / Menu   Settings") : bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
     float CameraWidth = 0.0f;
     float HintWidth = 0.0f;
     float TextHeight = 0.0f;
@@ -84,46 +86,56 @@ void APaddleControlsHUD::DrawHUD()
         {
             DrawRect(Color, Mid + X * Scale, Y * Scale, W * Scale, H * Scale);
         };
-        const bool bExtra = Game->IsOvertime();
-        const int32 Seconds = bExtra ? FMath::FloorToInt(Game->GetClock()) : FMath::CeilToInt(Game->GetClock());
+        FPaddleScore Score;
+        if (Lan) Score = Lan->Score;
+        else Score.Capture(*Game);
+        const bool bOrange = Lan && Car && Car == Lan->Orange;
+        const APaddleCar* Rival = Lan ? (bOrange ? Lan->Blue.Get() : Lan->Orange.Get()) : Game->GetBot();
+        const bool bScored = Score.bBlueScored != bOrange;
+        const bool bExtra = Score.bOvertime;
+        const int32 Seconds = bExtra ? FMath::FloorToInt(Score.Clock) : FMath::CeilToInt(Score.Clock);
         const FString Clock = FString::Printf(TEXT("%s%d:%02d"), bExtra ? TEXT("+") : TEXT(""), Seconds / 60, Seconds % 60);
         Box(-166, 16, 332, 42, Panel);
         Box(-166, 56, 114, 3, Mint);
         Box(52, 56, 114, 3, Copper);
-        Center(TEXT("YOU"), -129, 37, 0.92f, Mint);
-        Center(FString::FromInt(Game->GetPlayerGoals()), -76, 36, 1.65f, Text);
+        Center(bOrange ? TEXT("OPP") : TEXT("YOU"), -129, 37, 0.92f, Mint);
+        Center(FString::FromInt(Score.Blue), -76, 36, 1.65f, Text);
         Center(Clock, 0, 36, 1.4f, !bExtra && Seconds <= 10 ? Copper : Text);
-        Center(FString::FromInt(Game->GetBotGoals()), 76, 36, 1.65f, Text);
-        Center(TEXT("BOT"), 129, 37, 0.92f, Copper);
+        Center(FString::FromInt(Score.Orange), 76, 36, 1.65f, Text);
+        Center(!Lan ? TEXT("BOT") : bOrange ? TEXT("YOU") : TEXT("OPP"), 129, 37, 0.92f, Copper);
 
         FString Message;
         FLinearColor Accent = Text;
-        switch (Game->GetPhase())
+        switch (Score.Phase)
         {
+        case EDuelPhase::Training:
+            Message = TEXT("LAN   /   WAITING FOR OPPONENT");
+            break;
         case EDuelPhase::Countdown:
             Message = FString::Printf(TEXT("%s   %d"), bExtra ? TEXT("OVERTIME") : TEXT("KICKOFF"),
-                FMath::Max(1, FMath::CeilToInt32(Game->GetPhaseTime())));
+                FMath::Max(1, FMath::CeilToInt32(Score.PhaseTime)));
             break;
         case EDuelPhase::Kickoff:
             Message = TEXT("GO!");
             Accent = Mint;
             break;
         case EDuelPhase::Goal:
-            Message = Game->PlayerScoredLast() ? TEXT("YOU SCORED!") : TEXT("BOT SCORED");
-            Accent = Game->PlayerScoredLast() ? Mint : Copper;
+            Message = bScored ? TEXT("YOU SCORED!") : Lan ? TEXT("OPPONENT SCORED") : TEXT("BOT SCORED");
+            Accent = Score.bBlueScored ? Mint : Copper;
             break;
         case EDuelPhase::Playing:
             if (Car && Car->IsOut()) Message = FString::Printf(TEXT("RETURN IN %.1f"), Car->GetRespawnDelay());
-            else if (Game->GetBot()->IsOut()) Message = TEXT("BOT OUT");
+            else if (Rival && Rival->IsOut()) Message = Lan ? TEXT("OPPONENT OUT") : TEXT("BOT OUT");
             else if (bExtra) Message = TEXT("NEXT GOAL WINS");
             else if (Seconds == 0) Message = TEXT("LAST BALL");
             break;
         case EDuelPhase::Finished:
         {
-            const bool bWin = Game->GetPlayerGoals() > Game->GetBotGoals();
+            const bool bWin = (Score.Blue > Score.Orange) != bOrange;
             Box(-176, 100, 352, 102, Panel);
-            Center(bWin ? TEXT("YOU WIN") : TEXT("BOT WINS"), 0, 128, 1.95f, bWin ? Mint : Copper);
-            Center(TEXT("Enter / A / Cross    Rematch"), 0, 162, 1.0f, Text);
+            Center(bWin ? TEXT("YOU WIN") : Lan ? TEXT("YOU LOSE") : TEXT("BOT WINS"), 0, 128, 1.95f, bWin ? Mint : Copper);
+            Center(Lan && (Lan->RematchVotes & (bOrange ? 2 : 1)) ? TEXT("Waiting for opponent") :
+                TEXT("Enter / A / Cross    Rematch"), 0, 162, 1.0f, Text);
             Center(TEXT("M / X    Main Menu      F1 / Menu    Settings"), 0, 184, 0.85f, Text);
             break;
         }
@@ -131,17 +143,18 @@ void APaddleControlsHUD::DrawHUD()
         }
         if (!Message.IsEmpty())
         {
-            Box(-105, 66, 210, 32, Panel);
+            const float Width = Lan ? 166 : 105;
+            Box(-Width, 66, Width * 2, 32, Panel);
             Center(Message, 0, 82, 1.03f, Accent);
         }
-        if (const APaddleCar* Rival = Game->GetBot(); Rival && !Rival->IsHidden() && Game->GetPhase() != EDuelPhase::Finished)
+        if (Rival && !Rival->IsHidden() && Score.Phase != EDuelPhase::Finished)
         {
             const FVector Tag = Project(Rival->GetActorLocation() + FVector(0, 0, 162));
             if (Tag.Z > 0 && Tag.Y > 118 * Scale && Tag.Y < Canvas->ClipY - 30 * Scale)
             {
                 DrawRect(Panel, Tag.X - 18 * Scale, Tag.Y - 16 * Scale, 36 * Scale, 16 * Scale);
-                DrawRect(Copper, Tag.X - 18 * Scale, Tag.Y, 36 * Scale, 2 * Scale);
-                Label(TEXT("BOT"), Tag.X - 11 * Scale, Tag.Y - 15 * Scale, 0.73f, Copper);
+                DrawRect(bOrange ? Mint : Copper, Tag.X - 18 * Scale, Tag.Y, 36 * Scale, 2 * Scale);
+                Label(Lan ? TEXT("OPP") : TEXT("BOT"), Tag.X - 11 * Scale, Tag.Y - 15 * Scale, 0.73f, bOrange ? Mint : Copper);
             }
         }
     }

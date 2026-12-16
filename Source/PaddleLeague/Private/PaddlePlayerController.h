@@ -252,6 +252,9 @@ public:
     void ClearSelectedBinding();
     void SwitchMode();
     bool IsInDuel() const;
+    bool UsesMenuGamepad() const { return bMenuGamepad; }
+    void UseMenuPointer() { bMenuGamepad = false; }
+    class UTextureRenderTarget2D* RefreshMenuPreview();
     // Row text for the Video tab.
     FString GetResolutionLabel() const;
     FString GetRenderScaleLabel() const;
@@ -272,6 +275,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleHomeTest;
+    friend class FPaddleMenuViewsTest;
     friend class FPaddleStyleSwitchTest;
     friend class FPaddleVideoTest;
     friend class FPaddleGraphicsTest;
@@ -298,6 +302,15 @@ private:
     TObjectPtr<class ACameraActor> HomeCamera;
     UPROPERTY(Transient)
     TObjectPtr<AActor> ParkedCar;
+    UPROPERTY(Transient)
+    TObjectPtr<class USceneCaptureComponent2D> MenuCapture;
+    TWeakObjectPtr<AActor> PreviewCourt;
+    FPaddleGraphicsChoice PreviewGraphics;
+    void ReleaseMenuPreview();
+    bool bMenuGamepad = false;
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 PreviewCaptures = 0;
+#endif
     UPROPERTY(Transient)
     TObjectPtr<class UPaddleAudio> Ambience;
     void BuildParkedCar();

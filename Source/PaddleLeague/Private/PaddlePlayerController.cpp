@@ -553,7 +553,18 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     {
     case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on V. Custom keeps your values.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
-    case FieldOfViewRow: return TEXT("Horizontal view at rest. Speed adds up to 10 degrees.");
+    case FieldOfViewRow: return TEXT("Wider angles show more of the court.");
+    case InvertRow: return TEXT("Reverse the vertical direction of the camera stick.");
+    case BallModeRow: return TEXT("Hold V to track the ball or tap it to switch cameras.");
+    case PadBallModeRow: return TEXT("Hold the ball cam button to track the ball or tap it to switch cameras.");
+    case FreePadRow: return TEXT("Keep your view when you release the right stick. D-pad down recentres it.");
+    case FreeChaseRow: return TEXT("Limit free look to the chase camera.");
+    case FreeSmoothRow: return TEXT("Ease into and out of free look instead of changing speed instantly.");
+    case FreeSpeedRow: return TEXT("How quickly free look moves around the car.");
+    case FreeDeadZoneRow: return TEXT("Ignore small stick movements while using free look.");
+    case MouseDeadZoneRow: return TEXT("Ignore small mouse movements while using free look.");
+    case DotRow: return TEXT("Mark the centre of the screen during play.");
+    case DeadZoneRow: return TEXT("Ignore small stick movements to prevent drift.");
     case HeightRow: return TEXT("Camera height above the car in centimetres.");
     case DistanceRow: return TEXT("Distance behind the car at rest in centimetres.");
     case AngleRow: return TEXT("More negative values tilt the camera down.");
@@ -564,7 +575,6 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case PreviewRow:
     case PreviewChangeRow: return TEXT("Hold 1–4 during the respawn view to preview a spot. Spawning stays random.");
     case FreeMouseRow: return TEXT("Hold Left Alt for temporary mouse look. Middle click to recenter.");
-    case FreePadRow: return TEXT("Keep the view when you release the right stick. D-pad down to recenter.");
     case FreeAccelerationRow:
     case FreeDecelerationRow: return TEXT("Higher values respond faster when smoothing is on.");
     case StyleRow: return TEXT("Switch courts without restarting the current game.");
@@ -796,6 +806,9 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
     static const bool bWallReplay = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));
     if (IsPaddleStyleCapture() && (Args.Viewport || !bWallReplay)) return true;
 #endif
+    if (Args.Event == IE_Pressed || (Args.Event == IE_Axis && Args.Key.IsGamepadKey()
+        && FMath::Abs(Args.AmountDepressed) >= NeutralThreshold))
+        bMenuGamepad = Args.Key.IsGamepadKey();
     const bool bAxisWasDeflected = DeflectedAxes.Contains(Args.Key);
     if (Args.Event == IE_Axis && Args.Key.IsGamepadKey() && Args.Key.IsAxis1D())
     {
@@ -922,6 +935,7 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void APaddlePlayerController::SetMenuVisible(bool bVisible)
 {
+    ReleaseMenuPreview();
     const ULocalPlayer* LocalPlayer = GetLocalPlayer();
     UGameViewportClient* Viewport = LocalPlayer ? LocalPlayer->ViewportClient : nullptr;
     if (!Viewport)
@@ -955,6 +969,7 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
 
 void APaddlePlayerController::SelectMenuRow(int32 Row)
 {
+    if (Row != SelectedRow) MenuFeedback.Reset();
     SelectedRow = Row;
     if (Row < ControlCount)
     {
@@ -1289,45 +1304,6 @@ bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
     }
     Bindings = MoveTemp(Save->Bindings);
     return true;
-}
-
-void APaddlePlayerController::BuildParkedCar()
-{
-    if (ParkedCar) ParkedCar->Destroy();
-    ParkedCar = nullptr;
-    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    auto* Style = Cast<APaddleStyleClassic>(Game->GetStyle());
-    if (!Style) return;
-
-    // Only the display meshes and hubs. There is no second simulated pawn or driver.
-    ParkedCar = GetWorld()->SpawnActor<AActor>();
-    if (!ParkedCar) return;
-    FPaddleCarSkinTarget Target;
-    Target.Car = ParkedCar;
-    Target.Root = NewObject<USceneComponent>(ParkedCar);
-    ParkedCar->AddInstanceComponent(Target.Root);
-    ParkedCar->SetRootComponent(Target.Root);
-    Target.Root->RegisterComponent();
-    // Both the body and hubs inherit the same design-to-world scale here.
-    ParkedCar->SetActorScale3D(FVector(APaddleCar::VisualScale));
-    ParkedCar->SetActorLocationAndRotation(FVector(-.36 * APaddleArena::HalfLength, -.59 * APaddleArena::HalfWidth,
-        APaddleCar::RideHeight + 1), FRotator(0, -120, 0));
-    for (double Side : {-1., 1.})
-    {
-        for (double Axle : {-1., 1.})
-        {
-            auto* Hub = NewObject<USceneComponent>(ParkedCar);
-            ParkedCar->AddInstanceComponent(Hub);
-            Hub->SetupAttachment(Target.Root);
-            Hub->SetRelativeLocation(FVector(Axle * APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf,
-                APaddleCar::WheelRadius - APaddleCar::DesignRideHeight));
-            Hub->ComponentTags.Add(TEXT("WheelHub"));
-            Hub->RegisterComponent();
-            Target.Hubs.Add(Hub);
-        }
-    }
-    PaddleSkins::ClassicCar(false, Style->MatchAssets()).Build(Target);
-    if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style)) Outdoor->FocusGrass(*ParkedCar);
 }
 
 void APaddlePlayerController::ShowHome()

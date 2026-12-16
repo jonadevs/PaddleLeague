@@ -148,10 +148,10 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     static constexpr int32 NoStyleChosen = -1;
     UPROPERTY()
     int32 VisualStyle = NoStyleChosen;
-    // Graphics quality, one entry per style in EPaddleVisualStyle order (Stadium, Classic, Alpine Dusk). Each style
+    // Graphics quality, one entry per style in EPaddleVisualStyle order (Stadium, Classic, Alpine Dusk, Breakwater). Each style
     // keeps its own preset and overrides. Older saves have no entries and load as Quality for every style.
     UPROPERTY()
-    TArray<FPaddleGraphicsChoice> Graphics = {FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()};
+    TArray<FPaddleGraphicsChoice> Graphics = {FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()};
     FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style);
     const FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style) const;
     int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;

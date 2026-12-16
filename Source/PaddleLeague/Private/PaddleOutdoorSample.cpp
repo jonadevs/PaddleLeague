@@ -21,6 +21,7 @@
 #include "UObject/SavePackage.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
@@ -178,6 +179,14 @@ void APaddleOutdoorSample::BuildLighting()
     Palette.Post = Palette.Strand = Palette.LidRail = Dusk ? SampleColor(34,39,76) : SampleColor(74,83,86);
     Palette.Mint = SampleColor(54,151,255);
     Palette.Copper = SampleColor(255,123,30);
+    if (IsCoast())
+    {
+        Palette.Turf = SampleColor(90,112,45);
+        Palette.TurfLight = SampleColor(112,132,57);
+        Palette.Bank = SampleColor(155,154,143);
+        Palette.Apron = SampleColor(120,126,69);
+        Palette.Strand = SampleColor(134,148,150);
+    }
 
     auto Attach = [this](USceneComponent* Part)
     {
@@ -246,6 +255,49 @@ namespace
         return Graph.Finish();
     }
 
+    UMaterial* CoastSurface()
+    {
+        FSampleGraph Graph(TEXT("M_BreakwaterSky"));
+        Graph.Material->bIsSky = true;
+        Graph.Material->TwoSided = true;
+        auto* Map = Graph.Node<UMaterialExpressionTextureObjectParameter>();
+        Map->ParameterName = TEXT("SkyMap");
+        Map->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+        // The coastal painting spans half a turn. Mirror it over the inland hills.
+        // Lift the horizon just above the banks. Fade to a common colour at the poles.
+        Graph.Output(MP_EmissiveColor, TEXT(R"(
+            float elevation = 1.5707963 - SkyUV.y * 3.14159265;
+            float depth = .097 - elevation;
+            float sea = .675 + min(depth,0.) * 1.65 + .319 * (1.-exp(-3.2*max(depth,0.)));
+            float t = Clock * Drift.x;
+            float u = SkyUV.x + .25 - t * smoothstep(.16, .45, elevation);
+            float x = 1. - abs(frac(u)*2. - 1.);
+            float wave = sin(89.*x + 163.*sea + 1710.*t) * sin(74.*sea - 920.*t);
+            sea += .0028 * wave * smoothstep(.70,.86,sea) * saturate(Drift.x*3000.);
+            float2 uv = clamp(float2(x,sea),.002,.998);
+            float3 rgb = Texture2DSample(Horizon,HorizonSampler,uv).rgb;
+            rgb = lerp(rgb,float3(.065,.24,.53),smoothstep(.38,.54,elevation));
+            // Project the closer whitecaps onto sea level so they keep their
+            // scale when looking down from a wall or the ceiling.
+            if (elevation < -.018)
+            {
+                float a = SkyUV.x * 6.2831853;
+                float2 waterXY = Eye.xy + float2(cos(a),sin(a))*(Eye.z + 650.)/tan(-elevation);
+                float2 p = waterXY.yx * float2(.000018,.000086) + float2(t*.48,t*3.);
+                p.y += .035*sin(p.x*53. + t*810.);
+                float2 tile = 1. - abs(frac(p)*2. - 1.);
+                float2 nearUV = float2(.04+.92*tile.x, .716+.164*tile.y);
+                float3 water = Texture2DSample(Horizon,HorizonSampler,nearUV).rgb;
+                float3 teal = float3(.025,.12,.15);
+                rgb = lerp(rgb,lerp(teal,water,.60),smoothstep(.018,.09,-elevation));
+            }
+            return rgb*1.52;
+        )"), {{TEXT("Horizon"), Map}, {TEXT("SkyUV"), Graph.UV(0)},
+            {TEXT("Eye"), Graph.Node<UMaterialExpressionCameraPositionWS>()},
+            {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()}, {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
+        return Graph.Finish();
+    }
+
     UMaterial* HazeSurface()
     {
         FSampleGraph Graph(TEXT("M_LampHaze"));
@@ -280,12 +332,16 @@ void APaddleOutdoorSample::BuildSky()
         Texture->UpdateResource();
         return Texture;
     };
-    if (!Maps[Index].IsValid()) Maps[Index] = MakeMap(Width, Height, Paint(IsDusk()));
-    if (!Clouds[Index].IsValid()) Clouds[Index] = MakeMap(CloudWidth, CloudHeight, PaintClouds(IsDusk()));
+    const bool bSea = IsCoast();
+    if (!bSea)
+    {
+        if (!Maps[Index].IsValid()) Maps[Index] = MakeMap(Width, Height, Paint(IsDusk()));
+        if (!Clouds[Index].IsValid()) Clouds[Index] = MakeMap(CloudWidth, CloudHeight, PaintClouds(IsDusk()));
+    }
 #if WITH_EDITOR
-    auto* SkyMaterial = PreviewSurface<SkySurface>();
+    auto* SkyMaterial = bSea ? PreviewSurface<CoastSurface>() : PreviewSurface<SkySurface>();
 #else
-    auto* SkyMaterial = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_AlpineSky")));
+    auto* SkyMaterial = LoadObject<UMaterial>(nullptr,*OutdoorPath(bSea ? TEXT("M_BreakwaterSky") : TEXT("M_AlpineSky")));
 #endif
 
     // Indexed sphere with a duplicated meridian for wrapping. Close the underside for sky reflections.
@@ -303,7 +359,7 @@ void APaddleOutdoorSample::BuildSky()
             const FVector Ray(FMath::Cos(Angle)*FMath::Cos(U*Tau), FMath::Cos(Angle)*FMath::Sin(U*Tau), FMath::Sin(Angle));
             Vertices.Add(Ray * 1200000.);
             Normals.Add(-Ray);
-            UV.Emplace(U,FMath::Min(1.,V*.5*Width/Height));
+            UV.Emplace(U,bSea ? V : FMath::Min(1.,V*.5*Width/Height));
             if (I && J)
             {
                 const int32 K = Vertices.Num()-1;
@@ -314,8 +370,8 @@ void APaddleOutdoorSample::BuildSky()
     auto* Dome = PaddleVisuals::AddMesh(*this, {}, SkyMaterial, FLinearColor::White);
     Dome->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,{},{},false);
     SkyInstance = Dome->CreateDynamicMaterialInstance(0, SkyMaterial);
-    SkyInstance->SetTextureParameterValue(TEXT("SkyMap"), Maps[Index].Get());
-    SkyInstance->SetTextureParameterValue(TEXT("CloudMap"), Clouds[Index].Get());
+    SkyInstance->SetTextureParameterValue(TEXT("SkyMap"), bSea ? CoastMap.Get() : Maps[Index].Get());
+    if (!bSea) SkyInstance->SetTextureParameterValue(TEXT("CloudMap"), Clouds[Index].Get());
 }
 
 void APaddleOutdoorSample::BuildLampHaze()
@@ -449,6 +505,13 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
 
 void APaddleOutdoorSample::UpdateFlags(double Time)
 {
+    if (IsCoast()) UpdateWindsocks(Time);
+    else UpdateCrossFlags(Time);
+    WriteCloth();
+}
+
+void APaddleOutdoorSample::UpdateCrossFlags(double Time)
+{
     // Five vertical bands put the edges of the cross on the fabric grid. Front and
     // back share the same positions, including at the seam between red and white.
     for (auto& Panel : Cloth)
@@ -490,9 +553,13 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
             }
         }
     }
+}
+
+void APaddleOutdoorSample::WriteCloth()
+{
     if (!Flags)
     {
-        Flags = PaddleVisuals::AddMesh(*this, Cloth[0], ColorMaterial, SampleColor(221,33,38));
+        Flags = PaddleVisuals::AddMesh(*this, Cloth[0], ColorMaterial, IsCoast() ? SampleColor(236,76,23) : SampleColor(221,33,38));
         Cloth[1].WriteTo(*Flags, false, 1);
         PaddleVisuals::SetColor(*Flags, ColorMaterial, FLinearColor::White, 1);
     }
@@ -505,6 +572,7 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
 
 void APaddleOutdoorSample::RevealLamps(float Amount)
 {
+    if (!HazeMaterial) return;
     if (FMath::IsNearlyEqual(Amount,LastReveal)) return;
     LastReveal = Amount;
     HazeMaterial->SetVectorParameterValue(TEXT("Lamps"), FLinearColor(Amount, GetDetail().Environment * .085f, 0));
@@ -808,7 +876,7 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     {
         const double Time = GetWorld()->GetTimeSeconds();
         for (int32 I = 0; I < Crowd.Num(); ++I)
-            Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + I / 5)));
+            Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + (IsCoast() ? 0 : I / 5))));
         UpdateFlags(Time);
         UpdateBirds(Time);
     }
@@ -830,9 +898,8 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     }
 }
 
-void APaddleOutdoorSample::BuildVenue()
+void APaddleOutdoorSample::BuildStands()
 {
-    BuildCableLid();
     // At ceiling height the low sun reflects off the ground behind the stands.
     // Match the distant painted foothills with a low, constant unlit colour.
     const FLinearColor ForestFloor = IsDusk() ? SampleColor(21,32,63) : SampleColor(26,52,47);
@@ -861,6 +928,13 @@ void APaddleOutdoorSample::BuildVenue()
     BuildLampHaze();
     RevealLamps(1);
     BuildTreeLine();
+}
+
+void APaddleOutdoorSample::BuildVenue()
+{
+    BuildCableLid();
+    if (IsCoast()) BuildBreakwater();
+    else BuildStands();
     BuildSky();
     Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
     Birds->SetVisibility(false);
@@ -940,8 +1014,11 @@ void APaddleOutdoorSample::ApplyDetail(const FPaddleGraphicsDetail& Detail)
 {
     Super::ApplyDetail(Detail);
     SkyInstance->SetVectorParameterValue(TEXT("Drift"), FLinearColor(Detail.Environment * .00048f,0,0));
-    LampHaze->SetVisibility(Detail.Environment > 0);
-    HazeMaterial->SetVectorParameterValue(TEXT("Lamps"), FLinearColor(LastReveal, Detail.Environment * .085f, 0));
+    if (LampHaze)
+    {
+        LampHaze->SetVisibility(Detail.Environment > 0);
+        HazeMaterial->SetVectorParameterValue(TEXT("Lamps"), FLinearColor(LastReveal, Detail.Environment * .085f, 0));
+    }
     for (UPrimitiveComponent* Part : Crowd)
     {
         Part->SetVisibility(Detail.Environment > 0);
@@ -968,8 +1045,8 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
 {
     TArray<FSoftObjectPath> Paths;
 #if !WITH_EDITOR
-    Paths.Emplace(OutdoorPath(TEXT("M_AlpineSky")));
-    Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
+    Paths.Emplace(OutdoorPath(IsCoast() ? TEXT("M_BreakwaterSky") : TEXT("M_AlpineSky")));
+    if (!IsCoast()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
     {
         Paths.Emplace(OutdoorPath(TEXT("M_DuskPaint")));
@@ -988,7 +1065,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     TGuardValue<bool> Cooking(bCookingCourts,true);
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface,&TurfSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&HazeSurface,&GrassSurface,&TurfSurface})
     {
         UMaterial* Mat = Make();
         const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),

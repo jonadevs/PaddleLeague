@@ -6255,7 +6255,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
 
                 const EPaddleVisualStyle Initial = Game->GetStyle()->GetStyle();
                 TArray<EPaddleVisualStyle> Targets;
-                for (auto Style : {EPaddleVisualStyle::Classic, EPaddleVisualStyle::Stadium, EPaddleVisualStyle::AlpineDusk})
+                for (auto Style : {EPaddleVisualStyle::Classic, EPaddleVisualStyle::Stadium, EPaddleVisualStyle::AlpineDusk, EPaddleVisualStyle::Breakwater})
                     if (Style != Initial) Targets.Add(Style);
                 Targets.Add(Initial);
                 for (int32 Index = 0; Index < Targets.Num(); ++Index)
@@ -6292,7 +6292,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                     }
                 }
                 APaddleCourtStyle* Style = Game->GetStyle();
-                Compare(Before, Snapshot(Bodies), TEXT("After three swaps"));
+                Compare(Before, Snapshot(Bodies), TEXT("After all swaps"));
                 TestTrue(TEXT("Paused swaps preserve the touch light"), BallLight(*Ball).Equals(BeforeLight));
                 TestEqual(TEXT("One style after the swaps"), CountStyles(World), 1);
                 TestEqual(TEXT("No component leaks in the world"), CountRegisteredComponents(World), Registered);
@@ -6376,10 +6376,10 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     {
         Player->AdjustPreference(FPlayer::StyleRow, 1);
         const auto Active = Player->GetActiveVisualStyle();
-        TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % 3);
+        TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % PaddleGraphics::StyleCount);
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
         {
-            TestEqual(TEXT("One flag per outdoor stand"), Outdoor->FlagPoles.Num(), 4);
+            TestEqual(TEXT("Four flags or windsocks"), Outdoor->FlagPoles.Num(), 4);
             Outdoor->UpdateFlags(0.);
             auto* Red = Outdoor->Flags->GetProcMeshSection(0);
             auto* White = Outdoor->Flags->GetProcMeshSection(1);
@@ -6389,7 +6389,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 const FVector Cross = White->ProcVertexBuffer[0].Position;
                 Outdoor->UpdateFlags(.4);
                 TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
-                TestTrue(TEXT("The cross moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+                TestTrue(TEXT("The white panel moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
             }
             else AddError(TEXT("Missing flag fabric or cross"));
             if (Outdoor->Grass)
@@ -6430,25 +6430,35 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
             if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
             {
                 const auto Detail = Outdoor->GetDetail();
-                TestEqual(TEXT("Low detail hides lamp haze"), Outdoor->LampHaze->IsVisible(), Detail.Environment > 0);
-                TestFalse(TEXT("Lamp haze has no collision"), Outdoor->LampHaze->IsCollisionEnabled());
                 FLinearColor Drift, Lamps;
                 TestTrue(TEXT("Cloud speed follows environment detail"),
                     Outdoor->SkyInstance->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Drift")), Drift)
                     && Drift.R == Detail.Environment * .00048f);
-                Outdoor->RevealLamps(0.f);
-                TestTrue(TEXT("Unlit lamps have no haze"),
-                    Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
-                    && Lamps.R == 0.f);
-                Outdoor->RevealLamps(1.f);
-                TestTrue(TEXT("Haze follows lamp reveal and environment detail"),
-                    Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
-                    && Lamps.R == 1.f && Lamps.G == Detail.Environment * .085f);
+                if (Active == EPaddleVisualStyle::Breakwater)
+                {
+                    TestTrue(TEXT("Headland has spectators and no stadium lamps"), !Outdoor->Crowd.IsEmpty()
+                        && !Outdoor->LampHaze && Outdoor->Lamps.IsEmpty());
+                    for (const auto& Group : Outdoor->Crowd)
+                        TestEqual(TEXT("Coastal crowd respects detail"), Group->IsVisible(), Detail.Environment > 0);
+                }
+                else
+                {
+                    TestEqual(TEXT("Low detail hides lamp haze"), Outdoor->LampHaze->IsVisible(), Detail.Environment > 0);
+                    TestFalse(TEXT("Lamp haze has no collision"), Outdoor->LampHaze->IsCollisionEnabled());
+                    Outdoor->RevealLamps(0.f);
+                    TestTrue(TEXT("Unlit lamps have no haze"),
+                        Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
+                        && Lamps.R == 0.f);
+                    Outdoor->RevealLamps(1.f);
+                    TestTrue(TEXT("Haze follows lamp reveal and environment detail"),
+                        Outdoor->HazeMaterial->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Lamps")), Lamps)
+                        && Lamps.R == 1.f && Lamps.G == Detail.Environment * .085f);
+                }
                 Outdoor->UpdateBirds(10.);
                 TestEqual(TEXT("Only High shows birds"), Outdoor->Birds->IsVisible(), Detail.Environment == 2);
                 TestFalse(TEXT("Birds have no collision"), Outdoor->Birds->IsCollisionEnabled());
-                TestEqual(TEXT("Stadium alone lights both turf bands and any blades"),
-                    Outdoor->TurfMaterials.Num(), Active == EPaddleVisualStyle::Stadium ? (Outdoor->Grass ? 3 : 2) : 0);
+                TestEqual(TEXT("Grass venues light both turf bands and any blades"),
+                    Outdoor->TurfMaterials.Num(), PaddleGraphics::HasGrass(Active) ? (Outdoor->Grass ? 3 : 2) : 0);
                 for (UMaterialInstanceDynamic* Material : Outdoor->TurfMaterials)
                 {
                     FLinearColor Footprint;
@@ -6489,7 +6499,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
         TapKey(*Player, EKeys::Right);
         TapKey(*Player, EKeys::Down);
         const bool bGrass = PaddleGraphics::HasGrass(Active);
-        TestEqual(TEXT("Only Stadium offers grass"), Player->SelectedRow, int32(bGrass ? FPlayer::GrassRow : FPlayer::ControlCount));
+        TestEqual(TEXT("Grass controls follow the venue"), Player->SelectedRow, int32(bGrass ? FPlayer::GrassRow : FPlayer::ControlCount));
         if (bGrass) TapKey(*Player, EKeys::Right);
         TestTrue(TEXT("Custom detail"), Player->Preferences.GetGraphics(Active).IsCustom());
     }
@@ -6498,7 +6508,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     const auto Saved = Player->Preferences;
     Player->Preferences = {};
     Player->LoadSettings();
-    TestTrue(TEXT("All three choices and the active court survive a save and reload"),
+    TestTrue(TEXT("All graphics choices and the active court survive a save and reload"),
         Player->Preferences.Graphics == Saved.Graphics && Player->Preferences.VisualStyle == int32(OriginalStyle));
     Player->SelectMenuRow(FPlayer::QualityRow);
     TapKey(*Player, EKeys::Enter);

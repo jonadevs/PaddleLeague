@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Mac editor preview. Run with no arguments for all three capture sets.
+# Mac editor preview. Run with no arguments for all four capture sets.
 set -eu
 project="${0:A:h:h}"
 engine="${UE_ENGINE:-/Users/Shared/Epic Games/UE_5.9/Engine}"
@@ -19,7 +19,7 @@ if [[ ${1:-} == Checks || ${1:-} == Playtest ]]; then
     mkdir -p Saved/Logs
     tests=(PaddleLeague.Camera.Enclosure PaddleLeague.Camera.LocalFade PaddleLeague.Camera.WallView PaddleLeague.Style.Swap
            PaddleLeague.Settings.StyleSwitch PaddleLeague.Menu.Flow)
-    for style in Classic Stadium AlpineDusk; do
+    for style in Classic Stadium AlpineDusk Breakwater; do
         log="$project/Saved/Logs/Checks-$style.log"
         print "Checking $style cameras, enclosure, style swaps, settings and menu"
         "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
@@ -30,7 +30,7 @@ if [[ ${1:-} == Checks || ${1:-} == Playtest ]]; then
                 { print -u2 "Missing or failed $test. See $log"; exit 1; }
         done
     done
-    print "All 18 functional checks passed."
+    print "All 24 functional checks passed."
     if [[ $1 == Playtest ]]; then
         shift
         exec "$project/Tools/ReviewOutdoor.command" Home "$@"
@@ -40,15 +40,15 @@ fi
 
 if (( $# )); then
     case "$1" in
-        Classic|Stadium|AlpineDusk) style="$1" ;;
-        *) print -u2 'Expected Classic, Stadium, AlpineDusk, Home, Checks or Playtest'; exit 2 ;;
+        Classic|Stadium|AlpineDusk|Breakwater) style="$1" ;;
+        *) print -u2 'Expected Classic, Stadium, AlpineDusk, Breakwater, Home, Checks or Playtest'; exit 2 ;;
     esac
     shift
     exec "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -windowed -ResX=1440 -ResY=810 "$@"
 fi
 
 mkdir -p Saved/Logs
-for style in Classic Stadium AlpineDusk; do
+for style in Classic Stadium AlpineDusk Breakwater; do
     log="$project/Saved/Logs/Review-$style.log"
     print "Capturing $style"
     "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \

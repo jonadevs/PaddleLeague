@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "PaddleLobby.h"
+#include "PaddleStyle.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleLobbyTest, "PaddleLeague.Online.Lobby",
@@ -60,6 +61,11 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Lobby.Connect(1);
     TestTrue(TEXT("Replacement inherits open side and settings"), !Lobby.Players[1].bOrange &&
         Lobby.Minutes == 10 && Lobby.bUnlimited && Lobby.Arena == 1 && Lobby.Map == EPaddleMap::RaisedGoals && !Lobby.CanStart());
+    Act(0, A::Arena);
+    TestTrue(TEXT("Host can select Breakwater without changing layout"), Act(0, A::Arena)
+        && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Breakwater) && Lobby.Map == EPaddleMap::RaisedGoals);
+    TestTrue(TEXT("Arena wraps to Stadium"), Act(0, A::Arena)
+        && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Stadium));
     return true;
 }
 #endif

@@ -13,13 +13,14 @@ enum class EPaddleVisualStyle : uint8
     Stadium,
     Classic,
     AlpineDusk,
+    Breakwater,
     Count
 };
 
 namespace PaddleStyle
 {
     const TCHAR* GetName(EPaddleVisualStyle Style);
-    // A style by name, case-insensitive: Stadium, Classic, AlpineDusk (or Alpine). False if unknown.
+    // A style by name, case-insensitive: Stadium, Classic, AlpineDusk (or Alpine), Breakwater. False if unknown.
     bool Parse(const FString& Text, EPaddleVisualStyle& OutStyle);
 }
 

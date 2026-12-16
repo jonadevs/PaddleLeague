@@ -92,6 +92,8 @@ protected:
 
     // Assets loaded synchronously before Build. Classic uses engine content only, so it needs none.
     virtual TArray<FSoftObjectPath> RequiredAssets() const { return {}; }
+    // Load loose scenery files before the active arena is replaced.
+    virtual bool LoadScenery() { return true; }
 
     // The build, in this order. The shared builders draw the court from the palette.
     virtual void BuildLighting() PURE_VIRTUAL(APaddleCourtStyle::BuildLighting, );
@@ -241,6 +243,8 @@ public:
     double ViewMargin(const FVector& Eye) const override;
 
 protected:
+    UPROPERTY(Transient)
+    TObjectPtr<class UTexture2D> CoastMap;
     void BuildLighting() override;
     void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color) override;
     void BuildVenue() override;
@@ -251,6 +255,12 @@ private:
     friend class FPaddleStyleSwitchTest;
     friend class FPaddleHomeTest;
 #endif
+    void BuildBreakwater();
+    void BuildStands();
+    void UpdateWindsocks(double Time);
+    void UpdateCrossFlags(double Time);
+    void WriteCloth();
+    bool IsCoast() const { return GetStyle() == EPaddleVisualStyle::Breakwater; }
     void BuildGrandstand(double Side, double End);
     FVector2D TreadOffset = FVector2D::ZeroVector;
     TArray<FSoftObjectPath> RequiredAssets() const override;
@@ -327,6 +337,17 @@ class APaddleDuskSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleBreakwater : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Breakwater; }
+    double ViewMargin(const FVector& Eye) const override;
+protected:
+    bool LoadScenery() override;
 };
 
 // Build the same material graphs for cooking that the editor uses in Free Play.

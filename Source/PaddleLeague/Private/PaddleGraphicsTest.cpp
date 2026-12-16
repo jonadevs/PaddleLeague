@@ -109,9 +109,7 @@ namespace
         return Choice;
     }
 
-    // The styles a test plays with, for whichever style is on screen: Other is an inactive style, with grass when the
-    // active one has none, so the Stadium-only override is always exercised; Third is the remaining style. Nothing
-    // here assumes which style is the build's default, so the tests keep working when change 16 makes Stadium active.
+    // Exercise three distinct styles and at least one grass override per case.
     struct FStyleRoles
     {
         EPaddleVisualStyle Active;
@@ -126,7 +124,7 @@ namespace
         {
             if (Index != static_cast<int32>(Active)) Inactive.Add(static_cast<EPaddleVisualStyle>(Index));
         }
-        check(Inactive.Num() == 2);
+        check(Inactive.Num() >= 2);
         if (!PaddleGraphics::HasGrass(Active) && !PaddleGraphics::HasGrass(Inactive[0]) && PaddleGraphics::HasGrass(Inactive[1]))
         {
             Inactive.Swap(0, 1);
@@ -177,7 +175,7 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Quality is High everywhere, the style default"), Quality == FPaddleGraphicsDetail());
     TestEqual(TEXT("Preset names"), FString(GetPresetName(EPaddleGraphicsPreset::Balanced)), FString(TEXT("Balanced")));
     TestEqual(TEXT("Custom name"), FString(GetPresetName(EPaddleGraphicsPreset::Custom)), FString(TEXT("Custom")));
-    TestTrue(TEXT("Only Stadium has grass"), HasGrass(Stadium) && !HasGrass(Classic) && !HasGrass(Alpine));
+    TestTrue(TEXT("Stadium and Breakwater have grass"), HasGrass(Stadium) && HasGrass(EPaddleVisualStyle::Breakwater) && !HasGrass(Classic) && !HasGrass(Alpine));
 
     // A new choice is Quality without overrides.
     FPaddleGraphicsChoice Choice;
@@ -205,7 +203,7 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Selecting a preset clears overrides"), Choice == MakeChoice(EPaddleGraphicsPreset::Performance));
     Choice.SelectPreset(EPaddleGraphicsPreset::Custom);
     TestTrue(TEXT("Custom can't be selected as a preset"), Choice.GetPreset() == EPaddleGraphicsPreset::Performance);
-    // Grass doesn't exist outside Stadium; bad levels are refused.
+    // Painted courts do not have grass; bad levels are refused.
     TestFalse(TEXT("No grass override for Classic"), Choice.SetGrass(2, Classic));
     TestFalse(TEXT("No grass override for Alpine Dusk"), Choice.SetGrass(2, Alpine));
     TestFalse(TEXT("Grass level 3 refused"), Choice.SetGrass(3, Stadium));
@@ -239,6 +237,14 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Missing styles are added at Quality, saved ones kept"), Preferences.Graphics.Num() == StyleCount
         && Preferences.Graphics[0] == MakeChoice(EPaddleGraphicsPreset::Performance)
         && Preferences.Graphics[1] == FPaddleGraphicsChoice() && Preferences.Graphics[2] == FPaddleGraphicsChoice());
+    Preferences.Graphics = {MakeChoice(EPaddleGraphicsPreset::Balanced), MakeChoice(EPaddleGraphicsPreset::Performance), FPaddleGraphicsChoice()};
+    Preferences.VisualStyle = 2;
+    Preferences.Clamp();
+    TestTrue(TEXT("A three-court save retains its selection and adds Breakwater at Quality"),
+        Preferences.VisualStyle == 2 && Preferences.Graphics.Num() == 4
+        && Preferences.Graphics[0] == MakeChoice(EPaddleGraphicsPreset::Balanced)
+        && Preferences.Graphics[1] == MakeChoice(EPaddleGraphicsPreset::Performance)
+        && Preferences.Graphics[3] == FPaddleGraphicsChoice());
     Preferences.Graphics.Init(MakeChoice(EPaddleGraphicsPreset::Balanced), StyleCount + 2);
     Preferences.Clamp();
     TestEqual(TEXT("Extra entries are trimmed"), Preferences.Graphics.Num(), StyleCount);
@@ -267,18 +273,19 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Grass drives foliage, environment drives view distance: ") + Describe(Custom), Custom.FoliageQuality == 3
         && Custom.ViewDistanceQuality == 2 && Custom.ShadowQuality == 1 && Custom.AntiAliasingQuality == 1);
     const Scalability::FQualityLevels NoGrass = ToQualityLevels(MakeChoice(EPaddleGraphicsPreset::Performance, 2, 1), Classic, Current);
-    TestEqual(TEXT("A grass override has no effect outside Stadium"), NoGrass.FoliageQuality, 1);
+    TestEqual(TEXT("A grass override has no effect on Classic"), NoGrass.FoliageQuality, 1);
     Bad = MakeChoice(static_cast<EPaddleGraphicsPreset>(-4), 7, 7);
     TestTrue(TEXT("Damaged data maps to Quality"), AllGroupsAt(ToQualityLevels(Bad, Stadium, Current), 3));
 
     // Saves store styles and presets as numbers. Renumbering would hand one style's settings to another.
-    TestTrue(TEXT("Style numbers are fixed: Stadium 0, Classic 1, Alpine Dusk 2, three styles"),
-        static_cast<int32>(Stadium) == 0 && static_cast<int32>(Classic) == 1 && static_cast<int32>(Alpine) == 2 && StyleCount == 3);
+    TestTrue(TEXT("Style numbers are fixed: Stadium 0, Classic 1, Alpine Dusk 2, Breakwater 3"),
+        static_cast<int32>(Stadium) == 0 && static_cast<int32>(Classic) == 1 && static_cast<int32>(Alpine) == 2
+        && static_cast<int32>(EPaddleVisualStyle::Breakwater) == 3 && StyleCount == 4);
     TestTrue(TEXT("Preset numbers are fixed: Performance 0, Balanced 1, Quality 2, Custom 3"),
         static_cast<int32>(EPaddleGraphicsPreset::Performance) == 0 && static_cast<int32>(EPaddleGraphicsPreset::Balanced) == 1
         && static_cast<int32>(EPaddleGraphicsPreset::Quality) == 2 && static_cast<int32>(EPaddleGraphicsPreset::Custom) == 3);
 
-    // Every style in turn as the one on screen: the roles the controller tests use, the three entries, overrides,
+    // Every style in turn as the one on screen: the roles the controller tests use, the saved entries, overrides,
     // preset switches and repair, with nothing assumed about which style is the default.
     for (int32 ActiveIndex = 0; ActiveIndex < StyleCount; ++ActiveIndex)
     {
@@ -289,7 +296,7 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
             && Roles.Third != Active && Roles.Other != Roles.Third);
         TestTrue(Name + TEXT(": the roles exercise the grass override"), HasGrass(Active) || HasGrass(Roles.Other));
 
-        // Each style has its own entry: writing one leaves the other two alone.
+        // Each style has its own entry. Writing one leaves the other entries alone.
         FPaddlePreferences P;
         P.GetGraphics(Roles.Other) = FullCustom(Roles.Other, EPaddleGraphicsPreset::Performance);
         P.GetGraphics(Roles.Third) = MakeChoice(EPaddleGraphicsPreset::Balanced);
@@ -386,8 +393,7 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Old bindings kept"), Player->GetBinding(EPaddleControl::Boost) == EKeys::Gamepad_FaceButton_Left
             && Player->GetBinding(EPaddleControl::Jump) == EKeys::Gamepad_FaceButton_Right);
         TestEqual(TEXT("No style chosen yet: the build's default stays"), P.VisualStyle, FPaddlePreferences::NoStyleChosen);
-        TestTrue(TEXT("Every style starts at Quality"), P.Graphics == TArray<FPaddleGraphicsChoice>(
-            {FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()}));
+        TestTrue(TEXT("Every style starts at Quality"), P.Graphics == FPaddlePreferences().Graphics);
         // Saving the migrated settings keeps the old fields too.
         TestTrue(TEXT("Save the migrated settings"), Player->SetGraphicsChoice(Active, FPaddleGraphicsChoice()));
         P = {};

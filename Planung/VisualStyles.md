@@ -1,5 +1,7 @@
 # Paddle League · Visual styles (TODO item 10)
 
+**16 December 2026 · [Standard scenery](Concepts/StandardScenery/README.md)**. The approved designs are Cove, Breakwater, Glasshouse and Pocket League. Breakwater adds a fourth selectable arena alongside Stadium, Classic and Alpine Dusk. The earlier plan below documents the first three venues.
+
 **Implementation plan · 15 December 2026.** [Resolution and render scale](https://github.com/jonadevs/PaddleLeague/pull/10) and the [Classic framework](https://github.com/jonadevs/PaddleLeague/pull/11) are on main. Classic is the only playable style today. The PR numbers are separate from [TODO items 10 and 11](../TODO.md#10-choose-a-visual-style).
 
 **Approved concepts.** Use the [sportier Modern Rally](Concepts/Modern-Rally-sport.png) in all three styles, with the short spoiler, graphite wheels, flared arches and twin exhausts. Pair it with the [white composite ball](Concepts/Ball-blue-touch.png). Its narrow glowing seams should stand out against the rugged Swiss Alps. Keep [C · Electric](Concepts/C-electric.png) in the [future backlog](../TODO.md#after-the-list).

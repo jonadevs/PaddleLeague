@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
-    [ValidateSet('Classic','Stadium','AlpineDusk')]
+    [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater')]
     [string]$Style = 'Classic',
     [switch]$Kestrel,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
@@ -38,7 +38,10 @@ if ($Mode -eq 'WallRun') {
 } elseif ($Mode -in 'Screens','Probe','Fit','Review') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
-    if ($Mode -eq 'Review') { $options += '-StyleReview' }
+    if ($Mode -eq 'Review') {
+        $options += '-StyleReview'
+        if ($Style -eq 'Breakwater') { $options += '-CoastReview' }
+    }
     if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
     # Car and ball fit previews: body, steering, boost, front wheel, roof carry and ground contact.
     if ($Mode -eq 'Fit') { $options += '-StyleFit' }
@@ -97,6 +100,10 @@ if ($DevelopmentDir) {
 $lines = Get-Content -LiteralPath $log
 $expected = if ($Mode -eq 'WallRun') { "$test.Enclosure", "$test.LocalFade", "$test.WallView" } else { $test }
 $success = $true
+if ($lines -match 'Failed to compile Material .*Default Material will be used') {
+    Write-Warning 'A material failed to compile. Rejecting the fallback rendering.'
+    $success = $false
+}
 foreach ($path in $expected) {
     if (!($lines -match ('Test Completed\. Result=\{Success\}.*Path=\{' + [regex]::Escape($path) + '\}'))) {
         Write-Warning "Missing successful result for $path"

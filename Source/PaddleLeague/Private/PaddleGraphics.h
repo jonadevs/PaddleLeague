@@ -8,7 +8,7 @@
 // Graphics quality, one saved choice per visual style (Planung/VisualStyles.md section 3).
 //
 // A choice is a base preset plus two optional Customize overrides:
-//   Grass               Flat, Sparse or Dense. Stadium only; the other styles have painted surfaces.
+//   Grass               Flat, Sparse or Dense. Stadium and Breakwater; the other styles have painted surfaces.
 //   Environment detail  Low, Medium or High: crowd, flags, clouds, birds, haze and distant scenery.
 // An override of -1 follows the preset. Setting an override to the preset's own value clears it, so the choice
 // shows Custom exactly when it differs from its preset. Choosing a preset clears both overrides. Shadows,
@@ -55,7 +55,7 @@ namespace PaddleGraphics
     constexpr int32 LevelCount = 3;
 
     const TCHAR* GetPresetName(EPaddleGraphicsPreset Preset);
-    // Only Stadium draws blades of grass, so only Stadium offers the Grass override.
+    // Stadium and Breakwater draw grass blades and offer the Grass override.
     bool HasGrass(EPaddleVisualStyle Style);
 
     // The internal levels of a preset (section 3.2): Performance all Low; Balanced Medium with High effects;

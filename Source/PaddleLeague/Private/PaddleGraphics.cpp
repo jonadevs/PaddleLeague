@@ -53,7 +53,7 @@ const TCHAR* PaddleGraphics::GetPresetName(EPaddleGraphicsPreset Preset)
 
 bool PaddleGraphics::HasGrass(EPaddleVisualStyle Style)
 {
-    return Style == EPaddleVisualStyle::Stadium;
+    return Style == EPaddleVisualStyle::Stadium || Style == EPaddleVisualStyle::Breakwater;
 }
 
 FPaddleGraphicsDetail PaddleGraphics::GetPresetDetail(EPaddleGraphicsPreset Preset)

@@ -149,6 +149,14 @@ namespace PaddleBaseline
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
+            if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
+            {
+                return {Kickoff,
+                    {TEXT("Headland"), {-1200,0,H}, {-735,320,R}, {-1660,0,180}, {5050,0,355}},
+                    {TEXT("Clubhouse"), Start, {0,0,R}, {-500,1200,510}, {3990,6840,590}},
+                    {TEXT("Inland"), Start, {0,0,R}, {1510,0,460}, {-8000,0,360}},
+                    {TEXT("Coast"), Start, {0,0,R}, {-1500,12600,8450}, {1000,0,390}}};
+            }
             Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
             Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});

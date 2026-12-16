@@ -1,5 +1,7 @@
 # Paddle League concept review
 
+[Standard scenery](StandardScenery/README.md) covers the four approved venue studies and the playable Breakwater arena.
+
 15 December 2026 · [Visual plan](../VisualStyles.md)
 
 **Approved direction** — Modern Rally with the sportier body, the white composite ball, both outdoor styles and the refined menu. Where the studies differ, use the revisions below. Follow the [chassis and wheel dimensions](../VisualStyles.md#23-car-and-ball-fit-checks) when modelling the car. The [implementation plan](../VisualStyles.md#4-phased-plan) includes one in-engine comparison after change 08.

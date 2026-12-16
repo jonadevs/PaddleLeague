@@ -362,7 +362,7 @@ void FPaddlePreferences::Clamp()
 }
 
 // FPaddlePreferences::Graphics starts with one Quality entry per style; add one there when a style is added.
-static_assert(PaddleGraphics::StyleCount == 3, "Update the default Graphics entries in FPaddlePreferences");
+static_assert(PaddleGraphics::StyleCount == 4, "Update the default Graphics entries in FPaddlePreferences");
 
 FPaddleGraphicsChoice& FPaddlePreferences::GetGraphics(EPaddleVisualStyle Style)
 {
@@ -1268,7 +1268,8 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         const auto Next = [Direction](int32 Level) { return (Level+Direction+3)%3; };
         if (Row == StyleRow)
         {
-            SelectStyle(static_cast<EPaddleVisualStyle>(Next(static_cast<int32>(Active))));
+            constexpr int32 Count = PaddleGraphics::StyleCount;
+            SelectStyle(static_cast<EPaddleVisualStyle>((static_cast<int32>(Active) + Direction + Count) % Count));
             return;
         }
         auto Choice = Preferences.GetGraphics(Active);

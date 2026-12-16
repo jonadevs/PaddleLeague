@@ -70,6 +70,7 @@ const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)
     case EPaddleVisualStyle::Stadium: return TEXT("Stadium");
     case EPaddleVisualStyle::Classic: return TEXT("Classic");
     case EPaddleVisualStyle::AlpineDusk: return TEXT("Alpine Dusk");
+    case EPaddleVisualStyle::Breakwater: return TEXT("Breakwater");
     default: return TEXT("Unknown");
     }
 }
@@ -80,6 +81,7 @@ bool PaddleStyle::Parse(const FString& Text, EPaddleVisualStyle& OutStyle)
     if (Name.Equals(TEXT("Stadium"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Stadium;
     else if (Name.Equals(TEXT("Classic"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Classic;
     else if (Name.Equals(TEXT("AlpineDusk"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Alpine"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::AlpineDusk;
+    else if (Name.Equals(TEXT("Breakwater"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Breakwater;
     else return false;
     return true;
 }
@@ -110,6 +112,7 @@ TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle St
     case EPaddleVisualStyle::Classic: return APaddleStyleClassic::StaticClass();
     case EPaddleVisualStyle::Stadium: return APaddleStadiumSample::StaticClass();
     case EPaddleVisualStyle::AlpineDusk: return APaddleDuskSample::StaticClass();
+    case EPaddleVisualStyle::Breakwater: return APaddleBreakwater::StaticClass();
     default: return nullptr;
     }
 }
@@ -130,6 +133,7 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
             return false;
         }
     }
+    if (!LoadScenery()) return false;
     Court = &InCourt;
     GraphicsDetail = Detail;
     BuildLighting();

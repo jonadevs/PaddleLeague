@@ -39,7 +39,7 @@ struct FPaddleCameraSettings
     UPROPERTY()
     bool bCameraShake = false;
     UPROPERTY()
-    int32 FieldOfView = 90;
+    int32 FieldOfView = 110;
     UPROPERTY()
     int32 Distance = 270;
     UPROPERTY()
@@ -47,13 +47,13 @@ struct FPaddleCameraSettings
     UPROPERTY()
     int32 CameraAngle = -3;
     UPROPERTY()
-    int32 BallCamStiffness = 50;
+    int32 BallCamStiffness = 40;
     UPROPERTY()
-    int32 SwivelSpeed = 25;
+    int32 SwivelSpeed = 70;
     UPROPERTY()
-    int32 TransitionSpeed = 10;
+    int32 TransitionSpeed = 15;
     UPROPERTY()
-    bool bInvertSwivel = false;
+    bool bInvertSwivel = true;
     UPROPERTY()
     bool bHoldBallCam = false;
     UPROPERTY()
@@ -61,7 +61,7 @@ struct FPaddleCameraSettings
     UPROPERTY()
     bool bCustomPreset = false;
     UPROPERTY()
-    int32 DemoTime = 75;
+    int32 DemoTime = 0;
     UPROPERTY()
     int32 PreviewTime = 25;
     UPROPERTY()
@@ -75,11 +75,13 @@ struct FPaddleCameraSettings
     UPROPERTY()
     bool bFreeSmooth = true;
     UPROPERTY()
-    int32 FreeSpeed = 25;
+    int32 FreeSpeed = 70;
+    // Keep the 0..100 scale of saved sliders. Half ticks allow 0.20 steps in the actual response rate.
+    static constexpr double FreeLookRate(float Ticks) { return 4.0 + 0.4 * Ticks; }
     UPROPERTY()
-    int32 FreeAcceleration = 50;
+    float FreeAcceleration = 4.5f; // 5.80
     UPROPERTY()
-    int32 FreeDeceleration = 50;
+    float FreeDeceleration = 17.f; // 10.80
     UPROPERTY()
     int32 FreeDeadZone = 10;
     UPROPERTY()
@@ -87,7 +89,7 @@ struct FPaddleCameraSettings
     UPROPERTY()
     bool bCenterDot = false;
     UPROPERTY()
-    int32 DeadZonePercent = 18;
+    int32 DeadZonePercent = 40;
 
     int32 CameraPresetIndex() const;
     const TCHAR* CameraPresetName() const;

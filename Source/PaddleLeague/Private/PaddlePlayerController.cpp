@@ -273,8 +273,8 @@ void FPaddlePreferences::Clamp()
     PreviewTime = FMath::Clamp(PreviewTime, 0, 50);
     PreviewChangeTime = FMath::Clamp(PreviewChangeTime, 0, 50);
     FreeSpeed = FMath::Clamp(FreeSpeed, 10, 100);
-    FreeAcceleration = FMath::Clamp(FreeAcceleration, 0, 100);
-    FreeDeceleration = FMath::Clamp(FreeDeceleration, 0, 100);
+    FreeAcceleration = FMath::Clamp(FreeAcceleration, 0.f, 100.f);
+    FreeDeceleration = FMath::Clamp(FreeDeceleration, 0.f, 100.f);
     FreeDeadZone = FMath::Clamp(FreeDeadZone, 0, 100);
     MouseDeadZone = FMath::Clamp(MouseDeadZone, 0, 100);
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
@@ -1015,8 +1015,8 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == FreeChaseRow) Preferences.bFreeChaseOnly = !Preferences.bFreeChaseOnly;
     if (Row == FreeSmoothRow) Preferences.bFreeSmooth = !Preferences.bFreeSmooth;
     if (Row == FreeSpeedRow) Preferences.FreeSpeed += Direction;
-    if (Row == FreeAccelerationRow) Preferences.FreeAcceleration += Direction * 5;
-    if (Row == FreeDecelerationRow) Preferences.FreeDeceleration += Direction * 5;
+    if (Row == FreeAccelerationRow) Preferences.FreeAcceleration += Direction * 0.5f;
+    if (Row == FreeDecelerationRow) Preferences.FreeDeceleration += Direction * 0.5f;
     if (Row == FreeDeadZoneRow) Preferences.FreeDeadZone += Direction;
     if (Row == MouseDeadZoneRow) Preferences.MouseDeadZone += Direction;
     if (Row == DotRow) Preferences.bCenterDot = !Preferences.bCenterDot;

@@ -378,8 +378,8 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                         if (Row == FPlayer::FreeChaseRow) return FText::FromString(P.bFreeChaseOnly ? TEXT("On") : TEXT("Off"));
                         if (Row == FPlayer::FreeSmoothRow) return FText::FromString(P.bFreeSmooth ? TEXT("On") : TEXT("Off"));
                         if (Row == FPlayer::FreeSpeedRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeSpeed * 0.1));
-                        if (Row == FPlayer::FreeAccelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeAcceleration * 0.01));
-                        if (Row == FPlayer::FreeDecelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeDeceleration * 0.01));
+                        if (Row == FPlayer::FreeAccelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeLookRate(P.FreeAcceleration)));
+                        if (Row == FPlayer::FreeDecelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeLookRate(P.FreeDeceleration)));
                         if (Row == FPlayer::FreeDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeDeadZone * 0.01));
                         if (Row == FPlayer::MouseDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.MouseDeadZone * 0.01));
                         if (Row == FPlayer::DotRow) return FText::FromString(P.bCenterDot ? TEXT("On") : TEXT("Off"));

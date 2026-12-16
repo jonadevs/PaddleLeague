@@ -149,6 +149,10 @@ namespace PaddleBaseline
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
+            // A shallow chase angle and a high corner view keep the skyline,
+            // village clearings and lift in frame alongside the playing field.
+            Shots.Add({TEXT("Valley"), Start, {0, 0, R}, Start + FVector(-460,0,143), {0,0,8}});
+            Shots.Add({TEXT("Corner"), Start, {0, 0, R}, {-3250,-3050,760}, {3600,2700,270}});
             Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
             Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});

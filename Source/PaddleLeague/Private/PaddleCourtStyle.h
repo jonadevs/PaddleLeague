@@ -243,6 +243,9 @@ public:
 protected:
     void BuildLighting() override;
     void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color) override;
+    virtual void BuildTreeLine(double InnerRadius) PURE_VIRTUAL(APaddleOutdoorSample::BuildTreeLine, );
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Forest;
     void BuildVenue() override;
     void Tick(float DeltaSeconds) override;
 
@@ -265,8 +268,6 @@ private:
     TObjectPtr<class UProceduralMeshComponent> Flags;
     float LastReveal = -1.f;
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UPrimitiveComponent>> Forest;
-    UPROPERTY(Transient)
     TObjectPtr<class UProceduralMeshComponent> TurfPatch;
     FVector2D PatchCenter = FVector2D::ZeroVector;
     struct FClipping
@@ -283,7 +284,6 @@ private:
     double SprayRemainder[2] = {};
     void SprayGrass(const FTransform& Pose, const FVector& Velocity, double Slide, double Dt, int32 Driver);
     void UpdateClippings(double Dt);
-    void BuildTreeLine();
     void BuildGrass();
     void PositionGrass(const FVector& Position);
     void UpdateTurfContacts(const AActor* Driver);
@@ -319,6 +319,17 @@ class APaddleStadiumSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Stadium; }
+    void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
+
+protected:
+    void BuildVenue() override;
+    void Tick(float DeltaSeconds) override;
+
+private:
+    void BuildTreeLine(double InnerRadius) override;
+    void PositionLift(double Time);
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UProceduralMeshComponent>> Gondolas;
 };
 
 UCLASS(NotPlaceable)
@@ -327,6 +338,9 @@ class APaddleDuskSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
+
+private:
+    void BuildTreeLine(double InnerRadius) override;
 };
 
 // Build the same material graphs for cooking that the editor uses in Free Play.

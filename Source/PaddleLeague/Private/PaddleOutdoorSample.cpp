@@ -442,9 +442,40 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
         }
     }
 
+    if (!IsDusk())
+    {
+        // Glulam roof braces and a timber fascia above the lamps. Batch all
+        // bays of this stand, including the handrail along the front row.
+        PaddleVisuals::FMesh Wood, Steel;
+        auto P = [&](double DX, double D, double Z) { return StandPoint(Side,X+DX,D,Z); };
+        auto Beam = [](PaddleVisuals::FMesh& Mesh, FVector A, FVector B, double W, double H)
+        {
+            const FVector Span = B-A;
+            Mesh.AddBox((A+B)*.5,Span.Rotation().Quaternion(),{Span.Size()*.5,W*StandScale,H*StandScale});
+        };
+        Beam(Wood,P(-2655,-449,1248),P(2655,-449,1248),13,42);
+        Beam(Steel,P(-2655,-449,1300),P(2655,-449,1300),25,9);
+        Beam(Steel,P(-2600,-248,393),P(2600,-248,393),6,6);
+        for (int32 Bay=-3; Bay<=3; ++Bay)
+        {
+            const double DX = Bay*820;
+            Beam(Wood,P(DX,995,827),P(DX,203,1165),22,20);
+            Beam(Wood,P(DX,-420,1160),P(DX,1180,1160),24,15);
+            for (double S : {-1.,1.})
+            {
+                const double Edge = DX+S*205;
+                Beam(Steel,P(Edge,-248,284),P(Edge,-248,393),5,5);
+                Beam(Wood,P(DX,-449,1213),P(DX+S*405,-449,1290),17,10);
+            }
+        }
+        PaddleVisuals::AddMesh(*this,Wood,ColorMaterial,SampleColor(165,91,46));
+        PaddleVisuals::AddMesh(*this,Steel,ColorMaterial,SampleColor(155,171,174));
+    }
+
     // The hoist is on the inside of the mast. Both colours use the same moving surface.
-    Box(2390,10,1510,10,10,650,Frame);
-    FlagPoles.Add(StandPoint(Side,X+End*2385,10,1650));
+    const double Mast = IsDusk() ? 650. : 905.;
+    Box(2390,10,1185+Mast*.5,10,10,Mast,Frame);
+    FlagPoles.Add(StandPoint(Side,X+End*2385,10,IsDusk() ? 1650 : 1810));
 }
 
 void APaddleOutdoorSample::UpdateFlags(double Time)
@@ -468,7 +499,7 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
             const double Wave = Phase - U * 7. + Z * .002;
             const double Ripple = 31. * FMath::Sin(Wave) + 7. * FMath::Sin(2. * Wave - Time);
             return Pole + FVector(Along * X * .97, U * Ripple,
-                Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U))*StandScale;
+                Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U))*StandScale*(IsDusk() ? 1. : 1.43);
         };
         for (int32 Col = 0; Col < 5; ++Col)
         {
@@ -517,21 +548,21 @@ void APaddleOutdoorSample::RevealLamps(float Amount)
 
 // Broken tree line behind the goal. Batch the branch tiers by shade so the forest
 // has three draw sections and never casts shadows through the enclosure.
-void APaddleOutdoorSample::BuildTreeLine()
+void APaddleDuskSample::BuildTreeLine(double InnerRadius)
 {
     PaddleVisuals::FMesh Trees[3];
     FRandomStream Random(728);
     for (int32 I=0; I<1220; ++I)
     {
         const double Angle = Random.FRandRange(-UE_PI,UE_PI);
-        const double Distance = Random.FRandRange(TreeRadius,16900.*StandScale);
+        const double Distance = Random.FRandRange(InnerRadius,16900.*StandScale);
         const double Height = (Random.FRandRange(480,1190) + FMath::Abs(FMath::Sin(Angle))*980.)*StandScale;
         const FVector Center(Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),-100*StandScale);
         for (int32 Tier=0; Tier<6; ++Tier)
         {
             auto& Mesh = Trees[Random.RandRange(0,2)];
             const FVector Tip = Center + FVector(0,0,(.35+.13*Tier)*Height);
-            FVector First, Previous;
+            FVector First = Center, Previous = Center;
             for (int32 J=0; J<=12; ++J)
             {
                 const double A = J*UE_TWO_PI/12 + Tier*.27;
@@ -544,9 +575,8 @@ void APaddleOutdoorSample::BuildTreeLine()
             }
         }
     }
-    const FLinearColor Fir[] = {SampleColor(27,56,48),SampleColor(45,76,62),SampleColor(68,95,71)};
     const FLinearColor Blue[] = {SampleColor(21,37,77),SampleColor(26,55,92),SampleColor(47,76,109)};
-    for (int32 I=0; I<3; ++I) Forest.Add(PaddleVisuals::AddMesh(*this,Trees[I],ColorMaterial,IsDusk() ? Blue[I] : Fir[I]));
+    for (int32 I=0; I<3; ++I) Forest.Add(PaddleVisuals::AddMesh(*this,Trees[I],ColorMaterial,Blue[I]));
 }
 
 #if WITH_EDITOR
@@ -860,7 +890,7 @@ void APaddleOutdoorSample::BuildVenue()
     }
     BuildLampHaze();
     RevealLamps(1);
-    BuildTreeLine();
+    BuildTreeLine(TreeRadius);
     BuildSky();
     Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
     Birds->SetVisibility(false);

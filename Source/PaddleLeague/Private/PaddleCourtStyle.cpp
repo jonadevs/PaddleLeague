@@ -220,7 +220,10 @@ void APaddleCourtStyle::BuildCourt()
 
     // The apron: the floor beyond the cables out to the recessed walls (and past them, so no edge is ever seen).
     // It sits a centimetre under the turf, so the turf covers it everywhere inside.
-    AddBox(FVector(0, 0, -31), FVector(2 * (APaddleArena::RecessHalfLength + 200), 2 * (APaddleArena::RecessHalfWidth + 200), 60), P.Apron);
+    auto* Apron = AddBox(FVector(0, 0, -31), FVector(2 * (APaddleArena::RecessHalfLength + 200), 2 * (APaddleArena::RecessHalfWidth + 200), 60), P.Apron);
+    // Keep the strip in front of the trees free of the low sun's reflection too.
+    if (GetStyle() != EPaddleVisualStyle::Classic && GlowMaterial)
+        PaddleVisuals::SetColor(*Apron, GlowMaterial, P.Apron * .55f);
     // The turf follows the playing outline, so no turf shows in the corners beyond the diagonal walls.
     {
         const TArray<FHalfPlane> Outline = CourtPlanes();
@@ -250,7 +253,15 @@ void APaddleCourtStyle::BuildCourt()
         AddTurf(Light, P.TurfLight);
     }
 
-    PaddleVisuals::FMesh RailLine, CopperLine, MintLine, BankTicks;
+    struct FBankPaint
+    {
+        PaddleVisuals::FMesh Rail, Copper, Mint, Ticks;
+        PaddleVisuals::FMesh& Line(const FWallSegment& Wall)
+        {
+            return Wall.bGoalLine ? (Wall.A.X > 0.0 ? Copper : Mint) : Rail;
+        }
+    };
+    FBankPaint Lower, Upper;
     for (const FWallSegment& Wall : WallSegments())
     {
         const FVector2D& A = Wall.A;
@@ -284,13 +295,13 @@ void APaddleCourtStyle::BuildCourt()
         // Where the cable plane stands: a few centimetres into the wall, mitred like the banks.
         const auto Plane = [](const FVector2D& Point, const FVector2D& Mitre) { return Point + Mitre * (WallThickness * 0.5 - CableSetback); };
         const FLinearColor& Trim = Wall.bGoalLine ? (A.X > 0.0 ? P.Copper : P.Mint) : P.Rail;
-        PaddleVisuals::FMesh& LineMesh = Wall.bGoalLine ? (A.X > 0.0 ? CopperLine : MintLine) : RailLine;
+        PaddleVisuals::FMesh& LineMesh = Lower.Line(Wall);
         // The line along the bank and its distance marks, on the ceiling bank and the floor bank.
-        AddBankLine(LineMesh, BankTicks, A, B, Wall.InsetA, Wall.InsetB, true);
+        AddBankLine(Upper.Line(Wall), Upper.Ticks, A, B, Wall.InsetA, Wall.InsetB, true);
         if (Wall.bGoalLine)
         {
-            AddBankLine(LineMesh, BankTicks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
-            AddBankLine(LineMesh, BankTicks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
+            AddBankLine(LineMesh, Lower.Ticks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
+            AddBankLine(LineMesh, Lower.Ticks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
             AddCableWall(Plane(A, Wall.InsetA), Plane(Wall.PostA, Wall.Inside), 0.0, RoofHeight, Trim, true);
             AddCableWall(Plane(Wall.PostB, Wall.Inside), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
             // Above the goal opening the cables start at the top of the goal frame.
@@ -299,22 +310,30 @@ void APaddleCourtStyle::BuildCourt()
         }
         else
         {
-            AddBankLine(LineMesh, BankTicks, A, B, Wall.InsetA, Wall.InsetB, false);
+            AddBankLine(LineMesh, Lower.Ticks, A, B, Wall.InsetA, Wall.InsetB, false);
             AddCableWall(Plane(A, Wall.InsetA), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
         }
     }
     Grid.Reset();
     // The banks the cars drive on: the arena's collision mesh, drawn here.
     PaddleVisuals::AddMesh(*this, BankMesh(), ColorMaterial, P.Bank, PaddleVisuals::EMeshRole::Shaded);
-    // Glowing lines along the banks, so the boundary reads from anywhere, and the distance marks across them.
-    const auto Glow = [&](const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
+    // The camera can look back through the ceiling bank. Its paint must be
+    // single-sided like the bank itself or a bright stripe passes over the ball.
+    const auto Paint = [&](const FBankPaint& Lines, bool bCeiling)
     {
-        PaddleVisuals::AddMesh(*this, Mesh, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Color * P.LineGlow);
+        auto* Material = bCeiling || !GlowMaterial ? ColorMaterial.Get() : GlowMaterial.Get();
+        const auto Mark = [&](const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
+        {
+            auto* Part = PaddleVisuals::AddMesh(*this, Mesh, Material, Color * P.LineGlow);
+            if (bCeiling) Part->ComponentTags.Add(TEXT("CeilingBankMark"));
+        };
+        Mark(Lines.Rail, P.Rail);
+        Mark(Lines.Copper, P.Copper);
+        Mark(Lines.Mint, P.Mint);
+        Mark(Lines.Ticks, P.BankMarks);
     };
-    Glow(RailLine, P.Rail);
-    Glow(CopperLine, P.Copper);
-    Glow(MintLine, P.Mint);
-    Glow(BankTicks, P.BankMarks);
+    Paint(Lower, false);
+    Paint(Upper, true);
 
     AddStrip(FVector2D(0, -HalfWidth * 0.91), FVector2D(0, HalfWidth * 0.91), 3, 10, 1, P.Chalk);
     for (const double End : {-1.0, 1.0})
@@ -451,7 +470,9 @@ void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
     if (GetStyle() != EPaddleVisualStyle::Classic)
     {
         Spec.StrandWidth = 2.4;
-        Spec.StrandDepth = 1.8;
+        // Looking across the court the distant ceiling is almost edge-on.
+        // Give the strands enough depth to keep their profile between pixels.
+        Spec.StrandDepth = Spec.Origin.Z == LidHeight ? 3.6 : 1.8;
         Spec.PostWidth = 6;
         Spec.PostDepth = 7;
         Spec.RailWidth = 6;

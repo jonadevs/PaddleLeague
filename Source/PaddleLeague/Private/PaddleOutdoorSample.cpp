@@ -831,7 +831,11 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
 void APaddleOutdoorSample::BuildVenue()
 {
     BuildCableLid();
-    AddBox({0,0,-94},{38000,38000,60},Palette.Turf);
+    // At ceiling height the low sun reflects off the ground behind the stands.
+    // Match the distant painted foothills with a low, constant unlit colour.
+    const FLinearColor ForestFloor = IsDusk() ? SampleColor(21,32,63) : SampleColor(26,52,47);
+    auto* Ground = AddBox({0,0,-94},{38000,38000,60},ForestFloor);
+    if (GlowMaterial) PaddleVisuals::SetColor(*Ground, GlowMaterial, ForestFloor);
     for (double Side : {-1.,1.})
     {
         for (double End : {-1.,1.}) BuildGrandstand(Side,End);

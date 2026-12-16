@@ -681,8 +681,10 @@ float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
 bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
 {
 #if WITH_DEV_AUTOMATION_TESTS
-    // An offscreen viewport can still receive input and open the pause menu.
-    if (IsPaddleStyleCapture()) return true;
+    // Keep live viewport input out of offscreen captures. The wall replay
+    // drives through SendKey, which supplies no viewport for scripted keys.
+    static const bool bWallReplay = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));
+    if (IsPaddleStyleCapture() && (Args.Viewport || !bWallReplay)) return true;
 #endif
     const bool bAxisWasDeflected = DeflectedAxes.Contains(Args.Key);
     if (Args.Event == IE_Axis && Args.Key.IsGamepadKey() && Args.Key.IsAxis1D())

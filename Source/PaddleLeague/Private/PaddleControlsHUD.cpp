@@ -7,6 +7,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleFreePlay.h"
 #include "PaddleLan.h"
+#include "PaddleOnline.h"
 #include "PaddlePlayerController.h"
 
 extern ENGINE_API float GAverageFPS;
@@ -37,7 +38,7 @@ void APaddleControlsHUD::DrawHUD()
         DrawRect(Panel, X, 16.f * Scale, 84.f * Scale, 27.f * Scale);
         Label(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt(GAverageFPS)), X + 10.f * Scale, 21.f * Scale, 0.9f, Cyan);
     }
-    if (Player->IsHome() || Player->IsControlsMenuOpen()) return;
+    if (Player->IsHome() || Player->InLobby() || Player->IsControlsMenuOpen()) return;
 
     const APaddleCar* Car = Cast<APaddleCar>(Player->GetPawn());
     if (Car && Player->GetPreferences().bCenterDot)
@@ -60,7 +61,8 @@ void APaddleControlsHUD::DrawHUD()
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     const bool bDuel = Lan || (Game && Game->IsDuel());
-    const FString Hint(Lan ? TEXT("LAN    F1 / Menu   Settings") : bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
+    const bool bOnline = Lan && Player->IsPrivateMatch();
+    const FString Hint(bOnline ? TEXT("Private    F1 / Menu   Settings") : Lan ? TEXT("LAN    F1 / Menu   Settings") : bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
     float CameraWidth = 0.0f;
     float HintWidth = 0.0f;
     float TextHeight = 0.0f;
@@ -90,8 +92,9 @@ void APaddleControlsHUD::DrawHUD()
         FPaddleScore Score;
         if (Lan) Score = Lan->Score;
         else Score.Capture(*Game);
-        const bool bOrange = Lan && Car && Car == Lan->Orange;
-        const APaddleCar* Rival = Lan ? (bOrange ? Lan->Blue.Get() : Lan->Orange.Get()) : Game->GetBot();
+        const bool bOrange = Lan && Car && Car->IsOrange();
+        const bool bGuest = Lan && Car == Lan->GuestCar;
+        const APaddleCar* Rival = Lan ? (bGuest ? Lan->HostCar.Get() : Lan->GuestCar.Get()) : Game->GetBot();
         const bool bScored = Score.bBlueScored != bOrange;
         const bool bExtra = Score.bOvertime;
         const int32 Seconds = bExtra ? FMath::FloorToInt(Score.Clock) : FMath::CeilToInt(Score.Clock);
@@ -110,7 +113,6 @@ void APaddleControlsHUD::DrawHUD()
         switch (Score.Phase)
         {
         case EDuelPhase::Training:
-            Message = TEXT("LAN   /   WAITING FOR OPPONENT");
             break;
         case EDuelPhase::Countdown:
             Message = FString::Printf(TEXT("%s   %d"), bExtra ? TEXT("OVERTIME") : TEXT("KICKOFF"),
@@ -135,9 +137,11 @@ void APaddleControlsHUD::DrawHUD()
             const bool bWin = (Score.Blue > Score.Orange) != bOrange;
             Box(-176, 100, 352, 102, Panel);
             Center(bWin ? TEXT("YOU WIN") : Lan ? TEXT("YOU LOSE") : TEXT("BOT WINS"), 0, 128, 1.95f, bWin ? Mint : Copper);
-            Center(Lan && (Lan->RematchVotes & (bOrange ? 2 : 1)) ? TEXT("Waiting for opponent") :
+            const uint8 Seat = bGuest ? 2 : 1;
+            Center(Lan && (Lan->LobbyVotes & Seat) ? TEXT("Lobby selected, waiting for opponent") :
+                Lan && (Lan->RematchVotes & Seat) ? TEXT("Rematch selected, waiting for opponent") :
                 TEXT("Enter / A / Cross    Rematch"), 0, 162, 1.0f, Text);
-            Center(TEXT("M / X    Main Menu      F1 / Menu    Settings"), 0, 184, 0.85f, Text);
+            Center(Lan ? TEXT("L / Y   Lobby     M / X   Leave     F1   Settings") : TEXT("M / X    Main Menu      F1 / Menu    Settings"), 0, 184, 0.85f, Text);
             break;
         }
         default: break;
@@ -155,7 +159,10 @@ void APaddleControlsHUD::DrawHUD()
             {
                 DrawRect(Panel, Tag.X - 18 * Scale, Tag.Y - 16 * Scale, 36 * Scale, 16 * Scale);
                 DrawRect(bOrange ? Mint : Copper, Tag.X - 18 * Scale, Tag.Y, 36 * Scale, 2 * Scale);
-                Label(Lan ? TEXT("OPP") : TEXT("BOT"), Tag.X - 11 * Scale, Tag.Y - 15 * Scale, 0.73f, bOrange ? Mint : Copper);
+                const FString Name = Lan && Lan->Lobby.Players.Num() == 2 ? Lan->Lobby.Players[bGuest ? 0 : 1].Name : TEXT("BOT");
+                float Width, Height;
+                GetTextSize(Name, Width, Height, Font, 0.73f * Scale);
+                Label(Name, Tag.X - Width * .5f, Tag.Y - 15 * Scale, 0.73f, bOrange ? Mint : Copper);
             }
         }
     }

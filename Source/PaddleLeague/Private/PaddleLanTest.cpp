@@ -17,22 +17,73 @@ void APaddleLanState::RunSmokeTest()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     // Choose the straight centre kickoff so both drivers can contest it by holding W.
     if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(13);
-    if (SmokeStep == 8 && Game && !Orange && Score.Phase == EDuelPhase::Training)
+    if (SmokeStep == 8 && Game && !GuestCar && Score.Phase == EDuelPhase::Training)
     {
         UE_LOG(LogTemp, Display, TEXT("LAN TEST host passed"));
         FPlatformMisc::RequestExit(false);
         ++SmokeStep;
         return;
     }
-    if (!Blue || !Orange || !Ball || (!Game && (!bReady || !ClientStyle))) return;
-    auto* Car = Game ? Blue.Get() : Orange.Get();
+    if (!HostCar || !GuestCar || !Ball || (!Game && (!bReady || !ClientStyle))) return;
+    auto* Car = Game ? HostCar.Get() : GuestCar.Get();
     auto* Player = Cast<APaddlePlayerController>(Car->GetController());
-    if (!Player || !Player->IsLocalController() || Player->GetPawn() != Car || Blue->IsBotDriver() || Orange->IsBotDriver()) return;
+    if (!Player || !Player->IsLocalController() || Player->GetPawn() != Car || HostCar->IsBotDriver() || GuestCar->IsBotDriver()) return;
     auto Key = [Player](FKey Button, EInputEvent Event)
     {
         Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
             Button, Event, FPlatformTime::Cycles64()));
     };
+    const bool bPrivate = Player->IsPrivateMatch();
+    const float Duration = bPrivate ? 600.f : 300.f;
+    if ((SmokeStep == 0 || SmokeStep == 5) && Score.Phase == EDuelPhase::Training && Player->InLobby())
+    {
+        if (Lobby.Players.Num() != 2 || !Lobby.Players[0].bLoaded || !Lobby.Players[1].bLoaded) return;
+        static int32 Setup = 0;
+        if (Game && bPrivate && SmokeStep == 0 && Setup < 4)
+        {
+            // Set the second arena, ten minutes, unlimited boost and put the host on orange.
+            const int32 Rows[] = {3, 4, 5, 1};
+            Player->ChooseLobby(Rows[Setup++]);
+            return;
+        }
+        if (bPrivate && (!Lobby.Players[0].bOrange || !Lobby.bUnlimited || Lobby.Minutes != 10)) return;
+        const int32 Seat = Game ? 0 : 1;
+        const FString Driver = Game ? TEXT("Riley") : TEXT("Sam");
+        static bool bRenamed = false;
+        if (!bRenamed)
+        {
+            bRenamed = true;
+            Player->ChooseLobby(2);
+            for (TCHAR C : Driver) Player->TypeName(C);
+            Key(EKeys::Enter, IE_Pressed);
+            Key(EKeys::Enter, IE_Released);
+            return;
+        }
+        if (Lobby.Players[0].Name != TEXT("Riley") || Lobby.Players[1].Name != TEXT("Sam")) return;
+        if (HostCar->IsOrange() != bPrivate || GuestCar->IsOrange() == bPrivate ||
+            Player->GetActiveVisualStyle() != static_cast<EPaddleVisualStyle>(Lobby.Arena))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong team or arena"));
+        if (Lobby.Players[Seat].bReady) return;
+        static int32 LastVote = -1;
+        if (LastVote == SmokeStep) return;
+        if (!Game && !Lobby.Players[0].bReady) return;
+        if (SmokeStep == 0)
+        {
+            static const double Start = FPlatformTime::Seconds();
+            static bool bShot = false;
+            if (!bShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanLobby.png"), true, false);
+            bShot = true;
+            if (FPlatformTime::Seconds() - Start < .65) return;
+        }
+        LastVote = SmokeStep;
+        Player->FocusLobby(0);
+        Key(EKeys::Enter, IE_Pressed);
+        Key(EKeys::Enter, IE_Released);
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST ready in lobby, seat %d, minutes %d, arena %d, guest ping %d"),
+            Seat, Lobby.Minutes, Lobby.Arena, Lobby.Players[1].Ping);
+        return;
+    }
     if (SmokeStep == 1 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < 1.5 &&
         FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
     {
@@ -42,17 +93,22 @@ void APaddleLanState::RunSmokeTest()
     }
     if (GFrameCounter % 400 == 0)
         UE_LOG(LogTemp, Display, TEXT("LAN TEST phase %d clock %.2f boost %.1f/%.1f x %.0f/%.0f"),
-            int32(Score.Phase), Score.Clock, Blue->GetBoostCharge(), Orange->GetBoostCharge(),
-            Blue->GetActorLocation().X, Orange->GetActorLocation().X);
+            int32(Score.Phase), Score.Clock, HostCar->GetBoostCharge(), GuestCar->GetBoostCharge(),
+            HostCar->GetActorLocation().X, GuestCar->GetActorLocation().X);
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
+        if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
+        const auto OtherCourt = static_cast<EPaddleVisualStyle>((Lobby.Arena + 1) % static_cast<int32>(EPaddleVisualStyle::Count));
+        if (Player->SelectStyle(OtherCourt) || Player->GetActiveVisualStyle() != static_cast<EPaddleVisualStyle>(Lobby.Arena))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST changed the shared court during play"));
         Key(EKeys::W, IE_Pressed);
         Key(EKeys::LeftShift, IE_Pressed);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST driving"));
         ++SmokeStep;
     }
     else if (SmokeStep == 1 && Score.Phase == EDuelPhase::Playing &&
-        Blue->GetBoostCharge() < 30 && Orange->GetBoostCharge() < 30 && Score.Clock < 299.8)
+        (bPrivate ? HostCar->GetBoostCharge() > 99 && GuestCar->GetBoostCharge() > 99 :
+            HostCar->GetBoostCharge() < 30 && GuestCar->GetBoostCharge() < 30) && Score.Clock < Duration - .2)
     {
         if (!Game && !Ball->HasKickoffTouch())
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest did not simulate the kickoff hit"));
@@ -61,7 +117,7 @@ void APaddleLanState::RunSmokeTest()
         UE_LOG(LogTemp, Display, TEXT("LAN TEST contact and boost on both cars"));
         ++SmokeStep;
     }
-    else if (SmokeStep == 2 && Score.Clock < 299 && Score.Phase == EDuelPhase::Playing && Game)
+    else if (SmokeStep == 2 && Score.Clock < Duration - 1 && Score.Phase == EDuelPhase::Playing && Game)
     {
         Ball->ResetTo(FVector(-5400, 0, 140));
         ++SmokeStep;
@@ -77,12 +133,14 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1)
     {
-        Key(EKeys::Enter, IE_Pressed);
-        Key(EKeys::Enter, IE_Released);
-        UE_LOG(LogTemp, Display, TEXT("LAN TEST final and vote"));
+        // A split decision must return both players to the lobby.
+        const FKey Result = bPrivate && Game ? EKeys::L : EKeys::Enter;
+        Key(Result, IE_Pressed);
+        Key(Result, IE_Released);
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST final, %s"), Result == EKeys::L ? TEXT("return to lobby") : TEXT("vote"));
         ++SmokeStep;
     }
-    else if (SmokeStep == 5 && Game && Score.Phase == EDuelPhase::Kickoff && Orange->GetVelocity().Z > 150)
+    else if (SmokeStep == 5 && Game && Score.Phase == EDuelPhase::Kickoff && GuestCar->GetVelocity().Z > 150)
     {
         JumpStarted = FPlatformTime::Seconds();
         ++SmokeStep;
@@ -91,14 +149,14 @@ void APaddleLanState::RunSmokeTest()
     {
         // The reference test's side impact, away from the kickoff ball. Let the
         // regular host contact and respawn rules decide what happens.
-        Blue->ResetTo(APaddleCar::PlacementFor(FVector(-500, 1400, APaddleCar::RestMassHeight), 0));
-        Blue->Launch(FVector(2250, 0, 0));
-        Orange->ResetTo(APaddleCar::PlacementFor(FVector(0, 1400, APaddleCar::RestMassHeight), 90));
+        HostCar->ResetTo(APaddleCar::PlacementFor(FVector(-500, 1400, APaddleCar::RestMassHeight), 0));
+        HostCar->Launch(FVector(2250, 0, 0));
+        GuestCar->ResetTo(APaddleCar::PlacementFor(FVector(0, 1400, APaddleCar::RestMassHeight), 90));
         Key(EKeys::W, IE_Pressed);
         Key(EKeys::LeftShift, IE_Pressed);
         ++SmokeStep;
     }
-    else if (SmokeStep == 7 && Game && Orange->IsOut())
+    else if (SmokeStep == 7 && Game && GuestCar->IsOut())
     {
         Key(EKeys::W, IE_Released);
         Key(EKeys::LeftShift, IE_Released);
@@ -106,7 +164,7 @@ void APaddleLanState::RunSmokeTest()
         ++SmokeStep;
     }
     else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && !Game &&
-        Score.Blue == 0 && Score.Orange == 0 && Score.Clock == 300 && !RematchVotes)
+        Score.Blue == 0 && Score.Orange == 0 && Score.Clock == Duration && !RematchVotes)
     {
         Key(EKeys::F1, IE_Pressed);
         Key(EKeys::F1, IE_Released);
@@ -133,7 +191,7 @@ void APaddleLanState::RunSmokeTest()
     else if ((SmokeStep == 8 || SmokeStep == 9) && !Game)
     {
         const double Elapsed = (FPlatformTime::Seconds() - JumpStarted) * 1000.;
-        if (LocalJumpMs < 0 && Orange->GetVelocity().Z > 150) LocalJumpMs = Elapsed;
+        if (LocalJumpMs < 0 && GuestCar->GetVelocity().Z > 150) LocalJumpMs = Elapsed;
         if (ServerJumpMs < 0 && Frame.Guest.Body.Velocity.Z > 150) ServerJumpMs = Elapsed;
         if (SmokeStep == 8 && Elapsed >= 100)
         {
@@ -141,7 +199,7 @@ void APaddleLanState::RunSmokeTest()
             ++SmokeStep;
         }
         if (Elapsed < 2000) return;
-        const double Error = FVector::Dist(Orange->GetActorLocation(), Frame.Guest.Body.Position);
+        const double Error = FVector::Dist(GuestCar->GetActorLocation(), Frame.Guest.Body.Position);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST jump local %.1f ms host reply %.1f ms settled error %.1f cm"),
             LocalJumpMs, ServerJumpMs, Error);
         int32 Rtt = 0;
@@ -150,13 +208,13 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest jump prediction or convergence failed"));
         ++SmokeStep;
     }
-    else if (SmokeStep == 10 && !Game && Orange->IsOut() && Orange->IsHidden() && Frame.Guest.Respawn)
+    else if (SmokeStep == 10 && !Game && GuestCar->IsOut() && GuestCar->IsHidden() && Frame.Guest.Respawn)
     {
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest demolition"));
         ++SmokeStep;
     }
-    else if (SmokeStep == 11 && !Game && !Orange->IsOut() && !Orange->IsHidden() && !Frame.Guest.Respawn &&
-        Orange->GetActorLocation().X > 4000 && FVector::Dist(Orange->GetActorLocation(), Frame.Guest.Body.Position) < 15)
+    else if (SmokeStep == 11 && !Game && !GuestCar->IsOut() && !GuestCar->IsHidden() && !Frame.Guest.Respawn &&
+        GuestCar->GetActorLocation().X * (bPrivate ? -1 : 1) > 4000 && FVector::Dist(GuestCar->GetActorLocation(), Frame.Guest.Body.Position) < 15)
     {
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest respawn"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest passed"));

@@ -9,6 +9,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Misc/App.h"
 #include "PaddlePlayerController.h"
+#include "PaddleOnline.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -231,7 +232,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     if (!bHome)
     {
         Page->AddSlot().Position(FVector2D(Player->IsLan() ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
-            Player->IsLan() ? TEXT("Leave LAN match") : Player->IsInDuel() ? TEXT("Leave for training") : TEXT("Play 1v1 vs bot"), SwitchModeAction)];
+            Player->IsPrivateMatch() ? TEXT("Leave match") : Player->IsLan() ? TEXT("Leave LAN match") : Player->IsInDuel() ? TEXT("Leave for training") : TEXT("Play 1v1 vs bot"), SwitchModeAction)];
         if (!Player->IsLan()) Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
     }
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(820,52))
@@ -735,7 +736,7 @@ void SPaddleHome::Construct(const FArguments& Arguments)
         ChildSlot[SNew(SBackgroundBlur).BlurStrength(7.f).LowQualityFallbackBrush(&Fallback).Visibility(EVisibility::HitTestInvisible)];
     else if (Player.IsValid() && Player->GetHomeChoice() == 2)
         ReturnFade = .5f;
-    SetCanTick(ReturnFade > 0);
+    SetCanTick(true);
 }
 
 void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
@@ -743,7 +744,7 @@ void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
     SCompoundWidget::Tick(Geometry, Time, DeltaTime);
     ReturnFade = FMath::Max(0.f, ReturnFade - DeltaTime * 5.f);
     Invalidate(EInvalidateWidgetReason::Paint);
-    if (ReturnFade == 0) SetCanTick(false);
+    if (!Player.IsValid()) SetCanTick(false);
 }
 
 int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) const
@@ -751,7 +752,13 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const bool bConfirm = Player.IsValid() && Player->IsConfirmingLeave();
     const FHomeLayout Layout(Geometry, bConfirm);
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
-    for (int32 I = 0; I < (bConfirm ? 2 : 4); ++I)
+    if (!Player.IsValid()) return INDEX_NONE;
+    if (Player->IsOnlineMenu())
+    {
+        const auto Point = Cursor - Layout.Origin;
+        if (Point.Y >= 238 && Point.Y < 288 && Point.X >= 0 && Point.X < 415) return 5;
+    }
+    for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
         if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
@@ -764,14 +771,18 @@ FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E
     if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
     Player->UseMenuPointer();
     Pressed = Hit(G, E);
-    if (Pressed != INDEX_NONE) Player->HighlightHome(Pressed);
+    if (Pressed != INDEX_NONE && Pressed != 5) Player->HighlightHome(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
 
 FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
     if (E.GetEffectingButton() != EKeys::LeftMouseButton || !HasMouseCapture()) return FReply::Unhandled();
-    if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E)) Player->ChooseHome(Pressed);
+    if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E))
+    {
+        if (Pressed == 5) Player->PasteMatchCode();
+        else Player->ChooseHome(Pressed);
+    }
     Pressed = INDEX_NONE;
     return FReply::Handled().ReleaseMouseCapture();
 }
@@ -784,13 +795,18 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     {
         if (Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
     }
-    else if (const int32 Hover = Hit(G, E); Hover != INDEX_NONE) Player->HighlightHome(Hover);
+    else if (const int32 Hover = Hit(G, E); Hover != INDEX_NONE && Hover != 5) Player->HighlightHome(Hover);
     Invalidate(EInvalidateWidgetReason::Paint);
     return FReply::Handled();
 }
 
 FReply SPaddleHome::OnKeyDown(const FGeometry&, const FKeyEvent& E)
 {
+    if (Player.IsValid() && Player->IsOnlineMenu() && E.IsControlDown() && E.GetKey() == EKeys::V)
+    {
+        Player->PasteMatchCode();
+        return FReply::Handled();
+    }
     if (Player.IsValid()) Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
         E.IsRepeat() ? IE_Repeat : IE_Pressed, FPlatformTime::Cycles64()));
     Invalidate(EInvalidateWidgetReason::Paint);
@@ -855,8 +871,31 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     Box(O + FVector2f(-12,-176), {40,4}, White, -.32f);
     Box(O + FVector2f(328,-81), {39,4}, Ice, -.32f);
 
-    const TCHAR* Titles[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Quit")};
-    for (int32 I = 0; I < 4; ++I)
+    const bool bOnline = Player->IsOnlineMenu();
+    const auto* Online = UPaddleOnline::Get(Player->GetWorld());
+    const bool bBusy = bOnline && Online && Online->IsBusy();
+    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Quit")};
+    const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
+    const auto Titles = bOnline ? Private : Main;
+    if (bOnline)
+    {
+        Label(O + FVector2f(3,-39), TEXT("PRIVATE   /   1V1"), 15, Ice, -.12f);
+        Label(O + FVector2f(0,211), TEXT("MATCH CODE"), 13, White, 0);
+        const FString Code = UPaddleOnline::Format(Player->JoinCode());
+        Box(O + FVector2f(0,238), {418,50}, Navy);
+        Box(O + FVector2f(0,238), {3,50}, Active == 1 ? Ice : Muted);
+        Label(O + FVector2f(14,250), Code.IsEmpty() ? TEXT("Type code or paste") : *Code, 15, Code.IsEmpty() ? Muted : White, 0);
+        Box(O + FVector2f(338,244), {74,38}, Surface);
+        Label(O + FVector2f(350,253), TEXT("Paste"), 14, Ice, 0);
+        const FString Feedback = Online ? Online->Feedback() : FString();
+        if (!Feedback.IsEmpty())
+        {
+            Box(O + FVector2f(0,296), {524,44}, Navy);
+            Label(O + FVector2f(10,307), *Feedback, 13, Ice, 0);
+        }
+        else Label(O + FVector2f(0,304), TEXT("The host shares a code once the court opens."), 13, White, 0);
+    }
+    for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto B = Layout.Button(I, false);
         const bool bSelected = I == Active;
@@ -866,7 +905,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             Box(B, {316,58}, Ice, -.39f);
             Box(B - FVector2f(14,0), {5,58}, {.02f,.91f,1.f}, -.39f);
         }
-        if (I < 3) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
+        if (I + 1 < Player->HomeRows()) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
         Label(B + FVector2f(74,7), Titles[I], 22, Color, -.20f);
         const auto Stroke = [&](TArray<FVector2f> Points, float Width = 3.f)
         {
@@ -876,6 +915,13 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         if (bSelected)
         {
             for (float X : {237.f, 250.f}) Stroke({{X,-9},{X+9,0},{X,9}}, 4);
+        }
+        if (bOnline)
+        {
+            if (I == 0) { Stroke({{-12,0},{12,0}}); Stroke({{0,-12},{0,12}}); }
+            if (I == 1) { Stroke({{-14,0},{8,0}}); Stroke({{0,-9},{9,0},{0,9}}); }
+            if (I == 2) { Stroke({{12,0},{-10,0}}); Stroke({{0,-10},{-10,0},{0,10}}); }
+            continue;
         }
         if (I == 0) Stroke({{-8,-12},{12,0},{-8,12},{-8,-12}}, 4);
         if (I == 1)
@@ -898,6 +944,16 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             }
         }
         if (I == 3)
+        {
+            for (float Radius : {5.f, 11.f, 17.f})
+            {
+                TArray<FVector2f> Wave;
+                for (int J = -8; J <= 8; ++J)
+                    Wave.Emplace(Radius * FMath::Sin(.13f * J), 8 - Radius * FMath::Cos(.13f * J));
+                Stroke(MoveTemp(Wave));
+            }
+        }
+        if (I == 4)
         {
             TArray<FVector2f> Arc;
             for (int32 J = 0; J <= 28; ++J)

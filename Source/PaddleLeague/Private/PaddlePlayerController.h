@@ -5,6 +5,7 @@
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
 #include "PaddleGraphics.h"
+#include "PaddleLobby.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -234,8 +235,26 @@ public:
     static FString GetBindingLabel(const FKey& Key);
 
     bool IsLan() const;
+    bool IsPrivateMatch() const;
+    bool IsOnlineMenu() const { return bOnlineMenu; }
+    const FString& JoinCode() const { return MatchCode; }
+    void PasteMatchCode();
+    int32 HomeRows() const { return IsConfirmingLeave() ? 2 : bOnlineMenu ? 3 : 5; }
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    UFUNCTION(Server, Reliable)
+    void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
+    void ShowLobby(bool bShow);
+    bool InLobby() const { return bLobbyOpen; }
+    void ChooseLobby(int32 Row);
+    bool LobbyRowEnabled(int32 Row) const;
+    void FocusLobby(int32 Row) { if (LobbyRowEnabled(Row)) LobbyChoice = Row; }
+    int32 LobbyChoice = 0;
+    bool bEditingName = false;
+    FString NameDraft;
+    void TypeName(TCHAR C);
+    double CopiedUntil = 0;
+    FString LobbyNotice;
     void SendLanControls(const struct FPaddleControls& Controls, float Delta);
     UFUNCTION(Server, Unreliable)
     void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount);
@@ -249,6 +268,7 @@ public:
     void ChooseHome(int32 Choice);
     void OrbitBy(float Degrees);
     bool SelectStyle(EPaddleVisualStyle Style);
+    void ApplyGraphics();
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
     int32 GetSelectedRow() const { return SelectedRow; }
@@ -302,7 +322,12 @@ private:
     EExit PendingExit = EExit::None;
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
+    bool bLobbyOpen = false;
+    void LobbyInput(FKey Key);
     bool bHome = false;
+    bool bOnlineMenu = false;
+    FString MatchCode;
+    void LeaveNetworkMatch();
     bool bOldCameraPaused = false;
     float Orbit = 0, OrbitStick = 0;
     double LastOrbit = 0;
@@ -340,7 +365,6 @@ private:
     bool CanApplyVideo() const;
     bool CanApplyGraphics() const;
     // Applies the active style's graphics choice: the style's own detail, then the engine quality levels.
-    void ApplyGraphics();
     void ApplyVideo(bool bResize);
     void RefreshFrameLimit();
     void OnFocusChanged(bool bActive);

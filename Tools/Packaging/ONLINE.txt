@@ -1,0 +1,54 @@
+Paddle League | Multiplayer 0.4 | Private 1v1
+
+A player hosts the simulation. Epic Online Services handles device sign-in,
+the two-player lobby and relay traffic. The host must stay in the match.
+LAN and offline games work without Epic setup.
+
+One-time setup for the project owner
+------------------------------------
+1. Sign in at https://dev.epicgames.com/portal and select your organization.
+   Create or select Paddle League and accept any required EOS agreements.
+2. In Product Settings, choose a sandbox and a deployment in that sandbox.
+   Record the product ID, sandbox ID and deployment ID for the same environment.
+3. In Product Settings > Clients, create an untrusted game client policy
+   for a player-hosted game. Allow EOS Connect (device ID and user creation),
+   Lobbies (create, join, manage own lobby, leave) and P2P. Create a client
+   with that policy and record its client ID and client secret.
+   Use an environment available to both testers. If the sandbox restricts
+   access, set up tester access before testing.
+4. In the extracted build open the PaddleLeague folder next to PaddleLeague.exe.
+   Copy PaddleOnline.ini.example to PaddleOnline.ini there. Replace all five
+   placeholders, including the angle brackets. Save as plain text.
+   Expected path after extraction is Development\PaddleLeague\PaddleOnline.ini.
+5. Give both testers the same configured build. Restart after editing.
+   The game reads this file when you first use Online. No rebuild is needed.
+
+This client credential is visible to anyone with the build. Never use a
+trusted server policy, an administrative credential or a personal password.
+Keep the configured folder private. Packaging creates a fresh unconfigured
+build. Keep your local configuration outside the build output as well.
+
+Play on two PCs
+---------------
+1. Start PaddleLeague.exe on both PCs. Use matching 0.4 builds and different
+   devices. Each player gets an EOS device identity for this Windows profile.
+2. The host selects Online > Host match. Wait for the lobby code.
+   Press C to copy it. Share it privately with one friend. Anyone who has
+   this code can try to take the open slot.
+3. The guest selects Online, pastes with Ctrl+V or Paste, then chooses
+   Join match. A typed code works with or without the dashes.
+4. Choose names and sides. The host sets the arena, clock and boost rules.
+   Each player chooses Ready up. A change to the teams or rules clears both votes.
+5. Check that both players see the same scores. Each chooses L / Y for the
+   lobby or Enter / A for a rematch. Once both respond, a rematch starts
+   only with two rematch votes. Otherwise both return to the lobby. Use
+   F1 / Menu to leave. If the guest leaves, the host can wait for a rejoin.
+   Leaving as host closes the lobby. A new match gets a new code.
+
+If a code fails, confirm that both builds use the same deployment, the room
+is still open and the guest slot is free. Try a new code. Allow outbound
+Epic traffic. Router port forwarding is unnecessary. The Host LAN and Join
+LAN launchers are separate and only intended for a trusted private network.
+
+Epic client policy guide
+https://dev.epicgames.com/docs/epic-online-services/eos-fundamentals/client-and-client-policy/client-policy-guide

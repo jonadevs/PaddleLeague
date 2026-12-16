@@ -252,6 +252,9 @@ if (Test-Path -LiteralPath $manifest) {
     Stop-Package 'Missing staged file list. Cannot verify DevProbe exclusion.'
 }
 
+# A template only. Keep real client settings out of source control and build artifacts.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\ONLINE.txt') -Destination $incoming
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\PaddleOnline.ini.example') -Destination (Join-Path $incoming 'PaddleLeague')
 # The LAN prototype uses Unreal's startup URL support in Development builds.
 if ($Configuration -eq 'Development') {
     foreach ($file in 'Host LAN.cmd','Join LAN.cmd','LAN.txt') {

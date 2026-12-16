@@ -819,7 +819,7 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     UpdateTurfContacts(Player ? Player->GetPawn() : nullptr);
     if (Grass && GetDetail().Grass && GetDetail().Environment > 0)
     {
-        const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetOrangeCar() : Lan ? Lan->Blue.Get() : nullptr };
+        const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetRivalCar() : Lan ? Lan->HostCar.Get() : nullptr };
         for (int32 I=0; I<2; ++I)
         {
             const APaddleCar* Car = Cars[I];
@@ -912,7 +912,7 @@ void APaddleOutdoorSample::UpdateTurfContacts(const AActor* Driver)
     auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     if (IsValid(Driver)) PositionGrass(Driver->GetActorLocation());
     SetGrassContact(TEXT("Blue"), Driver, APaddleCar::RideHeight, TEXT("BlueAxis"));
-    SetGrassContact(TEXT("Orange"), Game ? Game->GetOrangeCar() : Lan ? Lan->Blue.Get() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
+    SetGrassContact(TEXT("Orange"), Game ? Game->GetRivalCar() : Lan ? Lan->HostCar.Get() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
     SetGrassContact(TEXT("Orbit"), PaddleLan::LocalBall(GetWorld()), APaddleBall::Radius);
 }
 

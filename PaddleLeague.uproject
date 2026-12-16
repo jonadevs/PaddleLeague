@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
   "EngineAssociation": "5.9",
-  "Description": "A single-player car-soccer practice arena.",
+  "Description": "Car soccer with practice, bot duels and private matches.",
   "Modules": [
     {
       "Name": "PaddleLeague",
@@ -10,6 +10,8 @@
     }
   ],
   "Plugins": [
+    { "Name": "EOSShared", "Enabled": true },
+    { "Name": "SocketSubsystemEOS", "Enabled": true },
     {
       "Name": "EnhancedInput",
       "Enabled": true

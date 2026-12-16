@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "PaddleCar.h"
 #include "PaddleLan.h"
+#include "PaddleOnline.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "PaddleAudio.h"
 #include "PaddleSkins.h"
 #include "Camera/CameraActor.h"
@@ -834,6 +836,16 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
         if (BlendRemaining <= 0) HandleHomeInput(Args, bAxisWasDeflected);
         return true;
     }
+    if (Args.Event == IE_Pressed && Args.Key == EKeys::C && !bControlsMenuOpen && IsPrivateMatch())
+    {
+        const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+        const FString Code = UPaddleOnline::Get(GetWorld())->HostCode();
+        if (State && State->Score.Phase == EDuelPhase::Training && !Code.IsEmpty())
+        {
+            FPlatformApplicationMisc::ClipboardCopy(*Code);
+            return true;
+        }
+    }
     if (Args.Event == IE_Pressed && !bCapturingBinding && !bHome
         && (Args.Key == EKeys::M || Args.Key == EKeys::Gamepad_FaceButton_Left))
     {
@@ -1332,6 +1344,9 @@ void APaddlePlayerController::ShowHome()
     PendingExit = EExit::None;
     bControlsMenuOpen = bCapturingBinding = false;
     HomeChoice = 0;
+    MatchCode.Reset();
+    const auto* Online = UPaddleOnline::Get(GetWorld());
+    bOnlineMenu = Online && !Online->Feedback().IsEmpty();
     Orbit = OrbitStick = 0;
     Settle = 1;
     bOldCameraPaused = GetWorld()->bIsCameraMoveableWhenPaused;
@@ -1414,6 +1429,28 @@ void APaddlePlayerController::FinishEntry()
     RefreshFrameLimit();
 }
 
+bool APaddlePlayerController::IsPrivateMatch() const
+{
+    const auto* Online = UPaddleOnline::Get(GetWorld());
+    return Online && Online->IsPrivate();
+}
+
+void APaddlePlayerController::LeaveNetworkMatch()
+{
+    if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Leave();
+    UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+}
+
+void APaddlePlayerController::PasteMatchCode()
+{
+    if (!bOnlineMenu) return;
+    FString Text;
+    FPlatformApplicationMisc::ClipboardPaste(Text);
+    MatchCode = UPaddleOnline::Normalize(Text);
+    HomeChoice = 1;
+    if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->ClearFeedback();
+}
+
 void APaddlePlayerController::RequestHome()
 {
     if (!bHome && !bCapturingBinding) RequestExit(EExit::Home);
@@ -1425,7 +1462,7 @@ void APaddlePlayerController::RequestExit(EExit Destination)
     if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>())
     {
         if (Lan->Score.Phase == EDuelPhase::Finished || Lan->Score.Phase == EDuelPhase::Training)
-            UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+            LeaveNetworkMatch();
         else
         {
             PendingExit = EExit::Home;
@@ -1452,7 +1489,7 @@ void APaddlePlayerController::RequestExit(EExit Destination)
 void APaddlePlayerController::HighlightHome(int32 Choice)
 {
     if (IsConfirmingLeave()) LeaveChoice = FMath::Clamp(Choice, 0, 1);
-    else HomeChoice = FMath::Clamp(Choice, 0, 3);
+    else HomeChoice = FMath::Clamp(Choice, 0, HomeRows() - 1);
 }
 
 void APaddlePlayerController::ChooseHome(int32 Choice)
@@ -1462,7 +1499,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         const EExit Destination = PendingExit;
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
-        else if (IsLan()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+        else if (IsLan()) LeaveNetworkMatch();
         else if (Destination == EExit::Home) ShowHome();
         else
         {
@@ -1473,9 +1510,29 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
     if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
     HighlightHome(Choice);
+    if (bOnlineMenu)
+    {
+        auto* Online = UPaddleOnline::Get(GetWorld());
+        if (!Online) return;
+        if (Choice == 2)
+        {
+            if (Online->IsPrivate()) return LeaveNetworkMatch();
+            Online->Leave();
+            bOnlineMenu = false;
+            HomeChoice = 3;
+            MatchCode.Reset();
+        }
+        else Online->Start(Choice == 0, MatchCode);
+        return;
+    }
     if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
+    {
+        bOnlineMenu = true;
+        HomeChoice = 0;
+    }
+    else if (Choice == 4)
     {
 #if WITH_EDITOR
         if (GetWorld()->WorldType == EWorldType::PIE)
@@ -1501,7 +1558,21 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         if (Key == EKeys::Gamepad_LeftX && IsConfirmingLeave()) Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
     }
     else if (Args.Event != IE_Pressed) return;
-    const int32 Count = IsConfirmingLeave() ? 2 : 4;
+    if (bOnlineMenu)
+    {
+        if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return ChooseHome(2);
+        if (Key == EKeys::Gamepad_FaceButton_Left) return PasteMatchCode();
+        FString Glyph = Key.GetDisplayName().ToString();
+        if (Key == EKeys::BackSpace || (Glyph.Len() == 1 && FChar::IsHexDigit(Glyph[0])))
+        {
+            if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->ClearFeedback();
+            HomeChoice = 1;
+            if (Key == EKeys::BackSpace) MatchCode.LeftChopInline(MatchCode.IsEmpty() ? 0 : 1);
+            else if (MatchCode.Len() < 20) MatchCode += Glyph.ToUpper();
+            return;
+        }
+    }
+    const int32 Count = HomeRows();
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
         HighlightHome((GetHomeChoice() + 1) % Count);
@@ -1511,5 +1582,5 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
     else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
         Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right || Key == EKeys::F1)) ChooseHome(0);
-    else if (bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
+    else if (!bOnlineMenu && bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
 }

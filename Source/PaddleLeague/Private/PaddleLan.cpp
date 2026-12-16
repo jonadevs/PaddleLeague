@@ -1,4 +1,5 @@
 #include "PaddleLan.h"
+#include "PaddleOnline.h"
 
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
@@ -120,6 +121,7 @@ void APaddleLanState::Tick(float DeltaSeconds)
         if (!SetVisualStyle(Wanted, PaddleGraphics::Resolve(Prefs.GetGraphics(Wanted), Wanted)))
             SetVisualStyle(EPaddleVisualStyle::Classic, {});
         StartPrediction();
+        if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
         Player->ServerLanReady();
         UE_LOG(LogTemp, Display, TEXT("LAN guest ready"));
     }

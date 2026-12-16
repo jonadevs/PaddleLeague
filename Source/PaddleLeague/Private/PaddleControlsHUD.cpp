@@ -6,6 +6,7 @@
 #include "PaddleCar.h"
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
+#include "PaddleOnline.h"
 #include "PaddlePlayerController.h"
 
 extern ENGINE_API float GAverageFPS;
@@ -59,7 +60,8 @@ void APaddleControlsHUD::DrawHUD()
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     const bool bDuel = Lan || (Game && Game->IsDuel());
-    const FString Hint(Lan ? TEXT("LAN    F1 / Menu   Settings") : bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
+    const bool bOnline = Lan && Player->IsPrivateMatch();
+    const FString Hint(bOnline ? TEXT("Private    F1 / Menu   Settings") : Lan ? TEXT("LAN    F1 / Menu   Settings") : bDuel ? TEXT("F1 / Menu   Pause") : TEXT("Enter   Play 1v1     F1 / Menu   Settings"));
     float CameraWidth = 0.0f;
     float HintWidth = 0.0f;
     float TextHeight = 0.0f;
@@ -109,7 +111,18 @@ void APaddleControlsHUD::DrawHUD()
         switch (Score.Phase)
         {
         case EDuelPhase::Training:
-            Message = TEXT("LAN   /   WAITING FOR OPPONENT");
+            if (bOnline)
+            {
+                const FString Invite = UPaddleOnline::Get(GetWorld())->HostCode();
+                Message = Invite.IsEmpty() ? TEXT("JOINING PRIVATE MATCH") : TEXT("WAITING FOR OPPONENT");
+                if (!Invite.IsEmpty())
+                {
+                    Box(-166, 100, 332, 72, Panel);
+                    Center(Invite, 0, 122, 1.28f, Cyan);
+                    Center(TEXT("C    Copy match code"), 0, 151, .95f, Text);
+                }
+            }
+            else Message = TEXT("LAN   /   WAITING FOR OPPONENT");
             break;
         case EDuelPhase::Countdown:
             Message = FString::Printf(TEXT("%s   %d"), bExtra ? TEXT("OVERTIME") : TEXT("KICKOFF"),

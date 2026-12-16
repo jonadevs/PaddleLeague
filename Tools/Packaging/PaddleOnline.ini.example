@@ -1,0 +1,8 @@
+; Copy this file to PaddleOnline.ini in the same folder and fill in the values.
+; Only use an untrusted game client. The file is readable by every recipient.
+[Epic]
+ProductId=<product-id>
+SandboxId=<sandbox-id>
+DeploymentId=<deployment-id>
+ClientId=<game-client-id>
+ClientSecret=<game-client-secret>

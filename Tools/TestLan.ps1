@@ -4,6 +4,7 @@
 param(
     [string]$Game,
     [switch]$Render,
+    [switch]$PrivateLoopback,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,20)][int]$LossPercent = 0,
     [int]$Port = 17991,
@@ -20,7 +21,12 @@ if (!$Game) {
     $project = '"' + (Join-Path $root 'PaddleLeague.uproject') + '" '
 }
 function Start-LanPlayer([string]$Side, [string]$Url) {
+    if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    if ($PrivateLoopback) {
+        $options += ' -PrivateLoopback'
+        if ($Side -eq 'Blue') { $options += ' -PrivateHost' }
+    }
     # Unreal delays outgoing packets. Split the target delay across the two peers.
     $lag = [math]::Floor($RoundTripMs / 2)
     if ($Side -eq 'Blue') { $lag = $RoundTripMs - $lag }
@@ -48,8 +54,10 @@ function Wait-LanEvent($Process, [string]$Side, [string]$Event) {
 $blue = $orange = $null
 try {
     $blue = Start-LanPlayer Blue '/Engine/Maps/Entry?listen'
+    if ($PrivateLoopback) { Wait-LanEvent $blue Blue 'Private match host connected' }
     Wait-LanEvent $blue Blue 'LAN waiting for opponent'
     $orange = Start-LanPlayer Orange "127.0.0.1:$Port"
+    if ($PrivateLoopback) { Wait-LanEvent $orange Orange 'Private match guest connected' }
     Wait-LanEvent $orange Orange 'LAN TEST guest passed'
     Wait-LanEvent $blue Blue 'LAN TEST host passed'
     foreach ($process in @($orange, $blue)) {
@@ -60,6 +68,9 @@ try {
         if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
         if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
+        if ($Render -and $PrivateLoopback -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter PrivateMenu.png -File)) {
+            throw "Missing $side online menu"
+        }
         if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
             throw "Missing $side kickoff view"
         }

@@ -234,6 +234,11 @@ public:
     static FString GetBindingLabel(const FKey& Key);
 
     bool IsLan() const;
+    bool IsPrivateMatch() const;
+    bool IsOnlineMenu() const { return bOnlineMenu; }
+    const FString& JoinCode() const { return MatchCode; }
+    void PasteMatchCode();
+    int32 HomeRows() const { return IsConfirmingLeave() ? 2 : bOnlineMenu ? 3 : 5; }
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
     void SendLanControls(const struct FPaddleControls& Controls, float Delta);
@@ -302,6 +307,9 @@ private:
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
     bool bHome = false;
+    bool bOnlineMenu = false;
+    FString MatchCode;
+    void LeaveNetworkMatch();
     bool bOldCameraPaused = false;
     float Orbit = 0, OrbitStick = 0;
     double LastOrbit = 0;

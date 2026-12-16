@@ -2,7 +2,15 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or try a two-player LAN match in the Windows Development build.
 
-## Multiplayer 0.2 · LAN 1v1 prototype
+## Multiplayer 0.3 · Private online 1v1
+
+Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. The guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted two-person lobby and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
+
+Follow [the setup guide](Tools/Packaging/ONLINE.txt) once for an Epic game client and deployment. Copy [the template](Tools/Packaging/PaddleOnline.ini.example) to `PaddleOnline.ini` beside `PaddleLeague.uproject` for standalone editor games, or to `Development\PaddleLeague\PaddleOnline.ini` after extracting the Windows ZIP. Use a distributable, untrusted game client only. The packaging script includes the template and guide. It does not copy your credentials. Restart both games after configuration. The online flow is for standalone Windows games, including `-game`, outside PIE.
+
+Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, code entry, level travel and 1v1 match. This development-only test checks that the Epic SDK, net driver and connection classes load, then substitutes a loopback connection for the live service. It cannot verify authentication, lobby access or relay connectivity. For the live check, follow the two-PC steps in the guide on different networks.
+
+## LAN 1v1
 
 Use the **same Windows Development build** on two PCs on a trusted local network. Extract the entire folder on both PCs. The normal executable still starts the offline menu.
 
@@ -13,7 +21,7 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
-0.2 and 0.1 builds cannot play together. There is no matchmaking, authentication or relay. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Use matching 0.3 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
 ### Develop and test
 

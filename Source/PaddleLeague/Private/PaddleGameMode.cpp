@@ -1,6 +1,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleScript.h"
 #include "PaddleLan.h"
+#include "PaddleOnline.h"
 #include "PaddleMatchStep.h"
 #include "GameFramework/GameSession.h"
 
@@ -151,6 +152,7 @@ void APaddleGameMode::StartPlay()
     Super::StartPlay();
     if (bLan)
     {
+        if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
         UE_LOG(LogPaddleGame, Display, TEXT("LAN waiting for opponent"));
         return;
     }
@@ -501,6 +503,10 @@ void APaddleGameMode::ResetBoostPads()
 void APaddleGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error)
 {
     Super::PreLogin(Options, Address, UniqueId, Error);
+    auto* Online = UPaddleOnline::Get(GetWorld());
+    if (bLan && (UGameplayStatics::HasOption(OptionsString, TEXT("PrivateMatch")) || (Online && Online->IsPrivate()))
+        && (!Online || !Online->Accepts(Address)))
+        Error = TEXT("Join this private match with its current code");
     if (bLan && (GuestController.IsValid() || UGameplayStatics::HasOption(Options, TEXT("SpectatorOnly"))))
         Error = TEXT("LAN duel is full or does not allow spectators");
 }

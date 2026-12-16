@@ -1,0 +1,52 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "PaddleOnline.generated.h"
+
+// Survives travel between the parked-car menu and the networked court.
+UCLASS()
+class UPaddleOnline : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+
+public:
+    static UPaddleOnline* Get(const UWorld* World);
+    void Initialize(FSubsystemCollectionBase& Collection) override;
+    void Deinitialize() override;
+
+    static FString Normalize(const FString& Text);
+    static FString Format(const FString& Code);
+    static FString Destination(const FString& User);
+    static bool Configured();
+    static bool TransportInstalled();
+    void Start(bool bHost, const FString& Code);
+    void Leave();
+    void Arrived();
+    bool Accepts(const FString& Address) const;
+    bool IsBusy() const { return Deadline != 0; }
+    bool IsPrivate() const { return bTravel; }
+    FString HostCode() const { return bHost && bTravel ? Format(Code) : FString(); }
+    const FString& Feedback() const { return Message; }
+    void ClearFeedback() { if (!IsBusy()) Message.Reset(); }
+
+private:
+    TSharedPtr<class FPaddleEpic> Epic;
+    FString Message;
+    FString Code;
+    bool bTravel = false;
+    bool bHost = false;
+    double Deadline = 0;
+    FTSTicker::FDelegateHandle Timer;
+
+    bool Tick(float Delta);
+#if WITH_DEV_AUTOMATION_TESTS
+    void RunMenuTest();
+#endif
+    FName OriginalDriver, OriginalFallback;
+    bool bTest = false;
+    void Travel(const FString& HostId);
+    void Fail(const FString& Reason);
+    void NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Error, const FString& Reason);
+    void TravelError(UWorld* World, ETravelFailure::Type Error, const FString& Reason);
+};

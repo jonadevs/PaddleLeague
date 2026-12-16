@@ -1164,6 +1164,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player, Capture]
         {
             TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
             Capture(TEXT("Settings.png"));
             return true;
@@ -1207,7 +1209,7 @@ bool FPaddleDurationTest::RunTest(const FString& Parameters)
     APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
     if (!Car || !Game) return false;
-    TapKey(*Player, EKeys::Enter);
+    Game->StartDuel();
     if (!TestNotNull(TEXT("Opponent spawned"), Game->GetBot())) return false;
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Began = World->GetTimeSeconds(), Live = 0., Last = World->GetTimeSeconds(),
@@ -1288,7 +1290,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     {
         Actor->Launch(Velocity);
     };
-    TapKey(*Player, EKeys::Enter);
+    Game->StartDuel();
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("Bot is present"), Bot)) return false;
     // The first physics step of the match puts the car on one of the reference's five kickoff spots, picked by
@@ -1910,6 +1912,8 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
         {
             TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
             Capture(TEXT("Stiffness.png"));
             return true;
@@ -3206,6 +3210,8 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     Player->ApplyVideo(false);
     if (bLive) TestEqual(TEXT("Live gameplay limit"), GEngine->GetMaxFPS(), 200.f);
     TapKey(*Player, EKeys::F1);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     if (bLive) TestEqual(TEXT("Live menu limit"), GEngine->GetMaxFPS(), 60.f);
     Player->SelectMenuSection(2);
     TapKey(*Player, EKeys::Tab);
@@ -3439,6 +3445,113 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOverlayTest, "PaddleLeague.Menu.FreePlayHUD",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleOverlayTest::RunTest(const FString& Parameters)
+{
+    using FPlayer = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<FPlayer>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || P->IsHome() || P->IsInDuel()) return false;
+    const auto Original = P->Preferences;
+    const auto Slot = P->BindingsSlot;
+    const int32 Row = P->SelectedRow, Section = P->MenuSection;
+    P->BindingsSlot = TEXT("PaddleOverlayTest-") + FGuid::NewGuid().ToString();
+    P->Preferences.bShowBallControls = false;
+    P->Preferences.BoostMeter = EPaddleBoostMeter::RisingSegments;
+    TapKey(*P,EKeys::Enter);
+    TestFalse(TEXT("No duel shortcut during practice"),Game->IsDuel());
+    TapKey(*P,EKeys::Gamepad_Special_Right);
+    TestTrue(TEXT("Menu pauses with Resume focused"),World->IsPaused() && P->IsFreePlayPaused() && P->GetPauseChoice()==0);
+    TapKey(*P,EKeys::Gamepad_DPad_Right);
+    TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
+    TestTrue(TEXT("Guide can be pinned"),P->Preferences.bShowBallControls);
+    TapKey(*P,EKeys::Left);
+    TapKey(*P,EKeys::Down);
+    TapKey(*P,EKeys::Enter);
+    TestTrue(TEXT("Settings keeps practice paused"),World->IsPaused() && P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
+    TapKey(*P,EKeys::Gamepad_Special_Left);
+    TestTrue(TEXT("View cannot launch a duel from Settings"),!P->IsInDuel() && World->IsPaused());
+    P->SelectMenuRow(FPlayer::ShowFpsRow);
+    TapKey(*P,EKeys::Down);
+    TestEqual(TEXT("Meter follows FPS"), P->SelectedRow, FPlayer::BoostMeterRow);
+    for (const auto Expected : {EPaddleBoostMeter::NumberOnly, EPaddleBoostMeter::SlimBar,
+        EPaddleBoostMeter::ArcDial, EPaddleBoostMeter::RisingSegments})
+    {
+        TapKey(*P,EKeys::Gamepad_DPad_Right);
+        TestTrue(TEXT("All four styles cycle"),P->Preferences.BoostMeter==Expected);
+    }
+    TapKey(*P,EKeys::Left);
+    P->Preferences.bShowBallControls = false;
+    P->Preferences.BoostMeter = EPaddleBoostMeter::Count;
+    P->LoadSettings();
+    TestTrue(TEXT("Pin and meter persist"),P->Preferences.bShowBallControls && P->Preferences.BoostMeter==EPaddleBoostMeter::ArcDial);
+    P->ActivateMenuRow(FPlayer::ControlCount);
+    TestTrue(TEXT("Video defaults reset only the meter"),P->Preferences.bShowBallControls && P->Preferences.BoostMeter==EPaddleBoostMeter::RisingSegments);
+    TapKey(*P,EKeys::Escape);
+    TestTrue(TEXT("Back returns to paused practice"),World->IsPaused() && P->IsFreePlayPaused());
+    TapKey(*P,EKeys::Gamepad_FaceButton_Right);
+    TestFalse(TEXT("Back resumes"),World->IsPaused() || P->IsControlsMenuOpen());
+    UGameplayStatics::DeleteGameInSlot(P->BindingsSlot,0);
+    P->BindingsSlot = Slot;
+    P->Preferences = Original;
+    P->SelectedRow = Row;
+    P->MenuSection = Section;
+    P->ApplyVideo(false);
+    if (FParse::Param(FCommandLine::Get(),TEXT("ControlScreens")))
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0, Stage=0]() mutable
+        {
+            const TCHAR* Names[] = {TEXT("Slim"),TEXT("Dial"),TEXT("Segments"),TEXT("Number"),
+                TEXT("Guide"),TEXT("PausePad"),TEXT("PauseKeyboard"),TEXT("MeterPreview")};
+            if (Frame==0)
+            {
+                if (Stage < 4) P->Preferences.BoostMeter = EPaddleBoostMeter(Stage);
+                if (Stage == 4) P->Preferences.bShowBallControls = true;
+                if (Stage == 5) TapKey(*P,EKeys::Gamepad_Special_Right);
+                if (Stage == 6)
+                {
+                    if (!TestTrue(TEXT("Pause widget"),P->ControlsMenu.IsValid())) return true;
+                    auto& Slate = FSlateApplication::Get();
+                    const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef());
+                    if (!TestTrue(TEXT("Pause window"),Window.IsValid())) return true;
+                    const auto& G = P->ControlsMenu->GetCachedGeometry();
+                    const FVector2D Size(G.GetLocalSize());
+                    const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+                    const FVector2D Point = G.LocalToAbsolute(Size*.5 + FVector2D(210-640,345-360)*Scale);
+                    const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+                    const TSet<FKey> Held = {EKeys::LeftMouseButton};
+                    const TSet<FKey> Released;
+                    Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
+                    TestEqual(TEXT("Hover focuses Settings"),P->GetPauseChoice(),1);
+                    Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+                    Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+                    TestTrue(TEXT("Click opens Settings"),P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
+                    TapKey(*P,EKeys::Escape);
+                }
+                if (Stage == 7)
+                {
+                    TapKey(*P,EKeys::Enter);
+                    P->SelectMenuRow(FPlayer::BoostMeterRow);
+                    P->Preferences.BoostMeter = EPaddleBoostMeter::ArcDial;
+                }
+            }
+            if (++Frame == 42) FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"),true,false);
+            if (Frame < 48) return false;
+            Frame = 0;
+            if (++Stage < UE_ARRAY_COUNT(Names)) return false;
+            TapKey(*P,EKeys::F1);
+            P->Preferences = Original;
+            P->SelectedRow = Row;
+            P->MenuSection = Section;
+            return true;
+        }));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFreePlayTest, "PaddleLeague.Practice.FreePlayBallControls",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -3598,6 +3711,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     Player->SelectedRow = APaddlePlayerController::ControlCount - 1;
 
     TapKey(*Player, EKeys::Gamepad_Special_Right);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
@@ -3663,6 +3778,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
 
             TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Enter);
             SendAxis(*Player, EKeys::Gamepad_RightTriggerAxis, 0.8f);
             TapKey(*Player, EKeys::Gamepad_RightTrigger);
@@ -5472,7 +5589,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
     AddExpectedMessage(TEXT("Couldn't load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 
     if (Game->IsDuel()) Game->ReturnToTraining();
-    TapKey(*Player, EKeys::Enter);
+    Game->StartDuel();
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("The duel has a bot"), Bot)) return false;
 
@@ -6146,6 +6263,8 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
                 && !Player->GetPawn()->IsHidden() && !Game->GetBall()->IsHidden() && !Player->ParkedCar
                 && Player->GetGamepadValue(EPaddleControl::Jump) == 0);
             TapKey(*Player, EKeys::Enter);
+            TestFalse(TEXT("Enter in Free Play cannot start a duel"), Game->IsDuel());
+            Game->StartDuel();
             TapKey(*Player, EKeys::F1);
             TapKey(*Player, EKeys::Gamepad_Special_Left);
             TapKey(*Player, EKeys::Down);

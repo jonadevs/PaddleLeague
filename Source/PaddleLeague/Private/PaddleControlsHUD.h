@@ -11,4 +11,9 @@ class APaddleControlsHUD : public AHUD
 
 public:
     void DrawHUD() override;
+    void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+    TSharedPtr<class SWidget> Overlay;
+    TWeakObjectPtr<class UGameViewportClient> OverlayViewport;
 };

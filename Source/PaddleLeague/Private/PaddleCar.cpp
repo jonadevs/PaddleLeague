@@ -35,12 +35,7 @@ namespace
     constexpr int32 MaxTrailPoints = 80;
     constexpr double TrailWidth = 9.0 * APaddleCar::VisualScale;
     constexpr double TrailThickness = 4.0 * APaddleCar::VisualScale;
-    // Camera pullback at supersonic speed: fraction of the camera distance, seconds to ease in or out.
-    constexpr double PullbackFraction = 0.03;
     constexpr double PullbackSeconds = 0.2;
-    // Ball cam boom: the camera's rise above the car for a level ball at the set distance (before CameraScale; about
-    // 1.8 m at default, as high as the car cam), and the share of a high ball's elevation the boom follows.
-    constexpr double BallCamHeight = 254.0;
     constexpr double BallCamFollow = 0.5;
 }
 
@@ -195,7 +190,8 @@ void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
     PlayerInputComponent->BindAxis(TEXT("JumpHold"));
     PlayerInputComponent->BindAction(TEXT("Jump"), IE_Pressed, this, &APaddleCar::QueueJump);
     PlayerInputComponent->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &APaddleCar::ResetPractice);
-    PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Pressed, this, &APaddleCar::ToggleBallCamera);
+    PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Pressed, this, &APaddleCar::PressBallKey);
+    PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Released, this, &APaddleCar::ReleaseBallKey);
 }
 
 void APaddleCar::Tick(float DeltaSeconds)
@@ -224,6 +220,8 @@ void APaddleCar::Tick(float DeltaSeconds)
     UpdateJumpBurst(DeltaSeconds);
 
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
+    if (Player && !bBot) UpdateCameraInput(DeltaSeconds, *Player);
     if (IsOut() || (Mode && !Mode->CanDrive()))
     {
         if (!bBot && Mode) Mode->SubmitStepInput(Controls);
@@ -234,7 +232,6 @@ void APaddleCar::Tick(float DeltaSeconds)
         return;
     }
     const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
-    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
     const auto Gamepad = [Player](EPaddleControl Control)
     {
         return Player ? Player->GetGamepadValue(Control) : 0.0f;
@@ -261,19 +258,6 @@ void APaddleCar::Tick(float DeltaSeconds)
         if (Mode) Mode->SubmitStepInput(Controls);
     }
 
-    const bool bCameraPressed = Gamepad(EPaddleControl::BallCam) > 0.5f;
-    const bool bLookBack = Gamepad(EPaddleControl::RearView) > 0.5f || Axis(TEXT("RearView")) > 0.5f;
-    if (bRearView != bLookBack)
-    {
-        bRearView = bLookBack;
-        bCameraInitialized = false;
-        CameraSide = 0.0;
-    }
-    if (bCameraPressed && !bGamepadCameraHeld)
-    {
-        ToggleBallCamera();
-    }
-    bGamepadCameraHeld = bCameraPressed;
 
     const bool bResetPressed = Gamepad(EPaddleControl::ResetPractice) > 0.5f;
     if (bResetPressed && !bGamepadResetHeld)
@@ -1172,7 +1156,10 @@ void APaddleCar::ResetDrivingState()
 void APaddleCar::ResetPresentation()
 {
     WheelAngle = SteerAngle = 0.0;
-    SupersonicPull = PullbackCm = 0.0;
+    SupersonicPull = PullbackCm = SpeedRatio = TravelRatio = ShakeStrength = 0.;
+    PreviousVelocity = FVector::ZeroVector;
+    Swivel = FreeLook = FreeRate = SavedLook = FVector2D::ZeroVector;
+    bModifierHeld = bDemoView = false;
     ClearSpeedTrails();
     bCameraInitialized = false;
     CameraSide = 0.0;
@@ -1202,7 +1189,7 @@ void APaddleCar::PlaceInStep(const FTransform& Start)
 {
     PaddlePhysics::FBody* Body = PaddlePhysics::StepBody(Chassis->BodyInstance);
     if (!Body) return;
-    // The camera stays where the car was until it shows again.
+    // Keep a valid view origin while the car is hidden.
     if (!bOut && !bShowPending) WreckPose = PaddlePhysics::Pose(*Body);
     Pending = {};
     PaddlePhysics::Teleport(*Body, Start);
@@ -1216,11 +1203,14 @@ void APaddleCar::PlaceInStep(const FTransform& Start)
 
 FTransform APaddleCar::GetViewPose() const
 {
-    return bOut || bShowPending ? WreckPose : GetActorTransform();
+    if (bShowPending) return FTransform(ShowTarget);
+    if (bOut && bDemoView) return FTransform(WreckPose.GetRotation(), DemoLocation);
+    return bOut ? WreckPose : GetActorTransform();
 }
 
 void APaddleCar::ToggleBallCamera()
 {
+    FreeLook = FreeRate = SavedLook = FVector2D::ZeroVector;
     bBallCamera = !bBallCamera;
     bSwitchPending = true;
     if (bBallCamera) BallCameraHeading = CameraOrbit.Vector();
@@ -1426,6 +1416,12 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
 
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
+    const auto* Player = Cast<APaddlePlayerController>(GetController());
+    const FPaddleCameraSettings Defaults;
+    const FPaddleCameraSettings& Settings = Player ? static_cast<const FPaddleCameraSettings&>(Player->GetPreferences()) : Defaults;
+    UpdateRespawnView(DeltaTime, Settings);
+    const double Stiffness = Settings.BallCamStiffness * 0.01;
+    const double ChaseResponse = 1. / FMath::Max(0.01, 2. * (1. - Stiffness));
     const FTransform ViewPose = GetViewPose();
     const FVector Position = ViewPose.GetLocation();
     const FVector ActorUp = ViewPose.GetUnitAxis(EAxis::Z);
@@ -1434,7 +1430,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     {
         // Contacts on banks and walls rock the chassis by a degree or two. The wall view sits on a long
         // lever above the car, so follow the car's axes through a short filter rather than raw.
-        const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime);
+        const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime * (bBallCamera ? 1. : ChaseResponse));
         CameraUp = FMath::Lerp(CameraUp, ActorUp, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorUp);
         CameraNose = FMath::Lerp(CameraNose, ActorForward, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorForward);
     }
@@ -1446,13 +1442,11 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FVector Nose = CameraNose;
     const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    const APaddlePlayerController* Player = Cast<APaddlePlayerController>(GetController());
-    const FPaddlePreferences Settings = Player ? Player->GetPreferences() : FPaddlePreferences{};
     const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) && Game ? Game->GetBall() : nullptr;
     FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && CameraUp.Z < 0.0)
         ? CameraOrbit.Vector() : FlatForward;
-    const double Stiffness = Settings.BallCamStiffness * 0.01;
-    const float SwitchSeconds = FMath::Lerp(0.42, 0.08, Stiffness);
+    const float SwitchSeconds = 0.042f * (20 - Settings.TransitionSpeed);
+    const bool bSwitch = bSwitchPending;
     if (!bCameraInitialized || bRearView || IsOut())
     {
         CameraSwitchRemaining = 0;
@@ -1465,13 +1459,33 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
     bSwitchPending = false;
     const float Remaining = FMath::Max(0.f, CameraSwitchRemaining - DeltaTime);
-    const double Blend = FMath::SmoothStep(0., 1., 1. - Remaining / SwitchSeconds);
+    const double Blend = SwitchSeconds > 0.f ? FMath::SmoothStep(0., 1., 1. - Remaining / SwitchSeconds) : 1.;
     const FVector TargetAnchor = Position + FVector(0, 0, 96.0 * CameraScale);
-    const double Distance = Settings.CameraDistanceCm();
+    // Match measured speed cues without changing the saved lens or adding a second boom at supersonic.
+    // A reset moves the displayed transform before physics replaces the previous velocity.
+    const FVector Velocity = IsOut() || bBot ? FVector::ZeroVector : Pending.bTeleport ? Pending.Velocity : GetVelocity();
+    const double Speed = FMath::Min(1., Velocity.Size() / PaddlePhysics::MaxSpeed);
+    const double Response = 1. - FMath::Exp(-12. * DeltaTime);
+    SpeedRatio = FMath::Lerp(SpeedRatio, Speed, Response);
+    SupersonicPull = FMath::FInterpConstantTo(SupersonicPull, !bBot && IsSupersonic() ? 1.0 : 0.0,
+        static_cast<double>(DeltaTime), 1.0 / PullbackSeconds);
+    OutResult.FOV = Settings.FieldOfView + 5. * (SpeedRatio + FMath::SmoothStep(0., 1., SupersonicPull));
+    const auto BoomDistance = [&](const FVector& Heading)
+    {
+        // Reduce the boom when approaching the lens. Constrain travel on walls and near the ceiling.
+        const double Along = FVector::DotProduct(Velocity, Heading) / PaddlePhysics::MaxSpeed;
+        const double Travel = FMath::Lerp(-Speed, Speed, FMath::SmoothStep(-0.5, 0., Along));
+        const double Bank = bOnGround ? FMath::SmoothStep(0.35, 0.9, CameraUp.Z) : 1.;
+        const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 360., APaddleArena::RoofHeight - 60., Position.Z);
+        // Ease the whole target so leaving a wall cannot reapply the full stretch in one frame.
+        TravelRatio = FMath::Lerp(TravelRatio, Travel * Bank * (1. - Roof), Response);
+        PullbackCm = FMath::Max(90. - Settings.Distance, 100. * TravelRatio * (1. - Stiffness));
+        return Settings.CameraDistanceCm() + PullbackCm;
+    };
+    const double Pitch = Settings.CameraAngle + 2. * SpeedRatio * (1. - Stiffness);
     FVector Destination;
     FVector ChaseTarget;
     FVector BallPosition;
-    double Constraint = 0.;
     if (Ball)
     {
         BallPosition = Ball->GetActorLocation();
@@ -1484,11 +1498,11 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             const double TargetYaw = Delta.Rotation().Yaw;
             const double CurrentYaw = BallCameraHeading.Rotation().Yaw;
             double Yaw = TargetYaw;
-            if (!bCameraInitialized || Delta.Z > 200. || CameraSwitchRemaining > 0.f)
+            if (!bCameraInitialized || bSwitch || Delta.Z > 200. || CameraSwitchRemaining > 0.f)
             {
                 // A camera switch blends the whole view already.
                 HeadingSwing = -1.0;
-                if (bCameraInitialized && Delta.Z > 200.) Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 720. * DeltaTime);
+                if (bCameraInitialized && !bSwitch && Delta.Z > 200.) Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 720. * DeltaTime);
             }
             else
             {
@@ -1515,12 +1529,12 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             BallCameraHeading = FRotator(0, Yaw, 0).Vector();
         }
         else HeadingSwing = -1.0;
+        const double Distance = BoomDistance(BallCameraHeading);
         CameraOrbit = BallCameraHeading.Rotation();
-        CameraAnchor = TargetAnchor;
         int32 Width = 0, Height = 0;
         if (Player) Player->GetViewportSize(Width, Height);
         const double Aspect = Width > 0 && Height > 0 ? double(Height) / Width : 9.0 / 16.0;
-        const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)) * Aspect);
+        const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)) * Aspect);
         // The reference game's rig (Planung/RLFeelResearch.md): a boom of the set length from the car, turned toward
         // the ball and raised by a set height. Its tilt follows a ball below the car fully, so the car stays below
         // the ball in the frame, but only part of a ball's rise above it: a high ball tilts the view up and lets the
@@ -1534,56 +1548,40 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         const double Above = FMath::SmoothStep(0., 100., FromPivot.Z);
         const double Elevation = FMath::Lerp(FMath::Atan2(FromPivot.Z, FromPivot.Size2D()),
             FMath::Atan2(FromPivot.Z, FMath::Max(1., FVector::DotProduct(FromPivot, BallCameraHeading))), Above);
-        const double TargetTilt = FMath::Clamp(FMath::Atan2(BallCamHeight * CameraScale, Distance)
+        const double TargetTilt = FMath::Clamp(FMath::Atan2(double(Settings.CameraHeight), Distance)
+            - FMath::DegreesToRadians(Pitch + 3.)
             - Elevation * (Elevation < 0.0 ? 1.0 : BallCamFollow), -0.9, 1.45);
         // A ball nearly overhead swings its elevation quickly, so the boom eases after it (about 0.1 s) while the
         // aim stays exact. A reset ball or a camera switch is a cut.
-        const bool bCut = !bCameraInitialized || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
+        const bool bCut = !bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
         LastBallPosition = BallPosition;
         BallCamTilt = bCut ? TargetTilt : FMath::FInterpTo(BallCamTilt, TargetTilt, static_cast<double>(DeltaTime), 10.);
         const double Tilt = BallCamTilt;
         const FVector Boom = FVector::UpVector * FMath::Sin(Tilt) - BallCameraHeading * FMath::Cos(Tilt);
         Destination = Position + Boom * Distance;
         Destination.Z = FMath::Max(Destination.Z, 40.);
-        Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
-            FMath::Tan(FMath::DegreesToRadians(Settings.FieldOfView * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
-        // The view is already constrained while the camera glides round the car or looks along a wall or the
-        // ceiling. Those states each ease in and out, so the pullback does too.
-        Constraint = FMath::Max(FMath::SmoothStep(0., 0.05, GlideAngle), GlideSurface);
+        if (!IsOut())
+            Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
+                FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
     }
     else
     {
         ResetGlide();
         if (bRearView && !FlatForward.IsNearlyZero()) OrbitDirection = -FlatForward;
-        CameraAnchor = bCameraInitialized ? FMath::VInterpTo(CameraAnchor, TargetAnchor, DeltaTime, 18.0f) : TargetAnchor;
-        CameraAnchor = TargetAnchor + (CameraAnchor - TargetAnchor).GetClampedToMaxSize(64.0);
         const FRotator TargetOrbit = OrbitDirection.Rotation();
-        CameraOrbit = bCameraInitialized && CameraSwitchRemaining <= 0.f ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, 8.f) : TargetOrbit;
+        CameraOrbit = bCameraInitialized && !bSwitch && CameraSwitchRemaining <= 0.f
+            ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, 8. * ChaseResponse) : TargetOrbit;
         const FVector Forward = CameraOrbit.Vector();
-        Destination = CameraAnchor - Forward * Distance + FVector(0, 0, 158.0 * CameraScale);
-        ChaseTarget = CameraAnchor + (Forward * 445.0 - FVector(0, 0, 104.0)) * CameraScale;
+        const double Distance = BoomDistance(Forward);
+        Destination = Position - Forward * Distance + FVector::UpVector * Settings.CameraHeight;
+        ChaseTarget = Destination + FRotator(Pitch, CameraOrbit.Yaw, 0.).Vector() * (Distance + 300.);
         if (bOnGround)
         {
             const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - CameraUp.Z) / 0.85);
-            const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Distance * 0.885) + CameraUp * (440.0 * CameraScale);
+            const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Distance * 0.885) + CameraUp * (Settings.CameraHeight + 110.);
             Destination = FMath::Lerp(Destination, WallView, Bank);
             ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0) * CameraScale, Bank);
-            Constraint = Bank;
         }
-    }
-
-    // Supersonic pullback: a few percent more distance, eased in and out over a fixed time whatever the frame
-    // rate or ball cam stiffness. Aim, field of view and the saved distance are untouched, and it fades out
-    // wherever the view is already constrained, so it is never stacked on the extra distance for a high ball.
-    SupersonicPull = FMath::FInterpConstantTo(SupersonicPull, !bBot && IsSupersonic() ? 1.0 : 0.0,
-        static_cast<double>(DeltaTime), 1.0 / PullbackSeconds);
-    {
-        const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 300., APaddleArena::RoofHeight - 60., Destination.Z);
-        const double Stretch = PullbackFraction * FMath::SmoothStep(0., 1., SupersonicPull)
-            * (1. - FMath::Clamp(FMath::Max(Constraint, Roof), 0., 1.));
-        const FVector Boom = Destination - Position;
-        PullbackCm = Boom.Size() * Stretch;
-        Destination = Position + Boom * (1. + Stretch);
     }
 
     if (Blend < 1.)
@@ -1598,8 +1596,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         CameraOffset = Destination - Position;
         OutResult.Location = Destination;
     }
-    else OutResult.Location = ResolveChasePosition(Destination, DeltaTime);
-    OutResult.FOV = Settings.FieldOfView;
+    else OutResult.Location = ResolveChasePosition(Destination, bSwitch ? 1.f : DeltaTime * ChaseResponse);
     OutResult.PostProcessBlendWeight = 1.0f;
     OutResult.PostProcessSettings.bOverride_AutoExposureBias = true;
     OutResult.PostProcessSettings.AutoExposureBias = -0.5f;
@@ -1607,14 +1604,14 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FRotator DesiredView = Aim.Rotation();
     if (Blend < 1.)
         CameraView = SwitchRotation + (DesiredView - SwitchRotation).GetNormalized() * Blend;
-    else if (Ball || !bCameraInitialized || CameraSwitchRemaining > 0.f)
+    else if (Ball || bSwitch || !bCameraInitialized || CameraSwitchRemaining > 0.f)
         CameraView = DesiredView;
     else
-        CameraView = FMath::RInterpTo(CameraView, DesiredView, DeltaTime, 15.0f);
+        CameraView = FMath::RInterpTo(CameraView, DesiredView, DeltaTime, 15. * ChaseResponse);
     bCameraInitialized = true;
     CameraSwitchRemaining = Remaining;
     OutResult.Rotation = CameraView;
-
+    ApplyCameraEffects(DeltaTime, Settings, OutResult);
 }
 
 void APaddleCar::ClearSpeedTrails()

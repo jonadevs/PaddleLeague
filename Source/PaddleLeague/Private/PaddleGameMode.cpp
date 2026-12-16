@@ -485,6 +485,7 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
         if (const auto* Save = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(TEXT("PaddleControllerBindings"),0)))
         {
             Startup = Save->Preferences;
+            Startup.MigrateCamera();
             Startup.Clamp();
             if (Startup.VisualStyle != FPaddlePreferences::NoStyleChosen)
                 Wanted = static_cast<EPaddleVisualStyle>(Startup.VisualStyle);
@@ -643,7 +644,19 @@ void APaddleGameMode::StepRespawn(APaddleCar& Car)
 {
     if (Car.IsOut())
     {
-        if (!Car.StepRespawnWait()) return;
+        if (!Car.StepRespawnWait())
+        {
+            // Predict the player's draw on the physics step, leaving the seeded match stream untouched.
+            // Simultaneous respawns resolve player first, then bot.
+            if (&Car != Bot.Get())
+            {
+                FRandomStream Preview = MatchRandom;
+                if (Bot && Bot->IsOut() && Bot->GetRespawnDelay() < Car.GetRespawnDelay())
+                    Preview.RandRange(0, RespawnCount - 1);
+                Car.SetRespawnPreview(RespawnPlacement(Preview.RandRange(0, RespawnCount - 1), false).GetLocation());
+            }
+            return;
+        }
     }
     else
     {

@@ -18,6 +18,12 @@ public:
     FReply OnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event) override;
 
 private:
+    void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
+    TSharedRef<SWidget> MakeCameraTable();
+    TSharedPtr<class SScrollBox> CameraScroll;
+    TArray<TSharedRef<SWidget>> CameraRows;
+    int32 LastRow = INDEX_NONE;
+
     TSharedRef<SWidget> MakeTab(const TCHAR* Title, int32 Section);
     TSharedRef<SWidget> MakeTable(int32 First, int32 Last);
     TSharedRef<SWidget> MakeRow(int32 Row);

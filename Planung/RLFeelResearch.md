@@ -131,12 +131,26 @@ The extra push is most of a firm hit. It comes from the centre-to-centre line, n
   - `Practice.Supersonic`'s overhead case now expects the normal pullback on top of the boom, since there is no slide left for the pullback to give way to.
   - `Camera.WallView` lets the car sink below the frame but never rise above the middle. Only the wall dribble sinks it, by 11 % of the half frame.
   - `Practice.BallHits` starts its two full-speed cases 4 m back. At 200 FPS, a 1.5 m run-up reached the ball before the reset had settled, so the car's speed was never read.
-- **Not done yet:**
-  - raising the default field of view;
-  - Height, Angle, Swivel and Transition settings;
-  - a stiffness that stretches the distance with speed.
+### Camera settings, December 2026
 
-  These need new menu rows and a save-format change, and Jona should judge the default FOV in play.
+[Official default and Legacy changes](https://www.rocketleague.com/news/patch-notes-v1-74-march-update) and the [published preset table](https://gamer-guides.com/rocket-league/best-camera-settings/) informed the five presets. The table also describes Modern's keyboard hold and mouse free look. The game keeps shake off by default. Camera settings are separate from car physics. [RocketSim](https://github.com/ZealanL/RocketSim) models the simulation and doesn't supply a rendered camera to match against.
+
+- [Rocket Science's camera measurements](https://rocketscience.fyi/know/videos/camera-settings) describe +5° FOV with speed, another +5° at supersonic, roughly 100 cm of travel and +2° pitch at minimum stiffness, and a 1.3 s quarter turn at swivel 1.00. The article also gives a different maximum distance formula. We use 100 cm and keep the documented −45° angle limit. At full stiffness the speed-based pitch and distance terms vanish.
+- [Transition speed](https://www.rocketleague.com/news/patch-notes-v1-37) controls the camera switch. The game interpolates along an arc from 0.42 s at 1.00 to a cut at 2.00. That curve, the velocity response, shake, wall clearance, high-ball tracking and free-look smoothing are local approximations. Exact parity would require matched captures of the same inputs and poses.
+- [Season 24](https://www.rocketleague.com/news/rocket-league-s24-patch-notes-v276/) and [Season 25](https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280) describe free look, recentering, a temporary mouse modifier and a chase-only option. Paddle League uses Left Alt, middle click and an unbound D-pad down. These are local bindings.
+- [Psyonix's demolition notes](https://www.rocketleague.com/news/patch-notes-v2-43/?lang=en) specify a 0–1 s flight with a 0.75 s default. We use that published range despite a shorter one in the later guide. The flight starts with 1.5 s remaining. Holding 1–4 previews the four positions. [Online spawn selection](https://www.rocketleague.com/news/rocket-league-patch-notes-v270-season-23-live/) is a separate match rule. In our duel the preview reads a copy of the seeded random stream, leaving the spawn decision untouched.
+- The previous 460–810 distance scale is disjoint from the new 100–400 cm range. On load, apply 0.48 once and round to the nearest 10 cm. Preserve FOV and dead zone, approximate the old height at 120 cm, and translate the old switch control into transition speed. New profiles use 90° and 270 cm.
+
+**Paddle League measurements on 16 December 2026.** The wall replay measured the following peak camera speeds relative to the car. The ball was unobstructed in both cases at all four rates. Changing transition speed from 1.00 to 2.00 left the right-wall glide identical to six decimal places.
+
+| Render rate | Jump off wall | Goal back |
+|---|---:|---:|
+| 60 FPS | 5.52 m/s | 3.49 m/s |
+| 120 FPS | 5.69 m/s | 3.65 m/s |
+| 200 FPS | 5.71 m/s | 3.72 m/s |
+| 240 FPS | 5.77 m/s | 3.74 m/s |
+
+The tests use scripted inputs in our game. A direct comparison with reference footage remains open under P11.
 
 One GitHub pull request claims RL's exact ball-cam rules from decompiled game code. Those numbers are unverified and come from decompiled proprietary code, so they are not used here. Tune against video of the game instead.
 

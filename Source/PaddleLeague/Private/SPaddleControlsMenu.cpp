@@ -9,6 +9,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
@@ -141,16 +142,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                             ]
                             + SWidgetSwitcher::Slot()
                             [
-                                SNew(SVerticalBox)
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Camera distance"), APaddlePlayerController::DistanceRow)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Field of view"), APaddlePlayerController::FieldOfViewRow)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Stick dead zone"), APaddlePlayerController::DeadZoneRow)]
-                                + SVerticalBox::Slot().AutoHeight()[MakePreference(TEXT("Ball cam stiffness"), APaddlePlayerController::BallCamStiffnessRow)]
-                                + SVerticalBox::Slot().AutoHeight().Padding(15, 20)
-                                [
-                                    SNew(STextBlock).Text(FText::FromString(TEXT("Higher stiffness switches cameras faster. Ball cam always aims at the ball.")))
-                                    .Font(Font(13)).ColorAndOpacity(Muted)
-                                ]
+                                MakeCameraTable()
                             ]
                             + SWidgetSwitcher::Slot()
                             [
@@ -269,6 +261,55 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTab(const TCHAR* Title, int32 Secti
         ];
 }
 
+TSharedRef<SWidget> SPaddleControlsMenu::MakeCameraTable()
+{
+    using FPlayer = APaddlePlayerController;
+    SAssignNew(CameraScroll, SScrollBox);
+    const auto Add = [this](const TCHAR* Title, int32 Row)
+    {
+        const auto Widget = MakePreference(Title, Row);
+        CameraRows.Add(Widget);
+        CameraScroll->AddSlot().Padding(0, 0, 5, 2)[Widget];
+    };
+    Add(TEXT("Preset"), FPlayer::CameraPresetRow);
+    Add(TEXT("Camera shake"), FPlayer::ShakeRow);
+    Add(TEXT("Field of view"), FPlayer::FieldOfViewRow);
+    Add(TEXT("Distance"), FPlayer::DistanceRow);
+    Add(TEXT("Height"), FPlayer::HeightRow);
+    Add(TEXT("Angle"), FPlayer::AngleRow);
+    Add(TEXT("Stiffness"), FPlayer::BallCamStiffnessRow);
+    Add(TEXT("Swivel speed"), FPlayer::SwivelRow);
+    Add(TEXT("Transition speed"), FPlayer::TransitionRow);
+    Add(TEXT("Invert swivel pitch"), FPlayer::InvertRow);
+    Add(TEXT("Ball camera (keyboard)"), FPlayer::BallModeRow);
+    Add(TEXT("Ball camera (controller)"), FPlayer::PadBallModeRow);
+    Add(TEXT("Demo transition time"), FPlayer::DemoRow);
+    Add(TEXT("Preview spawn transition time"), FPlayer::PreviewRow);
+    Add(TEXT("Change spawn preview time"), FPlayer::PreviewChangeRow);
+    Add(TEXT("Free look (controller)"), FPlayer::FreePadRow);
+    Add(TEXT("Free look (mouse)"), FPlayer::FreeMouseRow);
+    Add(TEXT("Only free look when ball cam is off"), FPlayer::FreeChaseRow);
+    Add(TEXT("Free look smoothing"), FPlayer::FreeSmoothRow);
+    Add(TEXT("Free look speed"), FPlayer::FreeSpeedRow);
+    Add(TEXT("Free look acceleration"), FPlayer::FreeAccelerationRow);
+    Add(TEXT("Free look deceleration"), FPlayer::FreeDecelerationRow);
+    Add(TEXT("Free look deadzone"), FPlayer::FreeDeadZoneRow);
+    Add(TEXT("Mouse free look deadzone"), FPlayer::MouseDeadZoneRow);
+    Add(TEXT("Center dot"), FPlayer::DotRow);
+    Add(TEXT("Stick dead zone"), FPlayer::DeadZoneRow);
+    return CameraScroll.ToSharedRef();
+}
+
+void SPaddleControlsMenu::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
+{
+    SCompoundWidget::Tick(Geometry, Time, DeltaTime);
+    const int32 Row = Player.IsValid() && Player->GetMenuSection() == 2
+        ? Player->GetSelectedRow() - APaddlePlayerController::FirstPreference : INDEX_NONE;
+    if (Row != LastRow && CameraRows.IsValidIndex(Row))
+        CameraScroll->ScrollDescendantIntoView(CameraRows[Row], false, EDescendantScrollDestination::IntoView);
+    LastRow = Row;
+}
+
 TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int32 Row)
 {
     const auto Step = [this, Row](int32 Direction)
@@ -284,7 +325,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                 [SNew(STextBlock).Text(FText::FromString(Direction > 0 ? TEXT("+") : TEXT("−"))).Font(Font(16, true)).ColorAndOpacity(Ink)]
             ];
     };
-    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, Row >= APaddlePlayerController::FirstVideo ? 4 : 9))
+    return SNew(SBorder).BorderImage(&Rounded).Padding(FMargin(15, 4))
         .BorderBackgroundColor_Lambda([this, Row] { return Player.IsValid() && Player->GetSelectedRow() == Row ? Selected : Surface; })
         [
             SNew(SHorizontalBox)
@@ -317,8 +358,32 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                             const TCHAR* Level[] = {TEXT("Low"),TEXT("Medium"),TEXT("High")};
                             return FText::FromString(Row == FPlayer::GrassRow ? Grass[Detail.Grass] : Level[Detail.Environment]);
                         }
-                        if (Row == FPlayer::DistanceRow) return FText::FromString(FString::Printf(TEXT("%.2f m"), P.CameraDistanceCm() * 0.01));
+                        if (Row == FPlayer::CameraPresetRow) return FText::FromString(P.CameraPresetName());
+                        if (Row == FPlayer::ShakeRow) return FText::FromString(P.bCameraShake ? TEXT("On") : TEXT("Off"));
                         if (Row == FPlayer::FieldOfViewRow) return FText::FromString(FString::Printf(TEXT("%d°"), P.FieldOfView));
+                        if (Row == FPlayer::DistanceRow) return FText::FromString(FString::Printf(TEXT("%d"), P.Distance));
+                        if (Row == FPlayer::HeightRow) return FText::FromString(FString::Printf(TEXT("%d"), P.CameraHeight));
+                        if (Row == FPlayer::AngleRow) return FText::FromString(FString::Printf(TEXT("%d°"), P.CameraAngle));
+                        if (Row == FPlayer::BallCamStiffnessRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.BallCamStiffness * 0.01));
+                        if (Row == FPlayer::SwivelRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.SwivelSpeed * 0.1));
+                        if (Row == FPlayer::TransitionRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.TransitionSpeed * 0.1));
+                        if (Row == FPlayer::InvertRow) return FText::FromString(P.bInvertSwivel ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::BallModeRow) return FText::FromString(P.bHoldBallCam ? TEXT("Hold") : TEXT("Toggle"));
+                        if (Row == FPlayer::PadBallModeRow) return FText::FromString(P.bHoldPadBallCam ? TEXT("Hold") : TEXT("Toggle"));
+                        if (Row == FPlayer::DemoRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.DemoTime * 0.01));
+                        if (Row == FPlayer::PreviewRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.PreviewTime * 0.01));
+                        if (Row == FPlayer::PreviewChangeRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.PreviewChangeTime * 0.01));
+                        if (Row == FPlayer::FreePadRow) return FText::FromString(P.bFreePad ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::FreeMouseRow) return FText::FromString(P.bFreeMouse ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::FreeChaseRow) return FText::FromString(P.bFreeChaseOnly ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::FreeSmoothRow) return FText::FromString(P.bFreeSmooth ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::FreeSpeedRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeSpeed * 0.1));
+                        if (Row == FPlayer::FreeAccelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeAcceleration * 0.01));
+                        if (Row == FPlayer::FreeDecelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeDeceleration * 0.01));
+                        if (Row == FPlayer::FreeDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeDeadZone * 0.01));
+                        if (Row == FPlayer::MouseDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.MouseDeadZone * 0.01));
+                        if (Row == FPlayer::DotRow) return FText::FromString(P.bCenterDot ? TEXT("On") : TEXT("Off"));
+                        if (Row == FPlayer::DeadZoneRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.DeadZonePercent));
                         if (Row == FPlayer::GameFpsRow || Row == FPlayer::IdleFpsRow)
                         {
                             const bool bGame = Row == FPlayer::GameFpsRow;
@@ -332,7 +397,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakePreference(const TCHAR* Title, int3
                         if (Row == FPlayer::DisplayModeRow) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
                         if (Row == FPlayer::ResolutionRow) return FText::FromString(Player->GetResolutionLabel());
                         if (Row == FPlayer::RenderScaleRow) return FText::FromString(Player->GetRenderScaleLabel());
-                        return FText::FromString(FString::Printf(TEXT("%d%%"), Row == FPlayer::DeadZoneRow ? P.DeadZonePercent : P.BallCamStiffness));
+                        return FText::GetEmpty();
                     })
                 ]
             ]
@@ -444,6 +509,11 @@ FText SPaddleControlsMenu::GetStatus() const
 {
     if (Player.IsValid() && Player->GetMenuSection() >= 2 && Player->GetMenuFeedback().IsEmpty())
     {
+        if (Player->GetMenuSection() == 2)
+        {
+            const FString Hint = Player->GetRowDescription(Player->GetSelectedRow());
+            if (!Hint.IsEmpty()) return FText::FromString(Hint);
+        }
         return FText::FromString(TEXT("Adjust with Left / Right   •   Tab to switch"));
     }
     if (Player.IsValid() && Player->IsCapturingBinding())

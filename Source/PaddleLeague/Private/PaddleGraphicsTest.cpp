@@ -377,8 +377,8 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         P = {};
         Player->Bindings = DefaultBindings();
         Player->LoadSettings();
-        TestTrue(TEXT("Old camera settings kept"), P.Distance == 700 && P.FieldOfView == 95 && P.DeadZonePercent == 12
-            && P.BallCamStiffness == 60);
+        TestTrue(TEXT("Old camera scale and switch converted once"), P.Distance == 340 && P.FieldOfView == 95 && P.DeadZonePercent == 12
+            && P.CameraHeight == 120 && P.TransitionSpeed == 15 && P.BallCamStiffness == 50);
         TestTrue(TEXT("Old video settings kept"), P.DisplayMode == 2 && P.RenderScale == 75 && P.GameFPS == 144
             && P.IdleFPS == 30 && P.bVSync && P.bShowFPS);
         // The fixture was saved with Boost on X / Square and Jump on B / Circle; it must not follow later default changes.
@@ -391,7 +391,7 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Save the migrated settings"), Player->SetGraphicsChoice(Active, FPaddleGraphicsChoice()));
         P = {};
         Player->LoadSettings();
-        TestTrue(TEXT("Migrated save round-trips"), P.Distance == 700 && P.RenderScale == 75 && P.GameFPS == 144 && P.bShowFPS);
+        TestTrue(TEXT("Migrated save round-trips"), P.Distance == 340 && P.RenderScale == 75 && P.GameFPS == 144 && P.bShowFPS);
     }
 
     // 2. Each style remembers its own choice; choosing for another style doesn't touch the one on screen.
@@ -605,7 +605,7 @@ bool FPaddleGraphicsRestartTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("First restart: third style still at Quality"), P.GetGraphics(Third) == FPaddleGraphicsChoice());
         TestEqual(TEXT("First restart: chosen style"), P.VisualStyle, static_cast<int32>(Other));
         TestTrue(TEXT("First restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144
-            && P.Distance == 700 && P.bVSync && P.DisplayMode == 2);
+            && P.Distance == 340 && P.bVSync && P.DisplayMode == 2);
         TestTrue(TEXT("Change the choice"), Player->SetGraphicsChoice(Active, Second));
         TestTrue(TEXT("Save the third style's choice"), Player->SetGraphicsChoice(Third, ThirdChoice));
     }
@@ -616,7 +616,7 @@ bool FPaddleGraphicsRestartTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Second restart: third style's choice"), P.GetGraphics(Third) == ThirdChoice);
         TestEqual(TEXT("Second restart: chosen style"), P.VisualStyle, static_cast<int32>(Other));
         TestTrue(TEXT("Second restart: old preferences"), P.FieldOfView == 95 && P.RenderScale == 75 && P.GameFPS == 144
-            && P.Distance == 700 && P.bVSync && P.DisplayMode == 2);
+            && P.Distance == 340 && P.bVSync && P.DisplayMode == 2);
         UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
     }
     AddInfo(FString::Printf(TEXT("Restart step %d checked"), Step));

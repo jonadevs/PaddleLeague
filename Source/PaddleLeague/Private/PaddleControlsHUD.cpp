@@ -38,6 +38,12 @@ void APaddleControlsHUD::DrawHUD()
     if (Player->IsHome() || Player->IsControlsMenuOpen()) return;
 
     const APaddleCar* Car = Cast<APaddleCar>(Player->GetPawn());
+    if (Car && Player->GetPreferences().bCenterDot)
+    {
+        const float X = Canvas->ClipX * 0.5f, Y = Canvas->ClipY * 0.5f;
+        DrawRect(Panel, X - 3 * Scale, Y - 3 * Scale, 6 * Scale, 6 * Scale);
+        DrawRect(Text, X - 2 * Scale, Y - 2 * Scale, 4 * Scale, 4 * Scale);
+    }
     const bool bBallCamera = Car && Car->IsBallCameraActive();
     const FKey CameraBinding = Player->GetBinding(EPaddleControl::BallCam);
     FString Camera = FString::Printf(TEXT("%s   V"), bBallCamera ? TEXT("Ball cam") : TEXT("Chase cam"));

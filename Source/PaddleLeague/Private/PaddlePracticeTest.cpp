@@ -1299,7 +1299,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
         Counter, PlayerOut, Lead, Restart,
         NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0]() mutable
+        [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0, Preview = FVector::ZeroVector]() mutable
         {
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
@@ -1405,7 +1405,10 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 Capture(TEXT("Respawn.png"));
                 break;
             case EStep::Lead:
+                if (Age >= 2.50 && Age < 2.60 && Car->IsOut()) Preview = Car->GetViewPose().GetLocation();
                 if (Age < 2.95) return false;
+                TestTrue(TEXT("The demo preview predicts the actual random spawn"), Preview.X < -4000.
+                    && FVector::Dist2D(Preview, Car->GetActorLocation()) < 50.);
                 TestTrue(TEXT("Player returns wheels down in the mint half"), !Car->IsOut() && Car->GetActorLocation().X < -4000);
                 Car->ResetTo(FTransform(FVector(720, 0, APaddleCar::RideHeight)));
                 Ball->ResetTo(FVector(1000, 0, APaddleBall::Radius + 1));
@@ -1698,21 +1701,23 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         FMinimalViewInfo View;
+        for (const int32 Transition : {10, 20})
         for (const int32 Stiffness : {0, 100})
         {
             Paddle->Preferences.BallCamStiffness = Stiffness;
+            Paddle->Preferences.TransitionSpeed = Transition;
             Game->ResetPractice(*Car);
             Ball->ResetTo(FVector(Car->GetActorLocation().X, 1333, 93));
             Car->CalcCamera(0.f, View);
             Car->ToggleBallCamera();
             Car->CalcCamera(0.1f, View);
-            TestEqual(TEXT("Stiffness changes switch time to chase"), View.Rotation.Vector().GetSafeNormal2D().X > 0.98, Stiffness == 100);
+            TestEqual(TEXT("Transition speed sets switch time to chase"), View.Rotation.Vector().GetSafeNormal2D().X > 0.98, Transition == 20);
             Car->CalcCamera(0.5f, View);
             Car->ToggleBallCamera();
             Car->CalcCamera(0.1f, View);
             AddInfo(FString::Printf(TEXT("Switch to ball cam, stiffness %d: view %s from %s, car %s"), Stiffness,
                 *View.Rotation.Vector().ToCompactString(), *View.Location.ToCompactString(), *Car->GetActorLocation().ToCompactString()));
-            TestEqual(TEXT("Stiffness changes switch time to ball cam"), View.Rotation.Vector().Y > 0.98, Stiffness == 100);
+            TestEqual(TEXT("Transition speed sets switch time to ball cam"), View.Rotation.Vector().Y > 0.98, Transition == 20);
             Car->CalcCamera(0.5f, View);
             Ball->ResetTo(FVector(Car->GetActorLocation().X, 0, 1800));
             Car->CalcCamera(0.016f, View);
@@ -1724,6 +1729,63 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 Boom <= Paddle->Preferences.CameraDistanceCm() + 1.0 && Local.Z < 0);
         }
         Paddle->Preferences = {};
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    // The deflection is supplied through the same raw axis as a physical controller.
+    const TArray<FKey> SavedBindings = Paddle->Bindings;
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Paddle->Bindings = GetDefault<APaddlePlayerController>()->Bindings;
+        SendAxis(*Player, EKeys::Gamepad_RightX, 1.f);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.05));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        auto& P = Paddle->Preferences;
+        Game->ResetPractice(*Car);
+        P.SwivelSpeed = 10;
+        Car->UpdateCameraInput(0.65f, *Paddle);
+        TestTrue(TEXT("Halfway through a 1.0 swivel"), FMath::Abs(Car->Swivel.X - 45.) < 0.01);
+        Car->UpdateCameraInput(0.65f, *Paddle);
+        TestTrue(TEXT("Full swivel after 1.3 seconds"), FMath::Abs(Car->Swivel.X - 90.) < 0.01);
+        P.bFreePad = true;
+        P.bFreeSmooth = false;
+        P.FreeSpeed = 20;
+        Car->UpdateCameraInput(0.65f, *Paddle);
+        TestTrue(TEXT("Free look speed is independent of swivel"), FMath::Abs(Car->FreeLook.X - 90.) < 0.01);
+        SendAxis(*Player, EKeys::Gamepad_RightX, 0.f);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.1));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        auto& P = Paddle->Preferences;
+        Car->UpdateCameraInput(1.3f, *Paddle);
+        TestTrue(TEXT("Releasing retains free look but recenters swivel"), Car->Swivel.IsNearlyZero() && Car->FreeLook.X > 89.);
+        P.bFreeChaseOnly = true;
+        Car->UpdateCameraInput(0.1f, *Paddle);
+        TestTrue(TEXT("Chase-only free look restores automatic tracking"), Car->FreeLook.IsNearlyZero());
+        P.bHoldBallCam = true;
+        Car->ToggleBallCamera();
+        TestFalse(TEXT("Hold mode starts in chase"), Car->IsBallCameraActive());
+        Car->PressBallKey();
+        TestTrue(TEXT("Hold enables ball cam"), Car->IsBallCameraActive());
+        Car->ReleaseBallKey();
+        TestFalse(TEXT("Releasing restores chase"), Car->IsBallCameraActive());
+        Game->ResetPractice(*Car);
+        P.CameraHeight = 140;
+        P.CameraAngle = -8;
+        P.Distance = 320;
+        FMinimalViewInfo View;
+        Car->CalcCamera(0.f, View);
+        const FVector Offset = View.Location - Car->GetActorLocation();
+        TestTrue(TEXT("Chase framing uses centimetres and degrees at rest"), FMath::Abs(Offset.Z - 140.) < 0.01
+            && FMath::Abs(Offset.Size2D() - 320.) < 0.01 && FMath::Abs(View.Rotation.Pitch + 8.) < 0.01 && View.FOV == 90.f);
+        Paddle->Bindings = SavedBindings;
+        P = {};
+        Car->ToggleBallCamera();
         Game->ResetPractice(*Car);
         return true;
     }));
@@ -3061,6 +3123,18 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     Player->BindingsSlot = TEXT("PaddleVideoTest-") + FGuid::NewGuid().ToString();
     FPaddlePreferences& P = Player->Preferences;
     P = {};
+    P.Distance = 410;
+    P.CameraHeight = 30;
+    P.FieldOfView = 59;
+    P.CameraAngle = -46;
+    P.BallCamStiffness = 105;
+    P.TransitionSpeed = 21;
+    P.SwivelSpeed = 9;
+    P.Clamp();
+    TestTrue(TEXT("Camera limits keep native units even at the upper distance stop"),
+        P.Distance == 400 && P.CameraHeight == 40 && P.FieldOfView == 60 && P.CameraAngle == -45
+        && P.BallCamStiffness == 100 && P.TransitionSpeed == 20 && P.SwivelSpeed == 10);
+    P = {};
     TestEqual(TEXT("Gameplay default"), P.FrameLimit(144, false, true), 200);
     TestEqual(TEXT("Menu default"), P.FrameLimit(144, true, true), 60);
     TestEqual(TEXT("Background default"), P.FrameLimit(144, false, false), 60);
@@ -3087,10 +3161,11 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     P.Clamp();
     TestTrue(TEXT("Invalid scale and half a resolution revert"), P.RenderScale == 100 && P.ResolutionX == 0 && P.ResolutionY == 0);
     const FIntPoint Desktop = GEngine->GetGameUserSettings()->GetDesktopResolution();
+    // Keep this synthetic 1080p monitor independent of the actual offscreen viewport.
     const TArray<FIntPoint> Listed = FPaddlePreferences::MakeResolutionOptions({{1280, 720}, {1024, 768}, {1280, 720},
-        {800, 600}, {99999, 99999}, Desktop, {1920, 1080}}, {1920, 1080});
+        {800, 600}, {99999, 99999}, {1600, 900}, {1920, 1080}}, {1920, 1080});
     TestTrue(TEXT("Options: native first, sorted, deduplicated, no desktop, no tiny or oversize modes"),
-        Listed == TArray<FIntPoint>({{0, 0}, {1280, 720}, {1024, 768}}));
+        Listed == TArray<FIntPoint>({{0, 0}, {1600, 900}, {1280, 720}, {1024, 768}}));
 
     const bool bLive = Player->CanApplyVideo();
     Player->OnFocusChanged(true);
@@ -3260,6 +3335,26 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
         FScreenshotRequest::RequestScreenshot(TEXT("Video.png"), true, false);
         ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
     }
+    if (FParse::Param(FCommandLine::Get(), TEXT("CameraScreens")))
+    {
+        for (const int32 CameraRow : {APaddlePlayerController::CameraPresetRow, APaddlePlayerController::DeadZoneRow})
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+            {
+                static_cast<FPaddleCameraSettings&>(Player->Preferences) = FPaddleCameraSettings{};
+                Player->SelectMenuRow(CameraRow);
+                return true;
+            }));
+            ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+            {
+                FScreenshotRequest::RequestScreenshot(CameraRow == APaddlePlayerController::CameraPresetRow
+                    ? TEXT("CameraSettings.png") : TEXT("CameraFreeLook.png"), true, false);
+                return true;
+            }));
+            ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.2f));
+        }
+    }
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         TapKey(*Player, EKeys::F1);
@@ -3319,6 +3414,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     const FString OriginalSlot = Player->BindingsSlot;
     const TArray<FKey> OriginalBindings = Player->Bindings;
     const int32 OriginalRow = Player->GetSelectedRow();
+    const FPaddlePreferences SavedPreferences = Player->Preferences;
+    Player->Preferences = {};
     Player->BindingsSlot = TEXT("PaddleControllerTest-") + FGuid::NewGuid().ToString();
     Player->SelectedRow = APaddlePlayerController::ControlCount - 1;
 
@@ -3447,13 +3544,36 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             const int32 Section = Player->MenuSection;
             Player->Preferences = {};
             Player->SelectMenuSection(2);
-            Player->AdjustPreference(APaddlePlayerController::FirstPreference, 1);
-            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 1, -1);
-            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 2, 1);
-            Player->AdjustPreference(APaddlePlayerController::FirstPreference + 3, 1);
+            using FPlayer = APaddlePlayerController;
+            Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
+            TestEqual(TEXT("Balanced preset FOV"), Player->Preferences.FieldOfView, 100);
+            Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
+            TestEqual(TEXT("Wide preset height"), Player->Preferences.CameraHeight, 110);
+            Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
+            TestEqual(TEXT("Legacy preset distance"), Player->Preferences.Distance, 260);
+            Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
+            TestTrue(TEXT("Modern enables keyboard hold and mouse free look"), Player->Preferences.Distance == 290
+                && Player->Preferences.bHoldBallCam && !Player->Preferences.bHoldPadBallCam && Player->Preferences.bFreeMouse);
+            Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
+            TestTrue(TEXT("Custom keeps the last framing"), Player->Preferences.CameraPresetIndex() == INDEX_NONE && Player->Preferences.Distance == 290);
+            Player->AdjustPreference(FPlayer::FreePadRow, 1);
+            Player->ActivateMenuRow(FPlayer::ControlCount);
+            TestTrue(TEXT("View defaults restore the full camera"), Player->Preferences.CameraPresetIndex() == 0
+                && !Player->Preferences.bFreePad);
+            Player->AdjustPreference(FPlayer::DistanceRow, 1);
+            Player->AdjustPreference(FPlayer::FieldOfViewRow, -1);
+            Player->AdjustPreference(FPlayer::DeadZoneRow, 1);
+            Player->AdjustPreference(FPlayer::BallCamStiffnessRow, 1);
+            Player->AdjustPreference(FPlayer::HeightRow, 1);
+            Player->AdjustPreference(FPlayer::AngleRow, -1);
+            Player->AdjustPreference(FPlayer::SwivelRow, 1);
+            Player->AdjustPreference(FPlayer::TransitionRow, 1);
+            Player->AdjustPreference(FPlayer::FreePadRow, 1);
+            Player->AdjustPreference(FPlayer::DemoRow, -1);
+            TestEqual(TEXT("Edited preset is custom"), Player->Preferences.CameraPresetIndex(), INDEX_NONE);
             FMinimalViewInfo View;
             Car->CalcCamera(0.1f, View);
-            TestEqual(TEXT("Camera uses the selected FOV"), View.FOV, 84.0f);
+            TestTrue(TEXT("Selected FOV plus speed bonus"), View.FOV >= 89.f && View.FOV <= 99.f);
             Player->Preferences = Original;
             Player->SelectedRow = Row;
             Player->MenuSection = Section;
@@ -3462,10 +3582,10 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             {
                 TestEqual(TEXT("Saved controller button is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_LeftShoulder);
-                TestEqual(TEXT("Camera distance persists"), Reloaded->GetPreferences().Distance, 635);
-                TestEqual(TEXT("Field of view persists"), Reloaded->GetPreferences().FieldOfView, 84);
-                TestEqual(TEXT("Stick dead zone persists"), Reloaded->GetPreferences().DeadZonePercent, 20);
-                TestEqual(TEXT("Ball cam stiffness persists"), Reloaded->GetPreferences().BallCamStiffness, 85);
+                const auto& P = Reloaded->GetPreferences();
+                TestTrue(TEXT("Camera framing persists"), P.Distance == 280 && P.FieldOfView == 89 && P.CameraHeight == 110 && P.CameraAngle == -4);
+                TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 20 && P.BallCamStiffness == 55
+                    && P.TransitionSpeed == 11 && P.SwivelSpeed == 26 && P.bFreePad && P.DemoTime == 70);
                 TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
                 TestEqual(TEXT("A remapped boost button is loaded on startup"),
@@ -3541,7 +3661,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.2f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot]
+        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot, SavedPreferences]
         {
             TestTrue(TEXT("A remapped gamepad button jumps"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 55.0);
             SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Released);
@@ -3550,6 +3670,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
             Player->BindingsSlot = OriginalSlot;
             Player->Bindings = OriginalBindings;
+            Player->Preferences = SavedPreferences;
             Player->SelectedRow = OriginalRow;
             return true;
         }));
@@ -3805,8 +3926,8 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                 {
                     Track.Began = Now;
                     Paddle->Preferences = {};
-                    Paddle->Preferences.BallCamStiffness = Run == ERun::Right ? 0 : Run == ERun::StiffRight ? 100 : 80;
-                    if (bFar) Paddle->Preferences.Distance = 810;
+                    Paddle->Preferences.TransitionSpeed = Run == ERun::StiffRight ? 20 : 10;
+                    if (bFar) Paddle->Preferences.Distance = 400;
                     Game->ResetPractice(*Car);
                     if (Run == ERun::GoalBack)
                     {
@@ -3999,14 +4120,15 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     if (Run == ERun::Right && !bFar) *SoftGlide = Track.GlideSeries;
                     if (Run == ERun::StiffRight)
                     {
-                        // Runs start and end on a timer, so the two series can be offset by a frame or two at high frame
-                        // rates. Align them at the best offset of up to two frames, then compare the frames both have.
+                        // The timer and the physics step can each straddle a render frame. Allow two
+                        // physics ticks of start/end skew, even when 200 or 240 frames are drawn per second.
+                        const int32 Skew = FMath::Max(2, FMath::CeilToInt(2. * PaddlePhysics::StepSeconds / World->GetDeltaSeconds()));
                         const TArray<double>& Soft = *SoftGlide;
                         const TArray<double>& Stiff = Track.GlideSeries;
                         double Difference = 1.0;
-                        if (FMath::Abs(Soft.Num() - Stiff.Num()) <= 2)
+                        if (Soft.Num() > Skew && FMath::Abs(Soft.Num() - Stiff.Num()) <= Skew)
                         {
-                            for (int32 Shift = -2; Shift <= 2; ++Shift)
+                            for (int32 Shift = -Skew; Shift <= Skew; ++Shift)
                             {
                                 double Largest = 0.0;
                                 for (int32 Index = FMath::Max(0, -Shift); Index < Soft.Num() && Index + Shift < Stiff.Num(); ++Index)
@@ -4016,11 +4138,11 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                                 Difference = FMath::Min(Difference, Largest);
                             }
                         }
-                        AddInfo(FString::Printf(TEXT("Glide at stiffness 0 and 100 differs by %.6f rad over %d frames"), Difference, Track.GlideSeries.Num()));
+                        AddInfo(FString::Printf(TEXT("Glide at transition speeds 1 and 2 differs by %.6f rad over %d frames"), Difference, Track.GlideSeries.Num()));
                         // When the frame time doesn't divide the physics step (200 FPS), the two runs sample the
-                        // smoothed car pose at slightly different points between steps: about 0.0004 rad. A stiffness
-                        // leak between 0 and 100 would be orders of magnitude larger.
-                        TestTrue(TEXT("Stiffness only changes camera switches"), Difference < 1e-3);
+                        // smoothed car pose at slightly different points between steps: about 0.0004 rad. A transition
+                        // leak between 1 and 2 would be orders of magnitude larger.
+                        TestTrue(TEXT("Transition speed only changes camera switches"), Difference < 1e-3);
                     }
                     Game->ResetPractice(*Car);
                     Track.Settled = Now;
@@ -4533,9 +4655,9 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
     constexpr double Threshold = PaddlePhysics::Supersonic;
     constexpr double Band = PaddlePhysics::Supersonic - PaddlePhysics::SupersonicMaintain;
     constexpr double FastSpeed = 3550.0;
-    constexpr double FullPullback = 0.03;
+    constexpr double FullPullback = 100.;
     const double Distance = FPaddlePreferences().CameraDistanceCm();
-    TestTrue(TEXT("The default camera distance is 2.93 m"), FMath::Abs(Distance - 292.8) < 0.5);
+    TestEqual(TEXT("The default camera distance is 2.70 m"), Distance, 270.);
 
     // Put the car at a spot with the given heading, no boost, and send it off at a speed along its path.
     const auto Place = [=](const FVector& Spot, double Yaw, const FVector& Velocity)
@@ -4574,8 +4696,8 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         St.PrevPull = Pull;
         St.bPrevSuper = bSuper;
         if (Pull < 0.0 || Pull > 1.0) Fail(FString::Printf(TEXT("%s: pullback progress %.3f out of range"), Name, Pull));
-        if (Car->GetCameraPullbackCm() > FullPullback * Distance + 0.01)
-            Fail(FString::Printf(TEXT("%s: pullback %.2f cm exceeds 3%%"), Name, Car->GetCameraPullbackCm()));
+        if (FMath::Abs(Car->GetCameraPullbackCm()) > FullPullback * (1. - Paddle->Preferences.BallCamStiffness * 0.01) + 0.01)
+            Fail(FString::Printf(TEXT("%s: pullback %.2f cm exceeds stiffness limit"), Name, Car->GetCameraPullbackCm()));
         Car->BoostCharge = 0.0;
 
         // The state itself: held for the grace period after a small dip, off at once after a real drop.
@@ -4682,7 +4804,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
     const FVector Lane(-4667, 0, 0);
     const FVector Along(1, 0, 0);
 
-    // Steady supersonic run on the floor with the softest stiffness: the pullback arrives in 0.2 s, to 3%.
+    // At full speed with the softest stiffness, the boom extends by one metre.
     Scenario(TEXT("Ground"), [=]
     {
         Paddle->Preferences = {};
@@ -4702,11 +4824,9 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Ground: the state is on at full speed"), Car->IsSupersonic());
         const double Dt = World->GetDeltaSeconds();
         const double Ease = St.PullFull - St.PullOn;
-        AddInfo(FString::Printf(TEXT("Ground: pullback took %.3f s, reached %.2f cm of %.2f"), Ease, St.MaxPullback, FullPullback * Distance));
-        TestTrue(TEXT("Ground: the pullback takes about 0.2 s"), Ease > 0.18 && Ease < 0.2 + 1.5 * Dt + 0.01);
-        TestTrue(TEXT("Ground: the pullback is 3% of the camera distance, about 9 cm"),
-            FMath::Abs(St.MaxPullback - FullPullback * Distance) < 0.4 && St.MaxPullback > 8.3 && St.MaxPullback < 9.3);
-        TestTrue(TEXT("Ground: the camera sits 3% further out"), FMath::Abs(Car->GetCameraDistanceCm() - Distance * 1.03) < 0.6);
+        TestTrue(TEXT("Ground: the supersonic lens bonus takes about 0.2 s"), Ease > 0.18 && Ease < 0.2 + 1.5 * Dt + 0.01);
+        TestTrue(TEXT("Ground: full soft-camera stretch"), FMath::Abs(St.MaxPullback - FullPullback) < 0.4);
+        TestTrue(TEXT("Ground: the camera sits a metre further out"), FMath::Abs(Car->GetCameraDistanceCm() - Distance - FullPullback) < 0.6);
         for (int32 Side = 0; Side < 2; ++Side)
         {
             const TArray<APaddleCar::FTrailPoint>& Points = Car->GetTrailPoints(Side);
@@ -4726,9 +4846,9 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("Ground: twin trails are a track width apart (%.0f)"), Gap),
                 FMath::Abs(Gap - 2.0 * APaddleCar::ShownTrackHalf) < 12.0);
         }
-        // Aim, field of view, saved distance and stiffness are not touched.
+        // Dynamic FOV leaves the stored lens and automatic aim untouched.
         const FMinimalViewInfo View = Player->PlayerCameraManager->GetCameraCacheView();
-        TestEqual(TEXT("Ground: field of view is the setting"), View.FOV, static_cast<float>(Paddle->Preferences.FieldOfView));
+        TestTrue(TEXT("Ground: ten additional degrees at top speed"), FMath::Abs(View.FOV - Paddle->Preferences.FieldOfView - 10.f) < 0.1f);
         const FRotator Toward = (Ball->GetActorLocation() - View.Location).Rotation();
         const FRotator Off = (View.Rotation - Toward).GetNormalized();
         TestTrue(FString::Printf(TEXT("Ground: the camera still aims at the ball (%.2f, %.2f deg off)"), Off.Pitch, Off.Yaw),
@@ -4769,7 +4889,8 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         AddInfo(FString::Printf(TEXT("Dip: the state ended %.2f s after the dip"), Ended));
         TestTrue(TEXT("Dip: the state ends once it has lasted a second"), Ended > 0.6 && Ended < 0.8);
         TestFalse(TEXT("Dip: the state is over after the grace period"), Car->IsSupersonic());
-        TestTrue(TEXT("Dip: the pullback is eased back to nothing"), Car->GetSupersonicPull() <= 0.0 && Car->GetCameraPullbackCm() <= 0.0);
+        TestTrue(TEXT("Dip: supersonic cue ends while normal stretch remains"), Car->GetSupersonicPull() <= 0.0
+            && Car->GetCameraPullbackCm() > 0. && Car->GetCameraPullbackCm() < 50.);
         return true;
     });
 
@@ -4942,9 +5063,9 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         Car->Launch(Along * FastSpeed);
         if (Age < 1.0) return false;
         TestTrue(TEXT("Overhead: the state is on"), Car->IsSupersonic() && Car->GetSupersonicPull() > 0.999);
-        AddInfo(FString::Printf(TEXT("Overhead: pullback %.2f cm of %.2f"), Car->GetCameraPullbackCm(), FullPullback * Distance));
+        AddInfo(FString::Printf(TEXT("Overhead: pullback %.2f cm of %.2f"), Car->GetCameraPullbackCm(), FullPullback));
         TestTrue(FString::Printf(TEXT("Overhead: the camera stays on its boom plus the pullback (%.1f cm)"), Car->GetCameraDistanceCm()),
-            Car->GetCameraDistanceCm() <= Distance * (1.0 + FullPullback) + 0.6);
+            Car->GetCameraDistanceCm() <= Distance + FullPullback + 0.6);
         return true;
     });
 

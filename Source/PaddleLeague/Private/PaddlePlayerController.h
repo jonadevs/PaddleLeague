@@ -31,18 +31,76 @@ enum class EPaddleControl : uint8
 };
 
 USTRUCT()
-struct FPaddlePreferences
+struct FPaddleCameraSettings
 {
     GENERATED_BODY()
 
+    // Store slider ticks as integers to avoid rounding drift while cycling presets.
     UPROPERTY()
-    int32 Distance = 610;
+    bool bCameraShake = false;
     UPROPERTY()
-    int32 FieldOfView = 86;
+    int32 FieldOfView = 90;
+    UPROPERTY()
+    int32 Distance = 270;
+    UPROPERTY()
+    int32 CameraHeight = 100;
+    UPROPERTY()
+    int32 CameraAngle = -3;
+    UPROPERTY()
+    int32 BallCamStiffness = 50;
+    UPROPERTY()
+    int32 SwivelSpeed = 25;
+    UPROPERTY()
+    int32 TransitionSpeed = 10;
+    UPROPERTY()
+    bool bInvertSwivel = false;
+    UPROPERTY()
+    bool bHoldBallCam = false;
+    UPROPERTY()
+    bool bHoldPadBallCam = false;
+    UPROPERTY()
+    bool bCustomPreset = false;
+    UPROPERTY()
+    int32 DemoTime = 75;
+    UPROPERTY()
+    int32 PreviewTime = 25;
+    UPROPERTY()
+    int32 PreviewChangeTime = 10;
+    UPROPERTY()
+    bool bFreePad = false;
+    UPROPERTY()
+    bool bFreeMouse = false;
+    UPROPERTY()
+    bool bFreeChaseOnly = false;
+    UPROPERTY()
+    bool bFreeSmooth = true;
+    UPROPERTY()
+    int32 FreeSpeed = 25;
+    UPROPERTY()
+    int32 FreeAcceleration = 50;
+    UPROPERTY()
+    int32 FreeDeceleration = 50;
+    UPROPERTY()
+    int32 FreeDeadZone = 10;
+    UPROPERTY()
+    int32 MouseDeadZone = 0;
+    UPROPERTY()
+    bool bCenterDot = false;
     UPROPERTY()
     int32 DeadZonePercent = 18;
-    UPROPERTY()
-    int32 BallCamStiffness = 80;
+
+    int32 CameraPresetIndex() const;
+    const TCHAR* CameraPresetName() const;
+    void CycleCameraPreset(int32 Direction);
+    void MigrateCamera();
+    double CameraDistanceCm() const { return Distance; }
+};
+
+USTRUCT()
+struct FPaddlePreferences : public FPaddleCameraSettings
+{
+    GENERATED_BODY()
+
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
     int32 DisplayMode = 0;
@@ -78,10 +136,8 @@ struct FPaddlePreferences
     const FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style) const;
     int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;
 
-    // Keep saved slider positions compatible while shrinking the camera rig. 0.72 fitted the 1.5x car; the car is
-    // now at native size, so the rig is two thirds of that.
+    // Remaining original rig offsets and legacy save conversion.
     static constexpr double CameraScale = 0.48;
-    double CameraDistanceCm() const { return Distance * CameraScale; }
 
     static constexpr int32 DisplayModeCount = 3;
     static constexpr int32 RenderScales[] = {50, 60, 67, 75, 85, 100};
@@ -113,15 +169,36 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 FirstVideo = FirstPreference + 4;
     static constexpr int32 VideoCount = 11;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
-        DistanceRow = FirstPreference,
+        CameraPresetRow = FirstPreference,
+        ShakeRow,
         FieldOfViewRow,
-        DeadZoneRow,
+        DistanceRow,
+        HeightRow,
+        AngleRow,
         BallCamStiffnessRow,
+        SwivelRow,
+        TransitionRow,
+        InvertRow,
+        BallModeRow,
+        PadBallModeRow,
+        DemoRow,
+        PreviewRow,
+        PreviewChangeRow,
+        FreePadRow,
+        FreeMouseRow,
+        FreeChaseRow,
+        FreeSmoothRow,
+        FreeSpeedRow,
+        FreeAccelerationRow,
+        FreeDecelerationRow,
+        FreeDeadZoneRow,
+        MouseDeadZoneRow,
+        DotRow,
+        DeadZoneRow,
         DisplayModeRow,
         ResolutionRow,
         RenderScaleRow,
@@ -135,7 +212,8 @@ public:
         GrassRow,
         EndRow
     };
-    static_assert(DisplayModeRow == FirstVideo && EndRow == FirstVideo + VideoCount);
+    static constexpr int32 FirstVideo = DisplayModeRow;
+    static_assert(EndRow == FirstVideo + VideoCount);
     static constexpr int32 SectionCount = 4;
     const FPaddlePreferences& GetPreferences() const { return Preferences; }
     void AdjustPreference(int32 Row, int32 Direction);
@@ -147,6 +225,8 @@ public:
     void UpdateCameraManager(float DeltaSeconds) override;
 
     float GetGamepadValue(EPaddleControl Control) const;
+    FVector2D GetCameraStick() const;
+    bool IsBoundToControl(const FKey& Key) const { return Bindings.Contains(Key); }
     FKey GetBinding(EPaddleControl Control) const;
     static FString GetControlLabel(EPaddleControl Control);
     static FString GetBindingLabel(const FKey& Key);

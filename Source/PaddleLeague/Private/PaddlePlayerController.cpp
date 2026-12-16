@@ -192,12 +192,92 @@ int32 FPaddlePreferences::FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) 
     return Playing;
 }
 
+namespace
+{
+    struct FCameraPreset
+    {
+        const TCHAR* Name;
+        int32 Fov, Distance, Height, Angle, Stiffness, Swivel, Transition;
+    };
+    constexpr FCameraPreset CameraPresets[] = {
+        {TEXT("Default"),    90, 270, 100, -3, 50, 25, 10},
+        {TEXT("Balanced"),  100, 270, 100, -3, 50, 25, 12},
+        {TEXT("Wide Angle"),110, 280, 110, -3, 50, 50, 15},
+        {TEXT("Legacy"),     90, 260, 100, -3, 30, 25, 10},
+        {TEXT("Modern"),     90, 290, 100, -3, 50, 25, 10}
+    };
+}
+
+int32 FPaddleCameraSettings::CameraPresetIndex() const
+{
+    if (bCustomPreset) return INDEX_NONE;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(CameraPresets); ++Index)
+    {
+        const auto& P = CameraPresets[Index];
+        if (FieldOfView == P.Fov && Distance == P.Distance && CameraHeight == P.Height && CameraAngle == P.Angle
+            && BallCamStiffness == P.Stiffness && SwivelSpeed == P.Swivel && TransitionSpeed == P.Transition)
+            return Index;
+    }
+    return INDEX_NONE;
+}
+
+const TCHAR* FPaddleCameraSettings::CameraPresetName() const
+{
+    const int32 Index = CameraPresetIndex();
+    return Index == INDEX_NONE ? TEXT("Custom") : CameraPresets[Index].Name;
+}
+
+void FPaddleCameraSettings::CycleCameraPreset(int32 Direction)
+{
+    constexpr int32 Count = UE_ARRAY_COUNT(CameraPresets);
+    const int32 Current = CameraPresetIndex();
+    const int32 Next = ((Current == INDEX_NONE ? Count : Current) + Direction + Count + 1) % (Count + 1);
+    bCustomPreset = Next == Count;
+    if (bCustomPreset) return;
+    // The Modern preset pairs mouse free look with hold-to-track on the keyboard only.
+    bFreeMouse = bHoldBallCam = Next == Count - 1;
+    const auto& P = CameraPresets[Next];
+    FieldOfView = P.Fov;
+    Distance = P.Distance;
+    CameraHeight = P.Height;
+    CameraAngle = P.Angle;
+    BallCamStiffness = P.Stiffness;
+    SwivelSpeed = P.Swivel;
+    TransitionSpeed = P.Transition;
+}
+
+void FPaddleCameraSettings::MigrateCamera()
+{
+    // Old saves used a disjoint 460..810 range. Convert once, before normal slider clamping.
+    if (Distance >= 460 && Distance <= 810)
+    {
+        Distance = 10 * FMath::RoundToInt(Distance * FPaddlePreferences::CameraScale / 10.);
+        CameraHeight = 120;
+        // The old 0..100 slider gave a 420..80 ms blend. Preserve the nearest switch duration.
+        const double OldMs = 420. - 3.4 * FMath::Clamp(BallCamStiffness, 0, 100);
+        TransitionSpeed = 20 - FMath::RoundToInt(OldMs / 42.);
+        BallCamStiffness = 50;
+    }
+}
+
 void FPaddlePreferences::Clamp()
 {
-    Distance = FMath::Clamp(Distance, 460, 810);
-    FieldOfView = FMath::Clamp(FieldOfView, 74, 110);
-    DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
+    FieldOfView = FMath::Clamp(FieldOfView, 60, 110);
+    Distance = FMath::Clamp(Distance, 100, 400);
+    CameraHeight = FMath::Clamp(CameraHeight, 40, 200);
+    CameraAngle = FMath::Clamp(CameraAngle, -45, 0);
     BallCamStiffness = FMath::Clamp(BallCamStiffness, 0, 100);
+    SwivelSpeed = FMath::Clamp(SwivelSpeed, 10, 100);
+    TransitionSpeed = FMath::Clamp(TransitionSpeed, 10, 20);
+    DemoTime = FMath::Clamp(DemoTime, 0, 100);
+    PreviewTime = FMath::Clamp(PreviewTime, 0, 50);
+    PreviewChangeTime = FMath::Clamp(PreviewChangeTime, 0, 50);
+    FreeSpeed = FMath::Clamp(FreeSpeed, 10, 100);
+    FreeAcceleration = FMath::Clamp(FreeAcceleration, 0, 100);
+    FreeDeceleration = FMath::Clamp(FreeDeceleration, 0, 100);
+    FreeDeadZone = FMath::Clamp(FreeDeadZone, 0, 100);
+    MouseDeadZone = FMath::Clamp(MouseDeadZone, 0, 100);
+    DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
     DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
@@ -471,6 +551,22 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     const auto Active = GetActiveVisualStyle();
     switch (Row)
     {
+    case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on V. Custom keeps your values.");
+    case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
+    case FieldOfViewRow: return TEXT("Horizontal view at rest. Speed adds up to 10 degrees.");
+    case HeightRow: return TEXT("Camera height above the car in centimetres.");
+    case DistanceRow: return TEXT("Distance behind the car at rest in centimetres.");
+    case AngleRow: return TEXT("More negative values tilt the camera down.");
+    case BallCamStiffnessRow: return TEXT("Lower values let the camera pull back at speed. At 1.00 the distance stays fixed.");
+    case TransitionRow: return TEXT("Switch between chase and ball cam faster. At 2.00 the switch is instant.");
+    case SwivelRow: return TEXT("Right stick look speed. Release to return to the driving view.");
+    case DemoRow: return TEXT("Time to move to your respawn point after a demolition. Zero cuts straight there.");
+    case PreviewRow:
+    case PreviewChangeRow: return TEXT("Hold 1–4 during the respawn view to preview a spot. Spawning stays random.");
+    case FreeMouseRow: return TEXT("Hold Left Alt for temporary mouse look. Middle click to recenter.");
+    case FreePadRow: return TEXT("Keep the view when you release the right stick. D-pad down to recenter.");
+    case FreeAccelerationRow:
+    case FreeDecelerationRow: return TEXT("Higher values respond faster when smoothing is on.");
     case StyleRow: return TEXT("Switch courts without restarting the current game.");
     case QualityRow:
         if (Preferences.GetGraphics(Active).IsCustom())
@@ -543,6 +639,7 @@ void APaddlePlayerController::LoadSettings()
         if (Saved)
         {
             Preferences = Saved->Preferences;
+            Preferences.MigrateCamera();
             Preferences.Clamp();
             TArray<FKey> LoadedBindings = Saved->Bindings;
             for (FKey& Key : LoadedBindings)
@@ -650,6 +747,19 @@ FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
     };
     const FString* Label = ShortNames.Find(Key);
     return Label ? *Label : Key.GetDisplayName(false).ToString();
+}
+
+FVector2D APaddlePlayerController::GetCameraStick() const
+{
+    // Use raw axes so the engine dead zone is not stacked with the player's. Ignore rebound directions.
+    const auto Read = [this](const FKey& Axis, const FKey& Negative, const FKey& Positive)
+    {
+        if (!PlayerInput || AxesAwaitingNeutral.Contains(Axis)) return 0.f;
+        const float Value = PlayerInput->GetRawKeyValue(Axis);
+        return Value && !IsBoundToControl(Value < 0.f ? Negative : Positive) ? Value : 0.f;
+    };
+    return FVector2D(Read(EKeys::Gamepad_RightX, EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Right),
+                     Read(EKeys::Gamepad_RightY, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Up));
 }
 
 float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
@@ -885,10 +995,32 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         return;
     }
     const FPaddlePreferences Previous = Preferences;
-    if (Row == DistanceRow) Preferences.Distance += Direction * 25;
-    if (Row == FieldOfViewRow) Preferences.FieldOfView += Direction * 2;
-    if (Row == DeadZoneRow) Preferences.DeadZonePercent += Direction * 2;
+    if (Row == CameraPresetRow) Preferences.CycleCameraPreset(Direction);
+    if (Row == ShakeRow) Preferences.bCameraShake = !Preferences.bCameraShake;
+    if (Row == FieldOfViewRow) Preferences.FieldOfView += Direction;
+    if (Row == DistanceRow) Preferences.Distance += Direction * 10;
+    if (Row == HeightRow) Preferences.CameraHeight += Direction * 10;
+    if (Row == AngleRow) Preferences.CameraAngle += Direction;
     if (Row == BallCamStiffnessRow) Preferences.BallCamStiffness += Direction * 5;
+    if (Row == SwivelRow) Preferences.SwivelSpeed += Direction;
+    if (Row == TransitionRow) Preferences.TransitionSpeed += Direction;
+    if (Row == InvertRow) Preferences.bInvertSwivel = !Preferences.bInvertSwivel;
+    if (Row == BallModeRow) Preferences.bHoldBallCam = !Preferences.bHoldBallCam;
+    if (Row == PadBallModeRow) Preferences.bHoldPadBallCam = !Preferences.bHoldPadBallCam;
+    if (Row == DemoRow) Preferences.DemoTime += Direction * 5;
+    if (Row == PreviewRow) Preferences.PreviewTime += Direction * 5;
+    if (Row == PreviewChangeRow) Preferences.PreviewChangeTime += Direction * 5;
+    if (Row == FreePadRow) Preferences.bFreePad = !Preferences.bFreePad;
+    if (Row == FreeMouseRow) Preferences.bFreeMouse = !Preferences.bFreeMouse;
+    if (Row == FreeChaseRow) Preferences.bFreeChaseOnly = !Preferences.bFreeChaseOnly;
+    if (Row == FreeSmoothRow) Preferences.bFreeSmooth = !Preferences.bFreeSmooth;
+    if (Row == FreeSpeedRow) Preferences.FreeSpeed += Direction;
+    if (Row == FreeAccelerationRow) Preferences.FreeAcceleration += Direction * 5;
+    if (Row == FreeDecelerationRow) Preferences.FreeDeceleration += Direction * 5;
+    if (Row == FreeDeadZoneRow) Preferences.FreeDeadZone += Direction;
+    if (Row == MouseDeadZoneRow) Preferences.MouseDeadZone += Direction;
+    if (Row == DotRow) Preferences.bCenterDot = !Preferences.bCenterDot;
+    if (Row == DeadZoneRow) Preferences.DeadZonePercent += Direction * 2;
     if (Row == DisplayModeRow)
     {
         Preferences.DisplayMode = (Preferences.DisplayMode + Direction + FPaddlePreferences::DisplayModeCount)
@@ -951,10 +1083,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         const FPaddlePreferences Defaults;
         if (MenuSection == 2)
         {
-            Preferences.Distance = Defaults.Distance;
-            Preferences.FieldOfView = Defaults.FieldOfView;
-            Preferences.DeadZonePercent = Defaults.DeadZonePercent;
-            Preferences.BallCamStiffness = Defaults.BallCamStiffness;
+            static_cast<FPaddleCameraSettings&>(Preferences) = FPaddleCameraSettings{};
         }
         else
         {

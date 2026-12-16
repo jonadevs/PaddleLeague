@@ -118,11 +118,11 @@ public:
     double GetSteerAngle() const { return Wheels[0].SteerAngle; }
     double GetBoostCharge() const { return BoostCharge; }
     // The supersonic state (speed reached, with its grace period after a small dip). The HUD chevrons and the
-    // camera pullback follow it for the car being watched.
+    // extra field of view follow it for the car being watched.
     bool IsSupersonic() const { return bSupersonic && !IsOut(); }
     // Seconds the car has been supersonic without a break.
     double GetSupersonicTime() const { return SupersonicTime; }
-    // Eased 0..1 progress of the pullback toward its full amount, the distance it adds in cm, and the camera's distance from the car.
+    // Supersonic lens progress, velocity-based boom offset and total boom length.
     double GetSupersonicPull() const { return SupersonicPull; }
     double GetCameraPullbackCm() const { return PullbackCm; }
     double GetCameraDistanceCm() const { return CameraOffset.Size(); }
@@ -151,6 +151,7 @@ public:
     double GetRespawnDelay() const { return RespawnSteps * PaddlePhysics::StepSeconds; }
     // Inside the step: counts down a demolished car's wait. True on the step it may come back.
     bool StepRespawnWait();
+    void SetRespawnPreview(FVector Location) { RespawnPreview = Location; }
     // Inside the step: puts the car back on the court on this step, at rest with a fresh tank. It stays hidden
     // until the shown car has caught up with the new spot.
     // From inside the step: to a spawn or kickoff spot at rest, hidden until the shown car has arrived there.
@@ -224,6 +225,11 @@ private:
     friend struct FPaddleTraceAccess;
 #endif
     void ToggleBallCamera();
+    void PressBallKey();
+    void ReleaseBallKey();
+    void UpdateCameraInput(float DeltaTime, const class APaddlePlayerController& Player);
+    void UpdateRespawnView(float DeltaTime, const struct FPaddleCameraSettings& Settings);
+    void ApplyCameraEffects(float DeltaTime, const FPaddleCameraSettings& Settings, FMinimalViewInfo& View);
     FVector ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime);
     FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
@@ -350,7 +356,7 @@ private:
     FVector TrailNormal = FVector::UpVector;
     double TrailTime = 0.0;
     bool bTrailRecording = false;
-    // Camera pullback at supersonic speed: eased progress (0..1), and what the last view added in cm.
+    // Eased supersonic FOV bonus (0..1) and the signed stiffness offset in cm.
     double SupersonicPull = 0.0;
     double PullbackCm = 0.0;
     double WheelAngle = 0.0;
@@ -363,12 +369,30 @@ private:
     bool bBallCamera = false;
     bool bRearView = false;
     bool bGamepadCameraHeld = false;
+    bool bKeyboardCameraHeld = false;
+    bool bModifierHeld = false;
+    FVector2D Swivel = FVector2D::ZeroVector;
+    FVector2D FreeLook = FVector2D::ZeroVector;
+    FVector2D FreeRate = FVector2D::ZeroVector;
+    FVector2D SavedLook = FVector2D::ZeroVector;
+    FVector PreviousVelocity = FVector::ZeroVector;
+    double ShakeStrength = 0.;
+    double SpeedRatio = 0.;
+    double TravelRatio = 0.;
+
+    FVector RespawnPreview = FVector::ZeroVector;
+    FVector DemoLocation = FVector::ZeroVector;
+    FVector DemoStart = FVector::ZeroVector;
+    FVector DemoTarget = FVector::ZeroVector;
+    double DemoElapsed = 0.;
+    double DemoDuration = 0.;
+    int32 DemoSpot = INDEX_NONE;
+    bool bDemoView = false;
     bool bCameraInitialized = false;
     bool bSwitchPending = false;
     float CameraSwitchRemaining = 0;
     FVector SwitchOffset = FVector::ZeroVector;
     FRotator SwitchRotation = FRotator::ZeroRotator;
-    FVector CameraAnchor = FVector::ZeroVector;
     FRotator CameraOrbit = FRotator::ZeroRotator;
     FRotator CameraView = FRotator::ZeroRotator;
     FVector BallCameraHeading = FVector::ForwardVector;

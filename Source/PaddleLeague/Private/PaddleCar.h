@@ -107,6 +107,7 @@ public:
     double GetBallCamGlide() const { return GlideAngle; }
     FVector GetBallCamGlideSide() const { return GlideSide; }
     bool IsLookingBack() const { return bRearView; }
+    bool HasFreeLookOffset() const { return !FreeLook.IsNearlyZero(); }
     // On at least three wheels, as the reference counts it.
     bool IsDriving() const { return bOnGround; }
     // The handbrake's analog value, 0..1: rises over 0.2 s while held and falls over 0.5 s.

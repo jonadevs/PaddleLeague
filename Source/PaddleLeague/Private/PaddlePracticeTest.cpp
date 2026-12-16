@@ -1335,6 +1335,10 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             case EStep::Go:
                 if (Phase != EDuelPhase::Kickoff) return false;
                 TestTrue(TEXT("Clock waits for first contact"), Game->GetClock() == 300 && !Ball->HasKickoffTouch());
+                TapKey(*Player, EKeys::One);
+                TapKey(*Player, EKeys::Five);
+                TestTrue(TEXT("Free Play controls cannot move the kickoff ball"),
+                    Ball->GetActorLocation().Equals(APaddleGameMode::BallStart, 5.) && !Ball->IsSettling());
                 TapKey(*Player, EKeys::R);
                 TestTrue(TEXT("Training reset cannot interrupt a match"), Game->GetPhase() == EDuelPhase::Kickoff
                     && OnKickoffSpot(*Car, 8));
@@ -3430,6 +3434,142 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
         Player->SelectedRow = Row;
         Player->bFocused = bFocused;
         Player->ApplyVideo(false);
+        return true;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFreePlayTest, "PaddleLeague.Practice.FreePlayBallControls",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFreePlayTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan() || Game->IsDuel()) return false;
+    APaddleBall* Ball = Game->GetBall();
+    const auto SavedBindings = Player->Bindings;
+    Player->Bindings = GetDefault<APaddlePlayerController>()->Bindings;
+    Game->ResetPractice(*Car);
+
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const FVector Start = Ball->GetActorLocation();
+        TapKey(*Player, EKeys::F1);
+        TapKey(*Player, EKeys::Gamepad_DPad_Up);
+        TapKey(*Player, EKeys::F1);
+        TestTrue(TEXT("Menu navigation leaves the ball alone"), Ball->GetActorLocation().Equals(Start));
+        Player->Bindings[int32(EPaddleControl::Jump)] = EKeys::Gamepad_DPad_Left;
+        TapKey(*Player, EKeys::Gamepad_DPad_Left);
+        TestFalse(TEXT("A rebound jump button cannot pass the ball"), Ball->IsSettling());
+        Player->Bindings = GetDefault<APaddlePlayerController>()->Bindings;
+        TapKey(*Player, EKeys::Gamepad_DPad_Down);
+        const FVector Ahead = Car->GetActorTransform().InverseTransformPosition(Ball->GetActorLocation());
+        TestTrue(TEXT("Possession puts the ball clear of the bumper on the floor"),
+            Ahead.X > APaddleCar::HalfLength + APaddleBall::Radius && Ahead.X < 240 && FMath::Abs(Ahead.Y) < 1
+            && FMath::Abs(Ball->GetActorLocation().Z - APaddleBall::Radius) < 6);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        TapKey(*Player, EKeys::Gamepad_DPad_Up);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.28));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("The ball settles into a carry"), ViewRoof(*Car, *Ball).bContact);
+        if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+            FScreenshotRequest::RequestScreenshot(TEXT("FreePlayDribble.png"), true, false);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        TapKey(*Player, EKeys::Gamepad_DPad_Right);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.36));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const FVector From = Ball->GetActorLocation();
+        TestTrue(TEXT("Launch lifts the carry up and away"), From.Z > 500 && From.X > Car->GetActorLocation().X + 180);
+        SendKey(*Player, EKeys::Gamepad_DPad_Up, IE_Repeat);
+        TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+        TestTrue(TEXT("Repeats and shots never teleport the ball"), Ball->GetActorLocation().Equals(From));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.25));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Defend redirects the airborne ball toward the nearer negative goal"),
+            Ball->GetVelocity().X < -2400 && Ball->GetActorLocation().Z > 400);
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.12));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        TapKey(*Player, EKeys::Gamepad_DPad_Left);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.72));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("The pass reaches the parked car"), Ball->HasKickoffTouch());
+        Ball->ResetTo(FVector(2300, 1100, 550));
+        TapKey(*Player, EKeys::Five);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.97));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const FVector Shot = Ball->GetActorLocation();
+        TestTrue(TEXT("Keyboard shot approaches the positive goal inside the posts"),
+            Shot.X > 4600 && FMath::Abs(Shot.Y) < APaddleArena::GoalHalfWidth - APaddleBall::Radius
+            && Shot.Z < APaddleArena::GoalHeight - APaddleBall::Radius);
+        Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 180, 600)));
+        TapKey(*Player, EKeys::One);
+        TestTrue(TEXT("Possession against a wall falls back inside the court"),
+            Ball->GetActorLocation().Y < APaddleArena::HalfWidth - APaddleBall::Radius
+            && FVector::Dist(Ball->GetActorLocation(), Car->GetActorLocation()) < 160);
+        Game->ResetPractice(*Car);
+        Car->Launch(FVector(1900, 0, 0));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.15));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        TapKey(*Player, EKeys::Two);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.12));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("A moving dribble keeps pace with the car"),
+            ViewRoof(*Car, *Ball).bContact && Ball->GetVelocity().X > 1400);
+        TapKey(*Player, EKeys::Four);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.25));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("A fast car does not overtake its launch"),
+            Ball->GetActorLocation().X > Car->GetActorLocation().X + 120);
+        if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+            FScreenshotRequest::RequestScreenshot(TEXT("FreePlayLaunch.png"), true, false);
+        TapKey(*Player, EKeys::Three);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.08));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("A close pass comes back toward the moving car"), Ball->GetVelocity().X < 0);
+        Player->Bindings = SavedBindings;
+        Game->ResetPractice(*Car);
         return true;
     }));
     return true;

@@ -1,25 +1,33 @@
 #include "SPaddlePlayOverlay.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/PlayerState.h"
 #include "PaddleCar.h"
 #include "PaddleFreePlay.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "Styling/CoreStyle.h"
 
+extern ENGINE_API float GAverageFPS;
+
 namespace
 {
     const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
+    const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255,176,116));
+    const FLinearColor Panel(.003f,.014f,.037f,.95f);
     const FLinearColor Navy(.003f,.016f,.043f);
     const FLinearColor White = FLinearColor::White;
     const FLinearColor Rule(1,1,1,.26f);
     const FSlateRoundedBoxBrush KeyOutline(FLinearColor::Transparent, 6.f, White, 1.6f);
     const FSlateRoundedBoxBrush Round(White);
     const FSlateRoundedBoxBrush Circle(FLinearColor::Transparent, 13.f, White, 1.6f);
+    const FSlateRoundedBoxBrush ActiveKey(FLinearColor::Transparent, 6.f, Navy, 1.6f);
+    const FSlateRoundedBoxBrush ActiveCircle(FLinearColor::Transparent, 13.f, Navy, 1.6f);
     using Vec = FVector2f;
 
     struct FLayout
@@ -89,16 +97,163 @@ namespace
             FSlateDrawElement::MakeText(Out,++Layer,Geo(P,Size),Text,Font,ESlateDrawEffect::None,Color*Tint);
         }
 
-        void Key(Vec P, const FString& Text, float W, bool bRound=false)
+        float Width(const FString& Text, int32 Pt) const
         {
-            Box(P-Vec(W/2,13),{W,26},FLinearColor::Transparent,0,bRound ? &Circle : &KeyOutline);
-            Label(P,Text,13,White,.5f,false);
+            const auto Font = FCoreStyle::GetDefaultFontStyle(TEXT("BoldItalic"),Pt);
+            return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text,Font).X;
         }
 
+        void Key(Vec P, const FString& Text, float W, bool bRound=false, FLinearColor Ink=White)
+        {
+            const auto* Outline = Ink == Navy ? (bRound ? &ActiveCircle : &ActiveKey) : (bRound ? &Circle : &KeyOutline);
+            Box(P-Vec(W/2,13),{W,26},FLinearColor::Transparent,0,Outline);
+            Label(P,Text,13,Ink,.5f,false);
+        }
+
+        void Scoreboard(const FPaddleMatchHUD& Match);
+        void MatchDetails(const FPaddleMatchHUD& Match);
+        void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
+        void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
         void Meter(EPaddleBoostMeter Type, int32 Value, bool bFast);
         void Shortcuts(const APaddlePlayerController& Player, const APaddleCar* Car, bool bPause);
         void Pause(const APaddlePlayerController& Player, int32 Goals);
     };
+
+    void FPainter::Scoreboard(const FPaddleMatchHUD& Match)
+    {
+        const auto& Score = Match.Score;
+        const int32 Seconds = Score.bOvertime ? FMath::FloorToInt(Score.Clock) : FMath::CeilToInt(Score.Clock);
+        const FString Clock = FString::Printf(TEXT("%s%d:%02d"), Score.bOvertime ? TEXT("+") : TEXT(""),
+            Seconds / 60, Seconds % 60);
+        const Vec C(L.Size.X*.5f,54);
+        const float Half = FMath::Max(62.f, Width(Clock,26)*.5f + 16);
+        const float Side = FMath::Max(Score.Blue,Score.Orange) >= 10 ? 148 : 128;
+        Box(C-Vec(Half+Side,30),{2*(Half+Side),60},Panel,-.34f);
+        Label(C,Clock,26,!Score.bOvertime && Seconds <= 10 ? Orange : White,.5f);
+        for (const int Sign : {-1,1})
+        {
+            const bool Blue = Sign < 0;
+            const bool Local = Blue != Match.bOrange;
+            const FLinearColor Team = Blue ? Ice : Orange;
+            const float X = Sign*(Half+Side);
+            Box(C+Vec(X+Sign*9-3,-30),{6,60},Team,-.34f);
+            Box(C+Vec(Sign*Half,-20),{1.5f,40},Rule,-.34f);
+            const FString Points = FString::FromInt(Blue ? Score.Blue : Score.Orange);
+            Label(C+Vec(Sign*(Half+Side*.26f),0),Points,Points.Len()>2 ? 24 : 32,White,.5f);
+            Label(C+Vec(Sign*(Half+Side-37),0),Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
+                15,Team,.5f);
+        }
+    }
+
+    void FPainter::MatchDetails(const FPaddleMatchHUD& Match)
+    {
+        using ENotice = FPaddleMatchHUD::ENotice;
+        const bool ShowNotice = Match.Opacity > 0 && !Match.Message.IsEmpty();
+        if (ShowNotice)
+        {
+            const bool Goal = Match.Notice == ENotice::Goal;
+            const bool Strong = Goal || Match.Notice == ENotice::Go;
+            const auto Accent = (Goal && !Match.Score.bBlueScored) || Match.Notice == ENotice::LastBall ? Orange : Ice;
+            const int32 Pt = Strong ? 23 : 15;
+            const float W = FMath::Max(106.f, Width(Match.Message,Pt) + (Strong ? 62 : 42));
+            const float H = Strong ? 48 : 34;
+            const Vec P((L.Size.X-W)*.5f,94-9*(1-Match.Opacity));
+            const auto SavedTint = Tint;
+            Tint.A *= Match.Opacity;
+            Box(P,{W,H},Strong ? Accent : Panel,-.34f);
+            if (Strong) Box(P-Vec(11,0),{5,H},Accent,-.34f);
+            Label(P+Vec(W,H)*.5f,Match.Message,Pt,Strong ? Navy : Accent,.5f);
+            Tint = SavedTint;
+        }
+
+        if (Match.TagName.IsEmpty()) return;
+        const float W = FMath::Max(52.f,Width(Match.TagName,12)+24);
+        const Vec Tag = Match.TagPosition * L.Size;
+        if (Tag.Y < 46 || Tag.Y > L.Size.Y-18) return;
+        const Vec P(FMath::Clamp(Tag.X-W*.5f,10.f,L.Size.X-W-10),Tag.Y-37);
+        if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < 225+W*.5f && P.Y < (ShowNotice ? 150 : 92)) return;
+        float Alpha = 1.f;
+        if (Match.BallRadius > 0)
+        {
+            const Vec Ball = Match.BallPosition * L.Size;
+            const Vec Nearest(FMath::Clamp(Ball.X,P.X-4,P.X+W+4),FMath::Clamp(Ball.Y,P.Y,P.Y+27));
+            Alpha = FMath::Clamp(((Nearest-Ball).Size()-Match.BallRadius*L.Size.X)/9.f,0.f,1.f);
+            if (Alpha <= 0) return;
+        }
+        const auto Team = Match.bOrange ? Ice : Orange;
+        const auto SavedTint = Tint;
+        Tint.A *= Alpha;
+        Box(P,{W,25},Panel,-.34f);
+        Box(P+Vec(-4,24),{W,2.5f},Team,-.34f);
+        Label(P+Vec(W*.5f,12),Match.TagName,12,Team,.5f);
+        Tint = SavedTint;
+    }
+
+    void FPainter::Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player)
+    {
+        const bool Win = (Match.Score.Blue > Match.Score.Orange) != Match.bOrange;
+        const Vec O = L.Origin;
+        FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},L.Size),
+            {FSlateGradientStop(Vec{0,0},Navy),FSlateGradientStop(Vec{O.X+300,0},{.003f,.016f,.043f,.88f}),
+             FSlateGradientStop(Vec{O.X+930,0},{.003f,.016f,.043f,.12f})},Orient_Vertical);
+        const FString First = Win || Match.bOnline ? TEXT("YOU") : TEXT("BOT");
+        Label(O+Vec(74,215),First,62,White);
+        Label(O+Vec(94+Width(First,62),215),Win ? TEXT("WIN") : Match.bOnline ? TEXT("LOSE") : TEXT("WINS"),
+            62,Win ? Ice : Orange);
+
+        const bool Pad = Player.UsesMenuGamepad();
+        const bool Sony = Pad && Player.UsesPlayStation();
+        int32 Row = 0;
+        const auto Action = [&](const TCHAR* Name, const TCHAR* Shortcut, const TCHAR* Xbox, const TCHAR* PS,
+                                bool Active, bool Face=true)
+        {
+            const Vec P = O+Vec(76,324+68*Row++);
+            const auto Ink = Active ? Navy : White;
+            if (Active)
+            {
+                Box(P,{332,62},Ice,-.34f);
+                Box(P-Vec(12,0),{5,62},Ice,-.34f);
+            }
+            else Box(P+Vec(0,64),{332,1},Rule);
+            const FString Hint = Sony ? PS : Pad ? Xbox : Shortcut;
+            const bool RoundKey = Pad && Face && !Sony;
+            Key(P+Vec(57,31),Hint,RoundKey ? 26 : FMath::Max(38,Hint.Len()*10+16),RoundKey,Ink);
+            Label(P+Vec(116,31),Name,21,Ink);
+        };
+        Action(TEXT("Rematch"),TEXT("Enter"),TEXT("A"),TEXT("Cross"),!Match.bVotedLobby);
+        if (Match.bOnline)
+            Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Match.bVotedLobby);
+        Action(Match.bOnline ? TEXT("Leave") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),false);
+        Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),false,false);
+        if (Match.bVotedLobby || Match.bVotedRematch)
+            Label(O+Vec(78,282),TEXT("Waiting for opponent"),16,Ice);
+    }
+
+    void FPainter::Network(const APaddleLanState& Lan, const APaddlePlayerController& Player)
+    {
+        const bool Host = Lan.HasAuthority();
+        const auto* Remote = Host && Lan.GuestCar ? Cast<APlayerController>(Lan.GuestCar->GetController()) : &Player;
+        const auto* Link = Remote ? Remote->GetNetConnection() : nullptr;
+        const auto* State = Lan.GuestCar ? Lan.GuestCar->GetPlayerState() : nullptr;
+        const Vec O(26,24);
+        Box(O,{276,Host ? 96.f : 144.f},Panel);
+        Box(O,{4,Host ? 96.f : 144.f},Ice);
+        Label(O+Vec(17,19),TEXT("NETWORK"),13,White);
+        Label(O+Vec(260,19),Host ? TEXT("HOST") : TEXT("GUEST"),12,Ice,1);
+        Box(O+Vec(16,36),{244,1},Rule);
+        if (Link)
+        {
+            const double Ping = State ? State->GetPingInMilliseconds() : 0.;
+            Label(O+Vec(17,53),FString::Printf(TEXT("Ping  %.0f ms    Jitter  %.0f ms"),Ping,Link->GetAverageJitterInMS()),12,White);
+            Label(O+Vec(17,77),FString::Printf(TEXT("Incoming loss  %.1f%%"),100.*Link->GetInLossPercentage().GetAvgLossPercentage()),12,White);
+        }
+        else Label(O+Vec(17,53),TEXT("Waiting for connection"),12,White);
+        if (!Host)
+        {
+            Label(O+Vec(17,101),FString::Printf(TEXT("Last update  %d ms ago"),Lan.UpdateGapMs),12,Lan.UpdateGapMs>=250 ? Orange : White);
+            Label(O+Vec(17,125),FString::Printf(TEXT("Car  %.1f cm    Ball  %.1f cm"),Lan.CarCorrectionCm,Lan.BallCorrectionCm),12,White);
+        }
+    }
 
     void FPainter::Meter(EPaddleBoostMeter Type, int32 Value, bool bFast)
     {
@@ -301,8 +456,31 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Shortcuts(*Player,Car,true);
         return Paint.Layer;
     }
-    if (!Car || Player->IsHome() || Player->InLobby() || Player->IsControlsMenuOpen()
-        || !Player->GetHUD() || !Player->GetHUD()->bShowHUD) return Layer;
+    if (!Player->GetHUD() || !Player->GetHUD()->bShowHUD) return Layer;
+    if (Pref.bShowFPS && (!Player->IsControlsMenuOpen() || Player->IsConfirmingLeave()))
+    {
+        const Vec P(Paint.L.Size.X-125,24);
+        Paint.Box(P,{97,30},Panel,-.34f);
+        Paint.Label(P+Vec(49,15),FString::Printf(TEXT("%d FPS"),FMath::RoundToInt(GAverageFPS)),13,Ice,.5f);
+    }
+    if (Player->IsHome() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
+        return Paint.Layer;
+    const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
+    if (Finished) Paint.Results(Match,*Player);
+    if (Match.Score.Phase != EDuelPhase::Training)
+    {
+        Paint.Scoreboard(Match);
+        if (!Finished) Paint.MatchDetails(Match);
+    }
+    if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>(); Lan && Lan->bShowNetwork)
+        Paint.Network(*Lan,*Player);
+    if (!Car || Finished) return Paint.Layer;
+    if (Pref.bCenterDot)
+    {
+        const Vec C = Paint.L.Size*.5f;
+        Paint.Box(C-Vec(3,3),{6,6},Panel);
+        Paint.Box(C-Vec(2,2),{4,4},White);
+    }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
     if (Game && !Player->IsInDuel())
     {

@@ -53,6 +53,11 @@ public:
 
     APaddleArena();
     static APaddleArena* Spawn(UWorld& World, bool bRaisedGoals);
+    // Between games, bind the visuals and fixed-step probes to the same arena.
+    // A failed visual build leaves the previous court intact.
+    static bool ApplyLayout(TObjectPtr<APaddleArena>& Active, class FPaddleCourtQuery& Query,
+        bool bRaisedGoals, TFunctionRef<bool(APaddleArena*)> BuildStyle);
+    bool HasRaisedGoals() const { return bRaised; }
     double GoalBase() const { return bRaised ? RaisedGoalBase : 0.0; }
     void ResetBoostPads();
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of

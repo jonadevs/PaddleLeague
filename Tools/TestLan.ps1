@@ -5,6 +5,7 @@ param(
     [string]$Game,
     [switch]$Render,
     [switch]$PrivateLoopback,
+    [switch]$RaisedGoals,
     [switch]$Reconnect,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,200)][int]$JitterMs = 0,
@@ -28,6 +29,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Reconnect) { $options += ' -TestReconnect' }
+    if ($RaisedGoals) { $options += ' -TestRaisedGoals' }
     if ($PrivateLoopback) {
         $options += ' -PrivateLoopback'
         if ($Side -eq 'Blue') { $options += ' -PrivateHost' }
@@ -71,6 +73,9 @@ try {
     }
     foreach ($side in 'Blue','Orange') {
         $log = "$run\$side.log"
+        if ($RaisedGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Raised Goals' -Path $log)) {
+            throw "Missing $side Raised Goals check"
+        }
         $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
         if ($Reconnect) {
             if (!(Select-String -Quiet -SimpleMatch 'LAN TEST fresh kickoff after rejoin' -Path $log)) { throw "Missing $side rejoin" }

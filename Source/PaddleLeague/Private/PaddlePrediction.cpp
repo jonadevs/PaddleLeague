@@ -74,7 +74,6 @@ class FPaddleGuestPrediction final : public Chaos::TSimCallbackObject<FGuestInpu
 {
 public:
     TWeakObjectPtr<APaddleLanState> State;
-    FPaddleCourtQuery Court;
     PaddleReconciliation::FVisualOffset HostView, GuestView, BallView;
     double CarPeak = 0, BallPeak = 0;
     int32 GapSteps = 0;
@@ -234,7 +233,7 @@ private:
         Bodies.Cars[0]->SetStepControls(Remote);
         Bodies.Cars[0]->Controls = Remote;
         Bodies.Cars[1]->SetStepControls(Local);
-        Bodies.Drive(GetDeltaTime_Internal(), Steps * PaddlePhysics::StepSeconds, Court, bCanDrive, Phase == EDuelPhase::Kickoff);
+        Bodies.Drive(GetDeltaTime_Internal(), Steps * PaddlePhysics::StepSeconds, Lan->ClientCourt, bCanDrive, Phase == EDuelPhase::Kickoff);
     }
 
     void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
@@ -259,7 +258,7 @@ void APaddleLanState::StartPrediction()
     auto* Solver = GetWorld()->GetPhysicsScene()->GetSolver();
     Solver->SetIsDeterministic(true);
     Prediction = Solver->CreateAndRegisterSimCallbackObject_External<FPaddleGuestPrediction>();
-    Prediction->Court.Gather(*ClientArena);
+    ClientCourt.Gather(*ClientArena);
     Prediction->State = this;
 }
 

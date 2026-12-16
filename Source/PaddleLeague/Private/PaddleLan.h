@@ -119,7 +119,6 @@ public:
     double BallCorrectionCm = 0;
     int32 UpdateGapMs = 0;
     void Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest);
-    bool SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
 
     UPROPERTY(Replicated)
     TObjectPtr<APaddleCar> HostCar;
@@ -142,6 +141,7 @@ public:
 private:
     UPROPERTY()
     TObjectPtr<APaddleArena> ClientArena;
+    FPaddleCourtQuery ClientCourt;
     UPROPERTY(Replicated)
     FPaddlePhysicsFrame Frame;
     UPROPERTY(Replicated)

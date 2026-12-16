@@ -1,4 +1,4 @@
-Paddle League | Multiplayer 0.6 | Private 1v1
+Paddle League | Multiplayer 0.7 | Private 1v1
 
 A player hosts the simulation. Epic Online Services handles device sign-in,
 the two-player lobby and relay traffic. The host must stay in the match.
@@ -30,14 +30,15 @@ build. Keep your local configuration outside the build output as well.
 
 Play on two PCs
 ---------------
-1. Start PaddleLeague.exe on both PCs. Use matching 0.6 builds and different
+1. Start PaddleLeague.exe on both PCs. Use matching 0.7 builds and different
    devices. Each player gets an EOS device identity for this Windows profile.
 2. The host selects Online > Host match. Wait for the lobby code.
    Press C to copy it. Share it privately with one friend. Anyone who has
    this code can try to take the open slot.
 3. The guest selects Online, pastes with Ctrl+V or Paste, then chooses
    Join match. A typed code works with or without the dashes.
-4. Choose names and sides. The host sets the arena, clock and boost rules.
+4. Choose names and sides. The host selects Standard or Raised Goals under
+   Map and can also change the arena, clock and boost rules.
    Each player chooses Ready up. A change to the teams or rules clears both votes.
 5. Check that both players see the same scores. Each chooses L / Y for the
    lobby or Enter / A for a rematch. Once both respond, a rematch starts

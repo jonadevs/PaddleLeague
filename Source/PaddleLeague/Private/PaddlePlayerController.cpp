@@ -1591,7 +1591,7 @@ void APaddlePlayerController::RequestExit(EExit Destination)
 bool APaddlePlayerController::HasRaisedGoals() const
 {
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    return Game && Game->GetArena() && Game->GetArena()->GoalBase() > 0;
+    return Game && Game->GetArena() && Game->GetArena()->HasRaisedGoals();
 }
 
 void APaddlePlayerController::HighlightHome(int32 Choice)

@@ -488,19 +488,18 @@ FPaddleSightFade* APaddleGameMode::GetSightFade() const
 
 bool APaddleGameMode::ToggleGoalLayout()
 {
-    // Change the static physics scene only between offline games, while the menu has play paused.
     if (bLan || IsDuel() || !GetWorld()->IsPaused() || !Arena || !Style) return false;
-    APaddleArena* Next = APaddleArena::Spawn(*GetWorld(), Arena->GoalBase() == 0.0);
-    if (!Next) return false;
-    if (!APaddleCourtStyle::Swap(Style->GetStyle(), Style->GetDetail(), Next, Style, PlayerCar, RivalCar, Ball))
+    return SetCourt(!Arena->HasRaisedGoals(), Style->GetStyle(), Style->GetDetail());
+}
+
+bool APaddleGameMode::SetCourt(bool bRaisedGoals, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
+{
+    // Only the offline menu or the pre-match lobby may replace static collision.
+    if (IsDuel() || (!bLan && !GetWorld()->IsPaused())) return false;
+    return APaddleArena::ApplyLayout(Arena, Court, bRaisedGoals, [&](APaddleArena* Next)
     {
-        Next->Destroy();
-        return false;
-    }
-    Court.Gather(*Next);
-    Arena->Destroy();
-    Arena = Next;
-    return true;
+        return APaddleCourtStyle::Swap(Wanted, Detail, Next, Style, PlayerCar, RivalCar, Ball);
+    });
 }
 
 bool APaddleGameMode::SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail)

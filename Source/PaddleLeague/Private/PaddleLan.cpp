@@ -105,11 +105,6 @@ void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCa
         if (Arena.IsPadAvailable(I)) AvailablePads |= uint64(1) << I;
 }
 
-bool APaddleLanState::SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
-{
-    return APaddleCourtStyle::Swap(Wanted, Detail, ClientArena, ClientStyle, HostCar, GuestCar, Ball);
-}
-
 void APaddleLanState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -124,13 +119,10 @@ void APaddleLanState::Tick(float DeltaSeconds)
         auto* Player = Cast<APaddlePlayerController>(GuestCar->GetController());
         if (!Player || !Player->IsLocalController() || Player->GetPawn() != GuestCar ||
             !HostCar->HasActorBegunPlay() || !GuestCar->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
+        if (!Lobby.Players.IsValidIndex(1)) return;
         GuestCar->SetRival();
-        ClientArena = GetWorld()->SpawnActor<APaddleArena>();
-        const auto& Prefs = Player->GetPreferences();
-        const auto Wanted = Prefs.VisualStyle == FPaddlePreferences::NoStyleChosen
-            ? APaddleGameMode::DefaultVisualStyle : static_cast<EPaddleVisualStyle>(Prefs.VisualStyle);
-        if (!SetVisualStyle(Wanted, PaddleGraphics::Resolve(Prefs.GetGraphics(Wanted), Wanted)))
-            SetVisualStyle(EPaddleVisualStyle::Classic, {});
+        ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.bRaisedGoals);
+        if (!ClientArena) return;
         StartPrediction();
         if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
         UpdateLobby();
@@ -226,15 +218,21 @@ void APaddleLanState::UpdateLobby()
     if (Guest) Guest->ConfigureMatch(!bOrange, Lobby.bUnlimited);
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
     auto* Style = PaddleLan::LocalStyle(GetWorld());
-    const bool bChangeCourt = !Style || Style->GetStyle() != Wanted;
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    const APaddleArena* Arena = Game ? Game->GetArena() : ClientArena.Get();
+    const bool bChangeCourt = !Style || Style->GetStyle() != Wanted || Arena->HasRaisedGoals() != Lobby.bRaisedGoals;
     if (bChangeCourt)
     {
         const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);
-        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-        if (!(Game ? Game->SetVisualStyle(Wanted, Detail) : SetVisualStyle(Wanted, Detail)))
+        const bool bLoaded = Game ? Game->SetCourt(Lobby.bRaisedGoals, Wanted, Detail)
+            : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.bRaisedGoals, [&](APaddleArena* Next)
+            {
+                return APaddleCourtStyle::Swap(Wanted, Detail, Next, ClientStyle, HostCar, Guest, Ball);
+            });
+        if (!bLoaded)
         {
             AppliedRevision = Lobby.Revision;
-            Local->LobbyNotice = TEXT("Court failed to load. Host can change the arena.");
+            Local->LobbyNotice = TEXT("Court failed to load. Host can change the arena or map.");
             return;
         }
     }

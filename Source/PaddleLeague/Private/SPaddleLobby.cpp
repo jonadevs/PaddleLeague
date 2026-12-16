@@ -8,13 +8,14 @@
 #include "PaddlePlayerController.h"
 #include "Styling/CoreStyle.h"
 
+using namespace PaddleLobbyUI;
+
 namespace
 {
-    enum ERow { Ready, Team, Name, Arena, Duration, Boost, Copy, Leave, Count };
     struct FButton { float X, Y, W, H; };
     constexpr FButton Buttons[] = {
         {52,445,270,62}, {337,445,238,62}, {590,445,184,62},
-        {52,306,302,78}, {372,306,246,78}, {636,306,284,78},
+        {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
         {817,44,103,44}, {789,445,131,62}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Count);
@@ -96,6 +97,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
         break;
     case Team: Action = A::SwapTeams; break;
     case Arena: Action = A::Arena; break;
+    case Map: Action = A::Map; break;
     case Duration: Action = A::Duration; break;
     case Boost: Action = A::Boost; break;
     case Name:
@@ -251,9 +253,11 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const FString Captions[] = {bReady ? TEXT("Unready") : TEXT("Ready up"),TEXT("Switch teams"),
         Player->bEditingName ? TEXT("Save name") : TEXT("Edit name"),
         PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
+        Lobby.bRaisedGoals ? TEXT("Raised Goals") : TEXT("Standard"),
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave")};
-    const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("DURATION"),TEXT("BOOST")};
+    const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
+    static_assert(UE_ARRAY_COUNT(Captions) == Count && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
     for (int32 I = 0; I < Count; ++I)
     {
         if (I == Copy && !(bPrivate && bHost)) continue;
@@ -267,7 +271,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             Label(B.X+18,B.Y+9,Fields[I-Arena],11,bFocus ? Navy : Muted);
             if (bHost) Label(B.X+B.W-34,B.Y+23,TEXT(">"),18,bFocus ? Navy : Ice);
         }
-        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],I == Copy ? 13 : 18,bFocus ? Navy : White,!bOption);
+        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],bOption ? 16 : I == Copy ? 13 : 18,bFocus ? Navy : White,!bOption);
     }
     const FString Status = !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
         Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :

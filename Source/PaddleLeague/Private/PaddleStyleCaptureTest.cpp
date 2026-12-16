@@ -73,13 +73,13 @@ namespace PaddleBaseline
         return Actor;
     }
 
-    static TArray<FPose> Poses(bool bTiming, bool bProbe, bool bFit = false)
+    static TArray<FPose> Poses(const APaddleCar& Driver, bool bTiming, bool bProbe, bool bFit = false)
     {
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
-        const FVector Wheel = Start + FVector(APaddleCar::ShownWheelBaseHalf(), -APaddleCar::ShownTrackHalf(),
+        const FVector Wheel = Start + FVector(Driver.ShownWheelBaseHalf(), -Driver.ShownTrackHalf(),
             APaddleCar::ShownWheelRadius - H);
         // Close-up offsets were composed in the same design coordinates as the car mesh.
         const auto Detail = [](double X, double Y, double Z) { return FVector(X,Y,Z)*APaddleCar::VisualScale; };
@@ -345,7 +345,7 @@ namespace PaddleBaseline
 
     public:
         FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames, AStaticMeshActor* InProbe)
-            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
+            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(Pawn, bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
               Style(FString(PaddleStyle::GetName(Game.GetStyle()->GetStyle())).Replace(TEXT(" "), TEXT("")))
         {
             Game.ResetPractice(Car);

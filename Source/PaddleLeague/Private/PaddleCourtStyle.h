@@ -11,6 +11,7 @@
 #include "PaddleCourtStyle.generated.h"
 
 struct FPaddleSkinAssets;
+struct FPaddleCarLayout;
 class APaddleArena;
 class APaddleBall;
 class APaddleCar;
@@ -234,6 +235,7 @@ class APaddleOutdoorSample : public APaddleStyleClassic
 public:
     void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
     void FocusGrass(const AActor& Car);
+    void SetWheelLayout(const FPaddleCarLayout& Layout);
     void RevealLamps(float Amount);
     FPaddleSkinAssets MatchAssets() const override;
     double ViewMargin(const FVector& Eye) const override;
@@ -250,6 +252,7 @@ private:
     friend class FPaddleHomeTest;
 #endif
     void BuildGrandstand(double Side, double End);
+    FVector2D TreadOffset = FVector2D::ZeroVector;
     TArray<FSoftObjectPath> RequiredAssets() const override;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UPrimitiveComponent>> Crowd;

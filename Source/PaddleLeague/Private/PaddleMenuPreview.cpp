@@ -14,7 +14,8 @@
 
 namespace
 {
-    AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation, bool bOrange = false)
+    AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation,
+        const FPaddleCarModel& Model, bool bOrange = false)
     {
         // Only the display meshes and hubs. There is no second simulated pawn or driver.
         AActor* ParkedCar = Style->GetWorld()->SpawnActor<AActor>();
@@ -28,7 +29,7 @@ namespace
         // Both the body and hubs inherit the same design-to-world scale here.
         ParkedCar->SetActorScale3D(FVector(APaddleCar::VisualScale));
         ParkedCar->SetActorLocationAndRotation(Position, Rotation);
-        const auto& Layout = FPaddleCarLayout::Selected();
+        const auto& Layout = Model.Layout;
         for (double Side : {-1., 1.})
         {
             for (double Axle : {-1., 1.})
@@ -43,7 +44,7 @@ namespace
                 Target.Hubs.Add(Hub);
             }
         }
-        PaddleSkins::ClassicCar(bOrange, Style->MatchAssets()).Build(Target);
+        PaddleSkins::ClassicCar(bOrange, Style->MatchAssets(), Model).Build(Target);
         return ParkedCar;
     }
 }
@@ -55,11 +56,16 @@ void APaddlePlayerController::BuildParkedCar()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Style = Cast<APaddleStyleClassic>(Game->GetStyle());
     if (!Style) return;
+    const auto& Model = PaddleSkins::Models()[bGarage ? PreviewIndex : EquippedIndex];
     ParkedCar = DisplayCar(Style, FVector(-.36 * APaddleArena::HalfLength, -.59 * APaddleArena::HalfWidth,
-        APaddleCar::RideHeight + 1), FRotator(0, -120, 0));
+        APaddleCar::RideHeight + 1), FRotator(0, -120, 0), Model);
     if (ParkedCar)
     {
-        if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style)) Outdoor->FocusGrass(*ParkedCar);
+        if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style))
+        {
+            Outdoor->SetWheelLayout(Model.Layout);
+            Outdoor->FocusGrass(*ParkedCar);
+        }
     }
 }
 
@@ -99,7 +105,8 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     const FRotator Aim(Preferences.CameraAngle, 0., 0.);
     if (!MenuCapture)
     {
-        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Lan && GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsOrange());
+        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, PaddleSkins::Models()[EquippedIndex],
+            Lan && GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsOrange());
         if (!Display) return nullptr;
         PreviewCourt = Court;
         auto* Ball = NewObject<USceneComponent>(Display);

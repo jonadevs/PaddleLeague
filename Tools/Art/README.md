@@ -2,7 +2,9 @@
 
 ## Kestrel EV playtest
 
-Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. Add `-Kestrel` to a normal launch to use this car in the menu and on both teams. Omit the flag for Modern Rally.
+Use **Garage** from the main menu to equip a body for both teams on this device. Modern Rally is the default for new profiles. The roster in `PaddleSkins::Models()` pairs stable save identifiers with mesh names and wheel and exhaust positions.
+
+Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. The `-Kestrel` flag overrides the saved body at startup. To use the saved selection, launch the game normally.
 
 The [Blender generator](Car/BuildKestrel.py) builds three meshes and assembles an editable geometry preview at `Saved/Art/Match/Kestrel.blend`. The match material reads the exported UV data in Unreal. After building PaddleLeagueEditor, run these from the project root with the editor closed.
 

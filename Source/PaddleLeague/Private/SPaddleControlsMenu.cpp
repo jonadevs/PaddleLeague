@@ -10,6 +10,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Misc/App.h"
 #include "PaddlePlayerController.h"
+#include "PaddleSkins.h"
 #include "PaddleOnline.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -735,13 +736,18 @@ namespace
 {
     // One coordinate system for drawing and hit testing, including ultrawide windows.
     constexpr int32 PasteCode = -2;
+    constexpr int32 PreviousCar = -3;
+    constexpr int32 NextCar = -4;
     struct FHomeLayout
     {
         float Scale;
+        float Step;
         FVector2f Size;
         FVector2f Origin;
-        FHomeLayout(const FGeometry& G, bool bConfirm)
+        FHomeLayout(const FGeometry& G, const FPlayer& Owner)
         {
+            const bool bConfirm = Owner.IsConfirmingLeave();
+            Step = Owner.IsOnlineMenu() ? 70.f : 60.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
             Size /= Scale;
@@ -752,7 +758,14 @@ namespace
         {
             // Up from Free Play selects the map, the last entry in the navigation cycle.
             if (Index == APaddlePlayerController::MapRow) return Origin - FVector2f(0, 60);
-            return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * 70));
+            return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * Step));
+        }
+
+        FVector2f GarageButton(int32 Index) const
+        {
+            if (Index == PreviousCar || Index == NextCar)
+                return Origin + FVector2f(Index == PreviousCar ? 0 : 338, 0);
+            return Origin + FVector2f(0, 157 + 68 * Index);
         }
     };
 }
@@ -777,10 +790,19 @@ void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
 
 int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) const
 {
-    const bool bConfirm = Player.IsValid() && Player->IsConfirmingLeave();
-    const FHomeLayout Layout(Geometry, bConfirm);
-    const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (!Player.IsValid()) return INDEX_NONE;
+    const bool bConfirm = Player->IsConfirmingLeave();
+    const FHomeLayout Layout(Geometry, *Player.Get());
+    const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
+    if (Player->IsGarage())
+    {
+        for (int32 I : {PreviousCar, NextCar, 0, 1})
+        {
+            const auto Point = Cursor - Layout.GarageButton(I);
+            if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (I < 0 ? 52 : 316)) return I;
+        }
+        return INDEX_NONE;
+    }
     if (Player->IsOnlineMenu() && !Player->IsLanRecovery())
     {
         const auto Point = Cursor - Layout.Origin;
@@ -789,7 +811,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        const float Height = I == APaddlePlayerController::MapRow ? 46.f : 58.f;
+        const float Height = I == APaddlePlayerController::MapRow ? 46.f : bConfirm ? 58.f : Layout.Step - 8;
         if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
@@ -810,6 +832,7 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E))
     {
         if (Pressed == PasteCode) Player->PasteMatchCode();
+        else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseCar(Pressed == NextCar ? 1 : -1);
         else Player->ChooseHome(Pressed);
     }
     Pressed = INDEX_NONE;
@@ -824,7 +847,11 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     {
         if (Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
     }
-    else if (const int32 Hover = Hit(G, E); Hover >= 0) Player->HighlightHome(Hover);
+    else
+    {
+        Hovered = Hit(G, E);
+        if (Hovered >= 0) Player->HighlightHome(Hovered);
+    }
     Invalidate(EInvalidateWidgetReason::Paint);
     return FReply::Handled();
 }
@@ -856,7 +883,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
 {
     if (!Player.IsValid()) return Layer;
     const bool bConfirm = Player->IsConfirmingLeave();
-    const FHomeLayout Layout(G, bConfirm);
+    const FHomeLayout Layout(G, *Player.Get());
     const auto O = Layout.Origin;
     const auto Geo = [&](FVector2f Pos, FVector2f Size, float Shear = 0.f)
     {
@@ -895,6 +922,60 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         {FSlateGradientStop(FVector2f(0,0), Navy),
          FSlateGradientStop(FVector2f(210,0), {.003f,.016f,.043f,.90f}),
          FSlateGradientStop(FVector2f(670,0), {.003f,.016f,.043f,0})}, Orient_Vertical);
+    if (Player->IsGarage())
+    {
+        const auto Models = PaddleSkins::Models();
+        const int32 Index = Player->PreviewModel();
+        const bool bEquipped = Index == Player->EquippedModel();
+        const bool bPad = Player->UsesMenuGamepad();
+        Label(O + FVector2f(6,-215), TEXT("GARAGE"), 57, White, -.28f);
+        Box(O + FVector2f(0,-121), {94,5}, Ice, -.32f);
+        Box(O + FVector2f(101,-121), {11,5}, Ice, -.32f);
+        Box(O + FVector2f(119,-121), {5,5}, Ice, -.32f);
+        Label(O + FVector2f(0,-46), TEXT("CAR BODY"), 14, Ice, -.14f);
+        Label(O + FVector2f(311,-46), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Models.Num()), 14, White, 0);
+        const FString Name(Models[Index].Label);
+        const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Name, Font(26,true)).X;
+        Label(O + FVector2f((390 - Width) * .5f, 8), *Name, 26, White, -.18f);
+        for (int32 I : {PreviousCar, NextCar})
+        {
+            const FVector2f B = Layout.GarageButton(I);
+            const bool bHot = !bPad && (Pressed == I || Hovered == I);
+            const float Sign = I == PreviousCar ? -1.f : 1.f;
+            Box(B, {52,58}, bHot ? Ice : Surface, -.16f);
+            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B, {52,58}),
+                TArray<FVector2f>{{26-4*Sign,18},{26+6*Sign,29},{26-4*Sign,40}},
+                ESlateDrawEffect::None, bHot ? Navy : Ice, true, 3.f);
+        }
+        const float Span = 394.f / Models.Num();
+        for (int32 I = 0; I < Models.Num(); ++I)
+            Box(O + FVector2f(I * Span, 77), {Span - 4,3}, I == Index ? Ice : Surface);
+        if (bEquipped)
+        {
+            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(O + FVector2f(0,99), {22,18}),
+                TArray<FVector2f>{{1,8},{7,14},{20,1}}, ESlateDrawEffect::None, Ice, true, 3.f);
+            Label(O + FVector2f(30,95), TEXT("EQUIPPED"), 13, Ice, 0);
+        }
+        else Label(O + FVector2f(0,95), TEXT("PREVIEW"), 13, Muted, 0);
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const FVector2f B = Layout.GarageButton(I);
+            const auto Color = I == Active ? Navy : White;
+            Box(B, {316,58}, I == Active ? Ice : Surface, -.32f);
+            Label(B + FVector2f(24,11), I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
+            const TCHAR* Key = I == Active ? (bPad ? TEXT("A") : TEXT("Enter")) : I == 1 ? (bPad ? TEXT("B") : TEXT("Esc")) : TEXT("");
+            Label(B + FVector2f(bPad ? 278 : 241,18), Key, 13, I == Active ? Navy : Ice, 0);
+        }
+        if (!Player->GetMenuFeedback().IsEmpty())
+            Label(O + FVector2f(0,298), *Player->GetMenuFeedback(), 14, White, 0);
+        const FVector2f Hints(O.X, Layout.Size.Y - 82);
+        Label(Hints, bPad ? TEXT("D-pad") : TEXT("Left / Right"), 14, Ice, 0);
+        Label(Hints + FVector2f(bPad ? 70 : 111,0), TEXT("Browse"), 14, White, 0);
+        Box(Hints + FVector2f(204,0), {1,24}, Muted);
+        Label(Hints + FVector2f(228,0), bPad ? TEXT("RS") : TEXT("Drag"), 14, Ice, 0);
+        Label(Hints + FVector2f(bPad ? 264 : 284,0), TEXT("Orbit"), 14, White, 0);
+        return Layer;
+    }
     Label(O + FVector2f(8,-234), TEXT("PADDLE"), 66, White, -.32f);
     Label(O + FVector2f(0,-166), TEXT("LEAGUE"), 66, Ice, -.32f);
     Box(O + FVector2f(-12,-200), {40,4}, White, -.32f);
@@ -903,7 +984,8 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bOnline = Player->IsOnlineMenu();
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
     const bool bBusy = bOnline && Online && Online->IsBusy();
-    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Quit")};
+    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Quit")};
+    static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
     const TCHAR* Lan[] = {bBusy ? TEXT("Reconnecting") : TEXT("Retry LAN"), bBusy ? TEXT("Cancel") : TEXT("Back")};
     const auto Titles = Player->IsLanRecovery() ? Lan : bOnline ? Private : Main;
@@ -950,16 +1032,17 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             }
             continue;
         }
+        const float Height = Layout.Step - 8;
         if (bSelected)
         {
-            Box(B, {316,58}, Ice, -.39f);
-            Box(B - FVector2f(14,0), {5,58}, {.02f,.91f,1.f}, -.39f);
+            Box(B, {316,Height}, Ice, -.39f);
+            Box(B - FVector2f(14,0), {5,Height}, {.02f,.91f,1.f}, -.39f);
         }
-        if (I + 1 < (bOnline ? Player->HomeRows() : APaddlePlayerController::MapRow)) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
-        Label(B + FVector2f(74,7), Titles[I], 22, Color, -.20f);
+        if (I + 1 < (bOnline ? Player->HomeRows() : APaddlePlayerController::MapRow)) Box(B + FVector2f(0,Height+4), {289,1}, {1,1,1,.25f});
+        Label(B + FVector2f(74,Height*.5f-22), Titles[I], 22, Color, -.20f);
         const auto Stroke = [&](TArray<FVector2f> Points, float Width = 3.f)
         {
-            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B + FVector2f(33,29), {310,58}),
+            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B + FVector2f(33,Height*.5f), {310,58}),
                 MoveTemp(Points), ESlateDrawEffect::None, Color, true, Width);
         };
         if (bSelected)
@@ -1004,7 +1087,15 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
                 Stroke(MoveTemp(Wave));
             }
         }
-        if (I == 4)
+        if (I == FPlayer::GarageRow)
+        {
+            Stroke({{-16,11},{-16,0},{-11,-4},{-7,-12},{7,-12},{11,-4},{16,0},{16,11},{-16,11}}, 2);
+            Stroke({{-11,-4},{11,-4}}, 2);
+            Stroke({{-12,3},{-6,3}});
+            Stroke({{6,3},{12,3}});
+            for (float S : {-1.f,1.f}) Stroke({{S*12,11},{S*12,15}}, 5);
+        }
+        if (I == FPlayer::GarageRow + 1)
         {
             TArray<FVector2f> Arc;
             for (int32 J = 0; J <= 28; ++J)

@@ -5,15 +5,38 @@
 #include "Engine/StaticMesh.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddlePlayerController.h"
+#include "Engine/World.h"
 #include "PaddleVisuals.h"
 
-const FPaddleCarLayout& FPaddleCarLayout::Selected()
+TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
 {
-    // One session-wide choice keeps the menu, all courts and the grass shader in sync.
-    static const FPaddleCarLayout Layout = FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))
-        ? FPaddleCarLayout{65., 45., -114.5, 28., -22., true}
-        : FPaddleCarLayout{};
-    return Layout;
+    static const FPaddleCarModel Roster[] = {
+        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
+        {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
+            {65., 45., -114.5, 28., -22., true}}
+    };
+    return MakeArrayView(Roster);
+}
+
+int32 PaddleSkins::ModelIndex(FName Id)
+{
+    const auto Roster = Models();
+    for (int32 I = 0; I < Roster.Num(); ++I)
+        if (Roster[I].Id == Id) return I;
+    return 0;
+}
+
+int32 PaddleSkins::StartupModel(FName SavedId)
+{
+    return FParse::Param(FCommandLine::Get(), TEXT("Kestrel")) ? ModelIndex(TEXT("Kestrel")) : ModelIndex(SavedId);
+}
+
+const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World)
+{
+    // Both teams share the local choice. Never share mutable state between PIE worlds.
+    const auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    return Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
 }
 
 namespace
@@ -41,15 +64,15 @@ namespace
         return Part;
     }
 
-    void BuildClassicCar(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets, bool bOrange)
+    void BuildClassicCar(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets, bool bOrange, const FPaddleCarModel& Model)
     {
         AActor& Car = *Target.Car;
         USceneComponent* Root = Target.Root;
         const FLinearColor Paint = PaddleSkins::CarPaint(bOrange);
-        const auto& Layout = FPaddleCarLayout::Selected();
-        UStaticMesh* Body = MatchMesh(Layout.bKestrel ? TEXT("SM_Kestrel") : TEXT("SM_ModernRally"));
-        UStaticMesh* Wheel = MatchMesh(Layout.bKestrel ? TEXT("SM_KestrelWheel") : TEXT("SM_RallyWheel"));
-        UStaticMesh* Outlet = MatchMesh(Layout.bKestrel ? TEXT("SM_KestrelOutlet") : TEXT("SM_RallyOutlet"));
+        const auto& Layout = Model.Layout;
+        UStaticMesh* Body = MatchMesh(Model.Body);
+        UStaticMesh* Wheel = MatchMesh(Model.Wheel);
+        UStaticMesh* Outlet = MatchMesh(Model.Outlet);
         if (Body)
         {
             MatchPart(Car, Body, FTransform::Identity, Paint, Root, Assets);
@@ -118,15 +141,15 @@ FLinearColor PaddleSkins::CarPaint(bool bOrange)
     return FLinearColor::FromSRGBColor(bOrange ? FColor(234, 84, 9) : FColor(9, 52, 154));
 }
 
-FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets)
+FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model)
 {
     FPaddleCarSkin Skin;
-    Skin.Layout = FPaddleCarLayout::Selected();
+    Skin.Layout = Model.Layout;
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);
     Skin.Trails = bOrange ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
     Skin.JumpBurst = bOrange ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);
     Skin.BoostLight = FColor(68, 208, 255);
-    Skin.Build = [Assets, bOrange](FPaddleCarSkinTarget& Target) { BuildClassicCar(Target, Assets, bOrange); };
+    Skin.Build = [Assets, bOrange, Model](FPaddleCarSkinTarget& Target) { BuildClassicCar(Target, Assets, bOrange, Model); };
     return Skin;
 }
 

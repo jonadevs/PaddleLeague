@@ -135,6 +135,9 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     EPaddleBoostMeter BoostMeter = EPaddleBoostMeter::RisingSegments;
     UPROPERTY()
     bool bShowBallControls = false;
+    // Stable across changes to the Garage display order. None uses the original body.
+    UPROPERTY()
+    FName CarModel;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
     // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
     // (APaddleGameMode::DefaultVisualStyle).
@@ -251,8 +254,13 @@ public:
     bool IsOnlineMenu() const { return bOnlineMenu; }
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
-    static constexpr int32 MapRow = 5;
-    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
+    static constexpr int32 GarageRow = 4;
+    static constexpr int32 MapRow = 6;
+    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery || bGarage ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
+    bool IsGarage() const { return bGarage; }
+    int32 EquippedModel() const { return EquippedIndex; }
+    int32 PreviewModel() const { return PreviewIndex; }
+    void BrowseCar(int32 Direction);
     bool HasRaisedGoals() const;
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
@@ -322,6 +330,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleHomeTest;
+    friend class FPaddleGarageTest;
     friend class FPaddleMenuViewsTest;
     friend class FPaddleStyleSwitchTest;
     friend class FPaddleVideoTest;
@@ -346,6 +355,12 @@ private:
     bool bLobbyOpen = false;
     void LobbyInput(FKey Key);
     bool bHome = false;
+    bool bGarage = false;
+    int32 EquippedIndex = 0;
+    int32 PreviewIndex = 0;
+    float GarageZoom = 0;
+    void ApplyCarModel(int32 Index);
+    void CloseGarage(bool bEquip);
     bool bOnlineMenu = false;
     bool bLanRecovery = false;
     FString MatchCode;

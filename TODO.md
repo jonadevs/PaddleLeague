@@ -2,6 +2,10 @@
 
 Reference values come from RocketSim, an open-source simulator of the reference game ([RLConst.h](https://github.com/ZealanL/RocketSim/blob/main/src/RLConst.h), [Car.cpp](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Car/Car.cpp), [CarConfig.cpp](https://github.com/ZealanL/RocketSim/blob/main/src/Sim/Car/CarConfig/CarConfig.cpp)), and from the [RLGym game values](https://rlgym.org/Cheatsheets/game_values). The active plan uses native physics units and checks field dimensions, angles and timing against those references. Paddle League keeps its original artwork and independently authored court.
 
+## Multiplayer playtest follow-up · 16 December 2026
+
+The [playtest polish and controller support plan](Planung/PlaytestPolish.md) tracks seven open items across menus, input, audio and goal geometry. It includes priorities, implementation order and checks for the next Windows playtest.
+
 ## Physics implementation plan
 
 **Planning only · 15 December 2026**

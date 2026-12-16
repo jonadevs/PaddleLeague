@@ -352,11 +352,31 @@ Stadium loses blue body detail in the roof carry and the sparse grass has dark t
 - [ ] **09 · Review in motion.** Check distant cable shimmer at native resolution on both walls, in the corners, above the ceiling and behind the goals.
 - [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
 - [x] **11 · Stadium turf.** Flat hides the blades. Sparse and Dense use overlapping 8 m and 32 m patches with world-fixed roots. The original 165,000 blades are split between fine grass near the wheels and wider coverage. Both cars and the ball bend the grass. The outdoor sun has priority over the fill.
-- [ ] **11 · Review lighting and performance.** Benchmark each grass level. Check car and ball shadows, the ball, markers and boost pads in full sun and shadow.
+- [x] **11 · Stadium lighting.** Keep the sun aligned with the skyline and exposure fixed. Broaden the warm highlights, lift the shaded side of the car with cool fill and reduce glare on the mowing bands. Flat turf and blades share a short-range shading term at the chassis, tyres and ball. It fades with height and clears when the actor is hidden. The sun casts the long shadows.
+- [ ] **11 · Verify on Windows.** Repeat the grass comparison on the gaming PC and check the transition into the stand shadow in motion.
 - [x] **12 · Turf and stand movement.** Low environment detail disables wind and clippings. Medium adds a light breeze and powerslide clippings on Stadium turf. High strengthens the breeze and animates the crowd and flags on both outdoor courts.
 - [x] **12 · Outdoor atmosphere.** Both venues use a separate cloud layer masked by the mountain skyline. Low keeps clouds still. Medium adds drift and soft haze beneath the lamps. High increases both effects and adds five birds above alternating stands for 20 seconds each minute. The flock follows game time and the haze follows the menu lamp reveal. Neither changes exposure, casts shadows or affects collisions.
 - [ ] **13 · Complete Alpine Dusk.** Extend the painted scenery, outline treatment, pad states and parked-car view around the court. Compare the same plays with Stadium, including an aerial near the cables. Check each detail level and record the cost of the ink treatment.
 - [ ] **14 · Polish Classic.** Preserve the simple indoor look. Refine pad states, edges, shadows and floor reflections, and place the parked car. Recheck all three venues using the same wall and dribble views.
+
+#### Stadium lighting comparison
+
+Use `-StyleLighting` with `-PaddleStyle=Stadium` and the existing screenshot or timing automation. On Windows, run from the project root after building the editor.
+
+```powershell
+.\Tools\CaptureStyle.ps1 -Mode Review -Style Stadium -Lighting
+.\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium -Lighting
+```
+
+The review adds six 2560 × 1440 images to the standard fourteen. Each pair places the car, ball, height marker and small pad together in direct sun and under the opposite stand roof. Only grass density changes between pairs. Check for clear seams in shade, visible tyre contact and glare obscuring the markings. The 3840 × 2160 timing run measures just these six views. Its CSV stays in the run folder under `Saved/StyleRuns` so it cannot change the standard three-view comparison.
+
+**16 December 2026 · Apple M4, Mac editor, offscreen at 3840 × 2160 and 100% render scale.** Each view ran for ten seconds after two seconds of warm-up. These medians compare grass levels within this lighting pass. There is no matching pre-change benchmark for these views.
+
+| Grass | Sun frame time | Shade frame time | Sun GPU time | Shade GPU time |
+|---|---:|---:|---:|---:|
+| Flat | 86.09 ms | 86.24 ms | 86.72 ms | 87.16 ms |
+| Sparse | 91.75 ms | 92.00 ms | 92.90 ms | 93.49 ms |
+| Dense | 92.21 ms | 91.03 ms | 93.25 ms | 91.93 ms |
 
 ### Milestone 5 · Ship the style selector and verify performance
 

@@ -20,6 +20,8 @@
 #include "UObject/SavePackage.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -98,7 +100,14 @@ namespace
             return Param;
         }
 
-        void Output(EMaterialProperty Property, const TCHAR* Code,
+        void Constant(EMaterialProperty Property, float Value)
+        {
+            auto* Scalar = Node<UMaterialExpressionConstant>();
+            Scalar->R = Value;
+            Material->GetExpressionInputForProperty(Property)->Connect(0, Scalar);
+        }
+
+        UMaterialExpressionCustom* Expression(const TCHAR* Code,
             std::initializer_list<TPair<FName, UMaterialExpression*>> Inputs)
         {
             auto* Shader = Node<UMaterialExpressionCustom>();
@@ -111,7 +120,13 @@ namespace
                 Pin.InputName = Pair.Key;
                 Pin.Input.Connect(0, Pair.Value);
             }
-            Material->GetExpressionInputForProperty(Property)->Connect(0, Shader);
+            return Shader;
+        }
+
+        void Output(EMaterialProperty Property, const TCHAR* Code,
+            std::initializer_list<TPair<FName, UMaterialExpression*>> Inputs)
+        {
+            Material->GetExpressionInputForProperty(Property)->Connect(0, Expression(Code, Inputs));
         }
 
         UMaterial* Finish(bool bUnlit = true)
@@ -155,8 +170,8 @@ namespace
 void APaddleOutdoorSample::BuildLighting()
 {
     const bool Dusk = IsDusk();
-    Palette.Turf = Dusk ? SampleColor(22,107,94) : SampleColor(78,116,43);
-    Palette.TurfLight = Dusk ? SampleColor(41,143,108) : SampleColor(106,141,55);
+    Palette.Turf = Dusk ? SampleColor(22,107,94) : SampleColor(63,115,55);
+    Palette.TurfLight = Dusk ? SampleColor(41,143,108) : SampleColor(86,137,63);
     Palette.Bank = Dusk ? SampleColor(47,54,93) : SampleColor(70,80,83);
     Palette.Apron = Palette.Bank;
     Palette.Post = Palette.Strand = Palette.LidRail = Dusk ? SampleColor(34,39,76) : SampleColor(74,83,86);
@@ -173,14 +188,22 @@ void APaddleOutdoorSample::BuildLighting()
     Attach(Sun);
     Sun->SetForwardShadingPriority(1);
     Sun->SetRelativeRotation(FRotator(-19,120,0));
-    Sun->SetLightColor(Dusk ? SampleColor(255,174,124) : SampleColor(255,222,174));
-    Sun->SetIntensity(Dusk ? 5.f : 6.5f);
+    Sun->SetLightColor(Dusk ? SampleColor(255,174,124) : SampleColor(255,216,163));
+    Sun->SetIntensity(Dusk ? 5.f : 7.1f);
+    if (!Dusk)
+    {
+        // Keep the low sun aligned with the painted sky. Broaden highlights
+        // on the car and soften the ends of the long late-afternoon shadows.
+        Sun->SetLightSourceAngle(1.35f);
+        Sun->SetLightSourceSoftAngle(2.5f);
+        Sun->SetShadowBias(.35f);
+    }
     Sun->SetCastShadows(true);
     Sun->RegisterComponent();
 
     auto* Fill = NewObject<USkyLightComponent>(this);
     Attach(Fill);
-    Fill->SetIntensity(Dusk ? 1.1f : 1.24f);
+    Fill->SetIntensity(Dusk ? 1.1f : 1.42f);
     Fill->SetLightColor(SampleColor(223,235,255));
     Fill->RegisterComponent();
 
@@ -188,11 +211,11 @@ void APaddleOutdoorSample::BuildLighting()
     auto* Bounce = NewObject<UDirectionalLightComponent>(this, TEXT("Bounce"));
     Attach(Bounce);
     Bounce->SetAtmosphereSunLight(false);
-    Bounce->SetRelativeRotation(FRotator(-27,-60,0));
+    Bounce->SetRelativeRotation(Dusk ? FRotator(-27,-60,0) : FRotator(-20,-38,0));
     Bounce->SetLightColor(SampleColor(202,225,255));
-    Bounce->SetIntensity(Dusk ? .82f : 1.25f);
+    Bounce->SetIntensity(Dusk ? .82f : 1.65f);
     Bounce->SetCastShadows(false);
-    Bounce->SetSpecularScale(.15f);
+    Bounce->SetSpecularScale(Dusk ? .15f : .06f);
     Bounce->RegisterComponent();
 }
 
@@ -526,6 +549,65 @@ void APaddleOutdoorSample::BuildTreeLine()
 }
 
 #if WITH_EDITOR
+// The base and blades receive the same near-ground occlusion. The sun still
+// projects the full moving shadows. This term only closes the gap at contact.
+static void LightTurf(FSampleGraph& Graph, UMaterialExpression* Albedo)
+{
+    Graph.Constant(MP_Roughness, .89f);
+    Graph.Constant(MP_Specular, .18f);
+    Graph.Output(MP_BaseColor, TEXT(R"(
+        float2 delta = SurfacePos.xy - BallPos.xy;
+        float ball = saturate(1. - dot(delta,delta) / (Footprint.z * Footprint.z));
+        float occlusion = .67 * ball * ball * saturate(1. - max(0.,BallPos.z) / Footprint.z);
+        float3 cars[2] = { BluePos.rgb, OrangePos.rgb };
+        float2 axes[2] = { BlueAxis.xy, OrangeAxis.xy };
+        [unroll] for (int i=0; i<2; ++i) {
+            float2 d = SurfacePos.xy - cars[i].xy;
+            if (dot(d,d) > 14400. || cars[i].z > 55.) continue;
+            float2 f = axes[i];
+            float2 p = abs(float2(dot(d,f), dot(d,float2(-f.y,f.x))));
+            float2 outside = max(0.,p - Footprint.xy * .66) / float2(45.,36.);
+            float body = saturate(1. - dot(outside,outside));
+            float2 tread = (p - Bank.yz) / float2(24.,16.);
+            float tyre = saturate(1. - dot(tread,tread)) * saturate(1. - abs(cars[i].z)/16.);
+            float shade = .54 * body * body * saturate(1. - max(0.,cars[i].z)/55.);
+            occlusion = max(occlusion, shade + .39 * tyre * tyre);
+        }
+        return Pigment.rgb * (1. - occlusion);
+    )"), {{TEXT("Pigment"),Albedo}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()},
+        {TEXT("Footprint"),Graph.Parameter(TEXT("Footprint"))}, {TEXT("Bank"),Graph.Parameter(TEXT("Bank"))},
+        {TEXT("BlueAxis"),Graph.Parameter(TEXT("BlueAxis"))}, {TEXT("OrangeAxis"),Graph.Parameter(TEXT("OrangeAxis"))},
+        {TEXT("BluePos"),Graph.Parameter(TEXT("Blue"))}, {TEXT("OrangePos"),Graph.Parameter(TEXT("Orange"))},
+        {TEXT("BallPos"),Graph.Parameter(TEXT("Orbit"))}});
+}
+
+static UMaterial* TurfSurface()
+{
+    FSampleGraph Graph(TEXT("M_StadiumTurf"));
+    // Break up the flat stripe colour with fixed patches and short, fine fibres.
+    // Fade the grain once a pixel spans several centimetres to avoid distant shimmer.
+    auto* Pigment = Graph.Expression(TEXT(R"(
+        float2 p = SurfacePos.xy;
+        float variation = sin(dot(p,float2(.009,.013))) * sin(dot(p,float2(.016,-.004)));
+        float2 uv = p * float2(.56,1.3);
+        float2 cell = floor(uv);
+        float2 blend = smoothstep(0.,1.,frac(uv));
+        // Blend the four corner values to avoid a visible grid at tyre height.
+        float4 x = cell.x + float4(0.,1.,0.,1.);
+        float4 y = cell.y + float4(0.,0.,1.,1.);
+        float4 h = frac(x*.1031 + y*.0973);
+        h *= h + 33.33;
+        h = frac(h*(h+h));
+        float2 rows = lerp(h.xz,h.yw,blend.x);
+        float grain = lerp(rows.x,rows.y,blend.y) - .5;
+        float2 width = fwidth(uv);
+        float weight = 1. - smoothstep(.35,1.6,max(width.x,width.y));
+        return Stripe.rgb * (1. + .05*variation + .36*grain*weight);
+    )"), {{TEXT("Stripe"),Graph.Parameter(TEXT("Color"))}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()}});
+    LightTurf(Graph, Pigment);
+    return Graph.Finish(false);
+}
+
 static UMaterial* GrassSurface()
 {
     FSampleGraph Graph(TEXT("M_CourtGrass"));
@@ -534,12 +616,10 @@ static UMaterial* GrassSurface()
     // side makes half of the blades turn black when the camera orbits the car.
     Graph.Material->bTangentSpaceNormal = false;
     Graph.Output(MP_Normal, TEXT("return float3(0.,0.,1.);"), {});
-    Graph.Output(MP_BaseColor,TEXT("return lerp(float3(.065,.14,.026),float3(.24,.37,.075),BladeUV.x)*(.68+.42*BladeUV.y);"),
-        {{TEXT("BladeUV"),Graph.UV(0)}});
+    LightTurf(Graph, Graph.Expression(TEXT("return lerp(float3(.04,.11,.025),float3(.21,.36,.078),BladeUV.x)*(.44+.78*BladeUV.y);"),
+        {{TEXT("BladeUV"),Graph.UV(0)}}));
     // Two overlapping windows concentrate fine blades at tyre height. Wrap the
     // roots in world coordinates and sink the outer ring before recycling it.
-    Graph.Output(MP_EmissiveColor,TEXT("return float3(.018,.034,.005) * BladeUV.x;"),
-        {{TEXT("BladeUV"),Graph.UV(0)}});
     Graph.Output(MP_WorldPositionOffset, TEXT(R"(
         float span = RootNoise.y;
         float2 localRoot = (frac((RootXY-WindowCenter.xy)/span+.5)-.5)*span;
@@ -584,6 +664,22 @@ static UMaterial* GrassSurface()
 }
 #endif
 
+void APaddleOutdoorSample::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
+{
+    if (IsDusk())
+    {
+        Super::AddTurf(Mesh, Color);
+        return;
+    }
+#if WITH_EDITOR
+    auto* Surface = PreviewSurface<TurfSurface>();
+#else
+    auto* Surface = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_StadiumTurf")));
+#endif
+    auto* Band = PaddleVisuals::AddMesh(*this, Mesh, Surface, Color);
+    TurfMaterials.Add(CastChecked<UMaterialInstanceDynamic>(Band->GetMaterial(0)));
+}
+
 void APaddleOutdoorSample::BuildGrass()
 {
 #if WITH_EDITOR
@@ -625,10 +721,9 @@ void APaddleOutdoorSample::BuildGrass()
     TurfPatch = Patch;
     Patch->SetBoundsScale(1.05f);
     Grass = Patch->CreateDynamicMaterialInstance(0,Surface);
+    TurfMaterials.Add(Grass);
     Grass->SetVectorParameterValue(TEXT("Pitch"), FLinearColor(APaddleArena::HalfLength, APaddleArena::HalfWidth,
         APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut));
-    Grass->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16.,
-        APaddleCar::ShownWheelBaseHalf, APaddleCar::ShownTrackHalf));
     PositionGrass(FVector(-1400,0,0));
 
     // A single, bounded instance pool shared by both cars. Its transforms are
@@ -716,10 +811,11 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         UpdateFlags(Time);
         UpdateBirds(Time);
     }
-    if (!Grass || !GetDetail().Grass) return;
+    if (TurfMaterials.IsEmpty()) return;
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = GetWorld()->GetFirstPlayerController();
-    if (GetDetail().Environment > 0)
+    UpdateTurfContacts(Player ? Player->GetPawn() : nullptr);
+    if (Grass && GetDetail().Grass && GetDetail().Environment > 0)
     {
         const APaddleCar* Cars[] = { Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr, Game ? Game->GetBot() : nullptr };
         for (int32 I=0; I<2; ++I)
@@ -730,10 +826,6 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         }
         UpdateClippings(DeltaSeconds);
     }
-    if (Player && IsValid(Player->GetPawn())) FocusGrass(*Player->GetPawn());
-    else SetGrassContact(TEXT("Blue"), nullptr, APaddleCar::RideHeight);
-    SetGrassContact(TEXT("Orange"), Game ? Game->GetBot() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
-    SetGrassContact(TEXT("Orbit"), Game ? Game->GetBall() : nullptr, APaddleBall::Radius);
 }
 
 void APaddleOutdoorSample::BuildVenue()
@@ -777,25 +869,50 @@ void APaddleOutdoorSample::BuildVenue()
 #endif
     }
     else if (!FParse::Param(FCommandLine::Get(),TEXT("NoSampleGrass"))) BuildGrass();
+    for (UMaterialInstanceDynamic* Material : TurfMaterials)
+    {
+        Material->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16.,
+            APaddleCar::ShownWheelBaseHalf, APaddleCar::ShownTrackHalf));
+        Material->SetVectorParameterValue(TEXT("Footprint"), FLinearColor(APaddleCar::HalfLength,
+            APaddleCar::HalfWidth, APaddleBall::Radius * .85));
+    }
+    if (!IsDusk())
+    {
+        auto* Player = GetWorld()->GetFirstPlayerController();
+        UpdateTurfContacts(Player ? Player->GetPawn() : nullptr);
+    }
 }
 
 void APaddleOutdoorSample::SetGrassContact(FName Name, const AActor* Actor, double Height, FName Axis)
 {
-    const FVector P = IsValid(Actor) ? Actor->GetActorLocation() : FVector(0,0,10000);
-    Grass->SetVectorParameterValue(Name, FLinearColor(P.X,P.Y,P.Z-Height));
-    if (IsValid(Actor) && !Axis.IsNone())
+    const bool bVisible = IsValid(Actor) && !Actor->IsHidden();
+    const FVector P = bVisible ? Actor->GetActorLocation() : FVector(0,0,10000);
+    FVector Forward = FVector::ForwardVector;
+    if (bVisible && !Axis.IsNone())
     {
-        const FVector Forward = Actor->GetActorForwardVector().GetSafeNormal2D();
-        Grass->SetVectorParameterValue(Axis, FLinearColor(Forward.X,Forward.Y,0));
+        Forward = Actor->GetActorForwardVector().GetSafeNormal2D();
+        if (Forward.IsNearlyZero()) Forward = FVector::ForwardVector;
     }
+    for (UMaterialInstanceDynamic* Material : TurfMaterials)
+    {
+        Material->SetVectorParameterValue(Name, FLinearColor(P.X,P.Y,P.Z-Height));
+        if (!Axis.IsNone()) Material->SetVectorParameterValue(Axis, FLinearColor(Forward.X,Forward.Y,0));
+    }
+}
+
+void APaddleOutdoorSample::UpdateTurfContacts(const AActor* Driver)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (IsValid(Driver)) PositionGrass(Driver->GetActorLocation());
+    SetGrassContact(TEXT("Blue"), Driver, APaddleCar::RideHeight, TEXT("BlueAxis"));
+    SetGrassContact(TEXT("Orange"), Game ? Game->GetBot() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
+    SetGrassContact(TEXT("Orbit"), Game ? Game->GetBall() : nullptr, APaddleBall::Radius);
 }
 
 void APaddleOutdoorSample::FocusGrass(const AActor& Car)
 {
     // The parked car and paused court swaps need tyre contact even while Tick is suspended.
-    if (!Grass) return;
-    PositionGrass(Car.GetActorLocation());
-    SetGrassContact(TEXT("Blue"), &Car, APaddleCar::RideHeight, TEXT("BlueAxis"));
+    if (!TurfMaterials.IsEmpty()) UpdateTurfContacts(&Car);
 }
 
 void APaddleOutdoorSample::PositionGrass(const FVector& Position)
@@ -845,7 +962,11 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
         Paths.Emplace(OutdoorPath(TEXT("M_DuskPaint")));
         Paths.Emplace(OutdoorPath(TEXT("M_Ink")));
     }
-    else Paths.Emplace(OutdoorPath(TEXT("M_CourtGrass")));
+    else
+    {
+        Paths.Emplace(OutdoorPath(TEXT("M_StadiumTurf")));
+        Paths.Emplace(OutdoorPath(TEXT("M_CourtGrass")));
+    }
 #endif
     return Paths;
 }
@@ -854,7 +975,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     TGuardValue<bool> Cooking(bCookingCourts,true);
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface,&TurfSurface})
     {
         UMaterial* Mat = Make();
         const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),

@@ -91,6 +91,7 @@ protected:
     // The build, in this order. The shared builders draw the court from the palette.
     virtual void BuildLighting() PURE_VIRTUAL(APaddleCourtStyle::BuildLighting, );
     virtual void BuildCourt();
+    virtual void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color);
     virtual void BuildVenue() PURE_VIRTUAL(APaddleCourtStyle::BuildVenue, );
     virtual void BuildPads();
 
@@ -235,12 +236,14 @@ public:
 
 protected:
     void BuildLighting() override;
+    void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color) override;
     void BuildVenue() override;
     void Tick(float DeltaSeconds) override;
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleStyleSwitchTest;
+    friend class FPaddleHomeTest;
 #endif
     void BuildGrandstand(double Side, double End);
     TArray<FSoftObjectPath> RequiredAssets() const override;
@@ -276,6 +279,7 @@ private:
     void BuildTreeLine();
     void BuildGrass();
     void PositionGrass(const FVector& Position);
+    void UpdateTurfContacts(const AActor* Driver);
     void SetGrassContact(FName Name, const AActor* Actor, double Height, FName Axis = NAME_None);
     void BuildSky();
     void BuildLampHaze();
@@ -297,6 +301,9 @@ private:
     TObjectPtr<UMaterialInterface> Ink;
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> Grass;
+    // Both mowing bands and the optional blade layer share contact parameters.
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> TurfMaterials;
 };
 
 UCLASS(NotPlaceable)
@@ -315,7 +322,7 @@ public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
 };
 
-// Build the same four material graphs for cooking that the editor uses in Free Play.
+// Build the same material graphs for cooking that the editor uses in Free Play.
 UCLASS()
 class UPaddleMaterialsCommandlet : public UCommandlet
 {

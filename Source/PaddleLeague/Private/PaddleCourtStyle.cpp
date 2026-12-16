@@ -208,6 +208,11 @@ void APaddleCourtStyle::BuildPads()
     PaddleVisuals::AddMesh(*this, Inlays, ColorMaterial, Palette.Chalk);
 }
 
+void APaddleCourtStyle::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
+{
+    PaddleVisuals::AddMesh(*this, Mesh, ColorMaterial, Color);
+}
+
 void APaddleCourtStyle::BuildCourt()
 {
     constexpr int32 StripeCount = 12;
@@ -241,8 +246,8 @@ void APaddleCourtStyle::BuildCourt()
             const double From = -HalfLength + Index * StripeSpan;
             Floor(Light, ClipPolygon({{From, -HalfWidth}, {From + StripeSpan, -HalfWidth}, {From + StripeSpan, HalfWidth}, {From, HalfWidth}}, Outline), 1.0);
         }
-        PaddleVisuals::AddMesh(*this, Base, ColorMaterial, P.Turf);
-        PaddleVisuals::AddMesh(*this, Light, ColorMaterial, P.TurfLight);
+        AddTurf(Base, P.Turf);
+        AddTurf(Light, P.TurfLight);
     }
 
     PaddleVisuals::FMesh RailLine, CopperLine, MintLine, BankTicks;

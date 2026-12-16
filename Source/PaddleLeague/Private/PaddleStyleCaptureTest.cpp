@@ -42,6 +42,7 @@ namespace PaddleBaseline
         bool bRollingBoost = false;
         int32 PadIndex = INDEX_NONE;
         bool bCollectPad = false;
+        int32 GrassLevel = INDEX_NONE;
     };
 
     static const FVector ProbeOrigin(500, 500, 0);
@@ -108,7 +109,8 @@ namespace PaddleBaseline
             Start + FVector(445, 0, -8) * FPaddlePreferences::CameraScale};
         const FPose Wall{TEXT("Wall"), {2000, Side-H, 627}, {2360, Side-R, 693},
             {1693, Side-233, 727}, {2360, Side-R, 693}, true};
-        if (bTiming)
+        const bool bLighting = FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"));
+        if (bTiming && !bLighting)
         {
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
                 Start + Detail(-173, 131, 43), Start + Detail(5, 40, -20)}, Wall};
@@ -117,6 +119,27 @@ namespace PaddleBaseline
                 Carry + Detail(-410, 278, 256), Carry + Detail(0, 0, 123)}, Wall,
             {TEXT("BallSky"), Start, {-600, 0, 1227}, {-1593, 0, 73}, {-600, 0, 1227}},
             {TEXT("BallShadow"), {4793, -120, H}, {5187, 160, R}, {4493, -247, 227}, {5127, 67, R}}};
+        if (bLighting)
+        {
+            if (bTiming) Shots.Reset();
+            // Same small pad layout on opposite touchlines. The south roof
+            // shades the entire group, unlike the partially lit goal mouth.
+            const TCHAR* Sun[] = {TEXT("SunFlat"), TEXT("SunSparse"), TEXT("SunDense")};
+            const TCHAR* Shade[] = {TEXT("ShadeFlat"), TEXT("ShadeSparse"), TEXT("ShadeDense")};
+            for (int32 Level = 0; Level < 3; ++Level)
+            {
+                for (double SideSign : {1., -1.})
+                {
+                    const FVector Pad(-2484., SideSign * 3584., 0.);
+                    FPose Group{SideSign > 0 ? Sun[Level] : Shade[Level],
+                        Pad + FVector(-235,-65,H), Pad + FVector(0,225,R),
+                        Pad + FVector(-550,84,216), Pad + FVector(-60,84,56)};
+                    Group.GrassLevel = Level;
+                    Shots.Add(Group);
+                }
+            }
+            if (bTiming) return Shots;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});
@@ -206,8 +229,8 @@ namespace PaddleBaseline
             const FString All = Header + Rows;
             if (!FFileHelper::SaveStringToFile(All, *(Folder / TEXT("StyleFrames.csv")), EEncoding::ForceUTF8WithoutBOM))
                 return false;
-            // Profiling runs stay in their own folder: they are diagnostics, not entries for the comparison history.
-            if (bProfile) return true;
+            // Dedicated lighting and profiling views stay out of the three-view comparison history.
+            if (bProfile || FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"))) return true;
             const FString Append = IFileManager::Get().FileExists(*File) ? Rows : All;
             return FFileHelper::SaveStringToFile(Append, *File, EEncoding::ForceUTF8WithoutBOM,
                 &IFileManager::Get(), FILEWRITE_Append);
@@ -239,12 +262,18 @@ namespace PaddleBaseline
             if (Entered == 0)
             {
                 const bool bHigh = FCString::Strcmp(Pose.Name, TEXT("GrandstandHigh")) == 0;
-                if (bHigh || FCString::Strcmp(Pose.Name, TEXT("GrandstandLow")) == 0)
+                if (Pose.GrassLevel != INDEX_NONE || bHigh || FCString::Strcmp(Pose.Name, TEXT("GrandstandLow")) == 0)
                 {
                     if (!OriginalDetail.IsSet()) OriginalDetail = Game.GetStyle()->GetDetail();
                     auto Detail = OriginalDetail.GetValue();
-                    Detail.Environment = bHigh ? 2 : 0;
+                    if (Pose.GrassLevel != INDEX_NONE) Detail.Grass = Pose.GrassLevel;
+                    else Detail.Environment = bHigh ? 2 : 0;
                     Game.GetStyle()->ApplyDetail(Detail);
+                }
+                else if (OriginalDetail.IsSet())
+                {
+                    Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
+                    OriginalDetail.Reset();
                 }
                 if (FCString::Strcmp(Pose.Name, TEXT("Orange")) == 0)
                 {
@@ -385,6 +414,12 @@ namespace PaddleBaseline
             return false;
         }
         AStaticMeshActor* Probe = nullptr;
+        if (FParse::Param(FCommandLine::Get(), TEXT("StyleLighting")) &&
+            (Game->GetStyle()->GetStyle() != EPaddleVisualStyle::Stadium || FParse::Param(FCommandLine::Get(), TEXT("NoSampleGrass"))))
+        {
+            Test.AddError(TEXT("Lighting comparisons need Stadium with its grass material loaded."));
+            return false;
+        }
         if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("StyleProbe")))
         {
             Probe = SpawnProbe(*World);

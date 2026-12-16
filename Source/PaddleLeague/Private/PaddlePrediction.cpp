@@ -182,7 +182,7 @@ private:
         bActive = false;
         APaddleLanState* Lan = State.Get();
         if (!Lan || !Lan->Frame.Step) return;
-        Bodies = {{Lan->Blue.Get(), Lan->Orange.Get()}, Lan->Ball.Get()};
+        Bodies = {{Lan->HostCar.Get(), Lan->GuestCar.Get()}, Lan->Ball.Get()};
         if (!Bodies.Ready()) return;
         if (const auto* Input = GetConsumerInput_Internal()) Local = Input->Driver;
         const auto& Server = Lan->Frame;

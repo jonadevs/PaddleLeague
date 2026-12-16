@@ -56,7 +56,7 @@ bool APaddleCourtStyle::Swap(EPaddleVisualStyle NewStyle, const FPaddleGraphicsD
     Next->Activate();
     for (APaddleCar* Car : {Blue, Orange})
     {
-        if (IsValid(Car) && Car->HasActorBegunPlay()) Next->SkinCar(*Car, Car == Orange);
+        if (IsValid(Car) && Car->HasActorBegunPlay()) Next->SkinCar(*Car, Car->IsOrange());
     }
     if (IsValid(Ball) && Ball->HasActorBegunPlay()) Next->SkinBall(*Ball);
     if (IsValid(Previous)) Previous->Destroy();

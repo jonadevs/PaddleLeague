@@ -1,0 +1,279 @@
+#include "SPaddleLobby.h"
+
+#include "Engine/World.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "InputKeyEventArgs.h"
+#include "PaddleLan.h"
+#include "PaddleOnline.h"
+#include "PaddlePlayerController.h"
+#include "Styling/CoreStyle.h"
+
+namespace
+{
+    enum ERow { Ready, Team, Name, Arena, Duration, Boost, Copy, Leave, Count };
+    struct FButton { float X, Y, W, H; };
+    constexpr FButton Buttons[] = {
+        {52,445,270,62}, {337,445,238,62}, {590,445,184,62},
+        {52,306,302,78}, {372,306,246,78}, {636,306,284,78},
+        {817,44,103,44}, {789,445,131,62}
+    };
+    static_assert(UE_ARRAY_COUNT(Buttons) == Count);
+
+    struct FLayout
+    {
+        float Scale;
+        FVector2f Origin;
+        explicit FLayout(const FGeometry& G)
+        {
+            const FVector2f Size(G.GetLocalSize());
+            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1120, Size.Y / 678));
+            Origin = .5f * (Size / Scale - FVector2f(972, 574));
+        }
+        int32 Hit(const FGeometry& G, const FPointerEvent& E) const
+        {
+            const FVector2f Mouse = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale - Origin;
+            for (int32 I = 0; I < Count; ++I)
+            {
+                const auto B = Buttons[I];
+                if (Mouse.X >= B.X && Mouse.X < B.X+B.W && Mouse.Y >= B.Y && Mouse.Y < B.Y+B.H) return I;
+            }
+            return INDEX_NONE;
+        }
+    };
+}
+
+void APaddlePlayerController::ShowLobby(bool bShow)
+{
+    if (bShow == bLobbyOpen || !IsLocalController()) return;
+    if (bShow && bControlsMenuOpen) ToggleControlsMenu();
+    PendingExit = EExit::None;
+    bLobbyOpen = bShow;
+    LobbyChoice = Ready;
+    bEditingName = false;
+    NameDraft.Reset();
+    LobbyNotice.Reset();
+    Super::FlushPressedKeys();
+    AxesAwaitingNeutral = DeflectedAxes;
+    SetMenuVisible(bShow);
+}
+
+bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
+{
+    if (Row < 0 || Row >= Count || !bLobbyOpen) return false;
+    if (Row == Copy) return HasAuthority() && IsPrivateMatch();
+    return Row < Arena || Row > Boost || HasAuthority();
+}
+
+void APaddlePlayerController::TypeName(TCHAR C)
+{
+    if (!bEditingName || NameDraft.Len() >= 16) return;
+    if (FChar::IsAlnum(C) || C == '-' || C == '_' || C == ' ') NameDraft.AppendChar(C);
+}
+
+void APaddlePlayerController::ChooseLobby(int32 Row)
+{
+    auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (!State || !LobbyRowEnabled(Row)) return;
+    if (Row == Leave) return LeaveNetworkMatch();
+    FPaddleLobby& Lobby = State->Lobby;
+    const int32 Seat = HasAuthority() ? 0 : 1;
+    if (!Lobby.Players.IsValidIndex(Seat)) return;
+    LobbyChoice = Row;
+    if (bEditingName)
+    {
+        bEditingName = false;
+        if (Row == Name && !FPaddleLobby::CleanName(NameDraft).IsEmpty())
+            ServerLobbyAction(EPaddleLobbyAction::Rename, Lobby.Revision, NameDraft);
+        NameDraft.Reset();
+        return;
+    }
+    using A = EPaddleLobbyAction;
+    A Action;
+    switch (Row)
+    {
+    case Ready:
+        Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
+        break;
+    case Team: Action = A::SwapTeams; break;
+    case Arena: Action = A::Arena; break;
+    case Duration: Action = A::Duration; break;
+    case Boost: Action = A::Boost; break;
+    case Name:
+        bEditingName = true;
+        return;
+    case Copy:
+        FPlatformApplicationMisc::ClipboardCopy(*UPaddleOnline::Get(GetWorld())->HostCode());
+        CopiedUntil = FPlatformTime::Seconds() + 2;
+        return;
+    default: return;
+    }
+    ServerLobbyAction(Action, Lobby.Revision, {});
+}
+
+void APaddlePlayerController::LobbyInput(FKey Key)
+{
+    if (bEditingName)
+    {
+        if (Key == EKeys::BackSpace && !NameDraft.IsEmpty()) NameDraft.LeftChopInline(1);
+        if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseLobby(Name);
+        if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+        {
+            bEditingName = false;
+            NameDraft.Reset();
+        }
+        return;
+    }
+    if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return ChooseLobby(LobbyChoice);
+    if (Key == EKeys::C) return ChooseLobby(Copy);
+    if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return FocusLobby(Leave);
+    const bool bNext = Key == EKeys::Down || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_DPad_Down;
+    const bool bPrev = Key == EKeys::Up || Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Up;
+    if (!bNext && !bPrev) return;
+    for (int32 I = 1; I <= Count; ++I)
+    {
+        const int32 Next = (LobbyChoice + (bNext ? I : -I) + Count) % Count;
+        if (LobbyRowEnabled(Next)) return FocusLobby(Next);
+    }
+}
+
+void SPaddleLobby::Construct(const FArguments& InArgs)
+{
+    Player = InArgs._Player;
+    SetCanTick(true);
+}
+
+FReply SPaddleLobby::OnKeyDown(const FGeometry&, const FKeyEvent& E)
+{
+    if (Player.IsValid()) Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
+        E.IsRepeat() ? IE_Repeat : IE_Pressed, FPlatformTime::Cycles64()));
+    return FReply::Handled();
+}
+
+FReply SPaddleLobby::OnKeyChar(const FGeometry&, const FCharacterEvent& E)
+{
+    if (Player.IsValid()) Player->TypeName(E.GetCharacter());
+    return FReply::Handled();
+}
+
+FReply SPaddleLobby::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent& E)
+{
+    if (Player.IsValid()) Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
+        E.GetAnalogValue(), FApp::GetDeltaTime(), 1, FPlatformTime::Cycles64()));
+    return FReply::Handled();
+}
+
+FReply SPaddleLobby::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
+{
+    if (Player.IsValid() && !Player->bEditingName && !E.GetCursorDelta().IsNearlyZero())
+        Player->FocusLobby(FLayout(G).Hit(G,E));
+    return FReply::Handled();
+}
+
+FReply SPaddleLobby::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
+{
+    if (Player.IsValid() && E.GetEffectingButton() == EKeys::LeftMouseButton)
+        Player->ChooseLobby(FLayout(G).Hit(G,E));
+    return FReply::Handled();
+}
+
+int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&,
+    FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
+{
+    if (!Player.IsValid()) return Layer;
+    const auto* State = Player->GetWorld()->GetGameState<APaddleLanState>();
+    if (!State) return Layer;
+    const auto& Lobby = State->Lobby;
+    const bool bHost = Player->HasAuthority();
+    const int32 Local = bHost ? 0 : 1;
+    const bool bPrivate = Player->IsPrivateMatch();
+    const FLayout L(G);
+    const auto Geo = [&](float X, float Y, float W, float H, float Shear = 0.f)
+    {
+        return G.ToPaintGeometry(FVector2f(W,H), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale),
+            FSlateRenderTransform(FShear2D(Shear,0.f)), FVector2f(.5f,.5f));
+    };
+    const auto Box = [&](float X, float Y, float W, float H, FLinearColor Color, float Shear = 0.f)
+    {
+        FSlateDrawElement::MakeBox(Out, ++Layer, Geo(X,Y,W,H,Shear), FCoreStyle::Get().GetBrush("WhiteBrush"),
+            ESlateDrawEffect::None, Color);
+    };
+    const auto Label = [&](float X, float Y, const FString& Text, int32 Points, FLinearColor Color, bool bItalic = false)
+    {
+        FSlateDrawElement::MakeText(Out, ++Layer, Geo(X,Y,600,Points*1.6f,bItalic ? -.18f : 0.f), Text,
+            FCoreStyle::GetDefaultFontStyle("Bold",Points), ESlateDrawEffect::None, Color);
+    };
+    const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
+    const FLinearColor Copper = FLinearColor::FromSRGBColor(FColor(255,154,80));
+    const FLinearColor Navy(.003f,.016f,.043f), Surface(.026f,.064f,.12f), White(1,1,1), Muted(.48f,.64f,.78f);
+    const FLinearColor Mint(.24f,1,.6f);
+    const FVector2f Size = FVector2f(G.GetLocalSize()) / L.Scale;
+    Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,{.002f,.01f,.025f,.46f});
+    Box(0,0,972,574,{.003f,.016f,.043f,.958f});
+    Box(0,0,972,4,Ice);
+    Label(52,30,bPrivate ? TEXT("PRIVATE   /   1V1") : TEXT("LAN   /   1V1"),13,Ice);
+    Label(48,51,TEXT("Match lobby"),33,White,true);
+    if (bPrivate && bHost)
+    {
+        Label(482,32,TEXT("MATCH CODE"),11,Muted);
+        Label(482,57,UPaddleOnline::Get(Player->GetWorld())->HostCode(),16,White);
+    }
+    else
+    {
+        Label(663,36,bHost ? TEXT("LOCAL NETWORK") : TEXT("CONNECTED"),13,Ice);
+        Label(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for both drivers"),14,White);
+    }
+
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const float X = 52 + 443*Side;
+        const auto Tone = Side ? Copper : Ice;
+        const int32 Seat = Lobby.Players.IndexOfByPredicate([Side](const FPaddleSeat& P){ return int32(P.bOrange) == Side; });
+        Box(X,124,425,135,Side ? FLinearColor(.12f,.048f,.031f) : Surface);
+        Box(X,124,425,4,Tone);
+        Label(X+21,142,Side ? TEXT("ORANGE") : TEXT("BLUE"),13,Tone,true);
+        if (Seat == INDEX_NONE)
+        {
+            Label(X+21,181,TEXT("Waiting for opponent"),20,Muted,true);
+            continue;
+        }
+        const auto& P = Lobby.Players[Seat];
+        const bool bEditing = Seat == Local && Player->bEditingName;
+        const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
+        Label(X+21,169,Title,Title.Len() > 12 ? 16 : 21,White,true);
+        Label(X+303,143,Seat == 0 ? (bHost ? TEXT("YOU / HOST") : TEXT("HOST")) :
+            (bHost ? TEXT("GUEST") : TEXT("YOU")),11,Muted);
+        Label(X+21,220,!P.bLoaded ? TEXT("Loading court...") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),13,P.bReady ? Mint : Muted);
+        Label(X+315,220,Seat == 0 ? (bHost ? TEXT("Local") : TEXT("Host")) : P.Ping < 0 ? TEXT("... ms") : FString::Printf(TEXT("%d ms"),P.Ping),12,Muted);
+    }
+    Label(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
+    const bool bReady = Lobby.Players.IsValidIndex(Local) && Lobby.Players[Local].bReady;
+    const FString Captions[] = {bReady ? TEXT("Unready") : TEXT("Ready up"),TEXT("Switch teams"),
+        Player->bEditingName ? TEXT("Save name") : TEXT("Edit name"),
+        PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
+        FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
+        Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave")};
+    const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("DURATION"),TEXT("BOOST")};
+    for (int32 I = 0; I < Count; ++I)
+    {
+        if (I == Copy && !(bPrivate && bHost)) continue;
+        const auto B = Buttons[I];
+        const bool bFocus = Player->LobbyChoice == I;
+        const bool bOption = I >= Arena && I <= Boost;
+        const float Tilt = bOption ? 0.f : -.22f;
+        Box(B.X,B.Y,B.W,B.H,bFocus ? Ice : Surface,Tilt);
+        if (bOption)
+        {
+            Label(B.X+18,B.Y+9,Fields[I-Arena],11,bFocus ? Navy : Muted);
+            if (bHost) Label(B.X+B.W-34,B.Y+23,TEXT(">"),18,bFocus ? Navy : Ice);
+        }
+        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],I == Copy ? 13 : 18,bFocus ? Navy : White,!bOption);
+    }
+    const FString Status = !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
+        Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :
+        Lobby.Players.Num() < 2 ? TEXT("Invite a second driver to start.") :
+        bReady ? TEXT("Waiting for your opponent to ready up.") : TEXT("Kickoff starts when both drivers are ready.");
+    Label(52,397,Status,14,bReady ? Mint : White);
+    Label(52,529,Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
+        TEXT("Arrows    Navigate       Enter    Select       Esc    Focus Leave"),12,Muted);
+    return Layer;
+}

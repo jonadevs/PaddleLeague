@@ -25,6 +25,7 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
+#include "SPaddleLobby.h"
 #include "Widgets/SViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
@@ -831,18 +832,26 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
         }
     }
 
+    if (bLobbyOpen)
+    {
+        if (Args.Event == IE_Pressed) LobbyInput(Args.Key);
+        else if (Args.Event == IE_Axis && !bAxisWasDeflected && FMath::Abs(Args.AmountDepressed) >= NeutralThreshold)
+        {
+            if (Args.Key == EKeys::Gamepad_LeftY) LobbyInput(Args.AmountDepressed < 0 ? EKeys::Down : EKeys::Up);
+            if (Args.Key == EKeys::Gamepad_LeftX) LobbyInput(Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right);
+        }
+        return true;
+    }
     if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
     {
         if (BlendRemaining <= 0) HandleHomeInput(Args, bAxisWasDeflected);
         return true;
     }
-    if (Args.Event == IE_Pressed && Args.Key == EKeys::C && !bControlsMenuOpen && IsPrivateMatch())
+    if (Args.Event == IE_Pressed && !bControlsMenuOpen && (Args.Key == EKeys::L || Args.Key == EKeys::Gamepad_FaceButton_Top))
     {
-        const auto* State = GetWorld()->GetGameState<APaddleLanState>();
-        const FString Code = UPaddleOnline::Get(GetWorld())->HostCode();
-        if (State && State->Score.Phase == EDuelPhase::Training && !Code.IsEmpty())
+        if (auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Score.Phase == EDuelPhase::Finished)
         {
-            FPlatformApplicationMisc::ClipboardCopy(*Code);
+            ServerLobbyAction(EPaddleLobbyAction::Return, State->Lobby.Revision, {});
             return true;
         }
     }
@@ -979,7 +988,8 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     SetShowMouseCursor(bVisible);
     if (bVisible)
     {
-        if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
+        if (bLobbyOpen) ControlsMenu = SNew(SPaddleLobby).Player(this);
+        else if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
             ControlsMenu = SNew(SPaddleHome).Player(this);
         else
             ControlsMenu = SNew(SPaddleControlsMenu).Player(this);

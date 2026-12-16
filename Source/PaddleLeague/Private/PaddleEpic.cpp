@@ -177,7 +177,7 @@ namespace
                 Options.MaxLobbyMembers = 2;
                 // Unlisted, no presence association. Share the ID only with the invited guest.
                 Options.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE;
-                Options.BucketId = "PaddlePrivate03";
+                Options.BucketId = "PaddlePrivate04";
                 Options.bDisableHostMigration = EOS_TRUE;
                 Options.bEnableJoinById = EOS_TRUE;
                 Options.LobbyId = Id.Get();
@@ -312,7 +312,7 @@ namespace
             Complete = MoveTemp(Callback);
             bHosting = bHost;
             bClosed = false;
-            Requested = TEXT("pl03") + Code.ToLower();
+            Requested = TEXT("pl04") + Code.ToLower();
             EOS_Connect_CreateDeviceIdOptions Options{};
             Options.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
             Options.DeviceModel = "Windows PC";

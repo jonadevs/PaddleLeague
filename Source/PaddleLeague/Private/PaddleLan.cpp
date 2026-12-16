@@ -2,6 +2,7 @@
 #include "PaddleOnline.h"
 
 #include "Engine/World.h"
+#include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "PaddleArena.h"
 #include "PaddleMatchStep.h"
@@ -70,11 +71,13 @@ APaddleLanState::APaddleLanState()
 void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(APaddleLanState, Blue);
-    DOREPLIFETIME(APaddleLanState, Orange);
+    DOREPLIFETIME(APaddleLanState, HostCar);
+    DOREPLIFETIME(APaddleLanState, GuestCar);
     DOREPLIFETIME(APaddleLanState, Ball);
     DOREPLIFETIME(APaddleLanState, Score);
+    DOREPLIFETIME(APaddleLanState, Lobby);
     DOREPLIFETIME(APaddleLanState, RematchVotes);
+    DOREPLIFETIME(APaddleLanState, LobbyVotes);
     DOREPLIFETIME(APaddleLanState, Frame);
     DOREPLIFETIME(APaddleLanState, AvailablePads);
     DOREPLIFETIME(APaddleLanState, LastTouch);
@@ -82,11 +85,17 @@ void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest)
 {
-    Blue = Host;
-    Orange = Guest;
+    HostCar = Host;
+    GuestCar = Guest;
     Ball = Game.GetBall();
     Score.Capture(Game);
     if (!Host || !Guest || !Ball) return;
+    if (Score.Phase == EDuelPhase::Training && Lobby.Players.Num() == 2)
+    {
+        const auto* State = Guest->GetPlayerState();
+        if (State && State->GetPingInMilliseconds() > 0)
+            Lobby.Players[1].Ping = FMath::RoundToInt(State->GetPingInMilliseconds());
+    }
     LastTouch = Ball->LastTouchTime < 0 ? 0 : Ball->bOrangeTouch ? 2 : 1;
     const APaddleArena& Arena = *Game.GetArena();
     check(Arena.NumBoostPads() <= 64);
@@ -97,23 +106,24 @@ void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCa
 
 bool APaddleLanState::SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
 {
-    return APaddleCourtStyle::Swap(Wanted, Detail, ClientArena, ClientStyle, Blue, Orange, Ball);
+    return APaddleCourtStyle::Swap(Wanted, Detail, ClientArena, ClientStyle, HostCar, GuestCar, Ball);
 }
 
 void APaddleLanState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateLobby();
 #if WITH_DEV_AUTOMATION_TESTS
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
     if (bSmoke) RunSmokeTest();
 #endif
-    if (HasAuthority() || !IsValid(Blue) || !IsValid(Orange) || !IsValid(Ball)) return;
+    if (HasAuthority() || !IsValid(HostCar) || !IsValid(GuestCar) || !IsValid(Ball)) return;
     if (!bReady)
     {
-        auto* Player = Cast<APaddlePlayerController>(Orange->GetController());
-        if (!Player || !Player->IsLocalController() || Player->GetPawn() != Orange ||
-            !Blue->HasActorBegunPlay() || !Orange->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
-        Orange->SetOrange();
+        auto* Player = Cast<APaddlePlayerController>(GuestCar->GetController());
+        if (!Player || !Player->IsLocalController() || Player->GetPawn() != GuestCar ||
+            !HostCar->HasActorBegunPlay() || !GuestCar->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
+        GuestCar->SetRival();
         ClientArena = GetWorld()->SpawnActor<APaddleArena>();
         const auto& Prefs = Player->GetPreferences();
         const auto Wanted = Prefs.VisualStyle == FPaddlePreferences::NoStyleChosen
@@ -122,13 +132,13 @@ void APaddleLanState::Tick(float DeltaSeconds)
             SetVisualStyle(EPaddleVisualStyle::Classic, {});
         StartPrediction();
         if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
-        Player->ServerLanReady();
+        UpdateLobby();
         UE_LOG(LogTemp, Display, TEXT("LAN guest ready"));
     }
     Ball->bOrangeTouch = LastTouch == 2;
     for (int32 I = 0; I < ClientArena->NumBoostPads(); ++I)
         ClientArena->BoostPads[I].bAvailable = (AvailablePads & (uint64(1) << I)) != 0;
-    if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) Orange->PlayGoal();
+    if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) GuestCar->PlayGoal();
     LastPhase = Score.Phase;
     bReady = true;
 }
@@ -177,7 +187,8 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
     int8 Roll, uint8 Buttons, uint32 JumpCount)
 {
     auto* Car = Cast<APaddleCar>(GetPawn());
-    if (!Car || !Car->IsOrange() || IsLocalController() || !IsLan() || int16(Sequence - InputSequence) <= 0) return;
+    const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (!Car || !State || State->GuestCar != Car || IsLocalController() || int16(Sequence - InputSequence) <= 0) return;
     InputSequence = Sequence;
     auto Axis = [](int8 Value) { return FMath::Max(-1., Value / 127.); };
     FPaddleControls Input;
@@ -192,4 +203,44 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
     Input.Sequence = Sequence;
     Input.JumpPresses = JumpCount;
     Car->ReceiveControls(Input);
+}
+
+void APaddlePlayerController::ServerLobbyAction_Implementation(EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
+{
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->LobbyAction(this, Action, Revision, Text);
+}
+
+void APaddleLanState::UpdateLobby()
+{
+    auto* Local = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+    if (!Local || !Local->IsLocalController()) return;
+    const bool bOpen = Score.Phase == EDuelPhase::Training;
+    Local->ShowLobby(bOpen);
+    if (!bOpen || !HostCar || (!HasAuthority() && !Prediction) ||
+        !Lobby.Players.IsValidIndex(HasAuthority() ? 0 : 1) ||
+        (Lobby.Players.Num() > 1 && !GuestCar) || AppliedRevision == Lobby.Revision) return;
+    const bool bOrange = Lobby.Players[0].bOrange;
+    HostCar->ConfigureMatch(bOrange, Lobby.bUnlimited);
+    if (GuestCar) GuestCar->ConfigureMatch(!bOrange, Lobby.bUnlimited);
+    const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
+    auto* Style = PaddleLan::LocalStyle(GetWorld());
+    if (!Style || Style->GetStyle() != Wanted)
+    {
+        const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);
+        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (!(Game ? Game->SetVisualStyle(Wanted, Detail) : SetVisualStyle(Wanted, Detail)))
+        {
+            AppliedRevision = Lobby.Revision;
+            Local->LobbyNotice = TEXT("Court failed to load. Host can change the arena.");
+            return;
+        }
+    }
+    else
+    {
+        Style->SkinCar(*HostCar, bOrange);
+        if (GuestCar) Style->SkinCar(*GuestCar, !bOrange);
+    }
+    Local->LobbyNotice.Reset();
+    AppliedRevision = Lobby.Revision;
+    Local->ServerLobbyAction(EPaddleLobbyAction::Loaded, AppliedRevision, {});
 }

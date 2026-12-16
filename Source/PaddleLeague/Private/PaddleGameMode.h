@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "PaddleCourtQuery.h"
 #include "PaddleStyle.h"
+#include "PaddleLobby.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
@@ -46,14 +47,15 @@ public:
     void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
     void Logout(AController* Exiting) override;
-    void LanReady(APlayerController* Sender);
+    void LanReady(APlayerController* Sender, bool bRematch = true);
+    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
     void StartDuel();
     void ReturnToTraining();
-    APaddleCar* GetOrangeCar() const { return OrangeCar.Get(); }
-    APaddleCar* GetBot() const { return bLan ? nullptr : OrangeCar.Get(); }
+    APaddleCar* GetRivalCar() const { return RivalCar.Get(); }
+    APaddleCar* GetBot() const { return bLan ? nullptr : RivalCar.Get(); }
     EDuelPhase GetPhase() const { return Phase; }
     bool IsDuel() const { return Phase != EDuelPhase::Training; }
     bool CanDrive() const { return (!bLan && !IsDuel()) || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
@@ -149,9 +151,9 @@ private:
     int32 OrangeGoals = 0;
 
     UPROPERTY()
-    TObjectPtr<APaddleCar> OrangeCar;
+    TObjectPtr<APaddleCar> RivalCar;
     UPROPERTY()
-    TObjectPtr<APaddleCar> BlueCar;
+    TObjectPtr<APaddleCar> PlayerCar;
     bool bLan = false;
     TWeakObjectPtr<AController> GuestController;
 

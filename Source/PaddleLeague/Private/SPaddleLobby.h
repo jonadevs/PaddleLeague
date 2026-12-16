@@ -1,0 +1,26 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SLeafWidget.h"
+
+class APaddlePlayerController;
+
+class SPaddleLobby final : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SPaddleLobby) {}
+        SLATE_ARGUMENT(TWeakObjectPtr<APaddlePlayerController>, Player)
+    SLATE_END_ARGS()
+    void Construct(const FArguments& InArgs);
+    bool SupportsKeyboardFocus() const override { return true; }
+    FVector2D ComputeDesiredSize(float) const override { return {1280,720}; }
+    int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&, int32, const FWidgetStyle&, bool) const override;
+    FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
+    FReply OnKeyChar(const FGeometry&, const FCharacterEvent&) override;
+    FReply OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent&) override;
+    FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
+    FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
+    void Tick(const FGeometry&, double, float) override { Invalidate(EInvalidateWidgetReason::Paint); }
+private:
+    TWeakObjectPtr<APaddlePlayerController> Player;
+};

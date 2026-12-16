@@ -7,7 +7,7 @@ param(
     [switch]$PrivateLoopback,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,20)][int]$LossPercent = 0,
-    [int]$Port = 17991,
+    [ValidateRange(1024,65533)][int]$Port = 17991,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
@@ -34,7 +34,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($LossPercent) { $options += " -PktLoss=$LossPercent" }
     if ($project) {
         # Two editor processes cannot share the same local tools listener.
-        $toolsPort = if ($Side -eq 'Blue') { 17992 } else { 17993 }
+        $toolsPort = if ($Side -eq 'Blue') { $Port + 1 } else { $Port + 2 }
         $options += " -ModelContextProtocolPort=$toolsPort"
     }
     if ($Render) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
@@ -68,6 +68,9 @@ try {
         if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
         if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
+        if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanLobby.png -File)) {
+            throw "Missing $side lobby"
+        }
         if ($Render -and $PrivateLoopback -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter PrivateMenu.png -File)) {
             throw "Missing $side online menu"
         }

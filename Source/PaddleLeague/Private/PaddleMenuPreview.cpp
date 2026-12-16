@@ -98,7 +98,7 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     const FRotator Aim(Preferences.CameraAngle, 0., 0.);
     if (!MenuCapture)
     {
-        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Lan && GetPawn() == Lan->Orange);
+        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Lan && GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsOrange());
         if (!Display) return nullptr;
         PreviewCourt = Court;
         auto* Ball = NewObject<USceneComponent>(Display);
@@ -137,8 +137,8 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
         MenuCapture->HiddenActors.Add(PaddleLan::LocalBall(GetWorld()));
         if (Lan)
         {
-            MenuCapture->HiddenActors.Add(Lan->Blue);
-            MenuCapture->HiddenActors.Add(Lan->Orange);
+            MenuCapture->HiddenActors.Add(Lan->HostCar);
+            MenuCapture->HiddenActors.Add(Lan->GuestCar);
         }
         else if (Game)
         {

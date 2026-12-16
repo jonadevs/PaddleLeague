@@ -144,7 +144,12 @@ public:
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
     void PlayBounce(double Speed, const FVector& Where) const;
     bool IsOrange() const { return bOrange; }
-    void SetOrange();
+    void SetRival();
+    void ConfigureMatch(bool bOrangeTeam, bool bInfiniteBoost)
+    {
+        bOrange = bOrangeTeam;
+        bUnlimitedBoost = bInfiniteBoost;
+    }
     void ReceiveControls(const FPaddleControls& Input);
     FPaddleControls RemoteInput() const;
     bool IsBotDriver() const { return bBot; }
@@ -202,6 +207,8 @@ private:
     friend struct FPaddleCarView;
     friend class FPaddleGuestPrediction;
     bool bOrange = false;
+    bool bRival = false;
+    bool bUnlimitedBoost = false;
     double LastPacket = -1;
     FPaddleBot Driver;
     bool bBot = false;

@@ -99,7 +99,7 @@ struct FPaddleScore
     void Capture(const APaddleGameMode& Game);
 };
 
-// LAN only. References also identify the two team slots independently of possession order.
+// Host and guest ownership is stable across team changes.
 UCLASS()
 class APaddleLanState : public AGameStateBase
 {
@@ -117,15 +117,19 @@ public:
     bool SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
 
     UPROPERTY(Replicated)
-    TObjectPtr<APaddleCar> Blue;
+    TObjectPtr<APaddleCar> HostCar;
     UPROPERTY(Replicated)
-    TObjectPtr<APaddleCar> Orange;
+    TObjectPtr<APaddleCar> GuestCar;
     UPROPERTY(Replicated)
     TObjectPtr<APaddleBall> Ball;
     UPROPERTY(Replicated)
     FPaddleScore Score;
     UPROPERTY(Replicated)
+    FPaddleLobby Lobby;
+    UPROPERTY(Replicated)
     uint8 RematchVotes = 0;
+    UPROPERTY(Replicated)
+    uint8 LobbyVotes = 0;
 
     UPROPERTY()
     TObjectPtr<APaddleCourtStyle> ClientStyle;
@@ -151,6 +155,8 @@ private:
     double ServerJumpMs = -1;
     void RunSmokeTest();
 #endif
+    uint32 AppliedRevision = 0;
+    void UpdateLobby();
     bool bReady = false;
     EDuelPhase LastPhase = EDuelPhase::Training;
 };

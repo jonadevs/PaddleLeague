@@ -197,14 +197,14 @@ void APaddleGameMode::SubmitStepInput(const FPaddleControls& Player)
     if (!StepCallback) return;
     FPaddleStepInput* Input = StepCallback->GetProducerInputData_External();
     Input->Player = Player;
-    if (bLan && IsValid(OrangeCar)) Input->Guest = OrangeCar->RemoteInput();
+    if (bLan && IsValid(RivalCar)) Input->Guest = RivalCar->RemoteInput();
 }
 
 void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
 {
     APaddleBall* StepBall = IsValid(Ball) ? Ball.Get() : nullptr;
     // Always rules, demolitions, ball contacts, player, bot, then pads, so a step plays out the same way every time.
-    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr};
+    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(RivalCar) ? RivalCar.Get() : nullptr};
     if (Cars[0] && !Cars[0]->IsBotDriver()) Cars[0]->SetStepControls(Input.Player);
     if (bLan && Cars[1]) Cars[1]->SetStepControls(Input.Guest);
     for (APaddleCar* Car : Cars)
@@ -239,9 +239,9 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
 
 void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
 {
-    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
+    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(RivalCar) ? RivalCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
     if (const APaddleCar* Victim = Bodies.Contacts(Modifier, CanDrive(), true))
-        AddEvent(Victim == OrangeCar.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
+        AddEvent(Victim == RivalCar.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
 }
 
 bool APaddleGameMode::IsBallScored(const FVector& Location)
@@ -267,20 +267,20 @@ void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
 
 APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start)
 {
-    if (!IsValid(OrangeCar))
+    if (!IsValid(RivalCar))
     {
-        OrangeCar = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
+        RivalCar = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
             nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-        if (!OrangeCar) return nullptr;
-        OrangeCar->SetOrange();
-        OrangeCar->SetBotDriver();
-        OrangeCar->FinishSpawning(Start);
+        if (!RivalCar) return nullptr;
+        RivalCar->SetRival();
+        RivalCar->SetBotDriver();
+        RivalCar->FinishSpawning(Start);
     }
     else
     {
-        OrangeCar->ResetTo(Start);
+        RivalCar->ResetTo(Start);
     }
-    return OrangeCar.Get();
+    return RivalCar.Get();
 }
 
 void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall* StepBall)
@@ -334,7 +334,7 @@ void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall
 
 void APaddleGameMode::FinishStep(double DeltaTime)
 {
-    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
+    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(RivalCar) ? RivalCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
     Bodies.Finish(DeltaTime);
 }
 
@@ -491,7 +491,7 @@ FPaddleSightFade* APaddleGameMode::GetSightFade() const
 
 bool APaddleGameMode::SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail)
 {
-    return APaddleCourtStyle::Swap(NewStyle, Detail, Arena, Style, BlueCar, OrangeCar, Ball);
+    return APaddleCourtStyle::Swap(NewStyle, Detail, Arena, Style, PlayerCar, RivalCar, Ball);
 }
 
 void APaddleGameMode::ResetBoostPads()
@@ -521,28 +521,73 @@ void APaddleGameMode::RestartPlayer(AController* NewPlayer)
     if (bGuest)
     {
         GuestController = NewPlayer;
-        OrangeCar = Car;
-        Car->SetOrange();
+        RivalCar = Car;
+        Car->SetRival();
         if (Style) Style->SkinCar(*Car, true);
     }
-    else BlueCar = Car;
+    else PlayerCar = Car;
+    if (bLan)
+    {
+        if (auto* State = GetGameState<APaddleLanState>())
+        {
+            if (!bGuest && Style) State->Lobby.Arena = static_cast<uint8>(Style->GetStyle());
+            State->Lobby.Connect(bGuest ? 1 : 0);
+        }
+    }
 }
 
-void APaddleGameMode::LanReady(APlayerController* Sender)
+void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
 {
     auto* State = GetGameState<APaddleLanState>();
-    if (!State || !IsValid(OrangeCar) || !IsValid(BlueCar)) return;
+    if (!bLan || !State || !Sender || !Sender->GetPawn()) return;
     const bool bGuest = GuestController.Get() == Sender;
-    if (Sender->GetPawn() != (bGuest ? OrangeCar.Get() : BlueCar.Get())) return;
-    if (Phase == EDuelPhase::Finished)
+    if (Sender->GetPawn() != (bGuest ? RivalCar.Get() : PlayerCar.Get())) return;
+    if (Phase == EDuelPhase::Finished && Action == EPaddleLobbyAction::Return && Revision == State->Lobby.Revision)
     {
-        State->RematchVotes |= bGuest ? 2 : 1;
-        if (State->RematchVotes != 3) return;
+        LanReady(Sender, false);
+        return;
     }
-    else if (!bGuest || IsDuel()) return;
-    State->RematchVotes = 0;
-    StartDuel();
-    UE_LOG(LogPaddleGame, Display, TEXT("LAN duel started"));
+    if (IsDuel() || !State->Lobby.Apply(bGuest ? 1 : 0, Action, Revision, Text)) return;
+    State->ForceNetUpdate();
+    if (State->Lobby.CanStart() && IsValid(PlayerCar) && IsValid(RivalCar))
+    {
+        State->RematchVotes = State->LobbyVotes = 0;
+        StartDuel();
+        State->Score.Capture(*this);
+        UE_LOG(LogPaddleGame, Display, TEXT("Both drivers ready, starting %d minute match"), State->Lobby.Minutes);
+    }
+}
+
+void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
+{
+    auto* State = GetGameState<APaddleLanState>();
+    if (!State || !Sender || Phase != EDuelPhase::Finished || !IsValid(RivalCar) || !IsValid(PlayerCar)) return;
+    const bool bGuest = GuestController.Get() == Sender;
+    if (Sender->GetPawn() != (bGuest ? RivalCar.Get() : PlayerCar.Get())) return;
+
+    // Keep the result visible until both players have responded. A rematch needs unanimity.
+    const uint8 Seat = bGuest ? 2 : 1;
+    State->RematchVotes &= ~Seat;
+    State->LobbyVotes &= ~Seat;
+    (bRematch ? State->RematchVotes : State->LobbyVotes) |= Seat;
+    State->ForceNetUpdate();
+    if ((State->RematchVotes | State->LobbyVotes) != 3) return;
+    const bool bRestart = State->RematchVotes == 3;
+    State->RematchVotes = State->LobbyVotes = 0;
+    if (bRestart)
+    {
+        StartDuel();
+        UE_LOG(LogPaddleGame, Display, TEXT("LAN duel started"));
+    }
+    else
+    {
+        Phase = EDuelPhase::Training;
+        State->Lobby.ResetReady();
+        BlueGoals = OrangeGoals = 0;
+        bOvertime = false;
+        Clock = State->Lobby.Minutes * 60.;
+    }
+    State->Score.Capture(*this);
 }
 
 void APaddleGameMode::Logout(AController* Exiting)
@@ -550,14 +595,18 @@ void APaddleGameMode::Logout(AController* Exiting)
     if (bLan && Exiting == GuestController.Get())
     {
         GuestController.Reset();
-        OrangeCar = nullptr;
+        RivalCar = nullptr;
         Phase = EDuelPhase::Training;
         bKickoffPending = false;
         BlueGoals = OrangeGoals = 0;
         Clock = 300;
         bOvertime = false;
-        if (auto* State = GetGameState<APaddleLanState>()) State->RematchVotes = 0;
-        if (IsValid(BlueCar) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*BlueCar);
+        if (auto* State = GetGameState<APaddleLanState>())
+        {
+            State->RematchVotes = State->LobbyVotes = 0;
+            State->Lobby.DisconnectGuest();
+        }
+        if (IsValid(PlayerCar) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*PlayerCar);
         UE_LOG(LogPaddleGame, Display, TEXT("LAN opponent left, waiting for opponent"));
     }
     Super::Logout(Exiting);
@@ -565,7 +614,7 @@ void APaddleGameMode::Logout(AController* Exiting)
 
 APaddleCar* APaddleGameMode::GetPlayerCar() const
 {
-    return IsValid(BlueCar) ? BlueCar.Get() : nullptr;
+    return IsValid(PlayerCar) ? PlayerCar.Get() : nullptr;
 }
 
 double APaddleGameMode::GetPhaseTime() const
@@ -577,11 +626,12 @@ void APaddleGameMode::StartDuel()
 {
     APaddleCar* Car = GetPlayerCar();
     if (!Car || (IsDuel() && Phase != EDuelPhase::Finished)) return;
-    if (!IsValid(OrangeCar))
+    if (!IsValid(RivalCar))
     {
         if (bLan || !SpawnRival(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0))) return;
     }
-    Clock = 300.0;
+    const auto* State = GetGameState<APaddleLanState>();
+    Clock = State ? State->Lobby.Minutes * 60. : 300.;
     bOvertime = false;
     BlueGoals = OrangeGoals = 0;
     GoalAnnouncementUntil = 0;
@@ -596,10 +646,10 @@ void APaddleGameMode::ReturnToTraining()
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
-    if (OrangeCar)
+    if (RivalCar)
     {
-        OrangeCar->Destroy();
-        OrangeCar = nullptr;
+        RivalCar->Destroy();
+        RivalCar = nullptr;
     }
     if (APaddleCar* Car = GetPlayerCar()) ResetPractice(*Car);
 }
@@ -615,8 +665,8 @@ void APaddleGameMode::PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBa
 {
     // A random one of the reference's five spots, the orange car on the mirrored spot.
     const FSpot& Spot = KickoffSpots[MatchRandom.RandRange(0, UE_ARRAY_COUNT(KickoffSpots) - 1)];
-    Car.PlaceInStep(SpotFor(Spot, false, APaddleCar::RestMassHeight));
-    Rival.PlaceInStep(SpotFor(Spot, true, APaddleCar::RestMassHeight));
+    Car.PlaceInStep(SpotFor(Spot, Car.IsOrange(), APaddleCar::RestMassHeight));
+    Rival.PlaceInStep(SpotFor(Spot, Rival.IsOrange(), APaddleCar::RestMassHeight));
     StepBall.ResetInStep(BallStart);
     if (IsValid(Arena)) Arena->ResetBoostPads();
     bKickoffPending = false;
@@ -655,10 +705,11 @@ void APaddleGameMode::StepRespawn(APaddleCar& Car)
             if (!Car.IsBotDriver())
             {
                 const bool bOrange = Car.IsOrange();
-                const APaddleCar* Other = bOrange ? GetPlayerCar() : OrangeCar.Get();
+                const bool bSecond = &Car == RivalCar.Get();
+                const APaddleCar* Other = bSecond ? GetPlayerCar() : RivalCar.Get();
                 FRandomStream Preview = MatchRandom;
-                // Blue is stepped first. Its delay has already been decremented when Orange checks.
-                if (Other && Other->IsOut() && (bOrange ? Other->GetRespawnDelay() <= Car.GetRespawnDelay()
+                // The host is stepped first, regardless of team.
+                if (Other && Other->IsOut() && (bSecond ? Other->GetRespawnDelay() <= Car.GetRespawnDelay()
                     : Other->GetRespawnDelay() < Car.GetRespawnDelay()))
                     Preview.RandRange(0, RespawnCount - 1);
                 Car.SetRespawnPreview(RespawnPlacement(Preview.RandRange(0, RespawnCount - 1), bOrange).GetLocation());
@@ -674,12 +725,12 @@ void APaddleGameMode::StepRespawn(APaddleCar& Car)
     }
 
     // A random one of the reference's four spots by the car's own goal, dropped from a little above rest height.
-    const bool bOrange = &Car == OrangeCar.Get();
+    const bool bOrange = Car.IsOrange();
     const FTransform Spawn = SpotFor(RespawnSpots[MatchRandom.RandRange(0, UE_ARRAY_COUNT(RespawnSpots) - 1)], bOrange,
         APaddleCar::RespawnMassHeight);
     const FVector P = Spawn.GetLocation();
     Car.PlaceInStep(Spawn);
-    AddEvent(FString::Printf(TEXT("%s respawned at %s"), &Car == OrangeCar.Get() ? TEXT("bot") : TEXT("player"), *P.ToCompactString()));
+    AddEvent(FString::Printf(TEXT("%s respawned at %s"), &Car == RivalCar.Get() ? TEXT("bot") : TEXT("player"), *P.ToCompactString()));
 }
 
 void APaddleGameMode::Tick(float DeltaSeconds)
@@ -689,7 +740,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     APaddleCar* Car = GetPlayerCar();
     if (bLan)
     {
-        if (auto* State = GetGameState<APaddleLanState>()) State->Publish(*this, Car, OrangeCar);
+        if (auto* State = GetGameState<APaddleLanState>()) State->Publish(*this, Car, RivalCar);
         return;
     }
     // The match rules run inside the physics step (StepDuel).

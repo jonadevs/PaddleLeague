@@ -5,6 +5,7 @@
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
 #include "PaddleGraphics.h"
+#include "PaddleLobby.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -241,6 +242,19 @@ public:
     int32 HomeRows() const { return IsConfirmingLeave() ? 2 : bOnlineMenu ? 3 : 5; }
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    UFUNCTION(Server, Reliable)
+    void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
+    void ShowLobby(bool bShow);
+    bool InLobby() const { return bLobbyOpen; }
+    void ChooseLobby(int32 Row);
+    bool LobbyRowEnabled(int32 Row) const;
+    void FocusLobby(int32 Row) { if (LobbyRowEnabled(Row)) LobbyChoice = Row; }
+    int32 LobbyChoice = 0;
+    bool bEditingName = false;
+    FString NameDraft;
+    void TypeName(TCHAR C);
+    double CopiedUntil = 0;
+    FString LobbyNotice;
     void SendLanControls(const struct FPaddleControls& Controls, float Delta);
     UFUNCTION(Server, Unreliable)
     void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount);
@@ -306,6 +320,8 @@ private:
     EExit PendingExit = EExit::None;
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
+    bool bLobbyOpen = false;
+    void LobbyInput(FKey Key);
     bool bHome = false;
     bool bOnlineMenu = false;
     FString MatchCode;

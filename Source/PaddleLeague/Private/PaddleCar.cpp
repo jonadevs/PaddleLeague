@@ -153,8 +153,9 @@ void APaddleCar::BeginPlay()
     if (!bBot && HasAuthority()) CourtAudio->Start();
 }
 
-void APaddleCar::SetOrange()
+void APaddleCar::SetRival()
 {
+    bRival = true;
     bOrange = true;
     if (!HasAuthority()) CourtAudio->Start();
     else if (HasActorBegunPlay()) CourtAudio->Stop();
@@ -162,7 +163,7 @@ void APaddleCar::SetOrange()
 
 void APaddleCar::PlayContact(double Speed) const
 {
-    if (bBot || HasAuthority() == bOrange)
+    if (bBot || HasAuthority() == bRival)
     {
         const APlayerController* Local = GetWorld()->GetFirstPlayerController();
         if (const APaddleCar* Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr)
@@ -181,7 +182,7 @@ void APaddleCar::PlayGoal() const
 
 void APaddleCar::PlayBounce(double Speed, const FVector& Where) const
 {
-    if (bBot || HasAuthority() == bOrange) return;
+    if (bBot || HasAuthority() == bRival) return;
     // Louder for a harder bounce and quieter the farther away it is: half as loud 25 m off.
     const double Fade = 1.0 / (1.0 + FVector::Dist(Where, GetActorLocation()) / 2500.0);
     CourtAudio->Inputs->Bounce.Store(FMath::Clamp(Speed / 3000.0, 0.1, 1.0) * Fade);
@@ -249,7 +250,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
     if (bLocal) UpdateCameraInput(DeltaSeconds, *Player);
-    if (bLocal && Player->IsLan() && (Player->IsControlsMenuOpen() || IsOut()))
+    if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
         Controls = {};
@@ -272,7 +273,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     };
 
     // Sample the controls for the physics steps until the next frame. The bot sets its own inside the step.
-    if (bLocal && !Player->IsControlsMenuOpen())
+    if (bLocal && !Player->InLobby() && !Player->IsControlsMenuOpen())
     {
         Controls.Throttle = FMath::Clamp(Axis(TEXT("Throttle"))
             + Gamepad(EPaddleControl::Accelerate) - Gamepad(EPaddleControl::Reverse), -1.0f, 1.0f);
@@ -990,7 +991,7 @@ void APaddleCar::UpdateBoost(PaddlePhysics::FBody& Body, double DeltaSeconds)
     bBoosting = bBoostActive;
     if (bBoostActive)
     {
-        BoostCharge = FMath::Max(0.0, BoostCharge - BoostPerSecond * DeltaSeconds);
+        if (!bUnlimitedBoost) BoostCharge = FMath::Max(0.0, BoostCharge - BoostPerSecond * DeltaSeconds);
         PaddlePhysics::AddAcceleration(Body,
             FQuat(Body.R()).GetForwardVector() * (bOnGround ? BoostGroundAcceleration : BoostAirAcceleration));
         Pedal = 1.0;
@@ -1152,7 +1153,7 @@ void APaddleCar::ResetTo(const FTransform& Start)
 void APaddleCar::ResetDrivingState()
 {
     Driver = {};
-    BoostCharge = StartingBoost;
+    BoostCharge = bUnlimitedBoost ? MaxBoost : StartingBoost;
     if (bBot)
     {
         // The bot presses its own buttons inside the step, so its count starts over with the car.

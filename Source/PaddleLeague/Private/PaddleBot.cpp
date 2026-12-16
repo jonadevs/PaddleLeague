@@ -56,6 +56,25 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
                 Target.Y = Center.Y;
             }
         }
+
+        // Pick a waypoint on the nearer side of the first obstruction. The park is
+        // rotationally symmetric so this also works in the other team's frame.
+        if (!bKickoff && !View.Obstacles.IsEmpty() && Distance > 360.)
+        {
+            const FVector Along = (Target - Position).GetSafeNormal2D();
+            const FVector Across(-Along.Y, Along.X, 0);
+            double Nearest = FMath::Min(1800., FVector::Dist2D(Target, Position));
+            for (const FSphere& Obstacle : View.Obstacles)
+            {
+                const FVector DeltaPos = Obstacle.Center - Position;
+                const double Ahead = DeltaPos.Dot(Along);
+                const double Offset = DeltaPos.Dot(Across);
+                const double Clearance = Obstacle.W + 145.;
+                if (Ahead <= 0. || Ahead >= Nearest || FMath::Abs(Offset) >= Clearance) continue;
+                Nearest = Ahead;
+                Target = Obstacle.Center + Across * (Offset > 0. ? -Clearance : Clearance);
+            }
+        }
     }
 
     // Measure progress on the pitch. Wheel slip and hops against a goalpost

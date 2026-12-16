@@ -943,6 +943,13 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     {
         if (Pressed == PasteCode) Player->PasteMatchCode();
         else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseCar(Pressed == NextCar ? 1 : -1);
+        else if (Pressed == APaddlePlayerController::MapRow)
+        {
+            const FHomeLayout Layout(G, *Player.Get());
+            const FVector2f Cursor = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Layout.Scale;
+            const float X = Cursor.X - Layout.Button(Pressed, false).X;
+            Player->CycleHomeMap(X >= 50 && X < 108 ? -1 : 1);
+        }
         else Player->ChooseHome(Pressed);
     }
     Pressed = INDEX_NONE;
@@ -1134,8 +1141,8 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         {
             Box(B, {316,46}, bSelected ? Ice : Surface, -.32f);
             Label(B + FVector2f(18,11), TEXT("MAP"), 13, bSelected ? Navy : Ice, -.12f);
-            const bool bRaised = Player->HasRaisedGoals();
-            Label(B + FVector2f(bRaised ? 117 : 139,9), bRaised ? TEXT("Raised Goals") : TEXT("Standard"), 17, Color, -.15f);
+            const auto Map = Player->GetSelectedMap();
+            Label(B + FVector2f(Map == EPaddleMap::RaisedGoals ? 117 : 139,9), PaddleMap::Name(Map), 17, Color, -.15f);
             for (float Sign : {-1.f,1.f})
             {
                 const float X = 185 + Sign * 109;

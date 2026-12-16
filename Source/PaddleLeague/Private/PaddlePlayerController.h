@@ -281,7 +281,8 @@ public:
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
     void BrowseCar(int32 Direction);
-    bool HasRaisedGoals() const;
+    EPaddleMap GetSelectedMap() const;
+    void CycleHomeMap(int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
     UFUNCTION(Client, Reliable)

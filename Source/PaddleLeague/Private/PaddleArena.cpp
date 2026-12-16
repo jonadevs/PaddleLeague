@@ -50,25 +50,31 @@ APaddleArena::APaddleArena()
     Surface->Restitution = static_cast<float>(Restitution);
 }
 
-APaddleArena* APaddleArena::Spawn(UWorld& World, bool bRaisedGoals)
+APaddleArena* APaddleArena::Spawn(UWorld& World, EPaddleMap Map, uint32 Seed)
 {
     auto* Court = World.SpawnActorDeferred<APaddleArena>(StaticClass(), FTransform::Identity,
         nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
     if (Court)
     {
-        Court->bRaised = bRaisedGoals;
+        Court->Layout = Map;
+        Court->LayoutSeed = Seed;
         Court->FinishSpawning(FTransform::Identity);
     }
     return Court;
 }
 
 bool APaddleArena::ApplyLayout(TObjectPtr<APaddleArena>& Active, FPaddleCourtQuery& Query,
-    bool bRaisedGoals, TFunctionRef<bool(APaddleArena*)> BuildStyle)
+    EPaddleMap Map, uint32 Seed, TFunctionRef<bool(APaddleArena*)> BuildStyle)
 {
     if (!IsValid(Active)) return false;
-    if (Active->HasRaisedGoals() == bRaisedGoals) return BuildStyle(Active);
+    if (Active->GetMap() == Map)
+    {
+        if (!BuildStyle(Active)) return false;
+        Active->RefreshObstacles(Seed, Query);
+        return true;
+    }
 
-    APaddleArena* Next = Spawn(*Active->GetWorld(), bRaisedGoals);
+    APaddleArena* Next = Spawn(*Active->GetWorld(), Map, Seed);
     if (!Next) return false;
     if (!BuildStyle(Next))
     {
@@ -88,6 +94,7 @@ void APaddleArena::PostInitializeComponents()
     // and the roof. FPaddleCourtQuery keeps the first of two equally close hits, so the order is part of physics.
     BuildCourt();
     AddCollisionBox(FVector(0, 0, RoofHeight + 50), FVector(2 * (HalfLength + GoalDepth + 110), 2 * HalfWidth + 170, 100));
+    if (Layout == EPaddleMap::Reshuffle) BuildObstacles();
     for (const FPadSpot& Spot : BoostPadLayout())
     {
         BoostPads.Add({Spot.Position, Spot.bLarge});
@@ -165,7 +172,7 @@ void APaddleArena::BuildCourt()
             AddWallCollision(Wall.PostB, Wall.B);
             const double Top = GoalBase() + WallHeight;
             AddCollisionStrip(Wall.A, Wall.B, (RoofHeight + Top) * 0.5, WallThickness, RoofHeight - Top, 44);
-            if (bRaised)
+            if (HasRaisedGoals())
             {
                 const double Below = GoalBase() - GoalPostWidth;
                 AddCollisionStrip(Wall.PostA, Wall.PostB, Below * 0.5, WallThickness, Below, GoalPostWidth);
@@ -178,7 +185,7 @@ void APaddleArena::BuildCourt()
         }
     }
     // The banks collide on both sides of their surface. Hidden: the style draws the same mesh, inward facing.
-    UProceduralMeshComponent* Banks = PaddleVisuals::AddMesh(*this, BankMesh(bRaised), ColorMaterial,
+    UProceduralMeshComponent* Banks = PaddleVisuals::AddMesh(*this, BankMesh(HasRaisedGoals()), ColorMaterial,
         FLinearColor::FromSRGBColor(FColor(19, 47, 62)), PaddleVisuals::EMeshRole::Solid);
     Banks->SetPhysMaterialOverride(Surface);
     Banks->SetVisibility(false);
@@ -203,7 +210,7 @@ void APaddleArena::BuildGoal(double Side)
     Frame->SetVisibility(false);
     AddCollisionBox(FVector(Mouth + Side * WallThickness * 0.5, 0, Base + (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - GoalPostWidth));
-    if (bRaised)
+    if (HasRaisedGoals())
         AddCollisionBox(FVector(PocketCenter, 0, Base - 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
     AddCollisionBox(FVector(PocketCenter, 0, Base + GoalHeight + 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
     AddCollisionBox(FVector(Back + Side * 18, 0, Base + GoalHeight * 0.5), FVector(36, FullWidth, GoalHeight));

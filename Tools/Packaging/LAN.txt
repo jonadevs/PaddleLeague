@@ -6,8 +6,9 @@ No account, rented server or internet matchmaking is needed.
 1. One player opens Host LAN.cmd. Copy the IPv4 address for the active network.
    Wait for the match lobby.
 2. The other player opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
-   Edit your names or switch teams. The host selects Standard or Raised Goals
-   under Map and can also change the arena, time and boost.
+   Edit your names or switch teams. The host selects Standard, Raised Goals
+   or Reshuffle under Map and can also change the arena, time and boost.
+   On Reshuffle, both players get a new obstacle layout after every goal.
    Both choose Ready up to start. Settings and side changes reset both votes.
 3. Each player chooses Enter or A / Cross for a rematch or L / Y for the lobby.
    Once both respond, you return to the lobby unless both chose a rematch.

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PaddleStyle.h"
+#include "PaddleMap.h"
 #include "PaddleLobby.generated.h"
 
 UENUM()
@@ -41,7 +42,10 @@ struct FPaddleLobby
     UPROPERTY()
     uint8 Arena = 0;
     UPROPERTY()
-    bool bRaisedGoals = false;
+    EPaddleMap Map = EPaddleMap::Standard;
+    // The host changes the seed between rounds without invalidating the ready votes.
+    UPROPERTY()
+    uint32 LayoutSeed = 0;
     UPROPERTY()
     int32 Minutes = 5;
     UPROPERTY()

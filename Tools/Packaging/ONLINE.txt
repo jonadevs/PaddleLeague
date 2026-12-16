@@ -37,8 +37,9 @@ Play on two PCs
    this code can try to take the open slot.
 3. The guest selects Online, pastes with Ctrl+V or Paste, then chooses
    Join match. A typed code works with or without the dashes.
-4. Choose names and sides. The host selects Standard or Raised Goals under
-   Map and can also change the arena, clock and boost rules.
+4. Choose names and sides. The host selects Standard, Raised Goals
+   or Reshuffle under Map and can also change the arena, clock and boost rules.
+   On Reshuffle, both players get a new obstacle layout after every goal.
    Each player chooses Ready up. A change to the teams or rules clears both votes.
 5. Check that both players see the same scores. Each chooses L / Y for the
    lobby or Enter / A for a rematch. Once both respond, a rematch starts

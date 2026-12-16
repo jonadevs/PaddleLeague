@@ -1839,10 +1839,17 @@ void APaddlePlayerController::RequestExit(EExit Destination)
     }
 }
 
-bool APaddlePlayerController::HasRaisedGoals() const
+EPaddleMap APaddlePlayerController::GetSelectedMap() const
 {
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    return Game && Game->GetArena() && Game->GetArena()->HasRaisedGoals();
+    return Game && Game->GetArena() ? Game->GetArena()->GetMap() : EPaddleMap::Standard;
+}
+
+void APaddlePlayerController::CycleHomeMap(int32 Direction)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (Game && bHome && BlendRemaining <= 0 && !bControlsMenuOpen && Game->CycleMap(Direction))
+        BuildParkedCar();
 }
 
 void APaddlePlayerController::HighlightHome(int32 Choice)
@@ -1890,7 +1897,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
     else if (Choice == MapRow)
     {
-        if (GetWorld()->GetAuthGameMode<APaddleGameMode>()->ToggleGoalLayout()) BuildParkedCar();
+        CycleHomeMap(1);
     }
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
@@ -1957,7 +1964,7 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
     }
     const int32 Count = HomeRows();
     if (GetHomeChoice() == MapRow && (Key == EKeys::Left || Key == EKeys::Right ||
-        Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)) return ChooseHome(MapRow);
+        Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)) return CycleHomeMap(Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1);
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
         HighlightHome((GetHomeChoice() + 1) % Count);

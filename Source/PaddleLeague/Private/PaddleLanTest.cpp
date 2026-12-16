@@ -8,6 +8,7 @@
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
 #include "PaddleArena.h"
+#include "PaddleReshuffle.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleCourtStyle.h"
@@ -19,11 +20,16 @@
 void APaddleLanState::RunSmokeTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    // Choose the straight centre kickoff so both drivers can contest it by holding W.
-    if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(13);
+    // Two straight centre kickoffs so the smoke drivers can contest both by holding W.
+    if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(16);
     static const bool bReconnect = FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
     static const bool bRaised = FParse::Param(FCommandLine::Get(), TEXT("TestRaisedGoals"));
+    static const bool bPark = FParse::Param(FCommandLine::Get(), TEXT("TestReshuffle"));
+    const auto ExpectedMap = bPark ? EPaddleMap::Reshuffle : bRaised ? EPaddleMap::RaisedGoals : EPaddleMap::Standard;
     static bool bDropped = false;
+    static uint32 FirstPark = 0;
+    constexpr int32 ParkKickoff = -1;
+    constexpr int32 ParkWinner = -2;
     if (Game && SmokeStep == 8 && !GuestCar && Score.Phase == EDuelPhase::Training)
     {
         if (bReconnect)
@@ -50,10 +56,22 @@ void APaddleLanState::RunSmokeTest()
     };
     const bool bPrivate = Player->IsPrivateMatch();
     const float Duration = bPrivate ? 600.f : 300.f;
+    const auto CheckPark = [&]
+    {
+        const auto* Arena = Game ? Game->GetArena() : ClientArena.Get();
+        const auto Pieces = PaddleReshuffle::Generate(Lobby.LayoutSeed);
+        const auto& Pillar = Pieces[0];
+        FHitResult Hit;
+        if (Arena->GetLayoutSeed() != Lobby.LayoutSeed ||
+            !GetWorld()->LineTraceSingleByObjectType(Hit, FVector(Pillar.Center, 1000), FVector(Pillar.Center, 0),
+                FCollisionObjectQueryParams(ECC_WorldStatic)) || !FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Pillar.Height, 1.))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong Reshuffle collision"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST park seed %u"), Lobby.LayoutSeed);
+    };
     const auto CheckMap = [&]
     {
         const auto* Arena = Game ? Game->GetArena() : ClientArena.Get();
-        if (Lobby.bRaisedGoals != bRaised || Arena->HasRaisedGoals() != bRaised ||
+        if (Lobby.Map != ExpectedMap || Arena->GetMap() != ExpectedMap ||
             Player->LobbyRowEnabled(PaddleLobbyUI::Map) != HasAuthority())
             UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong map or map permissions"));
         for (double Side : {-1., 1.})
@@ -67,7 +85,8 @@ void APaddleLanState::RunSmokeTest()
             if (!WallAt(320, bRaised ? 5120 : 6000) || !WallAt(1024, bRaised ? 6000 : 5120))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong goal collision on side %.0f"), Side);
         }
-        UE_LOG(LogTemp, Display, TEXT("LAN TEST map %s"), bRaised ? TEXT("Raised Goals") : TEXT("Standard"));
+        if (bPark) CheckPark();
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST map %s"), PaddleMap::Name(ExpectedMap));
     };
     if (bReconnect && ((Game && SmokeStep >= 12) || (!Game && bDropped)))
     {
@@ -107,7 +126,7 @@ void APaddleLanState::RunSmokeTest()
             return;
         }
         if (bPrivate && (!Lobby.Players[0].bOrange || !Lobby.bUnlimited || Lobby.Minutes != 10)) return;
-        if (SmokeStep == 0 && bRaised && !Lobby.bRaisedGoals)
+        if (SmokeStep == 0 && Lobby.Map != ExpectedMap)
         {
             if (Game)
             {
@@ -168,6 +187,7 @@ void APaddleLanState::RunSmokeTest()
             HostCar->GetActorLocation().X, GuestCar->GetActorLocation().X);
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
+        FirstPark = Lobby.LayoutSeed;
         if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
         if (Game)
         {
@@ -221,11 +241,39 @@ void APaddleLanState::RunSmokeTest()
     {
         // Allow a physics step for the guest to reconcile the scripted teleport.
         if (!Game && Ball->GetActorLocation().X > -5000) return;
-        if (Game) Game->Clock = 0;
+        if (Game && !bPark) Game->Clock = 0;
         UE_LOG(LogTemp, Display, TEXT("LAN TEST orange scored"));
         SmokeStep = 4;
     }
-    else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1)
+    else if (bPark && SmokeStep == 4 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < 2.)
+    {
+        CheckPark();
+        // Take the new kickoff. The next score also checks regeneration on a match winner.
+        if (Game)
+        {
+            Key(EKeys::W, IE_Pressed);
+            Key(EKeys::LeftShift, IE_Pressed);
+        }
+        SmokeStep = ParkKickoff;
+    }
+    else if (SmokeStep == ParkKickoff && Game && Score.Phase == EDuelPhase::Playing)
+    {
+        Key(EKeys::W, IE_Released);
+        Key(EKeys::LeftShift, IE_Released);
+        Ball->ResetTo(FVector(-5400, 0, 140));
+        SmokeStep = ParkWinner;
+    }
+    else if (SmokeStep == ParkWinner && Game && Score.Phase == EDuelPhase::Goal)
+    {
+        Game->Clock = 0;
+        SmokeStep = ParkKickoff;
+    }
+    else if (SmokeStep == ParkKickoff && Score.Phase == EDuelPhase::Finished && Lobby.LayoutSeed == FirstPark + 2)
+    {
+        CheckPark();
+        SmokeStep = 4;
+    }
+    else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == (bPark ? 2 : 1))
     {
         // A split decision must return both players to the lobby.
         const FKey Result = bPrivate && Game ? EKeys::L : EKeys::Enter;

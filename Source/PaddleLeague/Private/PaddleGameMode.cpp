@@ -393,6 +393,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         else ++OrangeGoals;
         Car.PlayGoal();
         Phase = EDuelPhase::Goal;
+        bReshuffleAfterGoal = Arena->GetMap() == EPaddleMap::Reshuffle;
         PhaseSteps = PaddlePhysics::StepsFor(1.75);
         AddEvent(FString::Printf(TEXT("goal %s %d-%d at %s"), bBlueScored ? TEXT("player") : TEXT("bot"),
             BlueGoals, OrangeGoals, *Location.ToCompactString()));
@@ -451,7 +452,10 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    Arena = APaddleArena::Spawn(*GetWorld(), !bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals")));
+    EPaddleMap Map = EPaddleMap::Standard;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
+    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
 
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
@@ -491,17 +495,18 @@ FPaddleSightFade* APaddleGameMode::GetSightFade() const
     return IsValid(Style) ? &Style->GetSightFade() : nullptr;
 }
 
-bool APaddleGameMode::ToggleGoalLayout()
+bool APaddleGameMode::CycleMap(int32 Direction)
 {
     if (bLan || IsDuel() || !GetWorld()->IsPaused() || !Arena || !Style) return false;
-    return SetCourt(!Arena->HasRaisedGoals(), Style->GetStyle(), Style->GetDetail());
+    const auto Map = PaddleMap::Cycle(Arena->GetMap(), Direction);
+    return SetCourt(Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0, Style->GetStyle(), Style->GetDetail());
 }
 
-bool APaddleGameMode::SetCourt(bool bRaisedGoals, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
+bool APaddleGameMode::SetCourt(EPaddleMap Map, uint32 Seed, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
 {
     // Only the offline menu or the pre-match lobby may replace static collision.
     if (IsDuel() || (!bLan && !GetWorld()->IsPaused())) return false;
-    return APaddleArena::ApplyLayout(Arena, Court, bRaisedGoals, [&](APaddleArena* Next)
+    return APaddleArena::ApplyLayout(Arena, Court, Map, Seed, [&](APaddleArena* Next)
     {
         return APaddleCourtStyle::Swap(Wanted, Detail, Next, Style, PlayerCar, RivalCar, Ball);
     });
@@ -756,9 +761,29 @@ void APaddleGameMode::StepRespawn(APaddleCar& Car)
     AddEvent(FString::Printf(TEXT("%s respawned at %s"), &Car == RivalCar.Get() ? TEXT("bot") : TEXT("player"), *P.ToCompactString()));
 }
 
+void APaddleGameMode::RegeneratePark()
+{
+    if (Arena->GetMap() != EPaddleMap::Reshuffle) return;
+    const uint32 Seed = Arena->GetLayoutSeed() + 1;
+    Arena->RefreshObstacles(Seed, Court);
+    if (auto* State = GetGameState<APaddleLanState>())
+    {
+        State->Lobby.LayoutSeed = Seed;
+        State->ForceNetUpdate();
+    }
+}
+
 void APaddleGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+
+    // Rebuild on the game thread after the fixed step has moved all three bodies
+    // off the old park and before the countdown can finish.
+    if (bReshuffleAfterGoal && Phase != EDuelPhase::Goal && !bKickoffPending)
+    {
+        bReshuffleAfterGoal = false;
+        RegeneratePark();
+    }
 
     APaddleCar* Car = GetPlayerCar();
     if (bLan)
@@ -773,6 +798,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GoalBase()))
     {
         ++GoalsScored;
+        RegeneratePark();
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
         if (Car)
         {

@@ -2,9 +2,17 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
-## Multiplayer 0.7 · Map selection
+## Reshuffle
 
-In the LAN or private online lobby, the host selects **Map** to switch between **Standard** and **Raised Goals**. **Arena** changes the venue independently. Both players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
+
+Every goal changes the skate park. One round favors weaving through pillars and banking shots off blocks. The next gives you more ramps to launch the ball. Each park has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
+
+In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends both drivers the same layout seed. Both players need the updated build.
+
+## Multiplayer map selection
+
+In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. **Arena** changes the venue independently. Both players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
 ### Reconnecting
 
@@ -20,7 +28,7 @@ The guest checks up to six physics steps on either side of a disputed impact to 
 
 ### Match lobby
 
-LAN and private internet matches share a two-player lobby. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** exchanges the two colors without changing who hosts. The host chooses Stadium, Classic or Alpine Dusk, a 3, 5 or 10 minute clock, and standard or unlimited boost. Both players see readiness and guest round-trip time. The court stays fixed during play. Each player keeps their own camera and graphics quality preferences.
+LAN and private internet matches share a two-player lobby. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** exchanges the two colors without changing who hosts. The host chooses Stadium, Classic or Alpine Dusk, a 3, 5 or 10 minute clock, and standard or unlimited boost. Both players see readiness and guest round-trip time. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
 
 Use the mouse or navigate with arrows or the D-pad and select with Enter or A. Both drivers choose **Ready up** after the court loads. Either can unready before the second vote. Changing sides or rules resets both votes. At the result, each player chooses **L / Y** for the lobby or **Enter / A** for a rematch. Once both respond, a rematch starts only if both requested it. Otherwise both return to the lobby. Leaving as host ends the room.
 
@@ -64,7 +72,7 @@ Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or ad
 
 Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency. Add `-JitterMs 15` to vary the delay on each peer by up to 15 ms in either direction. The test checks the network emulation settings on both processes. For a rendered online menu and private lobby test without Epic credentials, combine these options with `-PrivateLoopback -Render`.
 
-Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to have the host select Raised Goals, check both goal openings on each PC, score through a raised opening and verify the map after reconnecting. Omit `-PrivateLoopback` to test the LAN flow.
+Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to have the host select Raised Goals, check both goal openings on each PC, score through a raised opening and verify the map after reconnecting. Use `-Reshuffle` in place of `-RaisedGoals` to verify matching obstacle collision and layout seeds before scoring, at the next kickoff and on rejoin. Omit `-PrivateLoopback` to test the LAN flow.
 
 ## Start pitch-side
 
@@ -72,7 +80,7 @@ Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Qu
 
 Open **Garage** to compare Modern Rally and Kestrel. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Equip** to save it for future sessions, or **Back** to discard the preview. Both teams use the chosen body on your screen. Other players keep their own preference. Handling and the hitbox stay the same.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all three visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all three visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 

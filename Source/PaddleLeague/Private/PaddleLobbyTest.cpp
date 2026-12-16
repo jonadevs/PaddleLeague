@@ -19,7 +19,7 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Two seats"), Lobby.Players.Num(), 2);
     TestFalse(TEXT("Cannot mark ready before loading"), Act(1, A::Ready));
     TestFalse(TEXT("Guest cannot change arena"), Act(1, A::Arena));
-    TestFalse(TEXT("Standard is the default"), Lobby.bRaisedGoals);
+    TestTrue(TEXT("Standard is the default"), Lobby.Map == EPaddleMap::Standard);
     TestFalse(TEXT("Guest cannot change map"), Act(1, A::Map));
     TestFalse(TEXT("Guest cannot change duration"), Act(1, A::Duration));
     TestFalse(TEXT("Guest cannot change boost"), Act(1, A::Boost));
@@ -32,12 +32,13 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Act(0, A::Ready);
     TestTrue(TEXT("Both ready"), Lobby.CanStart());
     const uint32 Standard = Lobby.Revision;
-    TestTrue(TEXT("Host selects Raised Goals"), Act(0, A::Map) && Lobby.bRaisedGoals);
+    TestTrue(TEXT("Host selects Raised Goals"), Act(0, A::Map) && Lobby.Map == EPaddleMap::RaisedGoals);
     TestTrue(TEXT("New map requires both drivers to load and vote again"),
         !Lobby.CanStart() && !Lobby.Players[0].bReady && !Lobby.Players[1].bReady &&
         !Lobby.Players[0].bLoaded && !Lobby.Players[1].bLoaded && !Act(0, A::Ready));
     TestFalse(TEXT("Old map load cannot unlock ready"), Lobby.Apply(1, A::Loaded, Standard));
-    TestTrue(TEXT("Host can return to Standard"), Act(0, A::Map) && !Lobby.bRaisedGoals);
+    TestTrue(TEXT("Host selects Reshuffle"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Reshuffle);
+    TestTrue(TEXT("Host can return to Standard"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Standard);
     Act(0, A::Map);
     Act(0, A::Loaded);
     Act(1, A::Loaded);
@@ -58,7 +59,7 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Lobby.DisconnectGuest();
     Lobby.Connect(1);
     TestTrue(TEXT("Replacement inherits open side and settings"), !Lobby.Players[1].bOrange &&
-        Lobby.Minutes == 10 && Lobby.bUnlimited && Lobby.Arena == 1 && Lobby.bRaisedGoals && !Lobby.CanStart());
+        Lobby.Minutes == 10 && Lobby.bUnlimited && Lobby.Arena == 1 && Lobby.Map == EPaddleMap::RaisedGoals && !Lobby.CanStart());
     return true;
 }
 #endif

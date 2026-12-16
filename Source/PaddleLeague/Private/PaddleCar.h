@@ -246,7 +246,8 @@ private:
     FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
     void QueueJump();
-    void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds);
+    void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball,
+        const FPaddleCourtQuery& Court, bool bKickoff, double DeltaSeconds);
     // The reference's vehicle update in its order: wheel rays and friction impulses first, then wheel settings
     // for the next step, air control, jumps and dodges, auto-roll, then suspension and friction, then boost.
     void CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery& Court, TArrayView<const PaddlePhysics::FBody* const> Dynamic,

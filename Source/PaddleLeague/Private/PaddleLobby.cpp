@@ -67,7 +67,8 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         break;
     case EPaddleLobbyAction::Map:
         if (Seat != 0) return false;
-        bRaisedGoals = !bRaisedGoals;
+        Map = PaddleMap::Cycle(Map);
+        LayoutSeed = Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0;
         break;
     case EPaddleLobbyAction::Duration:
         if (Seat != 0) return false;

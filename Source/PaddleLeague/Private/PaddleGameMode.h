@@ -70,8 +70,8 @@ public:
     double GetPhaseTime() const;
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
-    bool ToggleGoalLayout();
-    bool SetCourt(bool bRaisedGoals, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
+    bool CycleMap(int32 Direction);
+    bool SetCourt(EPaddleMap Map, uint32 Seed, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
 
@@ -139,6 +139,8 @@ private:
     // The next step places the kickoff. Placing it there, rather than from a game frame, leaves nothing of
     // what came before that the two threads' timing could have changed.
     bool bKickoffPending = false;
+    bool bReshuffleAfterGoal = false;
+    void RegeneratePark();
     // Steps since the last kickoff arrived (or since play began in training). Pad and touch timers use it, so
     // their exact values don't depend on how long the session ran before the match.
     int64 RuleSteps = 0;

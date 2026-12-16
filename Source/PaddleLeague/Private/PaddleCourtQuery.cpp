@@ -2,11 +2,13 @@
 
 #include "Chaos/ImplicitObject.h"
 #include "Components/PrimitiveComponent.h"
-#include "GameFramework/Actor.h"
+#include "PaddleArena.h"
 #include "PaddlePhysics.h"
 
-void FPaddleCourtQuery::Gather(const AActor& Court)
+void FPaddleCourtQuery::Gather(const APaddleArena& Court)
 {
+    BotObstacles.Reset();
+    BotObstacles.Append(Court.GetBotObstacles());
     Colliders.Reset();
     TInlineComponentArray<UPrimitiveComponent*> Primitives(&Court);
     for (const UPrimitiveComponent* Primitive : Primitives)

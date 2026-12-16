@@ -500,7 +500,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     }
     else if (bBot && Ball && !bScriptDriven)
     {
-        DriveBot(*Body, Pose, *Ball, bKickoff, DeltaSeconds);
+        DriveBot(*Body, Pose, *Ball, Court, bKickoff, DeltaSeconds);
     }
     // Input from before a reset can still arrive. Only a count above the last used one is a new press.
     const bool bJumpPressed = StepControls.JumpPresses > JumpPressesUsed;
@@ -1066,7 +1066,8 @@ void APaddleCar::FinishStep(double DeltaSeconds)
     Body->SetW(FVector(Body->W()).GetClampedToMaxSize(PaddlePhysics::CarMaxSpin));
 }
 
-void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball, bool bKickoff, double DeltaSeconds)
+void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball,
+    const FPaddleCourtQuery& Court, bool bKickoff, double DeltaSeconds)
 {
     FPaddleBotView View;
     View.Position = Pose.GetLocation();
@@ -1075,6 +1076,7 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
     View.Right = Pose.GetUnitAxis(EAxis::Y);
     View.Up = Pose.GetUnitAxis(EAxis::Z);
     View.bDriving = bOnGround;
+    View.Obstacles = Court.GetBotObstacles();
     if (const PaddlePhysics::FBody* BallBody = Ball.GetStepBody())
     {
         View.BallCenter = BallBody->X();

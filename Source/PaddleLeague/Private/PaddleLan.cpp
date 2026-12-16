@@ -109,6 +109,8 @@ void APaddleLanState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     UpdateLobby();
+    if (!HasAuthority() && ClientArena && Lobby.Map == EPaddleMap::Reshuffle)
+        ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt);
 #if WITH_DEV_AUTOMATION_TESTS
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
     if (bSmoke) RunSmokeTest();
@@ -121,7 +123,7 @@ void APaddleLanState::Tick(float DeltaSeconds)
             !HostCar->HasActorBegunPlay() || !GuestCar->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
         if (!Lobby.Players.IsValidIndex(1)) return;
         GuestCar->SetRival();
-        ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.bRaisedGoals);
+        ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.Map, Lobby.LayoutSeed);
         if (!ClientArena) return;
         StartPrediction();
         if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
@@ -220,12 +222,13 @@ void APaddleLanState::UpdateLobby()
     auto* Style = PaddleLan::LocalStyle(GetWorld());
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const APaddleArena* Arena = Game ? Game->GetArena() : ClientArena.Get();
-    const bool bChangeCourt = !Style || Style->GetStyle() != Wanted || Arena->HasRaisedGoals() != Lobby.bRaisedGoals;
+    const bool bChangeCourt = !Style || Style->GetStyle() != Wanted || Arena->GetMap() != Lobby.Map ||
+        Arena->GetLayoutSeed() != Lobby.LayoutSeed;
     if (bChangeCourt)
     {
         const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);
-        const bool bLoaded = Game ? Game->SetCourt(Lobby.bRaisedGoals, Wanted, Detail)
-            : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.bRaisedGoals, [&](APaddleArena* Next)
+        const bool bLoaded = Game ? Game->SetCourt(Lobby.Map, Lobby.LayoutSeed, Wanted, Detail)
+            : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.Map, Lobby.LayoutSeed, [&](APaddleArena* Next)
             {
                 return APaddleCourtStyle::Swap(Wanted, Detail, Next, ClientStyle, HostCar, Guest, Ball);
             });

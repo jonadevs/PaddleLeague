@@ -253,7 +253,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const FString Captions[] = {bReady ? TEXT("Unready") : TEXT("Ready up"),TEXT("Switch teams"),
         Player->bEditingName ? TEXT("Save name") : TEXT("Edit name"),
         PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
-        Lobby.bRaisedGoals ? TEXT("Raised Goals") : TEXT("Standard"),
+        PaddleMap::Name(Lobby.Map),
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};

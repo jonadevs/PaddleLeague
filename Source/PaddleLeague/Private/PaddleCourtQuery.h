@@ -4,7 +4,7 @@
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "PaddlePhysics.h"
 
-class AActor;
+class APaddleArena;
 
 // Line probes against the court's fixed collision, for use inside the fixed physics step.
 // World line traces read the game thread's scene query data, which the step must not use, so
@@ -20,7 +20,8 @@ public:
         double Distance = 0.0;
     };
 
-    void Gather(const AActor& Court);
+    void Gather(const APaddleArena& Court);
+    TConstArrayView<FSphere> GetBotObstacles() const { return BotObstacles; }
     bool IsEmpty() const { return Colliders.IsEmpty(); }
 
     // Closest hit along the segment. A ray that starts inside a collider doesn't count.
@@ -30,4 +31,5 @@ public:
 
 private:
     TArray<FPhysicsActorHandle> Colliders;
+    TArray<FSphere> BotObstacles;
 };

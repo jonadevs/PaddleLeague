@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "PaddleMap.h"
 #include "PaddleArena.generated.h"
 
 class UMaterialInterface;
@@ -9,9 +10,8 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class APaddleCar;
 
-// The court's collision and boost pads. Nothing here draws: every shape is a hidden collision component, and the
-// active visual style (APaddleCourtStyle, see PaddleStyle.h) draws the court around it. The banks and goal curves
-// keep their collision meshes here; the style draws identical copies (PaddleCourtGeometry).
+// The venue draws the permanent court. The arena also owns Reshuffle's temporary skate pieces,
+// whose visible triangles and collision must change together across venue swaps.
 UCLASS(NotPlaceable)
 class APaddleArena : public AActor
 {
@@ -52,13 +52,17 @@ public:
     static double RecessMargin(const FVector& Point);
 
     APaddleArena();
-    static APaddleArena* Spawn(UWorld& World, bool bRaisedGoals);
+    static APaddleArena* Spawn(UWorld& World, EPaddleMap Map, uint32 Seed);
     // Between games, bind the visuals and fixed-step probes to the same arena.
     // A failed visual build leaves the previous court intact.
     static bool ApplyLayout(TObjectPtr<APaddleArena>& Active, class FPaddleCourtQuery& Query,
-        bool bRaisedGoals, TFunctionRef<bool(APaddleArena*)> BuildStyle);
-    bool HasRaisedGoals() const { return bRaised; }
-    double GoalBase() const { return bRaised ? RaisedGoalBase : 0.0; }
+        EPaddleMap Map, uint32 Seed, TFunctionRef<bool(APaddleArena*)> BuildStyle);
+    EPaddleMap GetMap() const { return Layout; }
+    bool HasRaisedGoals() const { return Layout == EPaddleMap::RaisedGoals; }
+    uint32 GetLayoutSeed() const { return LayoutSeed; }
+    TConstArrayView<FSphere> GetBotObstacles() const { return BotObstacles; }
+    void RefreshObstacles(uint32 Seed, FPaddleCourtQuery& Query);
+    double GoalBase() const { return HasRaisedGoals() ? RaisedGoalBase : 0.0; }
     void ResetBoostPads();
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
     // mass is inside a pad's cylinder takes it; a car that touched the pad on the step before only needs its box
@@ -93,7 +97,12 @@ private:
     UStaticMeshComponent* AddCollisionBox(const FVector& Center, const FVector& Size, const FRotator& Rotation = FRotator::ZeroRotator);
     void AddCollisionStrip(const FVector2D& From, const FVector2D& To, double Height, double Width, double Thickness, double Overlap);
 
-    bool bRaised = false;
+    EPaddleMap Layout = EPaddleMap::Standard;
+    uint32 LayoutSeed = 0;
+    void BuildObstacles();
+    TArray<FSphere> BotObstacles;
+    UPROPERTY()
+    TObjectPtr<class UProceduralMeshComponent> Obstacles;
     TArray<FBoostPad> BoostPads;
 
     UPROPERTY()

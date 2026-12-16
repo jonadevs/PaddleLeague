@@ -11,6 +11,7 @@ struct FPaddleBotView
     FVector Right = FVector::RightVector;
     FVector Up = FVector::UpVector;
     bool bDriving = false;
+    TConstArrayView<FSphere> Obstacles;
     FVector BallCenter = FVector::ZeroVector;
     FVector BallVelocity = FVector::ZeroVector;
     double LastCarHit = -1.0;

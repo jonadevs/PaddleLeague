@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Camera/CameraTypes.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -37,6 +39,7 @@
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
+#include "PaddleReshuffle.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -3593,6 +3596,166 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleParkLayoutTest, "PaddleLeague.Reshuffle.Layouts",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleParkLayoutTest::RunTest(const FString& Parameters)
+{
+    using namespace PaddleReshuffle;
+    const auto Pads = PaddleCourtGeometry::BoostPadLayout();
+    for (uint32 Seed = 0; Seed < 512; ++Seed)
+    {
+        const auto Pieces = Generate(Seed);
+        const auto Next = Generate(Seed + 1);
+        bool bChanged = false;
+        for (int32 I = 0; I < Pieces.Num(); ++I)
+        {
+            const auto& Piece = Pieces[I];
+            const FVector2D P = Piece.Center;
+            const auto& Twin = Pieces[I ^ 1];
+            bChanged |= P != Next[I].Center;
+            bool bSafe = Twin.Center == -P && Piece.Shape == Twin.Shape && Piece.Height == Twin.Height;
+            for (int32 J = 0; J < I; ++J)
+                bSafe &= FVector2D::Distance(P, Pieces[J].Center) > 2 * Radius + 200.;
+            for (const auto& Pad : Pads)
+                bSafe &= FVector2D::Distance(P, Pad.Position) > Radius + (Pad.bLarge ? 208. : 144.);
+            for (int32 J = 0; J < APaddleGameMode::KickoffCount; ++J)
+            {
+                const auto Start = APaddleGameMode::KickoffPlacement(J, false).GetLocation();
+                bSafe &= FMath::PointDistToSegment(FVector(P,0), Start, FVector::ZeroVector) > Radius + 160.;
+            }
+            for (int32 J = 0; J < APaddleGameMode::RespawnCount; ++J)
+                bSafe &= FVector::Dist2D(FVector(P,0), APaddleGameMode::RespawnPlacement(J, false).GetLocation()) > Radius + 160.;
+            if (!bSafe)
+            {
+                AddError(FString::Printf(TEXT("Unsafe piece %d on seed %u"), I, Seed));
+                return false;
+            }
+        }
+        if (!TestTrue(TEXT("Next seed moves the park"), bChanged)) return false;
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleParkTest, "PaddleLeague.Practice.Reshuffle",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleParkTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    auto* Ball = Game->GetBall();
+    const auto Original = Player->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    Player->ShowHome();
+    TapKey(*Player, EKeys::Up);
+    if (Original != EPaddleMap::Reshuffle)
+        TapKey(*Player, Original == EPaddleMap::Standard ? EKeys::Left : EKeys::Right);
+    TestTrue(TEXT("Select Reshuffle"), Player->GetSelectedMap() == EPaddleMap::Reshuffle);
+    const uint32 Seed = Game->GetArena()->GetLayoutSeed();
+    Player->ChooseHome(0);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .3));
+    ACameraActor* ParkCamera = nullptr;
+    if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+    {
+        ParkCamera = World->SpawnActor<ACameraActor>();
+        ParkCamera->GetCameraComponent()->SetFieldOfView(103);
+        ParkCamera->SetActorLocationAndRotation(FVector(-4380,-1360,1850), FRotator(-19,16,0));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            Player->SetViewTarget(ParkCamera);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .4));
+    }
+    const auto CheckLayout = [=, this](uint32 Expected)
+    {
+        TestEqual(TEXT("One new layout per goal"), Game->GetArena()->GetLayoutSeed(), Expected);
+        const auto Pieces = PaddleReshuffle::Generate(Expected);
+        for (const auto& Piece : Pieces)
+        {
+            FHitResult Hit;
+            const double Height = Piece.Shape == PaddleReshuffle::EShape::Kicker ? Piece.Height * .25 : Piece.Height;
+            TestTrue(TEXT("Solid obstacle at generated height"), World->LineTraceSingleByObjectType(Hit,
+                FVector(Piece.Center,1000), FVector(Piece.Center,-10), FCollisionObjectQueryParams(ECC_WorldStatic))
+                && FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Height, 1.));
+        }
+    };
+    for (int32 I = 0; I < 2; ++I)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            CheckLayout(Seed + I);
+            if (ParkCamera)
+                FScreenshotRequest::RequestScreenshot(I ? TEXT("ReshuffleAfter.png") : TEXT("ReshuffleBefore.png"), false, false);
+            TestEqual(TEXT("Free Play goals"), Game->GetGoalsScored(), Goals + I);
+            Ball->ResetTo({I ? -4700. : 4700., 0, 140});
+            Ball->Launch({I ? -1800. : 1800., 0, 0});
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .7));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        if (ParkCamera)
+        {
+            Player->SetViewTarget(Car);
+            ParkCamera->Destroy();
+        }
+        CheckLayout(Seed + 2);
+        TestEqual(TEXT("Both Free Play goals counted"), Game->GetGoalsScored(), Goals + 2);
+        const auto Kicker = PaddleReshuffle::Generate(Seed + 2)[2];
+        const FVector Forward = FRotator(0, Kicker.Yaw, 0).Vector();
+        Car->ResetTo(APaddleCar::PlacementFor(FVector(Kicker.Center, APaddleCar::RestMassHeight) - 460. * Forward, Kicker.Yaw));
+        Car->Launch(Forward * 1200.);
+        SendKey(*Player, EKeys::W, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .56));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        SendKey(*Player, EKeys::W, IE_Released);
+        TestTrue(TEXT("Wheels ride regenerated ramp"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 50);
+        Game->ResetPractice(*Car);
+        Game->StartDuel();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
+    {
+        if (Start < 0) Start = World->GetTimeSeconds();
+        if (Game->GetPhase() != EDuelPhase::Playing && World->GetTimeSeconds() - Start < 10.) return false;
+        TestTrue(TEXT("Bot reaches kickoff"), Game->GetPhase() == EDuelPhase::Playing);
+        CheckLayout(Seed + 2);
+        Ball->ResetTo({4700,0,140});
+        Ball->Launch({1800,0,0});
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 2.6));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Duel resumes after goal"), Game->GetPhase() == EDuelPhase::Countdown && Game->GetBlueGoals() == 1);
+        CheckLayout(Seed + 3);
+        Game->ReturnToTraining();
+        Player->ShowHome();
+        if (Original != EPaddleMap::Reshuffle)
+        {
+            Player->ChooseHome(APaddlePlayerController::MapRow);
+            if (Original == EPaddleMap::RaisedGoals) Player->ChooseHome(APaddlePlayerController::MapRow);
+            TestTrue(TEXT("Map restored"), Player->GetSelectedMap() == Original);
+            FHitResult Hit;
+            TestFalse(TEXT("Park collision removed"), World->LineTraceSingleByObjectType(Hit,
+                {-4000,2260,80}, {4000,2260,80}, FCollisionObjectQueryParams(ECC_WorldStatic)));
+        }
+        Player->ChooseHome(0);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRaisedGoalsTest, "PaddleLeague.Practice.RaisedGoals",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -3605,12 +3768,13 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     auto* Ball = Game->GetBall();
     const int32 Goals = Game->GetGoalsScored();
     const auto Style = Player->GetActiveVisualStyle();
-    const bool bStartedRaised = Player->HasRaisedGoals();
+    const auto Original = Player->GetSelectedMap();
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
     TestEqual(TEXT("Map above Free Play"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
-    if (!bStartedRaised) TapKey(*Player, EKeys::Gamepad_DPad_Right);
-    TestTrue(TEXT("Raised map keeps the venue"), Player->HasRaisedGoals() && Player->GetActiveVisualStyle() == Style);
+    if (Original != EPaddleMap::RaisedGoals)
+        TapKey(*Player, Original == EPaddleMap::Standard ? EKeys::Gamepad_DPad_Right : EKeys::Gamepad_DPad_Left);
+    TestTrue(TEXT("Raised map keeps the venue"), Player->GetSelectedMap() == EPaddleMap::RaisedGoals && Player->GetActiveVisualStyle() == Style);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame = 0]() mutable
     {
         if (++Frame == 8 && FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
@@ -3720,6 +3884,7 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     {
         Player->ShowHome();
         Player->ChooseHome(APaddlePlayerController::MapRow);
+        Player->ChooseHome(APaddlePlayerController::MapRow);
         Player->ChooseHome(0);
         return true;
     }));
@@ -3727,13 +3892,14 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         FHitResult Hit;
-        TestTrue(TEXT("Standard floor goal restored"), !Player->HasRaisedGoals()
+        TestTrue(TEXT("Standard floor goal restored"), Player->GetSelectedMap() == EPaddleMap::Standard
             && World->LineTraceSingleByObjectType(Hit, {0,0,320}, {6200,0,320}, FCollisionObjectQueryParams(ECC_WorldStatic))
             && FMath::IsNearlyEqual(Hit.ImpactPoint.X, 6000., 1.));
-        if (bStartedRaised)
+        if (Original != EPaddleMap::Standard)
         {
             Player->ShowHome();
             Player->ChooseHome(APaddlePlayerController::MapRow);
+            if (Original == EPaddleMap::Reshuffle) Player->ChooseHome(APaddlePlayerController::MapRow);
             Player->ChooseHome(0);
         }
         return true;

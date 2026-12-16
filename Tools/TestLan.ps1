@@ -6,6 +6,7 @@ param(
     [switch]$Render,
     [switch]$PrivateLoopback,
     [switch]$RaisedGoals,
+    [switch]$Reshuffle,
     [switch]$Reconnect,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,200)][int]$JitterMs = 0,
@@ -14,6 +15,7 @@ param(
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
+if ($RaisedGoals -and $Reshuffle) { throw 'Choose one map.' }
 if (2 * $JitterMs -gt $RoundTripMs) { throw 'Per-peer jitter cannot exceed half the round-trip delay.' }
 $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
@@ -30,6 +32,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Reconnect) { $options += ' -TestReconnect' }
     if ($RaisedGoals) { $options += ' -TestRaisedGoals' }
+    if ($Reshuffle) { $options += ' -TestReshuffle' }
     if ($PrivateLoopback) {
         $options += ' -PrivateLoopback'
         if ($Side -eq 'Blue') { $options += ' -PrivateHost' }
@@ -75,6 +78,16 @@ try {
         $log = "$run\$side.log"
         if ($RaisedGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Raised Goals' -Path $log)) {
             throw "Missing $side Raised Goals check"
+        }
+        if ($Reshuffle) {
+            $seeds = @(Select-String -Pattern 'LAN TEST park seed (\d+)' -Path $log | ForEach-Object { $_.Matches[0].Groups[1].Value })
+            if ($seeds.Count -lt 3 -or [long]$seeds[1] -ne (1 + [long]$seeds[0]) -or
+                [long]$seeds[2] -ne (2 + [long]$seeds[0]) -or
+                @($seeds | Select-Object -Skip 3 | Where-Object { $_ -ne $seeds[2] }).Count) {
+                throw "Unexpected Reshuffle layout sequence in $log"
+            }
+            if ($side -eq 'Blue') { $hostSeeds = $seeds -join ',' }
+            elseif ($hostSeeds -ne ($seeds -join ',')) { throw "Host and guest parks differ in $run" }
         }
         $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
         if ($Reconnect) {

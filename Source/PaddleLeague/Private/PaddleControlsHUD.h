@@ -14,6 +14,6 @@ public:
     void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-    TSharedPtr<class SWidget> Overlay;
+    TSharedPtr<class SPaddlePlayOverlay> Overlay;
     TWeakObjectPtr<class UGameViewportClient> OverlayViewport;
 };

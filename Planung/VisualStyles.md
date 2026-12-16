@@ -353,7 +353,7 @@ Stadium loses blue body detail in the roof carry and the sparse grass has dark t
 - [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
 - [x] **11 · Stadium turf.** Flat hides the blades. Sparse and Dense use overlapping 8 m and 32 m patches with world-fixed roots. The original 165,000 blades are split between fine grass near the wheels and wider coverage. Both cars and the ball bend the grass. The outdoor sun has priority over the fill.
 - [x] **11 · Stadium lighting.** Keep the sun aligned with the skyline and exposure fixed. Broaden the warm highlights, lift the shaded side of the car with cool fill and reduce glare on the mowing bands. Flat turf and blades share a short-range shading term at the chassis, tyres and ball. It fades with height and clears when the actor is hidden. The sun casts the long shadows.
-- [ ] **11 · Verify on Windows.** Repeat the grass comparison on the gaming PC and check the transition into the stand shadow in motion.
+- [x] **11 · Verify on Windows.** Completed the [4K grass comparison and scripted stand-shadow crossing](#stadium-lighting-comparison) on 16 December.
 - [x] **12 · Turf and stand movement.** Low environment detail disables wind and clippings. Medium adds a light breeze and powerslide clippings on Stadium turf. High strengthens the breeze and animates the crowd and flags on both outdoor courts.
 - [x] **12 · Outdoor atmosphere.** Both venues use a separate cloud layer masked by the mountain skyline. Low keeps clouds still. Medium adds drift and soft haze beneath the lamps. High increases both effects and adds five birds above alternating stands for 20 seconds each minute. The flock follows game time and the haze follows the menu lamp reveal. Neither changes exposure, casts shadows or affects collisions.
 - [ ] **13 · Complete Alpine Dusk.** Extend the painted scenery, outline treatment, pad states and parked-car view around the court. Compare the same plays with Stadium, including an aerial near the cables. Check each detail level and record the cost of the ink treatment.
@@ -366,9 +366,22 @@ Use `-StyleLighting` with `-PaddleStyle=Stadium` and the existing screenshot or 
 ```powershell
 .\Tools\CaptureStyle.ps1 -Mode Review -Style Stadium -Lighting
 .\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium -Lighting
+.\Tools\CaptureStyle.ps1 -Mode ShadowRun -Style Stadium -Lighting
 ```
 
 The review adds six 2560 × 1440 images to the standard fourteen. Each pair places the car, ball, height marker and small pad together in direct sun and under the opposite stand roof. Only grass density changes between pairs. Check for clear seams in shade, visible tyre contact and glare obscuring the markings. The 3840 × 2160 timing run measures just these six views. Its CSV stays in the run folder under `Saved/StyleRuns` so it cannot change the standard three-view comparison.
+
+`ShadowRun` uses the gameplay camera and launches the car and ball towards the south stand. It captures one second per grass level at a fixed 60 Hz, offscreen at native 4K. Review the numbered PNGs in each sequence for tyre contact, the ball marker and changes in the grass as the shadow crosses the view. Use the separate fullscreen run for real-time performance.
+
+**16 December 2026 · Radeon RX 9070 XT, Windows editor, fullscreen at 3840 × 2160 and 100% render scale.** Run `20261216T014154Z_4624B6AC` on `ca1503b`. Each view ran for ten seconds after two seconds of warm-up. Dense grass added 0.46 ms in sun and 0.43 ms in shade to the median frame time compared with Flat. All six views stayed below the 16.67 ms Quality budget at the 95th percentile.
+
+| Grass | Sun median | Shade median | Sun p95 | Shade p95 |
+|---|---:|---:|---:|---:|
+| Flat | 9.87 ms | 9.81 ms | 10.90 ms | 10.23 ms |
+| Sparse | 10.03 ms | 9.99 ms | 11.13 ms | 10.37 ms |
+| Dense | 10.33 ms | 10.24 ms | 11.47 ms | 10.62 ms |
+
+**Windows motion review · 16 December.** Run `20261216T014502Z_C03D16DF` captured 60 consecutive frames per level. The ball seams and height ring stayed readable as the ball bounced into shade. Contact shading stayed beneath the tyres. The blue car's rear tyres are dark in shade, but their edges remain visible. Dark grass tips stand out most near the wheels on Dense. The distant turf showed a gradual transition with no obvious flicker in the reviewed frames. This covers one scripted approach. Dense started about 14 cm farther along the route than Flat and Sparse, so compare the shadow edge by position when matching frames.
 
 **16 December 2026 · Apple M4, Mac editor, offscreen at 3840 × 2160 and 100% render scale.** Each view ran for ten seconds after two seconds of warm-up. These medians compare grass levels within this lighting pass. There is no matching pre-change benchmark for these views.
 

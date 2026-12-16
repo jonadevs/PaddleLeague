@@ -190,6 +190,7 @@ namespace PaddleBaseline
         ACameraActor* Camera;
         AStaticMeshActor* Probe;
         const bool bTiming;
+        const bool bShadowRun = FParse::Param(FCommandLine::Get(), TEXT("StyleShadowRun"));
         const TArray<FPose> Views;
         const FString Style;
         const FString Run = FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8);
@@ -236,6 +237,62 @@ namespace PaddleBaseline
                 &IFileManager::Get(), FILEWRITE_Append);
         }
 
+        // Use the gameplay camera and let both bodies move through the south stand's
+        // shadow. Fixed simulation time keeps PNG encoding out of the drive.
+        bool CaptureShadowRun(const FIntPoint& Size)
+        {
+            static const TCHAR* Levels[] = {TEXT("Flat"), TEXT("Sparse"), TEXT("Dense")};
+            static auto* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+            static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
+            if (Size != FIntPoint(3840, 2160) || Scale->GetFloat() != 100 || Dynamic->GetInt() != 0 ||
+                !FApp::UseFixedTimeStep() || !FMath::IsNearlyEqual(FApp::GetFixedDeltaTime(), 1. / 60., 1.e-6))
+                return Finish(TEXT("Shadow run requires native 4K and a fixed 60 Hz clock"));
+
+            if (!PendingImage.IsEmpty())
+            {
+                if (PreviousFrame + 1 != GFrameCounter || FScreenshotRequest::IsScreenshotRequested() ||
+                    IFileManager::Get().FileSize(*PendingImage) <= 0)
+                    return Finish(TEXT("Missing frame in shadow run"));
+                PendingImage.Reset();
+            }
+            if (SettleFrames == 0)
+            {
+                if (!OriginalDetail.IsSet()) OriginalDetail = Game.GetStyle()->GetDetail();
+                auto Detail = OriginalDetail.GetValue();
+                Detail.Grass = Index;
+                Game.GetStyle()->ApplyDetail(Detail);
+                Game.ResetPractice(Car);
+                Car.ResetTo(APaddleCar::PlacementFor({-2484., -850., APaddleCar::RestMassHeight}, -90.));
+                Game.GetBall()->ResetTo({-2294., -1240., APaddleBall::Radius});
+            }
+            // Settle the chase camera before launching. Record one second around
+            // the crossing, with the ball slightly ahead and to the right.
+            if (++SettleFrames == 60)
+            {
+                Car.Launch({0., -2020., 0.});
+                Game.GetBall()->Launch({0., -1740., 320.});
+            }
+            if (SettleFrames < 90) return false;
+            if (SettleFrames == 90 || SettleFrames == 150)
+            {
+                const double CarY = Car.GetActorLocation().Y;
+                const double BallY = Game.GetBall()->GetActorLocation().Y;
+                Test.AddInfo(FString::Printf(TEXT("Shadow run %s frame %d: car Y %.1f ball Y %.1f"),
+                    Levels[Index], SettleFrames - 90, CarY, BallY));
+                if (SettleFrames == 90 ? FMath::Min(CarY, BallY) < -2300. : FMath::Max(CarY, BallY) > -3100.)
+                    return Finish(TEXT("Subjects did not span the stand shadow"));
+            }
+            if (SettleFrames == 150)
+            {
+                SettleFrames = 0;
+                return ++Index == UE_ARRAY_COUNT(Levels) ? Finish() : false;
+            }
+            PreviousFrame = GFrameCounter;
+            PendingImage = Folder / FString::Printf(TEXT("Shadow_%s_%03d.png"), Levels[Index], SettleFrames - 90);
+            FScreenshotRequest::RequestScreenshot(PendingImage, false, false);
+            return false;
+        }
+
     public:
         FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames, AStaticMeshActor* InProbe)
             : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
@@ -252,13 +309,14 @@ namespace PaddleBaseline
 
         bool Update() override
         {
-            const FPose& Pose = Views[Index];
             FViewport& Viewport = *GEngine->GameViewport->Viewport;
             const FIntPoint Size = Viewport.GetSizeXY();
+            if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
+            if (bShadowRun) return CaptureShadowRun(Size);
+            const FPose& Pose = Views[Index];
             const bool bOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
             const bool bFullscreen = Viewport.GetWindowMode() == EWindowMode::Fullscreen;
             const double Now = FPlatformTime::Seconds();
-            if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
             if (Entered == 0)
             {
                 const bool bHigh = FCString::Strcmp(Pose.Name, TEXT("GrandstandHigh")) == 0;
@@ -414,6 +472,12 @@ namespace PaddleBaseline
             return false;
         }
         AStaticMeshActor* Probe = nullptr;
+        if (FParse::Param(FCommandLine::Get(), TEXT("StyleShadowRun")) &&
+            (bTiming || !FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"))))
+        {
+            Test.AddError(TEXT("Shadow run requires -StyleScreens -StyleLighting"));
+            return false;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleLighting")) &&
             (Game->GetStyle()->GetStyle() != EPaddleVisualStyle::Stadium || FParse::Param(FCommandLine::Get(), TEXT("NoSampleGrass"))))
         {

@@ -58,4 +58,6 @@ The entire ground fits on a writing desk. A single yellow lamp lights the field.
 
 ## Sources
 
+The [original design notes](Studies.md) preserve the earlier layouts and six additional ideas for future venues.
+
 The gallery uses local art created with the built-in Imagegen tool from the [original Stadium chase concept](../Stadium-chase.png). The [first studies](Prompts.md) explored settings, the [second studies](SecondPass/Prompts.md) simplified them and the [approved studies](ThirdPass/Prompts.md) added spectators and surroundings. Each set includes the reference and exact prompts.

@@ -98,6 +98,9 @@ void APaddleLanState::RunSmokeTest()
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
         if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
+        Key(EKeys::F3, IE_Pressed);
+        Key(EKeys::F3, IE_Released);
+        if (!bShowNetwork) UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot show network diagnostics"));
         const auto OtherCourt = static_cast<EPaddleVisualStyle>((Lobby.Arena + 1) % static_cast<int32>(EPaddleVisualStyle::Count));
         if (Player->SelectStyle(OtherCourt) || Player->GetActiveVisualStyle() != static_cast<EPaddleVisualStyle>(Lobby.Arena))
             UE_LOG(LogTemp, Error, TEXT("LAN TEST changed the shared court during play"));
@@ -112,6 +115,15 @@ void APaddleLanState::RunSmokeTest()
     {
         if (!Game && !Ball->HasKickoffTouch())
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest did not simulate the kickoff hit"));
+        if (!Game)
+        {
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST kickoff correction car %.1f cm ball %.1f cm"), CarCorrectionCm, BallCorrectionCm);
+            if (!FMath::IsFinite(CarCorrectionCm) || !FMath::IsFinite(BallCorrectionCm))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid correction stats"));
+        }
+        Key(EKeys::F3, IE_Pressed);
+        Key(EKeys::F3, IE_Released);
+        if (bShowNetwork) UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot hide network diagnostics"));
         Key(EKeys::W, IE_Released);
         Key(EKeys::LeftShift, IE_Released);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST contact and boost on both cars"));

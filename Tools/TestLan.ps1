@@ -6,11 +6,13 @@ param(
     [switch]$Render,
     [switch]$PrivateLoopback,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
+    [ValidateRange(0,200)][int]$JitterMs = 0,
     [ValidateRange(0,20)][int]$LossPercent = 0,
     [ValidateRange(1024,65533)][int]$Port = 17991,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
+if (2 * $JitterMs -gt $RoundTripMs) { throw 'Per-peer jitter cannot exceed half the round-trip delay.' }
 $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
 $run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Port-$PID")
@@ -32,6 +34,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     $lag = [math]::Floor($RoundTripMs / 2)
     if ($Side -eq 'Blue') { $lag = $RoundTripMs - $lag }
     if ($lag) { $options += " -PktLag=$lag -LanTestRtt=$RoundTripMs" }
+    if ($JitterMs) { $options += " -PktLagVariance=$JitterMs" }
     if ($LossPercent) { $options += " -PktLoss=$LossPercent" }
     if ($project) {
         # Two editor processes cannot share the same local tools listener.
@@ -68,6 +71,7 @@ try {
         $log = "$run\$side.log"
         if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
         if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
+        if ($JitterMs -and !(Select-String -Quiet -SimpleMatch "PktLagVariance set to $JitterMs" -Path $log)) { throw "Jitter unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
         if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanLobby.png -File)) {
             throw "Missing $side lobby"

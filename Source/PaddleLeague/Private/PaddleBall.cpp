@@ -10,6 +10,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleLan.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddlePhysics.h"
@@ -159,7 +160,7 @@ double APaddleBall::SpreadForHeight(double Height)
 APaddleBall::FHeightCue APaddleBall::MeasureHeightCue() const
 {
     FHeightCue Cue;
-    Cue.Center = GetActorLocation();
+    Cue.Center = SkinRoot->GetComponentLocation();
     // Only the fixed court counts. Cars, the ball and scenery have other object types or no collision.
     FHitResult Ground;
     if (GetWorld()->LineTraceSingleByObjectType(Ground, Cue.Center, Cue.Center - FVector(0, 0, 3300),
@@ -286,6 +287,11 @@ void APaddleBall::UpdateInlays()
 void APaddleBall::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (!HasAuthority())
+    {
+        if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>(); Lan && Lan->Ball == this)
+            Lan->PresentPrediction(DeltaSeconds);
+    }
     if (bShowPending && FVector::DistSquared(GetActorLocation(), ShowTarget) < FMath::Square(30.0))
     {
         // Moved inside the step: show it once the smoothed position is there, not on its way across the court.

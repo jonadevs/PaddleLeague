@@ -1241,7 +1241,10 @@ FTransform APaddleCar::GetViewPose() const
 {
     if (bShowPending) return FTransform(ShowTarget);
     if (bOut && bDemoView) return FTransform(WreckPose.GetRotation(), DemoLocation);
-    return bOut ? WreckPose : GetActorTransform();
+    if (bOut) return WreckPose;
+    FTransform Pose = GetActorTransform();
+    if (!HasAuthority()) Pose.SetLocation(SkinRoot->GetComponentLocation());
+    return Pose;
 }
 
 void APaddleCar::ToggleBallCamera()
@@ -1524,7 +1527,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     FVector BallPosition;
     if (Ball)
     {
-        BallPosition = Ball->GetActorLocation();
+        BallPosition = Ball->GetSkinRoot()->GetComponentLocation();
         const FVector Delta = BallPosition - Position;
         // Keep yaw continuous through the instant a ball passes directly overhead.
         // This only limits the orbit of the boom. Aim still follows the ball exactly.

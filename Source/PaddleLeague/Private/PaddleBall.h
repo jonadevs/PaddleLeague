@@ -105,9 +105,7 @@ protected:
 
 private:
     friend class APaddleLanState;
-    // Serial and strength of the most recent impact, for guest sound and light cues.
-    uint8 HitSerial = 0, BounceSerial = 0;
-    uint16 HitStrength = 0, BounceStrength = 0;
+    friend class FPaddleGuestPrediction;
     double LastCarHit = -1.0;
     // Presentation only. Snapshot the team so a despawn cannot change the colour of the last touch.
     TWeakObjectPtr<UMaterialInstanceDynamic> InlayMaterial;

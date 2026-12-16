@@ -69,12 +69,6 @@ void APaddleBall::BeginPlay()
     PaddlePhysics::SetSpeedLimit(Body->BodyInstance, PaddlePhysics::BallLimit * 2.0);
     PaddlePhysics::NeverSleep(Body->BodyInstance);
 
-    if (!HasAuthority())
-    {
-        Body->SetSimulatePhysics(false);
-        Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    }
-
     // Height marker: a fixed footprint ring, two outer arcs that spread with height and a fixed notch
     // at normal carry height. All three lie flat on the surface below the ball. The meshes have no
     // collision, so they never reach physics or the camera.
@@ -512,8 +506,6 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
         if (Impulse.Size() > 250.0 && SimTime - LastBounceStep > 0.08)
         {
             LastBounceStep = SimTime;
-            ++BounceSerial;
-            BounceStrength = FMath::Min(Impulse.Size(), 65535.);
             for (const APaddleCar* Car : Cars)
             {
                 if (Car && !Car->IsBotDriver()) Car->PlayBounce(Impulse.Size(), Center);
@@ -535,8 +527,6 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
     if (Change >= 1100.0) FlashTime = LastCarHit;
-    ++HitSerial;
-    HitStrength = FMath::Min(Change, 65535.);
     Hitter->PlayContact(Change);
     LastHitVelocity = Velocity;
 }

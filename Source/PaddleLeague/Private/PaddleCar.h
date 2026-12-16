@@ -31,6 +31,7 @@ struct FPaddleControls
     bool bBoost = false;
     bool bJumpHeld = false;
     uint32 JumpPresses = 0;
+    uint16 Sequence = 0;
 };
 
 UCLASS()
@@ -146,7 +147,6 @@ public:
     void SetOrange();
     void ReceiveControls(const FPaddleControls& Input);
     FPaddleControls RemoteInput() const;
-    FVector GetVelocity() const override;
     bool IsBotDriver() const { return bBot; }
     // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.
     void SetBotDriver(bool bMintSide = false) { bBot = true; bMintBot = bMintSide; }
@@ -174,7 +174,7 @@ public:
     void NoteWorldContact(const FVector& Normal) { bWorldContact = true; WorldContactNormal = Normal; }
     // From the contact pass: two cars touch at Point. Bumps and demolitions follow the reference (both ways round).
     // Returns the victim when one is demolished.
-    static APaddleCar* ResolveCarContact(APaddleCar& First, APaddleCar& Second, const FVector& Point);
+    static APaddleCar* ResolveCarContact(APaddleCar& First, APaddleCar& Second, const FVector& Point, bool bAllowDemo = true);
     void SetStepControls(const FPaddleControls& In) { StepControls = In; }
     PaddlePhysics::FBody* GetStepBody() const;
     Chaos::FGeometryParticleHandle* GetStepHandle() const;
@@ -200,9 +200,8 @@ protected:
 
 private:
     friend struct FPaddleCarView;
+    friend class FPaddleGuestPrediction;
     bool bOrange = false;
-    uint8 JumpSerial = 0;
-    FVector DisplayVelocity = FVector::ZeroVector;
     double LastPacket = -1;
     FPaddleBot Driver;
     bool bBot = false;

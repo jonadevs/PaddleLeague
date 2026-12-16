@@ -4,6 +4,8 @@
 param(
     [string]$Game,
     [switch]$Render,
+    [ValidateRange(0,400)][int]$RoundTripMs = 0,
+    [ValidateRange(0,20)][int]$LossPercent = 0,
     [int]$Port = 17991,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
@@ -19,6 +21,11 @@ if (!$Game) {
 }
 function Start-LanPlayer([string]$Side, [string]$Url) {
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    # Unreal delays outgoing packets. Split the target delay across the two peers.
+    $lag = [math]::Floor($RoundTripMs / 2)
+    if ($Side -eq 'Blue') { $lag = $RoundTripMs - $lag }
+    if ($lag) { $options += " -PktLag=$lag -LanTestRtt=$RoundTripMs" }
+    if ($LossPercent) { $options += " -PktLoss=$LossPercent" }
     if ($project) {
         # Two editor processes cannot share the same local tools listener.
         $toolsPort = if ($Side -eq 'Blue') { 17992 } else { 17993 }
@@ -51,6 +58,8 @@ try {
     foreach ($side in 'Blue','Orange') {
         $log = "$run\$side.log"
         if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
+        if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
+        if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
         if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
             throw "Missing $side kickoff view"
         }

@@ -5,10 +5,10 @@
 #include "PaddleGameMode.h"
 #include "PaddleLan.generated.h"
 
-// A single snapshot for the three interacting bodies. Only the host runs Chaos.
-// Positions are in centimetres. Never interpolate across a kickoff or a respawn.
+// All three bodies at the beginning of a single 120 Hz step. Velocity is in cm/s,
+// spin in rad/s. Positions alone cannot reconcile a hit or a spinning car.
 USTRUCT()
-struct FPaddlePose
+struct FPaddleRigidFrame
 {
     GENERATED_BODY()
 
@@ -16,9 +16,12 @@ struct FPaddlePose
     FVector_NetQuantize10 Position = FVector::ZeroVector;
     UPROPERTY()
     FRotator Rotation = FRotator::ZeroRotator;
+    UPROPERTY()
+    FVector_NetQuantize Velocity = FVector::ZeroVector;
+    UPROPERTY()
+    FVector_NetQuantize100 Spin = FVector::ZeroVector;
 
-    void Capture(const FTransform& Pose);
-    void Show(AActor& Actor, float Delta, bool bSnap) const;
+    void Capture(const PaddlePhysics::FBody& Body);
 };
 
 USTRUCT()
@@ -27,28 +30,50 @@ struct FPaddleCarView
     GENERATED_BODY()
 
     UPROPERTY()
-    FPaddlePose Pose;
-    UPROPERTY()
-    FVector_NetQuantize Velocity = FVector::ZeroVector;
+    FPaddleRigidFrame Body;
     UPROPERTY()
     FVector_NetQuantize Preview = FVector::ZeroVector;
     UPROPERTY()
     uint16 Respawn = 0;
     UPROPERTY()
-    uint8 Boost = 0;
+    uint16 Boost = 0;
+
+    void Capture(const APaddleCar& Car);
+};
+
+USTRUCT()
+struct FPaddlePhysicsFrame
+{
+    GENERATED_BODY()
+
     UPROPERTY()
-    uint8 Jump = 0;
+    uint32 Step = 0;
+    UPROPERTY()
+    uint32 Round = 0;
+    UPROPERTY()
+    uint16 Sequence = 0;
+    UPROPERTY()
+    uint16 HeldSteps = 0;
+    UPROPERTY()
+    FPaddleCarView Host;
+    UPROPERTY()
+    FPaddleCarView Guest;
+    UPROPERTY()
+    FPaddleRigidFrame Ball;
+    UPROPERTY()
+    int8 Throttle = 0;
     UPROPERTY()
     int8 Steering = 0;
     UPROPERTY()
-    bool bBoosting = false;
+    int8 Pitch = 0;
     UPROPERTY()
-    bool bSupersonic = false;
+    int8 Roll = 0;
     UPROPERTY()
-    bool bOnGround = false;
+    uint8 Buttons = 0;
+    UPROPERTY()
+    uint32 Jumps = 0;
 
-    void Capture(const APaddleCar& Car);
-    void Show(APaddleCar& Car, float Delta, bool bSnap) const;
+    void Capture(const struct FPaddleBodies& Bodies, uint16 Input);
 };
 
 USTRUCT()
@@ -84,6 +109,10 @@ public:
     APaddleLanState();
     void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     void Tick(float DeltaSeconds) override;
+    void EndPlay(const EEndPlayReason::Type Reason) override;
+    void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls& Driver, uint16 Sequence);
+    void NextRound() { ++Frame.Round; }
+    void Predict(const FPaddleControls& Controls, uint16 Sequence);
     void Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest);
     bool SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
 
@@ -105,32 +134,24 @@ private:
     UPROPERTY()
     TObjectPtr<APaddleArena> ClientArena;
     UPROPERTY(Replicated)
-    FPaddleCarView HostView;
-    UPROPERTY(Replicated)
-    FPaddleCarView GuestView;
-    UPROPERTY(Replicated)
-    FPaddlePose BallPose;
+    FPaddlePhysicsFrame Frame;
     UPROPERTY(Replicated)
     uint64 AvailablePads = 0;
     UPROPERTY(Replicated)
     uint8 LastTouch = 0;
-    UPROPERTY(Replicated)
-    uint8 HitSerial = 0;
-    UPROPERTY(Replicated)
-    uint8 BounceSerial = 0;
-    UPROPERTY(Replicated)
-    uint16 HitStrength = 0;
-    UPROPERTY(Replicated)
-    uint16 BounceStrength = 0;
-    UPROPERTY(Replicated)
-    uint32 Round = 0;
+
+    friend class FPaddleGuestPrediction;
+    void StartPrediction();
+    class FPaddleGuestPrediction* Prediction = nullptr;
 
 #if WITH_DEV_AUTOMATION_TESTS
     int32 SmokeStep = 0;
+    double JumpStarted = 0;
+    double LocalJumpMs = -1;
+    double ServerJumpMs = -1;
     void RunSmokeTest();
 #endif
     bool bReady = false;
-    uint32 ShownRound = 0;
     EDuelPhase LastPhase = EDuelPhase::Training;
 };
 

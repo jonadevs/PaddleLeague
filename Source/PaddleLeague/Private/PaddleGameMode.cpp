@@ -1,6 +1,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleScript.h"
 #include "PaddleLan.h"
+#include "PaddleMatchStep.h"
 #include "GameFramework/GameSession.h"
 
 #include "Chaos/ContactModification.h"
@@ -224,61 +225,21 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
     const bool bCanDrive = CanDrive();
     const bool bKickoff = Phase == EDuelPhase::Kickoff;
     const double RuleTime = RuleSteps * PaddlePhysics::StepSeconds;
-    if (StepBall) StepBall->BeginStep(RuleTime, Cars);
-    for (APaddleCar* Car : Cars)
+    const FPaddleBodies Bodies{{Cars[0], Cars[1]}, StepBall};
+    if (bLan && Bodies.Ready())
     {
-        if (Car) Car->StepPhysics(DeltaTime, Court, StepBall, Cars, bCanDrive, bKickoff);
+        if (auto* Lan = GetGameState<APaddleLanState>())
+            Lan->CaptureStep(Bodies, Input.Player, Input.Guest.Sequence);
     }
-    if (StepBall) StepBall->EndStep(DeltaTime);
+    Bodies.Drive(DeltaTime, RuleTime, Court, bCanDrive, bKickoff);
     if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleTime, Cars);
 }
 
 void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
 {
-    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr};
-    if (IsValid(Ball)) Ball->ModifyCarContacts(Modifier, Cars);
-    for (APaddleCar* Car : Cars)
-    {
-        Chaos::FGeometryParticleHandle* Handle = Car && !Car->IsOut() ? Car->GetStepHandle() : nullptr;
-        const PaddlePhysics::FBody* Body = Handle ? Car->GetStepBody() : nullptr;
-        if (!Body) continue;
-        const FVector Center = PaddlePhysics::MassCenter(*Body);
-        for (Chaos::FContactPairModifier& Pair : Modifier.GetContacts(Handle))
-        {
-            if (Pair.GetIsProbe() || Pair.GetNumContacts() <= 0) continue;
-            const Chaos::FGeometryParticleHandle* Other = Pair.GetOtherParticle(Handle);
-            APaddleCar* Rival = nullptr;
-            for (APaddleCar* Candidate : Cars)
-            {
-                if (Candidate && Candidate != Car && Candidate->GetStepHandle() == Other) Rival = Candidate;
-            }
-            const int32 Deepest = Pair.GetDeepestContactIndex();
-            Chaos::FVec3 Location0, Location1;
-            Pair.GetWorldContactLocations(Deepest, Location0, Location1);
-            const FVector Point = (FVector(Location0) + FVector(Location1)) * 0.5;
-            if (Rival)
-            {
-                // Each car pair once: from the player's side.
-                if (Car != Cars[0]) continue;
-                Pair.ModifyRestitution(0.1);
-                Pair.ModifyStaticFriction(0.09);
-                Pair.ModifyDynamicFriction(0.09);
-                if (!CanDrive()) continue;
-                if (const APaddleCar* Victim = APaddleCar::ResolveCarContact(*Car, *Rival, Point))
-                {
-                    AddEvent(Victim == OrangeCar.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
-                }
-            }
-            else if (Other && !Other->CastToRigidParticle() || (Other && Other->ObjectState() == Chaos::EObjectStateType::Static))
-            {
-                // The court: the car's materials already combine to the reference's 0.3 friction and restitution.
-                // The contact normal, turned to point from the court into the car, drives auto-flip and auto-roll.
-                FVector Normal = Pair.GetWorldNormal(Deepest);
-                if (Normal.Dot(Center - Point) < 0.0) Normal = -Normal;
-                Car->NoteWorldContact(Normal);
-            }
-        }
-    }
+    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
+    if (const APaddleCar* Victim = Bodies.Contacts(Modifier, CanDrive(), true))
+        AddEvent(Victim == OrangeCar.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
 }
 
 bool APaddleGameMode::IsBallScored(const FVector& Location)
@@ -371,12 +332,8 @@ void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall
 
 void APaddleGameMode::FinishStep(double DeltaTime)
 {
-    APaddleCar* const Cars[] = {GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr};
-    for (APaddleCar* Car : Cars)
-    {
-        if (Car) Car->FinishStep(DeltaTime);
-    }
-    if (IsValid(Ball)) Ball->FinishStep();
+    const FPaddleBodies Bodies{{GetPlayerCar(), IsValid(OrangeCar) ? OrangeCar.Get() : nullptr}, IsValid(Ball) ? Ball.Get() : nullptr};
+    Bodies.Finish(DeltaTime);
 }
 
 void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
@@ -657,6 +614,7 @@ void APaddleGameMode::PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBa
     StepBall.ResetInStep(BallStart);
     if (IsValid(Arena)) Arena->ResetBoostPads();
     bKickoffPending = false;
+    if (auto* Lan = GetGameState<APaddleLanState>()) Lan->NextRound();
     // Every match-long rule restarts here, so from this step the match goes on the same way every time.
     RuleSteps = 0;
     LastBallVz = 0.0;

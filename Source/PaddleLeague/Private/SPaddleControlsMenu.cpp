@@ -1,4 +1,5 @@
 #include "SPaddleControlsMenu.h"
+#include "SPaddlePlayOverlay.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -198,6 +199,7 @@ namespace
             TEXT("VSync"),
             TEXT("Menu & background limit"),
             TEXT("Show FPS"),
+            TEXT("Boost meter"),
             TEXT("Visual style"),
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
@@ -223,6 +225,16 @@ namespace
 void SPaddleControlsMenu::Construct(const FArguments& Arguments)
 {
     Player = Arguments._Player;
+    if (Player->IsFreePlayPaused())
+    {
+        ChildSlot
+        [
+            SNew(SOverlay)
+            + SOverlay::Slot()[SNew(SBackgroundBlur).BlurStrength(7.f).LowQualityFallbackBrush(&Fallback)]
+            + SOverlay::Slot()[SNew(SPaddlePlayOverlay).Player(Player).Mode(EPaddleOverlay::Pause)]
+        ];
+        return;
+    }
     const bool bHome = Player->IsHome();
     TSharedRef<SCanvas> Page = SNew(SCanvas);
     Page->AddSlot().Position(FVector2D(54,30)).Size(FVector2D(410,76))
@@ -231,8 +243,8 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     ];
     if (!bHome)
     {
-        Page->AddSlot().Position(FVector2D(Player->IsLan() ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
-            Player->IsPrivateMatch() ? TEXT("Leave match") : Player->IsLan() ? TEXT("Leave LAN match") : Player->IsInDuel() ? TEXT("Leave for training") : TEXT("Play 1v1 vs bot"), SwitchModeAction)];
+        if (Player->IsInDuel()) Page->AddSlot().Position(FVector2D(Player->IsLan() ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
+            Player->IsPrivateMatch() ? TEXT("Leave match") : Player->IsLan() ? TEXT("Leave LAN match") : TEXT("Leave for training"), SwitchModeAction)];
         if (!Player->IsLan()) Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
     }
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(820,52))
@@ -304,7 +316,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
             ]
             + SHorizontalBox::Slot().AutoWidth().Padding(0,8)[SNew(SBox).WidthOverride(1).Visibility_Lambda([this]{ return Player.IsValid() && Player->IsCapturingBinding() ? EVisibility::Collapsed : EVisibility::Visible; })[Rule()]]
             + SHorizontalBox::Slot().AutoWidth().Padding(14,0,0,0)
-            [MakeAction(bHome ? TEXT("Back") : TEXT("Resume"),FPlayer::ControlCount+1)]
+            [MakeAction(bHome || !Player->IsInDuel() ? TEXT("Back") : TEXT("Resume"),FPlayer::ControlCount+1)]
         ]
     ];
 
@@ -340,6 +352,7 @@ void SPaddleControlsMenu::Tick(const FGeometry& Geometry, double Time, float Del
         Fade = FMath::Min(1.f, Fade + DeltaTime * 10.f);
         SetRenderOpacity(.5f + .5f * Fade);
     }
+    if (Player->IsFreePlayPaused() || !Lists[0].IsValid()) return;
     auto* Image = Player->RefreshMenuPreview();
     if (Preview.GetResourceObject() != Image)
     {
@@ -576,6 +589,12 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
         if (FPS == 0) return FText::FromString(bGame ? TEXT("Uncapped") : TEXT("Off"));
         return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
     }
+    if (Row == FPlayer::BoostMeterRow)
+    {
+        static const TCHAR* Names[] = {TEXT("Slim bar"), TEXT("Arc dial"), TEXT("Rising segments"), TEXT("Number only")};
+        static_assert(UE_ARRAY_COUNT(Names) == int32(EPaddleBoostMeter::Count));
+        return FText::FromString(Names[int32(P.BoostMeter)]);
+    }
     if (Row == FPlayer::VSyncRow || Row == FPlayer::ShowFpsRow)
         return FText::FromString((Row == FPlayer::VSyncRow ? P.bVSync : P.bShowFPS) ? TEXT("On") : TEXT("Off"));
     if (Row == FPlayer::DisplayModeRow) return FText::FromString(FPaddlePreferences::GetDisplayModeLabel(P.DisplayMode));
@@ -622,6 +641,12 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
                 })
             ]
         ]
+    ];
+    Panel->AddSlot().Position(FVector2D(0,0)).Size(FVector2D(592,333))
+    [
+        SNew(SPaddlePlayOverlay).Player(Player).Mode(EPaddleOverlay::Preview)
+        .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetSelectedRow() == FPlayer::BoostMeterRow
+            ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
     ];
     for (double X : {10.,579.})
     {

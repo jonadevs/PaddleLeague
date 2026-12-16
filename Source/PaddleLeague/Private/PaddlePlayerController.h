@@ -99,6 +99,12 @@ struct FPaddleCameraSettings
     double CameraDistanceCm() const { return Distance; }
 };
 
+UENUM()
+enum class EPaddleBoostMeter : uint8
+{
+    SlimBar, ArcDial, RisingSegments, NumberOnly, Count
+};
+
 USTRUCT()
 struct FPaddlePreferences : public FPaddleCameraSettings
 {
@@ -125,6 +131,10 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     bool bVSync = false;
     UPROPERTY()
     bool bShowFPS = false;
+    UPROPERTY()
+    EPaddleBoostMeter BoostMeter = EPaddleBoostMeter::RisingSegments;
+    UPROPERTY()
+    bool bShowBallControls = false;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
     // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
     // (APaddleGameMode::DefaultVisualStyle).
@@ -172,7 +182,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 11;
+    static constexpr int32 VideoCount = 12;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -209,6 +219,7 @@ public:
         VSyncRow,
         IdleFpsRow,
         ShowFpsRow,
+        BoostMeterRow,
         StyleRow,
         QualityRow,
         EnvironmentRow,
@@ -278,6 +289,10 @@ public:
     void ActivateMenuRow(int32 Row);
     void ClearSelectedBinding();
     void SwitchMode();
+    bool IsFreePlayPaused() const { return bFreePlayPause; }
+    int32 GetPauseChoice() const { return PauseChoice; }
+    void FocusPauseChoice(int32 Choice) { PauseChoice = Choice; }
+    void ChoosePause(int32 Choice);
     bool IsInDuel() const;
     bool UsesMenuGamepad() const { return bMenuGamepad; }
     void UseMenuPointer() { bMenuGamepad = false; }
@@ -308,6 +323,7 @@ private:
     friend class FPaddleGraphicsTest;
     friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
+    friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
     friend class FPaddleControlTest;
     friend class FPaddleWallViewTest;
@@ -389,5 +405,8 @@ private:
     int32 SelectedRow = 0;
     int32 MenuSection = 0;
     bool bControlsMenuOpen = false;
+    bool bFreePlayPause = false;
+    int32 PauseChoice = 0;
+    void BackFromSettings();
     bool bCapturingBinding = false;
 };

@@ -83,7 +83,7 @@ public:
     // and keeps the current style if the new one isn't available or an asset fails to load.
     bool SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail = FPaddleGraphicsDetail());
     int32 GetGoalsScored() const { return GoalsScored; }
-    bool IsGoalAnnouncementVisible() const;
+    float GoalAnnouncementOpacity() const;
     // The player car hands over its controls once per frame, for the physics steps of that frame.
     void SubmitStepInput(const FPaddleControls& Player);
     // One fixed physics step for the whole match, in a fixed order. The match rules are part of it.

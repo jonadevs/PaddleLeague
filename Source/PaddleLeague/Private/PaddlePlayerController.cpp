@@ -285,6 +285,7 @@ void FPaddlePreferences::Clamp()
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
+    if (BoostMeter >= EPaddleBoostMeter::Count) BoostMeter = EPaddleBoostMeter::RisingSegments;
     DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
     if (!MakeArrayView(RenderScales).Contains(RenderScale)) RenderScale = FPaddlePreferences{}.RenderScale;
     // A resolution needs both sides. The controller checks it against the monitor's modes.
@@ -612,6 +613,7 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case RenderScaleRow: return TEXT("Draws 3D at a lower size and upscales with TSR. Menus stay sharp.");
     case GameFpsRow: return TEXT("Highest frame rate while playing. Render scale never changes it.");
     case VSyncRow: return TEXT("Waits for each screen refresh to avoid tearing. May add input delay.");
+    case BoostMeterRow: return TEXT("Choose the boost meter for Free Play and all matches.");
     case ShowFpsRow: return TEXT("Puts a frame counter in the upper right.");
     case IdleFpsRow: return TEXT("The lower limit applies in menus and while the window is inactive.");
     default: return {};
@@ -911,7 +913,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
             }
             return Super::InputKey(Args);
         }
-        if (Game && (Game->GetPhase() == EDuelPhase::Finished || (!Game->IsDuel() && Args.Key == EKeys::Enter)))
+        if (Game && Game->GetPhase() == EDuelPhase::Finished)
         {
             Game->StartDuel();
             return true;
@@ -933,12 +935,35 @@ bool APaddlePlayerController::IsInDuel() const
 void APaddlePlayerController::SwitchMode()
 {
     if (!bControlsMenuOpen || bCapturingBinding || bHome) return;
-    if (IsInDuel()) return RequestExit(EExit::Training);
-    ToggleControlsMenu();
-    if (APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
+    if (IsInDuel()) RequestExit(EExit::Training);
+}
+
+void APaddlePlayerController::ChoosePause(int32 Choice)
+{
+    if (!bFreePlayPause) return;
+    if (Choice == 0) ToggleControlsMenu();
+    else if (Choice == 1)
     {
-        Game->StartDuel();
+        bFreePlayPause = false;
+        MenuFeedback.Reset();
+        SetMenuVisible(true);
     }
+    else if (Choice == 2) RequestHome();
+    else if (Choice == 3)
+    {
+        Preferences.bShowBallControls = !Preferences.bShowBallControls;
+        MenuFeedback.Reset();
+        if (!SaveBindings(Bindings)) Preferences.bShowBallControls = !Preferences.bShowBallControls;
+    }
+}
+
+void APaddlePlayerController::BackFromSettings()
+{
+    if (bHome || IsInDuel()) return ToggleControlsMenu();
+    bFreePlayPause = true;
+    PauseChoice = 1;
+    MenuFeedback.Reset();
+    SetMenuVisible(true);
 }
 
 void APaddlePlayerController::FlushPressedKeys()
@@ -955,6 +980,8 @@ void APaddlePlayerController::ToggleControlsMenu()
     if (bHome || IsLan() || SetPause(bOpening))
     {
         bControlsMenuOpen = bOpening;
+        bFreePlayPause = bOpening && !bHome && !IsInDuel();
+        PauseChoice = 0;
         bCapturingBinding = false;
         MenuFeedback.Reset();
         Super::FlushPressedKeys();
@@ -1102,6 +1129,11 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == GameFpsRow) Preferences.GameFPS = CycleRate(GameRates, Preferences.GameFPS, Direction);
     if (Row == VSyncRow) Preferences.bVSync = !Preferences.bVSync;
     if (Row == IdleFpsRow) Preferences.IdleFPS = CycleRate(IdleRates, Preferences.IdleFPS, Direction);
+    if (Row == BoostMeterRow)
+    {
+        constexpr int32 Count = int32(EPaddleBoostMeter::Count);
+        Preferences.BoostMeter = EPaddleBoostMeter((int32(Preferences.BoostMeter) + Direction + Count) % Count);
+    }
     if (Row == ShowFpsRow) Preferences.bShowFPS = !Preferences.bShowFPS;
     Preferences.Clamp();
     MenuFeedback.Reset();
@@ -1156,6 +1188,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.IdleFPS = Defaults.IdleFPS;
             Preferences.bVSync = Defaults.bVSync;
             Preferences.bShowFPS = Defaults.bShowFPS;
+            Preferences.BoostMeter = Defaults.BoostMeter;
             // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
             Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
         }
@@ -1179,7 +1212,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     }
     else
     {
-        ToggleControlsMenu();
+        BackFromSettings();
     }
 }
 
@@ -1228,6 +1261,18 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
         return;
     }
 
+    if (bFreePlayPause)
+    {
+        const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
+        const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+        if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : 3)) % 4;
+        else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) PauseChoice = 3;
+        else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) PauseChoice = 0;
+        else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChoosePause(PauseChoice);
+        else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right) ChoosePause(0);
+        return;
+    }
+
     const int32 RowCount = FirstPreference;
     const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
@@ -1264,7 +1309,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     }
     else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right)
     {
-        ToggleControlsMenu();
+        BackFromSettings();
     }
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom)
     {
@@ -1360,7 +1405,7 @@ void APaddlePlayerController::ShowHome()
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();
     bHome = true;
     PendingExit = EExit::None;
-    bControlsMenuOpen = bCapturingBinding = false;
+    bControlsMenuOpen = bCapturingBinding = bFreePlayPause = false;
     HomeChoice = 0;
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());

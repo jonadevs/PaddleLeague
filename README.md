@@ -39,7 +39,7 @@ Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing 
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings**, **Online** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. During play the same shortcut resumes the paused game.
+Choose **Free Play**, **Play 1v1**, **Settings**, **Online** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 
@@ -132,7 +132,7 @@ The channel name `windows` tags the download for Windows on the page. Butler upl
 
 ## Offline 1v1
 
-Choose **Play 1v1** on the main menu or press **Enter** in Free Play to face the orange bot. On a controller, open **Menu / Options** and press **View / Create**. The mode button at the top of settings does the same thing. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
+Choose **Play 1v1** on the main menu to face the orange bot. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
@@ -158,11 +158,13 @@ Both cars use the same boost pads. Hitting the other car at supersonic speed dem
 | Preview a respawn spot | Hold 1, 2, 3 or 4 during the respawn view | — |
 | Rear view (hold) | B | X / Square |
 | Reset the car and ball | R | View / Create |
-| Pause and open settings | F1 | Menu / Options |
+| Pause offline or open settings online | F1 | Menu / Options |
 
 New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority.
 
 ### Free Play ball controls
+
+Press **F1** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. Press Right to focus the switch and Enter or A / Cross to toggle it. Press **F1** or **Menu / Options** again to resume. Goals appear briefly after scoring.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
@@ -190,6 +192,8 @@ The named **Default** preset still selects the original 90° camera. Try **Balan
 - **Demo transition time** controls the flight to the respawn point. **Preview spawn transition time** and **Change spawn preview time** control the first manual preview and the move between previews. Release the number key to return to the actual random spawn. Previewing a spot leaves the match unchanged.
 
 Older saves keep the chosen field of view and stick dead zone. Distance is converted to the nearest 10 cm, height starts at 120 cm, and the old switch setting maps to transition speed. See the [camera research notes](Planung/RLFeelResearch.md#camera-settings-december-2026) for the measurements and approximations.
+
+Choose **Settings → Video → Boost meter** to preview and save **Slim bar**, **Arc dial**, **Rising segments** (default) or **Number only**. The same meter appears in Free Play, bot matches and multiplayer. Amber means 15 boost or less, grey means empty and twin chevrons indicate supersonic speed.
 
 In **Video**, choose a display mode, a **Resolution**, a **Render scale** and a gameplay limit of **30, 60, 120, 144, 165, 200, 240 or 360 FPS**, **Match monitor** or **Uncapped**. The default is **200 FPS** with **VSync** and **Show FPS** off. On Windows, **Match monitor** uses the current refresh rate of the screen containing the game window.
 

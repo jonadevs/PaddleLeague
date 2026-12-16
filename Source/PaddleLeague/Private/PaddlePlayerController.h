@@ -307,6 +307,7 @@ private:
     friend class FPaddleGraphicsTest;
     friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
+    friend class FPaddleFreePlayTest;
     friend class FPaddleControlTest;
     friend class FPaddleWallViewTest;
     friend class FPaddleSupersonicTest;

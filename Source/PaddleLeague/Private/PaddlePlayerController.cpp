@@ -8,6 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleFreePlay.h"
 #include "PaddleLan.h"
 #include "PaddleOnline.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -565,7 +566,7 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case InvertRow: return TEXT("Reverse the vertical direction of the camera stick.");
     case BallModeRow: return TEXT("Hold V to track the ball or tap it to switch cameras.");
     case PadBallModeRow: return TEXT("Hold the ball cam button to track the ball or tap it to switch cameras.");
-    case FreePadRow: return TEXT("Keep your view when you release the right stick. D-pad down recentres it.");
+    case FreePadRow: return TEXT("Keep your view on release. D-pad down centres it before taking possession in Free Play.");
     case FreeChaseRow: return TEXT("Limit free look to the chase camera.");
     case FreeSmoothRow: return TEXT("Ease into and out of free look instead of changing speed instantly.");
     case FreeSpeedRow: return TEXT("How quickly free look moves around the car.");
@@ -911,6 +912,8 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
             return true;
         }
     }
+    if (Args.Event == IE_Pressed && PaddleFreePlay::HandlePress(*this, Args.Key)) return true;
+
     // A held menu confirmation can keep producing repeats after focus moves to gameplay.
     if (Args.Event == IE_Repeat && (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom)) return true;
     return Super::InputKey(Args);

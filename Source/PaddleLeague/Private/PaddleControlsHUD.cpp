@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "PaddleCar.h"
 #include "PaddleGameMode.h"
+#include "PaddleFreePlay.h"
 #include "PaddleLan.h"
 #include "PaddleOnline.h"
 #include "PaddlePlayerController.h"
@@ -167,6 +168,20 @@ void APaddleControlsHUD::DrawHUD()
     }
     else if (Game)
     {
+        const auto Shortcuts = PaddleFreePlay::Shortcuts();
+        const float RowHeight = 19.f * Scale;
+        const float Column = Player->UsesMenuGamepad() ? 105.f : 34.f;
+        DrawRect(Panel, Left, 18.f * Scale, (Column + 117.f) * Scale, Shortcuts.Num() * RowHeight + 14.f * Scale);
+        float Y = 25.f * Scale;
+        for (const auto& Entry : Shortcuts)
+        {
+            const bool bPad = Player->UsesMenuGamepad() && !Player->IsBoundToControl(Entry.Pad);
+            const bool bCenter = bPad && Entry.Action == PaddleFreePlay::EAction::Possession && Car && Car->HasFreeLookOffset();
+            Label(bPad ? FString(Entry.PadLabel) : Entry.Keyboard.GetDisplayName().ToString(), Left + 10.f * Scale, Y, 0.78f, Cyan);
+            Label(bCenter ? TEXT("Center view") : Entry.Label, Left + Column * Scale, Y, 0.78f, Text);
+            Y += RowHeight;
+        }
+
         const FString Score = FString::Printf(TEXT("Goals  %d"), Game->GetGoalsScored());
         float Width = 0.0f;
         GetTextSize(Score, Width, TextHeight, Font, Scale);

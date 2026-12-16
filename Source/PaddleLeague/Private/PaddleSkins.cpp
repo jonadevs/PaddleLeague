@@ -32,11 +32,11 @@ namespace
         return Part;
     }
 
-    void BuildClassicCar(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets)
+    void BuildClassicCar(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets, bool bOrange)
     {
         AActor& Car = *Target.Car;
         USceneComponent* Root = Target.Root;
-        const FLinearColor Paint = PaddleSkins::CarPaint(Target.bBot);
+        const FLinearColor Paint = PaddleSkins::CarPaint(bOrange);
         UStaticMesh* Body = MatchMesh(TEXT("SM_ModernRally"));
         UStaticMesh* Wheel = MatchMesh(TEXT("SM_RallyWheel"));
         UStaticMesh* Outlet = MatchMesh(TEXT("SM_RallyOutlet"));
@@ -103,19 +103,19 @@ namespace
     }
 }
 
-FLinearColor PaddleSkins::CarPaint(bool bBot)
+FLinearColor PaddleSkins::CarPaint(bool bOrange)
 {
-    return FLinearColor::FromSRGBColor(bBot ? FColor(234, 84, 9) : FColor(9, 52, 154));
+    return FLinearColor::FromSRGBColor(bOrange ? FColor(234, 84, 9) : FColor(9, 52, 154));
 }
 
-FPaddleCarSkin PaddleSkins::ClassicCar(bool bBot, const FPaddleSkinAssets& Assets)
+FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets)
 {
     FPaddleCarSkin Skin;
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);
-    Skin.Trails = bBot ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
-    Skin.JumpBurst = bBot ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);
+    Skin.Trails = bOrange ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
+    Skin.JumpBurst = bOrange ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);
     Skin.BoostLight = FColor(68, 208, 255);
-    Skin.Build = [Assets](FPaddleCarSkinTarget& Target) { BuildClassicCar(Target, Assets); };
+    Skin.Build = [Assets, bOrange](FPaddleCarSkinTarget& Target) { BuildClassicCar(Target, Assets, bOrange); };
     return Skin;
 }
 

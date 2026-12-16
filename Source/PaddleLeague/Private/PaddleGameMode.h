@@ -16,7 +16,8 @@ struct FPaddleControls;
 struct FPaddleStepInput;
 namespace Chaos { class FCollisionContactModifier; }
 
-enum class EDuelPhase { Training, Countdown, Kickoff, Playing, Goal, Finished };
+UENUM()
+enum class EDuelPhase : uint8 { Training, Countdown, Kickoff, Playing, Goal, Finished };
 
 // What one match did, step by step, to check that the same match plays out the same way.
 struct FPaddleMatchTrace
@@ -43,18 +44,26 @@ public:
 
     void StartPlay() override;
     void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+    void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
+    void Logout(AController* Exiting) override;
+    void LanReady(APlayerController* Sender);
+    bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
     void StartDuel();
     void ReturnToTraining();
-    APaddleCar* GetBot() const { return Bot.Get(); }
+    APaddleCar* GetOrangeCar() const { return OrangeCar.Get(); }
+    APaddleCar* GetBot() const { return bLan ? nullptr : OrangeCar.Get(); }
     EDuelPhase GetPhase() const { return Phase; }
     bool IsDuel() const { return Phase != EDuelPhase::Training; }
-    bool CanDrive() const { return !IsDuel() || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
+    bool CanDrive() const { return (!bLan && !IsDuel()) || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
     bool IsOvertime() const { return bOvertime; }
-    int32 GetPlayerGoals() const { return PlayerGoals; }
-    int32 GetBotGoals() const { return BotGoals; }
-    bool PlayerScoredLast() const { return bPlayerScored; }
+    int32 GetBlueGoals() const { return BlueGoals; }
+    int32 GetOrangeGoals() const { return OrangeGoals; }
+    // Offline tests and training refer to the two scores by driver.
+    int32 GetPlayerGoals() const { return BlueGoals; }
+    int32 GetBotGoals() const { return OrangeGoals; }
+    bool PlayerScoredLast() const { return bBlueScored; }
     double GetClock() const { return Clock; }
     double GetPhaseTime() const;
     const APaddleArena* GetArena() const { return Arena.Get(); }
@@ -105,6 +114,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleDuelTest;
+    friend class APaddleLanState;
     friend class FPaddleRepeatableMatchTest;
 #endif
     APaddleCar* GetPlayerCar() const;
@@ -134,12 +144,16 @@ private:
     FPaddleMatchTrace Trace;
     double Clock = 300;
     bool bOvertime = false;
-    bool bPlayerScored = false;
-    int32 PlayerGoals = 0;
-    int32 BotGoals = 0;
+    bool bBlueScored = false;
+    int32 BlueGoals = 0;
+    int32 OrangeGoals = 0;
 
     UPROPERTY()
-    TObjectPtr<APaddleCar> Bot;
+    TObjectPtr<APaddleCar> OrangeCar;
+    UPROPERTY()
+    TObjectPtr<APaddleCar> BlueCar;
+    bool bLan = false;
+    TWeakObjectPtr<AController> GuestController;
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;

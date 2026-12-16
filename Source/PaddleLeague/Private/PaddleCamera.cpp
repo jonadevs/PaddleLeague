@@ -118,7 +118,7 @@ void APaddleCar::UpdateRespawnView(float DeltaTime, const FPaddleCameraSettings&
         for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
             if (Player->IsInputKeyDown(Keys[I])) Spot = I;
     }
-    const FVector Target = Spot == INDEX_NONE ? RespawnPreview : APaddleGameMode::RespawnPlacement(Spot, false).GetLocation();
+    const FVector Target = Spot == INDEX_NONE ? RespawnPreview : APaddleGameMode::RespawnPlacement(Spot, IsOrange()).GetLocation();
     if (!bDemoView || Target != DemoTarget || DemoSpot != Spot)
     {
         DemoStart = bDemoView ? DemoLocation : WreckPose.GetLocation();

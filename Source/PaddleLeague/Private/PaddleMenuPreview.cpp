@@ -9,11 +9,12 @@
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddleSkins.h"
+#include "PaddleLan.h"
 #include "RHI.h"
 
 namespace
 {
-    AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation)
+    AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation, bool bOrange = false)
     {
         // Only the display meshes and hubs. There is no second simulated pawn or driver.
         AActor* ParkedCar = Style->GetWorld()->SpawnActor<AActor>();
@@ -41,7 +42,7 @@ namespace
                 Target.Hubs.Add(Hub);
             }
         }
-        PaddleSkins::ClassicCar(false, Style->MatchAssets()).Build(Target);
+        PaddleSkins::ClassicCar(bOrange, Style->MatchAssets()).Build(Target);
         return ParkedCar;
     }
 }
@@ -82,7 +83,8 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     }
 
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    auto* Court = Game ? Cast<APaddleStyleClassic>(Game->GetStyle()) : nullptr;
+    auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    auto* Court = Cast<APaddleStyleClassic>(PaddleLan::LocalStyle(GetWorld()));
     if (Court != PreviewCourt.Get() || !Court) ReleaseMenuPreview();
     if (!Court) return nullptr;
     const auto& Graphics = Preferences.GetGraphics(GetActiveVisualStyle());
@@ -96,7 +98,7 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     const FRotator Aim(Preferences.CameraAngle, 0., 0.);
     if (!MenuCapture)
     {
-        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator);
+        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Lan && GetPawn() == Lan->Orange);
         if (!Display) return nullptr;
         PreviewCourt = Court;
         auto* Ball = NewObject<USceneComponent>(Display);
@@ -132,9 +134,17 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
         Post.AutoExposureApplyPhysicalCameraExposure = false;
         Post.bOverride_AutoExposureBias = true;
         Post.AutoExposureBias = GetActiveVisualStyle() == EPaddleVisualStyle::Classic ? 2.5f : -.5f;
-        MenuCapture->HiddenActors.Add(GetPawn());
-        MenuCapture->HiddenActors.Add(Game->GetBall());
-        if (Game->GetBot()) MenuCapture->HiddenActors.Add(Game->GetBot());
+        MenuCapture->HiddenActors.Add(PaddleLan::LocalBall(GetWorld()));
+        if (Lan)
+        {
+            MenuCapture->HiddenActors.Add(Lan->Blue);
+            MenuCapture->HiddenActors.Add(Lan->Orange);
+        }
+        else if (Game)
+        {
+            MenuCapture->HiddenActors.Add(GetPawn());
+            if (Game->GetBot()) MenuCapture->HiddenActors.Add(Game->GetBot());
+        }
         if (ParkedCar) MenuCapture->HiddenActors.Add(ParkedCar);
         MenuCapture->RegisterComponent();
 

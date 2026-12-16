@@ -230,9 +230,9 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     ];
     if (!bHome)
     {
-        Page->AddSlot().Position(FVector2D(630,48)).Size(FVector2D(286,42))[MakeAction(
-            Player->IsInDuel() ? TEXT("Leave for training") : TEXT("Play 1v1 vs bot"), SwitchModeAction)];
-        Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
+        Page->AddSlot().Position(FVector2D(Player->IsLan() ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
+            Player->IsLan() ? TEXT("Leave LAN match") : Player->IsInDuel() ? TEXT("Leave for training") : TEXT("Play 1v1 vs bot"), SwitchModeAction)];
+        if (!Player->IsLan()) Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
     }
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(820,52))
     [

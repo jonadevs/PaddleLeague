@@ -233,6 +233,13 @@ public:
     static FString GetControlLabel(EPaddleControl Control);
     static FString GetBindingLabel(const FKey& Key);
 
+    bool IsLan() const;
+    UFUNCTION(Server, Reliable)
+    void ServerLanReady();
+    void SendLanControls(const struct FPaddleControls& Controls, float Delta);
+    UFUNCTION(Server, Unreliable)
+    void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount);
+
     bool IsHome() const { return bHome; }
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
     int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
@@ -285,6 +292,10 @@ private:
     friend class FPaddleWallViewTest;
     friend class FPaddleSupersonicTest;
 #endif
+
+    float InputElapsed = 0;
+    uint16 InputSequence = 0;
+    uint32 SentJumps = 0;
 
     enum class EExit : uint8 { None, Training, Home };
     EExit PendingExit = EExit::None;

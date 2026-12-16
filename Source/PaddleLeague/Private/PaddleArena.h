@@ -64,6 +64,7 @@ protected:
     void PostInitializeComponents() override;
 
 private:
+    friend class APaddleLanState;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleBoostTest;
     friend class FPaddleStyleSwapTest;

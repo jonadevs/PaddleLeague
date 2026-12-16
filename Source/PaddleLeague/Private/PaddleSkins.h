@@ -36,7 +36,6 @@ struct FPaddleCarSkinTarget
     USceneComponent* Root = nullptr;
     // Left rear, left front, right rear, right front, at the wheel centres. They spin and steer; tyres go here.
     TArray<USceneComponent*> Hubs;
-    bool bBot = false;
     // Filled by the skin: the boost plumes, outer then core on the left, then on the right. Hidden; the car shows
     // and scales them with the boost (relative to Root, starting at the exhaust).
     TArray<UStaticMeshComponent*> Plumes;
@@ -64,9 +63,9 @@ struct FPaddleBallSkin
 
 namespace PaddleSkins
 {
-    // The player's car is blue and the bot's orange in every style (decided 14 December 2026).
-    FLinearColor CarPaint(bool bBot);
+    // The team determines the paint and effects for both human and computer drivers.
+    FLinearColor CarPaint(bool bOrange);
 
-    FPaddleCarSkin ClassicCar(bool bBot, const FPaddleSkinAssets& Assets);
+    FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets);
     FPaddleBallSkin ClassicBall(const FPaddleSkinAssets& Assets);
 }

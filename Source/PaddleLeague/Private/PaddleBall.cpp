@@ -23,6 +23,9 @@ const float APaddleBall::LinearDamping = static_cast<float>((1.0 - FMath::Pow(1.
 
 APaddleBall::APaddleBall()
 {
+    bReplicates = true;
+    bAlwaysRelevant = true;
+    SetReplicateMovement(false);
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickGroup = TG_PostPhysics;
     Body = CreateDefaultSubobject<USphereComponent>(TEXT("BallBody"));
@@ -65,6 +68,12 @@ void APaddleBall::BeginPlay()
     // The limit itself is applied after the solve; this only stops a runaway inside it.
     PaddlePhysics::SetSpeedLimit(Body->BodyInstance, PaddlePhysics::BallLimit * 2.0);
     PaddlePhysics::NeverSleep(Body->BodyInstance);
+
+    if (!HasAuthority())
+    {
+        Body->SetSimulatePhysics(false);
+        Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
 
     // Height marker: a fixed footprint ring, two outer arcs that spread with height and a fixed notch
     // at normal carry height. All three lie flat on the surface below the ball. The meshes have no
@@ -503,6 +512,8 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
         if (Impulse.Size() > 250.0 && SimTime - LastBounceStep > 0.08)
         {
             LastBounceStep = SimTime;
+            ++BounceSerial;
+            BounceStrength = FMath::Min(Impulse.Size(), 65535.);
             for (const APaddleCar* Car : Cars)
             {
                 if (Car && !Car->IsBotDriver()) Car->PlayBounce(Impulse.Size(), Center);
@@ -512,7 +523,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     }
 
     LastTouchCar = Hitter;
-    bOrangeTouch = Hitter->IsBotDriver();
+    bOrangeTouch = Hitter->IsOrange();
     LastTouchTime = GetWorld()->GetTimeSeconds();
     LastTouchStep = SimTime;
 
@@ -524,6 +535,8 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
     if (Change >= 1100.0) FlashTime = LastCarHit;
+    ++HitSerial;
+    HitStrength = FMath::Min(Change, 65535.);
     Hitter->PlayContact(Change);
     LastHitVelocity = Velocity;
 }

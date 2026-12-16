@@ -142,6 +142,11 @@ public:
     void PlayGoal() const;
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
     void PlayBounce(double Speed, const FVector& Where) const;
+    bool IsOrange() const { return bOrange; }
+    void SetOrange();
+    void ReceiveControls(const FPaddleControls& Input);
+    FPaddleControls RemoteInput() const;
+    FVector GetVelocity() const override;
     bool IsBotDriver() const { return bBot; }
     // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.
     void SetBotDriver(bool bMintSide = false) { bBot = true; bMintBot = bMintSide; }
@@ -194,6 +199,11 @@ protected:
     void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
+    friend struct FPaddleCarView;
+    bool bOrange = false;
+    uint8 JumpSerial = 0;
+    FVector DisplayVelocity = FVector::ZeroVector;
+    double LastPacket = -1;
     FPaddleBot Driver;
     bool bBot = false;
     bool bMintBot = false;

@@ -12,7 +12,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+# Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
+$run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Port-$PID")
 New-Item -ItemType Directory -Force -Path $run | Out-Null
 Write-Host "LAN test logs in $run"
 $project = ''

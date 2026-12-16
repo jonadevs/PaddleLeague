@@ -1,11 +1,35 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PaddleLan.h"
 #include "Widgets/SLeafWidget.h"
 
 class APaddlePlayerController;
 
 enum class EPaddleOverlay { Play, Pause, Preview };
+
+// Project the nameplate while the HUD canvas is valid. Slate may paint later,
+// at a different DPI, so keep its position as a fraction of the viewport.
+struct FPaddleMatchHUD
+{
+    FPaddleScore Score;
+    bool bOnline = false;
+    bool bOrange = false;
+    bool bVotedRematch = false;
+    bool bVotedLobby = false;
+    FVector2f TagPosition = FVector2f::ZeroVector;
+    FVector2f BallPosition = FVector2f::ZeroVector;
+    float BallRadius = 0;
+    FString TagName;
+
+    enum class ENotice { None, Countdown, Go, Goal, Return, Out, Overtime, LastBall };
+    ENotice Notice = ENotice::None;
+    FString Message;
+    double ChangedAt = 0;
+    bool bFadingOut = false;
+    float Opacity = 0;
+    void UpdateNotice(const APaddleCar* Car, const APaddleCar* Rival, double Now);
+};
 
 // Shared drawing for the viewport and the Video tab's live meter preview.
 class SPaddlePlayOverlay : public SLeafWidget
@@ -17,6 +41,7 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments& Args);
+    FPaddleMatchHUD Match;
     FVector2D ComputeDesiredSize(float) const override { return FVector2D::ZeroVector; }
     int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
         int32, const FWidgetStyle&, bool) const override;

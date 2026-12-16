@@ -41,8 +41,22 @@ struct FPaddleCarSkinTarget
     TArray<UStaticMeshComponent*> Plumes;
 };
 
+// Visual coordinates before APaddleCar::VisualScale. Never used for suspension or collision.
+struct FPaddleCarLayout
+{
+    double WheelBaseHalf = 78.0 * 90.5 / 126.0;
+    double TrackHalf = 75.0 * 65.0 / 91.0;
+    double ExhaustX = -89.5;
+    double ExhaustOffset = 30.0;
+    double ExhaustZ = -11.5;
+    bool bKestrel = false;
+
+    static const FPaddleCarLayout& Selected();
+};
+
 struct FPaddleCarSkin
 {
+    FPaddleCarLayout Layout;
     // Colours of the effect pools the car keeps. Raised above 1 so the effects bloom.
     FLinearColor Embers;
     FLinearColor Trails;

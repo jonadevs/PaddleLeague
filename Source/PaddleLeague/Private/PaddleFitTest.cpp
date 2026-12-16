@@ -60,6 +60,7 @@ namespace PaddleFitFixtures
         Skin.Build = [Fault, Assets](FPaddleCarSkinTarget& Target)
         {
             AActor& Car = *Target.Car;
+            const FPaddleCarLayout Layout; // Synthetic fixtures use the original box-filling skin.
             const auto Box = [&](const FVector& Min, const FVector& Max)
             {
                 return PaddleVisuals::AddDecoration(Car, Assets.Cube, FTransform(FRotator::ZeroRotator, (Min + Max) * 0.5, (Max - Min) / 100.0),
@@ -80,18 +81,18 @@ namespace PaddleFitFixtures
             }
             for (const double Side : {-1.0, 1.0})
             {
-                const double OutletY = Side * (Fault == EFault::ExhaustOff ? 36.0 : APaddleCar::ExhaustOffset);
+                const double OutletY = Side * (Fault == EFault::ExhaustOff ? 36.0 : Layout.ExhaustOffset);
                 if (Fault != EFault::NoExhaustMarks)
                 {
                     UStaticMeshComponent* Outlet = PaddleVisuals::AddDecoration(Car, Assets.Cube,
-                        FTransform(FRotator::ZeroRotator, FVector(APaddleCar::ExhaustX, OutletY, APaddleCar::ExhaustZ), FVector(0.02, 0.08, 0.08)),
+                        FTransform(FRotator::ZeroRotator, FVector(Layout.ExhaustX, OutletY, Layout.ExhaustZ), FVector(0.02, 0.08, 0.08)),
                         Assets.Material, FLinearColor::Black, Target.Root);
                     Outlet->ComponentTags.Add(TEXT("PaddleExhaust"));
                 }
                 for (int32 Plume = 0; Plume < 2; ++Plume)
                 {
                     UStaticMeshComponent* Cone = PaddleVisuals::AddDecoration(Car, Assets.Cone,
-                        FTransform(FRotator(-90, 0, 0), FVector(APaddleCar::ExhaustX, Side * APaddleCar::ExhaustOffset, APaddleCar::ExhaustZ)),
+                        FTransform(FRotator(-90, 0, 0), FVector(Layout.ExhaustX, Side * Layout.ExhaustOffset, Layout.ExhaustZ)),
                         Assets.Material, FLinearColor::White, Target.Root);
                     Cone->SetVisibility(false);
                     Target.Plumes.Add(Cone);
@@ -355,6 +356,8 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
     if (!TestNotNull(TEXT("Car"), Car) || !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Style"), Game->GetStyle())) return false;
     const FString Style = PaddleStyle::GetName(Game->GetStyle()->GetStyle());
+    TestEqual(TEXT("Active skin follows the playtest selection"), Car->GetVisualLayout().bKestrel,
+        FParse::Param(FCommandLine::Get(), TEXT("Kestrel")));
     FPaddleFitReport CarReport, BallReport;
     PaddleFit::CheckCar(*Car, CarReport);
     PaddleFit::CheckBall(*Ball, BallReport);

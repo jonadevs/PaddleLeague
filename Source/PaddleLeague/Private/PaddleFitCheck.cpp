@@ -335,6 +335,7 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
     // 2. Pivots: the skin root sits at the chassis origin, unrotated. Skins keep their design coordinates, and the
     // root and the hubs carry one uniform scale (APaddleCar::VisualScale) down to the hitbox.
     const double S = APaddleCar::VisualScale;
+    const FPaddleCarLayout& Layout = Car.GetVisualLayout();
     const FVector Scaled(S);
     const FTransform RootToChassis = RelativeTo(*Root, *Chassis);
     Report.Add(TEXT("Skin root at chassis origin"), RootToChassis.GetLocation().Size() <= Tol.Pivot,
@@ -355,7 +356,7 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         const USceneComponent* Hub = Hubs[Index];
         const FString Name = FString::Printf(TEXT("Wheel %s"), HubNames[Index]);
         const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
-        const FVector Expected = FVector(Axle * APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf,
+        const FVector Expected = FVector(Axle * Layout.WheelBaseHalf, Side * Layout.TrackHalf,
             APaddleCar::WheelRadius - APaddleCar::DesignRideHeight) * S;
         const FVector Location = Hub->GetRelativeLocation();
         HubRest.Add(Location);
@@ -473,15 +474,19 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         {
             const double Out = Actual - Target;
             const double Outward = Target >= 0 ? Out : -Out;
-            Report.Add(FString::Printf(TEXT("Body %s against the collision box"), Name),
+            Report.Add(FString::Printf(TEXT("Body %s against the %s"), Name,
+                Layout.bKestrel ? TEXT("Kestrel design") : TEXT("collision box")),
                 Outward <= Tol.BodyOutside && Outward >= -Tol.BodyInside,
                 FString::Printf(TEXT("%s, %s outside to %s inside"), *Cm(Target), *Cm(Tol.BodyOutside), *Cm(Tol.BodyInside)),
                 FString::Printf(TEXT("%s (%+.2f cm %s)"), *Cm(Actual), FMath::Abs(Outward), Outward >= 0 ? TEXT("outside") : TEXT("inside")));
         };
-        Contact(TEXT("front bumper"), Extent.Max.X, Half.X);
-        Contact(TEXT("rear bumper"), Extent.Min.X, -Half.X);
-        Contact(TEXT("right side"), Extent.Max.Y, Half.Y);
-        Contact(TEXT("left side"), Extent.Min.Y, -Half.Y);
+        // Kestrel deliberately overhangs the physical nose and tail, with narrower flanks.
+        // Measure the approved visual envelope separately. The chassis check above stays exact.
+        const double Width = Layout.bKestrel ? 36.25 : Half.Y;
+        Contact(TEXT("front bumper"), Extent.Max.X, Layout.bKestrel ? 65.75 : Half.X);
+        Contact(TEXT("rear bumper"), Extent.Min.X, Layout.bKestrel ? -76.25 : -Half.X);
+        Contact(TEXT("right side"), Extent.Max.Y, Width);
+        Contact(TEXT("left side"), Extent.Min.Y, -Width);
         Contact(TEXT("roof"), Extent.Max.Z, Half.Z);
         const double Middle = (Extent.Max.Y + Extent.Min.Y) * 0.5;
         Report.Add(TEXT("Body centred left to right"), FMath::Abs(Middle) <= Tol.WheelCentre, Cm(0), Cm(Middle));
@@ -533,12 +538,12 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
     {
         const FVector At = RelativeTo(*Plume[Index], *Chassis).GetLocation();
         const double Side = Index < 2 ? -1.0 : 1.0;
-        if (!FMath::IsNearlyEqual(At.Y, Side * APaddleCar::ExhaustOffset * S, Tol.Exhaust) || !FMath::IsNearlyEqual(At.Z, APaddleCar::ExhaustZ * S, Tol.Exhaust)
-            || At.X > APaddleCar::ExhaustX * S + Tol.Exhaust)
+        if (!FMath::IsNearlyEqual(At.Y, Side * Layout.ExhaustOffset * S, Tol.Exhaust) || !FMath::IsNearlyEqual(At.Z, Layout.ExhaustZ * S, Tol.Exhaust)
+            || At.X > Layout.ExhaustX * S + Tol.Exhaust)
             Misplaced.Add(FString::Printf(TEXT("%s %s"), *Plume[Index]->GetName(), *Vec(At)));
     }
     Report.Add(TEXT("Boost plumes start at the exhausts"), Plume.Num() == 4 && Misplaced.IsEmpty(),
-        FString::Printf(TEXT("4 plumes behind X %.2f at Y +/-%.2f, Z %.2f"), APaddleCar::ExhaustX * S, APaddleCar::ExhaustOffset * S, APaddleCar::ExhaustZ * S),
+        FString::Printf(TEXT("4 plumes behind X %.2f at Y +/-%.2f, Z %.2f"), Layout.ExhaustX * S, Layout.ExhaustOffset * S, Layout.ExhaustZ * S),
         Plume.Num() != 4 ? FString::Printf(TEXT("%d plumes"), Plume.Num()) : Misplaced.IsEmpty() ? FString(TEXT("all aligned")) : FString::Join(Misplaced, TEXT(", ")));
 
     TArray<FVector> Outlets;
@@ -569,14 +574,14 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         bool bAll = Outlets.Num() == 2;
         for (const double Side : {-1.0, 1.0})
         {
-            const FVector Target = FVector(APaddleCar::ExhaustX, Side * APaddleCar::ExhaustOffset, APaddleCar::ExhaustZ) * S;
+            const FVector Target = FVector(Layout.ExhaustX, Side * Layout.ExhaustOffset, Layout.ExhaustZ) * S;
             double Best = TNumericLimits<double>::Max();
             for (const FVector& Outlet : Outlets) Best = FMath::Min(Best, (Outlet - Target).Size());
             bAll &= Best <= Tol.Exhaust;
             Found.Add(FString::Printf(TEXT("%s off by %s"), Side < 0 ? TEXT("left") : TEXT("right"), *Cm(Best)));
         }
         Report.Add(TEXT("Exhaust outlets on the boost origins"), bAll,
-            FString::Printf(TEXT("2 outlets within %s of (%.2f, +/-%.2f, %.2f)"), *Cm(Tol.Exhaust), APaddleCar::ExhaustX * S, APaddleCar::ExhaustOffset * S, APaddleCar::ExhaustZ * S),
+            FString::Printf(TEXT("2 outlets within %s of (%.2f, +/-%.2f, %.2f)"), *Cm(Tol.Exhaust), Layout.ExhaustX * S, Layout.ExhaustOffset * S, Layout.ExhaustZ * S),
             FString::Printf(TEXT("%d marked; %s"), Outlets.Num(), *FString::Join(Found, TEXT(", "))));
     }
 

@@ -767,7 +767,7 @@ void APaddleOutdoorSample::SprayGrass(const FTransform& Pose, const FVector& Vel
         if (FlyingGrass.Num() >= GrassTransforms.Num()) continue;
         const double Side = GrassRandom.RandRange(0,1) ? 1. : -1.;
         FClipping& Piece = FlyingGrass.AddDefaulted_GetRef();
-        Piece.Start = Pose.TransformPositionNoScale({-APaddleCar::ShownWheelBaseHalf, Side * APaddleCar::ShownTrackHalf, 0});
+        Piece.Start = Pose.TransformPositionNoScale({-APaddleCar::ShownWheelBaseHalf(), Side * APaddleCar::ShownTrackHalf(), 0});
         Piece.Start.Z = 3.;
         Piece.Velocity = Velocity * .13 - Right * FMath::Sign(Slip) * GrassRandom.FRandRange(60,160);
         Piece.Velocity.Z = GrassRandom.FRandRange(90,185);
@@ -878,7 +878,7 @@ void APaddleOutdoorSample::BuildVenue()
     for (UMaterialInstanceDynamic* Material : TurfMaterials)
     {
         Material->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16.,
-            APaddleCar::ShownWheelBaseHalf, APaddleCar::ShownTrackHalf));
+            APaddleCar::ShownWheelBaseHalf(), APaddleCar::ShownTrackHalf()));
         Material->SetVectorParameterValue(TEXT("Footprint"), FLinearColor(APaddleCar::HalfLength,
             APaddleCar::HalfWidth, APaddleBall::Radius * .85));
     }

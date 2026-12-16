@@ -1,8 +1,21 @@
 # Match art in Blender and Unreal
 
+## Kestrel EV playtest
+
+Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. Add `-Kestrel` to a normal launch to use this car in the menu and on both teams. Omit the flag for Modern Rally.
+
+The [Blender generator](Car/BuildKestrel.py) builds three meshes and assembles an editable geometry preview at `Saved/Art/Match/Kestrel.blend`. The match material reads the exported UV data in Unreal. After building PaddleLeagueEditor, run these from the project root with the editor closed.
+
+```powershell
+.\Tools\Art\BuildMatchAssets.ps1 -Kestrel
+.\Tools\CaptureStyle.ps1 -Mode Fit -Style Stadium -Kestrel
+```
+
+Repackage to include new assets in an existing Windows build. The body with outlets measures approximately 142.7 × 72.7 cm. Its front projects 5.8 cm beyond the collision box, the rear projects 16.3 cm beyond it, and the sides sit 7 cm inside it. The physical wheel rays and collision box are unchanged. Run the [fit tests](../FitChecks.md) with `-Kestrel -FitStrict` for the intended overhangs, roof, steering and outlet checks. Repeat without `-Kestrel` to verify Modern Rally.
+
 ## Modern Rally and Orbit
 
-The playable car and ball are in [Content/PaddleLeague/Styles/Match](../../Content/PaddleLeague/Styles/Match). Git LFS supplies the four meshes and shared material. No Blender installation or runtime Python is needed to play. The packaging settings cook this folder explicitly because the skins load their meshes by name.
+The playable cars and ball are in [Content/PaddleLeague/Styles/Match](../../Content/PaddleLeague/Styles/Match). Git LFS supplies the meshes and shared material. No Blender installation or runtime Python is needed to play. The packaging settings cook this folder explicitly because the skins load their meshes by name.
 
 ![Modern Rally taking both locks, boosting and carrying Orbit in Classic](ModernRally.png)
 

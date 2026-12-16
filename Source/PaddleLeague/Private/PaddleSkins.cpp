@@ -7,6 +7,15 @@
 #include "PaddleCar.h"
 #include "PaddleVisuals.h"
 
+const FPaddleCarLayout& FPaddleCarLayout::Selected()
+{
+    // One session-wide choice keeps the menu, all courts and the grass shader in sync.
+    static const FPaddleCarLayout Layout = FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))
+        ? FPaddleCarLayout{65., 45., -114.5, 28., -22., true}
+        : FPaddleCarLayout{};
+    return Layout;
+}
+
 namespace
 {
     // Cooked as a set in DefaultGame.ini. Components own the loaded meshes, even across a style swap.
@@ -37,9 +46,10 @@ namespace
         AActor& Car = *Target.Car;
         USceneComponent* Root = Target.Root;
         const FLinearColor Paint = PaddleSkins::CarPaint(bOrange);
-        UStaticMesh* Body = MatchMesh(TEXT("SM_ModernRally"));
-        UStaticMesh* Wheel = MatchMesh(TEXT("SM_RallyWheel"));
-        UStaticMesh* Outlet = MatchMesh(TEXT("SM_RallyOutlet"));
+        const auto& Layout = FPaddleCarLayout::Selected();
+        UStaticMesh* Body = MatchMesh(Layout.bKestrel ? TEXT("SM_Kestrel") : TEXT("SM_ModernRally"));
+        UStaticMesh* Wheel = MatchMesh(Layout.bKestrel ? TEXT("SM_KestrelWheel") : TEXT("SM_RallyWheel"));
+        UStaticMesh* Outlet = MatchMesh(Layout.bKestrel ? TEXT("SM_KestrelOutlet") : TEXT("SM_RallyOutlet"));
         if (Body)
         {
             MatchPart(Car, Body, FTransform::Identity, Paint, Root, Assets);
@@ -60,9 +70,9 @@ namespace
             }
         }
 
-        constexpr double ExhaustX = APaddleCar::ExhaustX;
-        constexpr double ExhaustOffset = APaddleCar::ExhaustOffset;
-        constexpr double ExhaustZ = APaddleCar::ExhaustZ;
+        const double ExhaustX = Layout.ExhaustX;
+        const double ExhaustOffset = Layout.ExhaustOffset;
+        const double ExhaustZ = Layout.ExhaustZ;
         for (const double Side : {-1.0, 1.0})
         {
             if (Outlet)
@@ -111,6 +121,7 @@ FLinearColor PaddleSkins::CarPaint(bool bOrange)
 FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets)
 {
     FPaddleCarSkin Skin;
+    Skin.Layout = FPaddleCarLayout::Selected();
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);
     Skin.Trails = bOrange ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
     Skin.JumpBurst = bOrange ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);

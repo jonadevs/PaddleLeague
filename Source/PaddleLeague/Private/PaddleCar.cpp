@@ -151,6 +151,8 @@ void APaddleCar::BeginPlay()
         ApplySkin(PaddleSkins::ClassicCar(bOrange, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr},
             PaddleSkins::Equipped(GetWorld())));
     }
+    if (const auto* Local = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
+        CourtAudio->Inputs->SetLevels(Local->GetPreferences().Volume);
     if (!bBot && HasAuthority()) CourtAudio->Start();
 }
 

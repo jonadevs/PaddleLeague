@@ -16,6 +16,8 @@
 #include "PaddleOnline.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "PaddleAudio.h"
+#include "PaddlePlayStation.h"
+#include "EngineUtils.h"
 #include "PaddleSkins.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -26,6 +28,7 @@
 #include "PaddleBall.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerInput.h"
+#include "GameFramework/InputSettings.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
@@ -80,6 +83,57 @@ namespace
             Defaults.Add(GetDefinition(static_cast<EPaddleControl>(Index)).DefaultKey);
         }
         return Defaults;
+    }
+
+    // Each row can drive an axis, an action, or both (jump and jump hold).
+    struct FKeyboardRow
+    {
+        FName Axis;
+        float Scale;
+        FName Action = NAME_None;
+    };
+
+    const FKeyboardRow KeyboardRows[] = {
+        {TEXT("Throttle"), 1}, {TEXT("Throttle"), -1},
+        {TEXT("Steer"), -1}, {TEXT("Steer"), 1},
+        {TEXT("Powerslide"), 1}, {NAME_None, 0, TEXT("ResetPractice")},
+        {TEXT("Boost"), 1}, {TEXT("JumpHold"), 1, TEXT("Jump")},
+        {TEXT("AirPitch"), 1}, {TEXT("AirPitch"), -1},
+        {TEXT("AirRoll"), 1}, {TEXT("DirectionalRoll"), -1}, {TEXT("DirectionalRoll"), 1},
+        {NAME_None, 0, TEXT("BallCam")}, {TEXT("RearView"), 1}
+    };
+    static_assert(UE_ARRAY_COUNT(KeyboardRows) == APaddlePlayerController::ControlCount);
+
+    TArray<FKey> DefaultKeyboard()
+    {
+        TArray<FKey> Result;
+        const auto* Settings = GetDefault<UInputSettings>();
+        for (const FKeyboardRow& Row : KeyboardRows)
+        {
+            const int32 First = Result.Num();
+            if (!Row.Axis.IsNone())
+            {
+                for (const auto& Entry : Settings->GetAxisMappings())
+                    if (Entry.AxisName == Row.Axis && Entry.Scale == Row.Scale && !Entry.Key.IsGamepadKey())
+                        Result.Add(Entry.Key);
+            }
+            else
+            {
+                for (const auto& Entry : Settings->GetActionMappings())
+                    if (Entry.ActionName == Row.Action && !Entry.Key.IsGamepadKey()) Result.Add(Entry.Key);
+            }
+            Result.SetNum(First + 2);
+        }
+        return Result;
+    }
+
+    bool KeyboardKeyAllowed(FKey Key)
+    {
+        return Key.IsValid() && !Key.IsGamepadKey() && !Key.IsMouseButton() && !Key.IsAnalog()
+            && Key != EKeys::Escape && Key != EKeys::BackSpace && Key != EKeys::LeftAlt
+            && Key != EKeys::F1 && Key != EKeys::F3 && Key != EKeys::Tilde
+            && Key != EKeys::One && Key != EKeys::Two && Key != EKeys::Three
+            && Key != EKeys::Four && Key != EKeys::Five;
     }
 
     struct FStickAxis
@@ -270,6 +324,8 @@ void FPaddleCameraSettings::MigrateCamera()
 
 void FPaddlePreferences::Clamp()
 {
+    if (Volume.Num() != 4) Volume = {100, 100, 100, 100};
+    for (int32& Level : Volume) Level = FMath::Clamp(Level, 0, 100);
     FieldOfView = FMath::Clamp(FieldOfView, 60, 110);
     Distance = FMath::Clamp(Distance, 100, 400);
     CameraHeight = FMath::Clamp(CameraHeight, 40, 200);
@@ -569,11 +625,15 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     const auto Active = GetActiveVisualStyle();
     switch (Row)
     {
-    case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on V. Custom keeps your values.");
+    case MasterRow: return TEXT("Adjust all game and menu audio.");
+    case EngineRow: return TEXT("Adjust the sound of the motor.");
+    case EffectsRow: return TEXT("Boost, jumps, ball impacts and goals.");
+    case AmbienceRow: return TEXT("Crowd and wind in the main menu.");
+    case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on the ball camera key.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
     case FieldOfViewRow: return TEXT("Wider angles show more of the court.");
     case InvertRow: return TEXT("Reverse the vertical direction of the camera stick.");
-    case BallModeRow: return TEXT("Hold V to track the ball or tap it to switch cameras.");
+    case BallModeRow: return TEXT("Hold the assigned key to track the ball or tap it to switch cameras.");
     case PadBallModeRow: return TEXT("Hold the ball cam button to track the ball or tap it to switch cameras.");
     case FreePadRow: return TEXT("Keep your view on release. D-pad down centres it before taking possession in Free Play.");
     case FreeChaseRow: return TEXT("Limit free look to the chase camera.");
@@ -662,12 +722,16 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
 
 void APaddlePlayerController::LoadSettings()
 {
+    KeyboardBindings = DefaultKeyboard();
     if (UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0))
     {
         const UPaddleControllerSave* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(
             BindingsSlot, 0));
         if (Saved)
         {
+            if (Saved->KeyboardBindings.Num() == 2 * ControlCount &&
+                !Saved->KeyboardBindings.ContainsByPredicate([](FKey K) { return K != EKeys::Invalid && !KeyboardKeyAllowed(K); }))
+                KeyboardBindings = Saved->KeyboardBindings;
             Preferences = Saved->Preferences;
             Preferences.MigrateCamera();
             Preferences.Clamp();
@@ -728,6 +792,9 @@ void APaddlePlayerController::BeginPlay()
     }
 #endif
     LoadSettings();
+    ApplyKeyboard();
+    ApplyAudio();
+    if (GetLocalPlayer()) PlayStation = FPaddlePlayStation::Start(this);
     ApplyCarModel(PaddleSkins::StartupModel(Preferences.CarModel));
     if (CanApplyVideo() && FSlateApplication::IsInitialized())
     {
@@ -887,7 +954,12 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
             return true;
         }
     }
-    if (Args.Key == EKeys::F1 || Args.Key == EKeys::Gamepad_Special_Right)
+    // Within settings Esc belongs to capture, Back or Resume.
+    if ((!bControlsMenuOpen && Args.Key == EKeys::Escape) || Args.Key == EKeys::Gamepad_Special_Right
+#if WITH_EDITOR
+        || (Args.Key == EKeys::F1 && GetWorld()->WorldType == EWorldType::PIE)
+#endif
+    )
     {
         if (Args.Event == IE_Pressed)
         {
@@ -958,6 +1030,7 @@ void APaddlePlayerController::ChoosePause(int32 Choice)
     else if (Choice == 1)
     {
         bFreePlayPause = false;
+        SelectDevice(bMenuGamepad ? EDevice::Gamepad : EDevice::Keyboard);
         MenuFeedback.Reset();
         SetMenuVisible(true);
     }
@@ -993,6 +1066,7 @@ void APaddlePlayerController::ToggleControlsMenu()
     if (bHome || IsLan() || SetPause(bOpening))
     {
         bControlsMenuOpen = bOpening;
+        if (bOpening) SelectDevice(bMenuGamepad ? EDevice::Gamepad : EDevice::Keyboard);
         bFreePlayPause = bOpening && !bHome && !IsInDuel();
         PauseChoice = 0;
         bCapturingBinding = false;
@@ -1012,6 +1086,7 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
         FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
     }
+    PlayStation.Reset();
     if (Ambience) Ambience->Stop();
     if (bHome) GetWorld()->bIsCameraMoveableWhenPaused = bOldCameraPaused;
     SetMenuVisible(false);
@@ -1053,6 +1128,101 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     }
 }
 
+void APaddlePlayerController::ApplyKeyboard()
+{
+    if (!PlayerInput || KeyboardBindings.Num() != 2 * ControlCount) return;
+    // Rebuild only this local player's driving actions. Preserve unrelated mappings.
+    for (int32 Row = 0; Row < ControlCount; ++Row)
+    {
+        const FKeyboardRow& Def = KeyboardRows[Row];
+        PlayerInput->AxisMappings.RemoveAll([&](const FInputAxisKeyMapping& M)
+        {
+            return M.AxisName == Def.Axis && M.Scale == Def.Scale && !M.Key.IsGamepadKey();
+        });
+        PlayerInput->ActionMappings.RemoveAll([&](const FInputActionKeyMapping& M)
+        {
+            return M.ActionName == Def.Action && !M.Key.IsGamepadKey();
+        });
+        for (int32 Slot = 0; Slot < 2; ++Slot)
+        {
+            const FKey Key = KeyboardBindings[2 * Row + Slot];
+            if (!Key.IsValid()) continue;
+            if (!Def.Axis.IsNone()) PlayerInput->AxisMappings.Emplace(Def.Axis, Key, Def.Scale);
+            if (!Def.Action.IsNone()) PlayerInput->ActionMappings.Emplace(Def.Action, Key);
+        }
+    }
+    PlayerInput->ForceRebuildingKeyMaps(false);
+}
+
+void APaddlePlayerController::SelectDevice(EDevice Device)
+{
+    if (bCapturingBinding) return;
+    BindingDevice = Device;
+    MenuFeedback.Reset();
+}
+
+FKey APaddlePlayerController::EditingKey(int32 Row) const
+{
+    if (BindingDevice == EDevice::Gamepad) return Bindings[Row];
+    const int32 Slot = 2 * Row + int32(BindingDevice);
+    return KeyboardBindings.IsValidIndex(Slot) ? KeyboardBindings[Slot] : EKeys::Invalid;
+}
+
+void APaddlePlayerController::SaveKeyboard(TArray<FKey> Keys)
+{
+    Swap(Keys, KeyboardBindings);
+    if (!SaveBindings(Bindings))
+    {
+        Swap(Keys, KeyboardBindings);
+        return;
+    }
+    ApplyKeyboard();
+    MenuFeedback = TEXT("Keyboard bindings saved");
+}
+
+void APaddlePlayerController::BindKeyboard(FKey Key)
+{
+    const int32 Slot = 2 * SelectedRow + int32(BindingDevice);
+    if (!KeyboardBindings.IsValidIndex(Slot)) return;
+    TArray<FKey> Keys = KeyboardBindings;
+    Keys[Slot] = EKeys::Invalid;
+    if (Key.IsValid())
+    {
+        if (Keys[Slot ^ 1] == Key) Keys[Slot ^ 1] = EKeys::Invalid;
+        const int32 Other = Keys.Find(Key);
+        if (Other != INDEX_NONE && PendingConflict != Key && KeyboardBindings[Slot] != Key)
+        {
+            PendingConflict = Key;
+            MenuFeedback = FString::Printf(TEXT("Also used for %s. Press the key again to share it, or Esc to cancel."),
+                *GetControlLabel(EPaddleControl(Other / 2)));
+            return;
+        }
+    }
+    Keys[Slot] = Key;
+    bCapturingBinding = false;
+    SaveKeyboard(MoveTemp(Keys));
+}
+
+void APaddlePlayerController::ApplyAudio()
+{
+    if (Ambience) Ambience->Inputs->SetLevels(Preferences.Volume);
+    for (TActorIterator<APaddleCar> It(GetWorld()); It; ++It)
+        if (auto* Audio = It->FindComponentByClass<UPaddleAudio>()) Audio->Inputs->SetLevels(Preferences.Volume);
+}
+
+void APaddlePlayerController::SetVolume(int32 Row, int32 Percent)
+{
+    const int32 Index = Row - MasterRow;
+    if (!Preferences.Volume.IsValidIndex(Index)) return;
+    SelectMenuRow(Row);
+    int32& Value = Preferences.Volume[Index];
+    const int32 Previous = Value;
+    Value = FMath::Clamp(Percent, 0, 100);
+    if (Value == Previous) return;
+    if (SaveBindings(Bindings)) ApplyAudio();
+    else Value = Previous;
+}
+
 void APaddlePlayerController::SelectMenuRow(int32 Row)
 {
     if (Row != SelectedRow) MenuFeedback.Reset();
@@ -1063,7 +1233,7 @@ void APaddlePlayerController::SelectMenuRow(int32 Row)
     }
     else if (Row >= FirstPreference)
     {
-        MenuSection = Row < FirstVideo ? 2 : 3;
+        MenuSection = Row < FirstVideo ? 2 : Row < MasterRow ? 3 : 4;
     }
 }
 
@@ -1071,14 +1241,19 @@ void APaddlePlayerController::SelectMenuSection(int32 Section)
 {
     bCapturingBinding = false;
     MenuFeedback.Reset();
-    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : Section == 2 ? FirstPreference : FirstVideo);
+    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : Section == 2 ? FirstPreference : Section == 3 ? FirstVideo : MasterRow);
 }
 
 void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
 {
     SelectMenuRow(Row);
     MenuFeedback.Reset();
-    if (Row >= StyleRow && Row < EndRow)
+    if (Row >= MasterRow && Row < EndRow)
+    {
+        SetVolume(Row, Preferences.Volume[Row - MasterRow] + 5 * Direction);
+        return;
+    }
+    if (Row >= StyleRow && Row < MasterRow)
     {
         const auto Active = GetActiveVisualStyle();
         const auto Next = [Direction](int32 Level) { return (Level+Direction+3)%3; };
@@ -1187,7 +1362,8 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     {
         const FPaddlePreferences Previous = Preferences;
         const FPaddlePreferences Defaults;
-        if (MenuSection == 2)
+        if (MenuSection == 4) Preferences.Volume = Defaults.Volume;
+        else if (MenuSection == 2)
         {
             static_cast<FPaddleCameraSettings&>(Preferences) = FPaddleCameraSettings{};
         }
@@ -1208,6 +1384,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         if (!SaveBindings(Bindings)) Preferences = Previous;
         else
         {
+            if (MenuSection == 4) ApplyAudio();
             if (MenuSection == 3)
             {
                 ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode
@@ -1218,6 +1395,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     }
     else if (Row == ControlCount)
     {
+        if (BindingDevice != EDevice::Gamepad) return SaveKeyboard(DefaultKeyboard());
         if (SaveBindings(GetDefaultBindings()))
         {
             MenuFeedback = TEXT("Defaults restored");
@@ -1236,6 +1414,7 @@ void APaddlePlayerController::ClearSelectedBinding()
         return;
     }
 
+    if (BindingDevice != EDevice::Gamepad) return BindKeyboard(EKeys::Invalid);
     TArray<FKey> NewBindings = Bindings;
     NewBindings[SelectedRow] = EKeys::Invalid;
     if (SaveBindings(MoveTemp(NewBindings)))
@@ -1292,8 +1471,8 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
     if (MenuSection >= 2 && (bUp || bDown))
     {
         // Only wrap through this tab and the two shared footer actions.
-        const int32 First = MenuSection == 2 ? FirstPreference : FirstVideo;
-        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : VideoCount - (PaddleGraphics::HasGrass(GetActiveVisualStyle()) ? 0 : 1);
+        const int32 First = MenuSection == 2 ? FirstPreference : MenuSection == 4 ? MasterRow : FirstVideo;
+        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : MenuSection == 4 ? EndRow - MasterRow : VideoCount - (PaddleGraphics::HasGrass(GetActiveVisualStyle()) ? 0 : 1);
         const int32 Local = SelectedRow >= First ? SelectedRow - First : Count + SelectedRow - ControlCount;
         const int32 Next = (Local + (bDown ? 1 : Count + 1)) % (Count + 2);
         SelectMenuRow(Next < Count ? First + Next : ControlCount + Next - Count);
@@ -1311,6 +1490,10 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
         const int32 Direction = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1;
         if (SelectedRow >= FirstPreference) AdjustPreference(SelectedRow, Direction);
         else SelectMenuSection((MenuSection + Direction + SectionCount) % SectionCount);
+    }
+    else if (MenuSection < 2 && (Key == EKeys::SpaceBar || Key == EKeys::Gamepad_RightThumbstick))
+    {
+        SelectDevice(EDevice((int32(BindingDevice) + 1) % 3));
     }
     else if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Tab)
     {
@@ -1332,6 +1515,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
 
 void APaddlePlayerController::BeginBindingCapture()
 {
+    PendingConflict = EKeys::Invalid;
     bCapturingBinding = true;
     MenuFeedback.Reset();
     AxesAwaitingNeutral = DeflectedAxes;
@@ -1340,6 +1524,15 @@ void APaddlePlayerController::BeginBindingCapture()
 void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
 {
     FKey Key = Args.Key;
+    if (BindingDevice != EDevice::Gamepad)
+    {
+        if (Args.Event == IE_Pressed && !Key.IsGamepadKey())
+        {
+            if (KeyboardKeyAllowed(Key)) BindKeyboard(Key);
+            else MenuFeedback = TEXT("Reserved key. Choose another or press Esc.");
+        }
+        return;
+    }
     if (!Key.IsGamepadKey())
     {
         return;
@@ -1399,6 +1592,7 @@ void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
 bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
 {
     UPaddleControllerSave* Save = NewObject<UPaddleControllerSave>(this);
+    Save->KeyboardBindings = KeyboardBindings;
     Save->Preferences = Preferences;
     Save->Bindings = MoveTemp(NewBindings);
     if (!UGameplayStatics::SaveGameToSlot(Save, BindingsSlot, 0))
@@ -1498,6 +1692,7 @@ void APaddlePlayerController::ShowHome()
         Ambience->bIsUISound = true;
         Ambience->RegisterComponent();
     }
+    Ambience->Inputs->SetLevels(Preferences.Volume);
     Ambience->Start();
     SetMenuVisible(true);
     RefreshFrameLimit();
@@ -1663,6 +1858,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         const EExit Destination = PendingExit;
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
+        else if (Destination == EExit::Quit) ChooseHome(GarageRow + 1);
         else if (IsLan()) LeaveNetworkMatch();
         else if (Destination == EExit::Home) ShowHome();
         else
@@ -1770,6 +1966,12 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         HighlightHome((GetHomeChoice() + Count - 1) % Count);
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
     else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
-        Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right || Key == EKeys::F1)) ChooseHome(0);
-    else if (!bGarage && !bOnlineMenu && bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
+        Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)) ChooseHome(0);
+    else if (!bGarage && !bOnlineMenu && bHome && Key == EKeys::Gamepad_Special_Right) ChooseHome(2);
+    else if (!bGarage && !bOnlineMenu && bHome && Key == EKeys::Escape)
+    {
+        PendingExit = EExit::Quit;
+        LeaveChoice = 0;
+        SetMenuVisible(true);
+    }
 }

@@ -356,8 +356,10 @@ void APaddleCourtStyle::BuildCourt()
             }
             else
             {
-                AddBankLine(LineMesh, Lower.Ticks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
-                AddBankLine(LineMesh, Lower.Ticks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
+                // Stop the stripe where the bank begins to narrow.
+                const FVector2D Taper = (B - A).GetSafeNormal() * PostTaper;
+                AddBankLine(LineMesh, Lower.Ticks, A, Wall.PostA - Taper, Wall.InsetA, Wall.Inside, false);
+                AddBankLine(LineMesh, Lower.Ticks, Wall.PostB + Taper, B, Wall.Inside, Wall.InsetB, false);
             }
             AddCableWall(Plane(A, Wall.InsetA), Plane(Wall.PostA, Wall.Inside), 0.0, RoofHeight, Trim, true);
             AddCableWall(Plane(Wall.PostB, Wall.Inside), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);

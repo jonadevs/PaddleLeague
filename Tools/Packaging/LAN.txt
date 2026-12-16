@@ -11,7 +11,7 @@ No account, rented server or internet matchmaking is needed.
    Both choose Ready up to start. Settings and side changes reset both votes.
 3. Each player chooses Enter or A / Cross for a rematch or L / Y for the lobby.
    Once both respond, you return to the lobby unless both chose a rematch.
-   During play use F1 / Menu, then M / X and confirm to leave. Settings do not pause play.
+   During play use Esc / Menu, then M / X and confirm to leave. Settings do not pause play.
    If the guest leaves the host waits for a new player. Closing the host ends the session.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.

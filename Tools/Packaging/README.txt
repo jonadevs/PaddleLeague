@@ -11,7 +11,9 @@ How to play
 Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
 A gamepad is recommended; keyboard and mouse also work.
 
-Press F1 (or Menu / Options) for settings. Press Enter in training to start a 1v1 against the bot.
+Press Esc or Menu / Options to pause offline or open settings online.
+Choose Settings to remap the keyboard or controller and adjust audio.
+Select Play 1v1 from the main menu to play against the bot.
 Settings are saved in %LOCALAPPDATA%\PaddleLeague\Saved.
 
 Please tell us

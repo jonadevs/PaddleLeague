@@ -50,7 +50,7 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Wait for the lobby.
 2. The guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after both drivers ready up. Both players use their own controls, camera and graphics settings.
 3. Play the selected duration, including last ball and sudden death. Both players press **Enter** or **A / Cross** at the result to play again.
-4. **F1 / Menu** opens settings while play continues. Choose **Leave LAN match** or press **M / X** there and confirm. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
+4. **Esc / Menu** opens settings while play continues. Choose **Leave LAN match** or press **M / X** there and confirm. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
@@ -72,7 +72,7 @@ Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Qu
 
 Open **Garage** to compare Modern Rally and Kestrel. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Equip** to save it for future sessions, or **Back** to discard the preview. Both teams use the chosen body on your screen. Other players keep their own preference. Handling and the hitbox stay the same.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rectangular opening halfway up each end wall and continues the bank underneath. The selection lasts for this offline session and works with all three visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all three visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 
@@ -169,7 +169,7 @@ Choose **Play 1v1** on the main menu to face the orange bot. Defend your own goa
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
-Both cars use the same boost pads. Hitting the other car at supersonic speed demolishes it, and it respawns after 3 seconds. Open **F1 / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
+Both cars use the same boost pads. Hitting the other car at supersonic speed demolishes it, and it respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
 
 ## Controls
 
@@ -191,13 +191,15 @@ Both cars use the same boost pads. Hitting the other car at supersonic speed dem
 | Preview a respawn spot | Hold 1, 2, 3 or 4 during the respawn view | — |
 | Rear view (hold) | B | X / Square |
 | Reset the car and ball | R | View / Create |
-| Pause offline or open settings online | F1 | Menu / Options |
+| Pause offline or open settings online | Esc | Menu / Options |
 
-New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority.
+New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority. Esc closes one menu level at a time. At the main menu it asks before quitting. In Play In Editor, F1 remains available if the editor intercepts Esc.
+
+On Windows the game uses XInput for Xbox pads and the [bundled SDL3 runtime](ThirdParty/SDL3/README.md) for DualShock 4 and DualSense. Connect the controller before launch or while playing. If both an Xbox device and a PlayStation pad are detected, Xbox takes priority to avoid double input from translation software. Disconnect the Xbox pad and disable any virtual Xbox device to use the native PlayStation path. Use `-NoPlayStation` to disable the SDL path for troubleshooting.
 
 ### Free Play ball controls
 
-Press **F1** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. Press Right to focus the switch and Enter or A / Cross to toggle it. Press **F1** or **Menu / Options** again to resume. Goals appear briefly after scoring.
+Press **Esc** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. Press Right to focus the switch and Enter or A / Cross to toggle it. Press **Esc** or **Menu / Options** again to resume. Goals appear briefly after scoring.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
@@ -213,7 +215,11 @@ If free look is off-centre, **Down** recentres it first. Tap again for possessio
 
 ### Settings
 
-Open **Settings** to edit the **Driving** or **Aerial & camera** bindings. Switch tabs with Tab or the shoulder buttons. Select a row with A / Cross or Enter, then press or move the new gamepad input. If another action already uses it, the two bindings swap. To clear a gamepad binding, select its row and press Y / Triangle or Delete, or click **Clear binding**. Changes save automatically.
+Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Click **Keyboard**, **Alternate key** or **Controller** above the diagram, or cycle through them with Space or a right stick click. Select a row with Enter or A / Cross, then press the desired key or gamepad input. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
+
+Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews. Controller inputs swap when already assigned. **Restore defaults** resets either both keyboard slots or the controller, depending on the selected input. Changes save automatically.
+
+Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects** or **Ambience**. Sound effects include boost, jumps, ball impacts and goals. Ambience controls the crowd and wind in the main menu. The four levels apply locally and default to 100%.
 
 In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
 

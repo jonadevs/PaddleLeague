@@ -1255,8 +1255,10 @@ bool FPaddleRefCourtTest::RunTest(const FString& Parameters)
         {TEXT("Rounded -X shoulder"), {-5140, -764.755, 514.775}, {-5140, -964.755, 714.775},
             {-5140, -855.265, 605.285}, FVector(0, 1, -1).GetSafeNormal(), 2, 0.1, 1.5},
         {TEXT("Front of the +X post"), {4800, 926, 300}, {5300, 926, 300}, {5104, 926, 300}, {-1, 0, 0}, 0},
-        {TEXT("Ramp end beside the post"), {5080, 0, 40}, {5080, 1100, 40},
-            {5080, 926.755, 40}, {0, -1, 0}, 1},
+        // Halfway through the 520 cm taper the radius is 128 cm. At 40 cm
+        // from the wall the surface is 128 - sqrt(128^2 - 88^2) high.
+        {TEXT("Taper beside the post"), {5080, 1186.755, 200}, {5080, 1186.755, -20},
+            {5080, 1186.755, 35.0484}, FVector(-.6875, -.305, .7262).GetSafeNormal(), 2, .1, 2.},
         {TEXT("Bevel inside the +X pocket"), {5400, 817.755, 320}, {6100, 817.755, 320},
             {5925, 817.755, 320}, FVector(-1, -1, 0).GetSafeNormal(), 0},
         {TEXT("Corner +X +Y"), {3000, 3000, 1000}, {5000, 5000, 1000}, {Corner, Corner, 1000}, FVector(-1, -1, 0).GetSafeNormal(), 0},

@@ -260,8 +260,8 @@ void APaddleLanState::RunSmokeTest()
     else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && !Game &&
         Score.Blue == 0 && Score.Orange == 0 && Score.Clock == Duration && !RematchVotes)
     {
-        Key(EKeys::F1, IE_Pressed);
-        Key(EKeys::F1, IE_Released);
+        Key(EKeys::Escape, IE_Pressed);
+        Key(EKeys::Escape, IE_Released);
         Player->SelectMenuSection(2);
         if (!Player->IsControlsMenuOpen() || GetWorld()->IsPaused() ||
             (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Player->RefreshMenuPreview()))
@@ -272,8 +272,8 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 6 && !Game && Score.PhaseTime < 2.4)
     {
-        Key(EKeys::F1, IE_Pressed);
-        Key(EKeys::F1, IE_Released);
+        Key(EKeys::Escape, IE_Pressed);
+        Key(EKeys::Escape, IE_Released);
         ++SmokeStep;
     }
     else if (SmokeStep == 7 && !Game && Score.Phase == EDuelPhase::Kickoff)

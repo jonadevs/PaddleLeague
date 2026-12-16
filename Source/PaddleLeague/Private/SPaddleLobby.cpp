@@ -278,7 +278,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.Players.Num() < 2 ? TEXT("Invite a second driver to start.") :
         bReady ? TEXT("Waiting for your opponent to ready up.") : TEXT("Kickoff starts when both drivers are ready.");
     Label(52,397,Status,14,bReady ? Mint : White);
-    Label(52,529,Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
+    Label(52,529,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
+        Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
         TEXT("Arrows    Navigate       Enter    Select       Esc    Focus Leave"),12,Muted);
     return Layer;
 }

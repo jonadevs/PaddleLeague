@@ -291,6 +291,19 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
         TestTrue(Name, World->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic))
             && Hit.ImpactPoint.Equals(Expected, 1.0));
     };
+    for (double Side : {-1., 1.})
+    for (double Post : {-1., 1.})
+    {
+        const double X = Side * (APaddleArena::HalfLength - 85.);
+        const double Y = Post * (APaddleArena::GoalHalfWidth + 34.);
+        FHitResult Cap;
+        TestFalse(TEXT("No vertical cap across the post approach"), World->LineTraceSingleByObjectType(
+            Cap, FVector(Side * 5080, 0, 40), FVector(Side * 5080, Post * 1100, 40), FCollisionObjectQueryParams(ECC_WorldStatic)));
+        CheckSurface(TEXT("Flat beside the post"), {X,Y,250}, {X,Y,0});
+        CheckSurface(TEXT("No abrupt end to the bank"), {X,Y + 100*Post,250}, {X,Y + 100*Post,0});
+        CheckSurface(TEXT("Bank returns to full radius"), {X,Y + 600*Post,250},
+            {X,Y + 600*Post,256 - FMath::Sqrt(256.*256 - 171.*171)});
+    }
     CheckSurface(TEXT("Side wall"), FVector(0, 0, 533), FVector(0, 4096, 533));
     CheckSurface(TEXT("End wall"), FVector(0, 2000, 533), FVector(5120, 2000, 533));
     CheckSurface(TEXT("Corner bevel"), FVector(3968, 2944, 533), FVector(4544, 3520, 533));
@@ -323,6 +336,29 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
             Game->ResetPractice(*Car);
             return true;
         }));
+
+    // Cross the old end cap at speed, about one car width off the wall.
+    // The full bank would lift or stop the outside wheels here.
+    for (double Side : {-1., 1.})
+    for (double Post : {-1., 1.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            Car->ResetTo(FTransform(FRotator(0, Post * 90., 0),
+                FVector(Side * (APaddleArena::HalfLength - 105.), Post * 725., APaddleCar::RideHeight)));
+            Car->Launch({0, Post * 2000., 0});
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .18));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this]
+        {
+            const FVector Location = Car->GetActorLocation();
+            TestTrue(TEXT("Car clears the post without a hop or stop"),
+                Post * Location.Y > 1010. && Location.Z < APaddleCar::RideHeight + 8. && Car->GetActorUpVector().Z > .98);
+            Game->ResetPractice(*Car);
+            return true;
+        }));
+    }
 
     const FVector CornerHeading = FVector(1.0, 1.0, 0.0).GetSafeNormal();
     const FVector CornerCenter(APaddleArena::HalfLength - APaddleArena::CornerCut, APaddleArena::HalfWidth - APaddleArena::CornerCut, 0.0);
@@ -1163,7 +1199,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player, Capture]
         {
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
@@ -1174,7 +1210,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]
         {
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(0);
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
+            TapKey(*Player, EKeys::Escape);
             return true;
         }));
     }
@@ -1355,7 +1392,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Pause:
                 if (Age < 0.15) return false;
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 Capture(TEXT("Pause.png"));
                 break;
             case EStep::Resume:
@@ -1363,7 +1400,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 if (++PausedFrames == 2) SavedClock = Game->GetClock();
                 if (PausedFrames < 15) return false;
                 TestTrue(TEXT("Settings pause the match clock"), World->IsPaused() && Game->GetClock() == SavedClock);
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 break;
             case EStep::Defence:
                 if (Age < 0.45) return false;
@@ -1491,7 +1528,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Training:
                 if (Age < 0.25) return false;
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 TapKey(*Player, EKeys::Gamepad_Special_Left);
                 TestTrue(TEXT("Menu restores separate training"), !Game->IsDuel() && !Game->GetBot() && !World->IsPaused());
                 return true;
@@ -1911,7 +1948,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
     {
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
         {
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
@@ -1922,7 +1959,8 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([Player]
         {
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(0);
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
+            TapKey(*Player, EKeys::Escape);
             return true;
         }));
     }
@@ -3209,7 +3247,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     Player->OnFocusChanged(true);
     Player->ApplyVideo(false);
     if (bLive) TestEqual(TEXT("Live gameplay limit"), GEngine->GetMaxFPS(), 200.f);
-    TapKey(*Player, EKeys::F1);
+    TapKey(*Player, EKeys::Escape);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     if (bLive) TestEqual(TEXT("Live menu limit"), GEngine->GetMaxFPS(), 60.f);
@@ -3405,7 +3443,9 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     }
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
-        TapKey(*Player, EKeys::F1);
+        TapKey(*Player, EKeys::Escape);
+        TestTrue(TEXT("Esc backs out to Free Play pause"), Player->IsFreePlayPaused());
+        TapKey(*Player, EKeys::Escape);
         TestFalse(TEXT("Menu closed"), Player->IsControlsMenuOpen());
         if (bLive)
         {
@@ -3542,7 +3582,8 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
             if (Frame < 48) return false;
             Frame = 0;
             if (++Stage < UE_ARRAY_COUNT(Names)) return false;
-            TapKey(*P,EKeys::F1);
+            TapKey(*P,EKeys::Escape);
+            TapKey(*P,EKeys::Escape);
             P->Preferences = Original;
             P->SelectedRow = Row;
             P->MenuSection = Section;
@@ -3601,6 +3642,23 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
             Check(TEXT("Pocket floor"), Inside, {Inside.X,0,0}, {Inside.X,0,Base});
             Check(TEXT("Pocket roof"), Inside, {Inside.X,0,1900}, {Inside.X,0,Base + APaddleArena::GoalHeight});
             Check(TEXT("Pocket width"), Inside, {Inside.X,1100,Middle}, {Inside.X,APaddleArena::GoalHalfWidth,Middle});
+            for (double Y : {-1.,1.})
+            for (double Z : {-1.,1.})
+            {
+                const double Edge = APaddleArena::GoalHalfWidth;
+                const double Half = APaddleArena::GoalHeight * .5;
+                const FVector Outside(Inside.X, Y * (Edge - 12.), Middle + Z * (Half - 12.));
+                const FVector Clear(Inside.X, Y * (Edge - 52.), Middle + Z * (Half - 52.));
+                TestFalse(TEXT("Rounded corner excludes outside centres"), Game->IsBallScored(Outside, Base));
+                TestTrue(TEXT("Just inside the arc scores"), Game->IsBallScored(Clear, Base));
+                FHitResult Hit;
+                const auto Blocked = [&](FVector To)
+                {
+                    return World->LineTraceSingleByObjectType(Hit, {0, To.Y, To.Z}, To, FCollisionObjectQueryParams(ECC_WorldStatic));
+                };
+                TestTrue(TEXT("Rounded corner blocks the shot"), Blocked(Outside));
+                TestFalse(TEXT("Inside arc remains open"), Blocked(Clear));
+            }
             TestFalse(TEXT("Below the pocket never scores"), Game->IsBallScored({Inside.X,0,300}, Base));
             Ball->ResetTo({X - Side * 480, 0, APaddleBall::Radius + 2});
             Ball->Launch({Side * 1400, 0, 0});
@@ -3703,9 +3761,9 @@ bool FPaddleFreePlayTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         const FVector Start = Ball->GetActorLocation();
-        TapKey(*Player, EKeys::F1);
+        TapKey(*Player, EKeys::Escape);
         TapKey(*Player, EKeys::Gamepad_DPad_Up);
-        TapKey(*Player, EKeys::F1);
+        TapKey(*Player, EKeys::Escape);
         TestTrue(TEXT("Menu navigation leaves the ball alone"), Ball->GetActorLocation().Equals(Start));
         Player->Bindings[int32(EPaddleControl::Jump)] = EKeys::Gamepad_DPad_Left;
         TapKey(*Player, EKeys::Gamepad_DPad_Left);
@@ -3820,6 +3878,88 @@ bool FPaddleFreePlayTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleKeyboardTest, "PaddleLeague.Settings.KeyboardAndAudio",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
+{
+    using FPlayer = APaddlePlayerController;
+    auto* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<FPlayer>(World->GetFirstPlayerController()) : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || P->IsControlsMenuOpen() || P->IsHome()) return false;
+    const auto OriginalSlot = P->BindingsSlot;
+    const auto OriginalKeys = P->KeyboardBindings;
+    const auto OriginalPreferences = P->Preferences;
+    const int32 Row = P->SelectedRow, Section = P->MenuSection;
+    P->BindingsSlot = TEXT("PaddleKeyboardTest-") + FGuid::NewGuid().ToString();
+    World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
+    TapKey(*P, EKeys::Escape);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Enter);
+    P->SelectMenuSection(0);
+    P->ActivateMenuRow(FPlayer::ControlCount);
+    TestEqual(TEXT("Primary throttle"), P->EditingKey(0), EKeys::W);
+    TapKey(*P, EKeys::SpaceBar);
+    TestEqual(TEXT("Secondary throttle"), P->EditingKey(0), EKeys::Up);
+    P->SelectDevice(FPlayer::EDevice::Keyboard);
+    P->ActivateMenuRow(0);
+    TapKey(*P, EKeys::S);
+    TestTrue(TEXT("Shared binding requires confirmation"), P->IsCapturingBinding());
+    TapKey(*P, EKeys::Escape);
+    TestEqual(TEXT("Cancel preserves throttle"), P->EditingKey(0), EKeys::W);
+    P->ActivateMenuRow(0);
+    TapKey(*P, EKeys::I);
+    TestEqual(TEXT("Changing throttle preserves pitch"), P->EditingKey(int32(EPaddleControl::PitchDown)), EKeys::W);
+    P->ActivateMenuRow(int32(EPaddleControl::Jump));
+    TapKey(*P, EKeys::J);
+    P->SelectMenuSection(3);
+    TapKey(*P, EKeys::Tab);
+    TestEqual(TEXT("Audio follows video"), P->GetSelectedRow(), int32(FPlayer::MasterRow));
+    P->SetVolume(FPlayer::MasterRow, 70);
+    P->SetVolume(FPlayer::EffectsRow, 34);
+    P->LoadSettings();
+    TestEqual(TEXT("Master persists"), P->Preferences.Volume[0], 70);
+    TestEqual(TEXT("Effects persist"), P->Preferences.Volume[2], 34);
+    TestEqual(TEXT("Keyboard persists"), P->EditingKey(0), EKeys::I);
+    P->ActivateMenuRow(FPlayer::ControlCount);
+    TestEqual(TEXT("Audio reset"), P->Preferences.Volume[2], 100);
+    TestEqual(TEXT("Audio reset preserves keys"), P->EditingKey(0), EKeys::I);
+    TapKey(*P, EKeys::Escape);
+    TapKey(*P, EKeys::Escape);
+    SendKey(*P, EKeys::W, IE_Pressed);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .06));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this]
+    {
+        TestEqual(TEXT("Old throttle no longer drives"), Car->GetInputAxisValue(TEXT("Throttle")), 0.f);
+        SendKey(*P, EKeys::W, IE_Released);
+        SendKey(*P, EKeys::I, IE_Pressed);
+        SendKey(*P, EKeys::J, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .16));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this]
+    {
+        TestEqual(TEXT("Remapped throttle drives"), Car->GetInputAxisValue(TEXT("Throttle")), 1.f);
+        TestEqual(TEXT("Jump hold follows reassignment"), Car->GetInputAxisValue(TEXT("JumpHold")), 1.f);
+        TestTrue(TEXT("New jump key launches car"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 40.);
+        SendKey(*P, EKeys::I, IE_Released);
+        SendKey(*P, EKeys::J, IE_Released);
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+        P->BindingsSlot = OriginalSlot;
+        P->KeyboardBindings = OriginalKeys;
+        P->Preferences = OriginalPreferences;
+        P->MenuSection = Section;
+        P->SelectedRow = Row;
+        P->FlushPressedKeys();
+        P->ApplyKeyboard();
+        P->ApplyAudio();
+        World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
+        return true;
+    }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleControllerTest, "PaddleLeague.Practice.ControllerBindings",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -3909,7 +4049,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Rightward deflection does not steer left"),
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
 
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Enter);
@@ -5816,7 +5956,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
             if (Age > 8.0 && Step != EStep::Done)
             {
                 AddError(FString::Printf(TEXT("Style swap step %d stalled in phase %d"), int32(Step), int32(Game->GetPhase())));
-                if (World->IsPaused()) TapKey(*Player, EKeys::F1);
+                if (World->IsPaused()) TapKey(*Player, EKeys::Escape);
                 Game->ReturnToTraining();
                 return true;
             }
@@ -5842,7 +5982,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
             case EStep::Launch:
                 if (Age < 0.3) return false;
                 TestTrue(TEXT("The car is airborne"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 100.0);
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 Frames = 0;
                 break;
             case EStep::Pause:
@@ -5945,7 +6085,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                 TestEqual(TEXT("A failed swap leaves no components behind"), CountRegisteredComponents(World), Registered);
                 Compare(Before, Snapshot(Bodies), TEXT("After a failed swap"));
                 TestTrue(TEXT("Still paused"), World->IsPaused());
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 break;
             }
             case EStep::Resume:
@@ -5981,7 +6121,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     Player->BindingsSlot = TEXT("PaddleStyleSwitch-") + FGuid::NewGuid().ToString();
     if (Game->IsDuel()) Game->ReturnToTraining();
     Game->StartDuel();
-    TapKey(*Player, EKeys::F1);
+    TapKey(*Player, EKeys::Escape);
     Player->SelectMenuSection(3);
     const auto Clock = Game->GetClock();
     const auto Bot = Game->GetBot();
@@ -6133,7 +6273,8 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     Player->SelectedRow = Row;
     Player->ApplyGraphics();
     Game->ReturnToTraining();
-    TapKey(*Player, EKeys::F1);
+    TapKey(*Player, EKeys::Escape);
+    TapKey(*Player, EKeys::Escape);
     return true;
 }
 
@@ -6155,8 +6296,8 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
         {
             using Player = APaddlePlayerController;
             const TCHAR* Names[] = {TEXT("Home"), TEXT("Driving"), TEXT("Binding"), TEXT("Aerial"),
-                TEXT("View110"), TEXT("View90"), TEXT("Stick"), TEXT("Court"), TEXT("Pause"), TEXT("Confirm")};
-            if (P->IsHome() && Stage == 8)
+                TEXT("View110"), TEXT("View90"), TEXT("Stick"), TEXT("Court"), TEXT("Audio"), TEXT("Keyboard"), TEXT("Pause"), TEXT("Confirm")};
+            if (P->IsHome() && Stage == 10)
             {
                 if (++Wait < 360) return false;
                 AddError(TEXT("Timed out entering duel from Settings"));
@@ -6209,12 +6350,17 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 5: P->Preferences.CycleCameraPreset(1); break;
                 case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
                 case 7: P->SelectMenuRow(Player::StyleRow); break;
-                case 8:
-                    TapKey(*P, EKeys::F1);
+                case 8: P->SelectMenuSection(4); break;
+                case 9:
+                    P->SelectDevice(Player::EDevice::Keyboard);
+                    P->SelectMenuSection(0);
+                    break;
+                case 10:
+                    TapKey(*P, EKeys::Escape);
                     static_cast<FPaddleCameraSettings&>(P->Preferences) = FPaddleCameraSettings{};
                     P->SelectMenuRow(Player::FieldOfViewRow);
                     break;
-                case 9: TapKey(*P, EKeys::M); break;
+                case 11: TapKey(*P, EKeys::M); break;
                 }
             }
             const bool bMeasure = Stage == 0 || Stage == 4;
@@ -6228,7 +6374,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"), true, false);
             }
             if (Frame < Count + 3) return false;
-            if (Stage == 8)
+            if (Stage == 10)
             {
                 // Change only the in-memory pose, after the screenshot. The last
                 // input wins even when several properties change in the same frame.
@@ -6265,13 +6411,13 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                         P->MenuCapture->HiddenActors.Contains(P->ParkedCar) && P->MenuCapture->HiddenActors.Contains(P->GetPawn()));
                 }
             }
-            if (Stage == 8)
+            if (Stage == 10)
             {
                 TestTrue(TEXT("Preview in paused duel"), Game->IsDuel() && P->MenuCapture &&
                     P->MenuCapture->HiddenActors.Contains(Game->GetBot()));
             }
-            if (Stage == 9) TestNull(TEXT("Release preview before confirmation"), P->MenuCapture.Get());
-            if (Stage == 7)
+            if (Stage == 11) TestNull(TEXT("Release preview before confirmation"), P->MenuCapture.Get());
+            if (Stage == 9)
             {
                 P->Preferences = Original;
                 TapKey(*P, EKeys::Escape);
@@ -6279,7 +6425,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 TestNull(TEXT("Release preview before play"), P->MenuCapture.Get());
                 P->ChooseHome(1);
             }
-            if (Stage == 9)
+            if (Stage == 11)
             {
                 TestTrue(TEXT("Confirm and stay"), P->IsConfirmingLeave() && P->GetHomeChoice() == 0);
                 TapKey(*P, EKeys::Escape);
@@ -6415,6 +6561,10 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     if (!Player || !Game || !Game->GetBall() || !Player->GetPawn()) return false;
     Player->ShowHome();
+    TapKey(*Player, EKeys::Escape);
+    TestTrue(TEXT("Esc asks before quitting with Stay focused"), Player->IsConfirmingQuit() && Player->GetHomeChoice() == 0);
+    TapKey(*Player, EKeys::Escape);
+    TestFalse(TEXT("Esc cancels quit"), Player->IsConfirmingLeave());
     TestTrue(TEXT("Free Play focused with no active play"), Player->IsHome() && World->IsPaused()
         && !Game->GetBot() && Player->GetHomeChoice() == 0 && Player->GetPawn()->IsHidden() && Game->GetBall()->IsHidden());
     if (TestNotNull(TEXT("Separate display body"), Player->ParkedCar.Get()))
@@ -6485,7 +6635,7 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             {
                 TestTrue(TEXT("Duel starts with the full countdown"), Game->GetBot() && !World->IsPaused()
                     && Game->GetPhase() == EDuelPhase::Countdown && Game->GetPhaseTime() >= 2.9);
-                TapKey(*Player, EKeys::F1);
+                TapKey(*Player, EKeys::Escape);
                 const double Clock = Game->GetClock();
                 TapKey(*Player, EKeys::Gamepad_Special_Left);
                 TestTrue(TEXT("Stay focused by default"), Player->IsConfirmingLeave() && Player->GetHomeChoice() == 0);
@@ -6508,7 +6658,7 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Enter);
             TestFalse(TEXT("Enter in Free Play cannot start a duel"), Game->IsDuel());
             Game->StartDuel();
-            TapKey(*Player, EKeys::F1);
+            TapKey(*Player, EKeys::Escape);
             TapKey(*Player, EKeys::Gamepad_Special_Left);
             TapKey(*Player, EKeys::Down);
             TapKey(*Player, EKeys::Enter);

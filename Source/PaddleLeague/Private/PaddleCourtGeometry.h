@@ -19,6 +19,7 @@ namespace PaddleCourtGeometry
     constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth;
     // The opening is measured at the goal line. The rounded lip rolls out toward the pitch.
     constexpr double GoalPostWidth = 68.0;
+    constexpr double PostTaper = 520.0;
     constexpr double GoalShoulderRadius = 128.0;
     constexpr double GoalLipRadius = 16.0;
     constexpr double GoalReturn = 48.0;

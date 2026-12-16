@@ -110,6 +110,10 @@ struct FPaddlePreferences : public FPaddleCameraSettings
 {
     GENERATED_BODY()
 
+    // Master, engine, effects, ambience. Missing from older saves.
+    UPROPERTY()
+    TArray<int32> Volume = {100, 100, 100, 100};
+
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
     int32 DisplayMode = 0;
@@ -173,6 +177,9 @@ public:
     TArray<FKey> Bindings;
 
     UPROPERTY()
+    TArray<FKey> KeyboardBindings;
+
+    UPROPERTY()
     FPaddlePreferences Preferences;
 };
 
@@ -227,11 +234,24 @@ public:
         QualityRow,
         EnvironmentRow,
         GrassRow,
+        MasterRow,
+        EngineRow,
+        EffectsRow,
+        AmbienceRow,
         EndRow
     };
     static constexpr int32 FirstVideo = DisplayModeRow;
-    static_assert(EndRow == FirstVideo + VideoCount);
-    static constexpr int32 SectionCount = 4;
+    static_assert(MasterRow == FirstVideo + VideoCount);
+    static constexpr int32 SectionCount = 5;
+    void SetVolume(int32 Row, int32 Percent);
+    void ApplyAudio();
+    enum class EDevice : uint8 { Keyboard, Alternate, Gamepad };
+    EDevice BindingDevice = EDevice::Keyboard;
+    void SelectDevice(EDevice Device);
+    FKey EditingKey(int32 Row) const;
+    bool UsesPlayStation() const { return bPlayStation; }
+    void SetPlayStation(bool bActive) { bPlayStation = bActive; }
+    bool IsConfirmingQuit() const { return PendingExit == EExit::Quit; }
     const FPaddlePreferences& GetPreferences() const { return Preferences; }
     void AdjustPreference(int32 Row, int32 Direction);
 
@@ -243,7 +263,7 @@ public:
 
     float GetGamepadValue(EPaddleControl Control) const;
     FVector2D GetCameraStick() const;
-    bool IsBoundToControl(const FKey& Key) const { return Bindings.Contains(Key); }
+    bool IsBoundToControl(const FKey& Key) const { return Key.IsGamepadKey() ? Bindings.Contains(Key) : KeyboardBindings.Contains(Key); }
     FKey GetBinding(EPaddleControl Control) const;
     static FString GetControlLabel(EPaddleControl Control);
     static FString GetBindingLabel(const FKey& Key);
@@ -337,6 +357,7 @@ private:
     friend class FPaddleGraphicsTest;
     friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
+    friend class FPaddleKeyboardTest;
     friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
     friend class FPaddleControlTest;
@@ -348,7 +369,7 @@ private:
     uint16 InputSequence = 0;
     uint32 SentJumps = 0;
 
-    enum class EExit : uint8 { None, Training, Home };
+    enum class EExit : uint8 { None, Training, Home, Quit };
     EExit PendingExit = EExit::None;
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
@@ -382,6 +403,13 @@ private:
     FPaddleGraphicsChoice PreviewGraphics;
     void ReleaseMenuPreview();
     bool bMenuGamepad = false;
+    bool bPlayStation = false;
+    TSharedPtr<class FPaddlePlayStation> PlayStation;
+    TArray<FKey> KeyboardBindings;
+    FKey PendingConflict;
+    void ApplyKeyboard();
+    void SaveKeyboard(TArray<FKey> Keys);
+    void BindKeyboard(FKey Key);
 #if WITH_DEV_AUTOMATION_TESTS
     int32 PreviewCaptures = 0;
 #endif

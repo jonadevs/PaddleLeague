@@ -356,8 +356,8 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
     if (!TestNotNull(TEXT("Car"), Car) || !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Style"), Game->GetStyle())) return false;
     const FString Style = PaddleStyle::GetName(Game->GetStyle()->GetStyle());
-    TestEqual(TEXT("Active skin follows the playtest selection"), Car->GetVisualLayout().bKestrel,
-        FParse::Param(FCommandLine::Get(), TEXT("Kestrel")));
+    TestEqual(TEXT("Active skin follows the equipped car"), Car->GetVisualLayout().bKestrel,
+        PaddleSkins::Equipped(World).Layout.bKestrel);
     FPaddleFitReport CarReport, BallReport;
     PaddleFit::CheckCar(*Car, CarReport);
     PaddleFit::CheckBall(*Ball, BallReport);

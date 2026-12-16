@@ -148,7 +148,8 @@ void APaddleCar::BeginPlay()
     }
     else
     {
-        ApplySkin(PaddleSkins::ClassicCar(bOrange, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr}));
+        ApplySkin(PaddleSkins::ClassicCar(bOrange, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr},
+            PaddleSkins::Equipped(GetWorld())));
     }
     if (!bBot && HasAuthority()) CourtAudio->Start();
 }

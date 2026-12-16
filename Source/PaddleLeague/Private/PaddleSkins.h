@@ -50,8 +50,16 @@ struct FPaddleCarLayout
     double ExhaustOffset = 30.0;
     double ExhaustZ = -11.5;
     bool bKestrel = false;
+};
 
-    static const FPaddleCarLayout& Selected();
+struct FPaddleCarModel
+{
+    FName Id;
+    const TCHAR* Label;
+    const TCHAR* Body;
+    const TCHAR* Wheel;
+    const TCHAR* Outlet;
+    FPaddleCarLayout Layout;
 };
 
 struct FPaddleCarSkin
@@ -80,6 +88,10 @@ namespace PaddleSkins
     // The team determines the paint and effects for both human and computer drivers.
     FLinearColor CarPaint(bool bOrange);
 
-    FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets);
+    TConstArrayView<FPaddleCarModel> Models();
+    int32 ModelIndex(FName Id);
+    int32 StartupModel(FName SavedId);
+    const FPaddleCarModel& Equipped(const UWorld* World);
+    FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model);
     FPaddleBallSkin ClassicBall(const FPaddleSkinAssets& Assets);
 }

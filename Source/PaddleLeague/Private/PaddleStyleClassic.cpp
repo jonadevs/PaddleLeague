@@ -71,7 +71,7 @@ FPaddleSkinAssets APaddleStyleClassic::MatchAssets() const
 
 void APaddleStyleClassic::SkinCar(APaddleCar& Car, bool bOrange) const
 {
-    Car.ApplySkin(PaddleSkins::ClassicCar(bOrange, MatchAssets()));
+    Car.ApplySkin(PaddleSkins::ClassicCar(bOrange, MatchAssets(), PaddleSkins::Equipped(GetWorld())));
 }
 
 void APaddleStyleClassic::SkinBall(APaddleBall& Ball) const

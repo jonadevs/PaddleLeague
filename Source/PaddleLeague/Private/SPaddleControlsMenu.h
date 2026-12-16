@@ -59,6 +59,7 @@ private:
     TWeakObjectPtr<APaddlePlayerController> Player;
     int32 Hit(const FGeometry& Geometry, const FPointerEvent& Event) const;
     int32 Pressed = INDEX_NONE;
+    int32 Hovered = INDEX_NONE;
     float ReturnFade = 0.f;
     void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
 };

@@ -65,8 +65,8 @@ public:
     static constexpr double LengthScale = DesignHalfLength / 126.0;
     static constexpr double WheelRadius = 25.0;
     // The same wheel spots in world cm relative to the chassis, for effects that live outside the skin.
-    static double ShownWheelBaseHalf() { return FPaddleCarLayout::Selected().WheelBaseHalf * VisualScale; }
-    static double ShownTrackHalf() { return FPaddleCarLayout::Selected().TrackHalf * VisualScale; }
+    double ShownWheelBaseHalf() const { return VisualLayout.WheelBaseHalf * VisualScale; }
+    double ShownTrackHalf() const { return VisualLayout.TrackHalf * VisualScale; }
     const FPaddleCarLayout& GetVisualLayout() const { return VisualLayout; }
     static constexpr double ShownWheelRadius = WheelRadius * VisualScale;
 

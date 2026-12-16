@@ -8,6 +8,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "PaddleCar.h"
 #include "PaddleArena.h"
 #include "PaddleFreePlay.h"
@@ -625,6 +626,7 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
 APaddlePlayerController::APaddlePlayerController()
     : Bindings(GetDefaultBindings())
 {
+    EquippedIndex = PaddleSkins::StartupModel(NAME_None);
 }
 
 void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
@@ -726,6 +728,7 @@ void APaddlePlayerController::BeginPlay()
     }
 #endif
     LoadSettings();
+    ApplyCarModel(PaddleSkins::StartupModel(Preferences.CarModel));
     if (CanApplyVideo() && FSlateApplication::IsInitialized())
     {
         FSlateApplication& App = FSlateApplication::Get();
@@ -1407,6 +1410,52 @@ bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
     return true;
 }
 
+void APaddlePlayerController::ApplyCarModel(int32 Index)
+{
+    if (EquippedIndex == Index) return;
+    EquippedIndex = Index;
+    // On startup the court can exist before the local controller loads its save.
+    // Later spawns and court changes resolve this same choice in SkinCar.
+    auto* Court = PaddleLan::LocalStyle(GetWorld());
+    if (!Court) return;
+    if (auto* Outdoor = Cast<APaddleOutdoorSample>(Court))
+        Outdoor->SetWheelLayout(PaddleSkins::Models()[Index].Layout);
+    for (TActorIterator<APaddleCar> It(GetWorld()); It; ++It)
+    {
+        APaddleCar* Driver = *It;
+        if (Driver->HasActorBegunPlay()) Court->SkinCar(*Driver, Driver->IsOrange());
+    }
+}
+
+void APaddlePlayerController::BrowseCar(int32 Direction)
+{
+    if (!bGarage) return;
+    const int32 Count = PaddleSkins::Models().Num();
+    PreviewIndex = (PreviewIndex + Count + Direction) % Count;
+    HomeChoice = 0;
+    MenuFeedback.Reset();
+    BuildParkedCar();
+}
+
+void APaddlePlayerController::CloseGarage(bool bEquip)
+{
+    if (bEquip && PreviewIndex != EquippedIndex)
+    {
+        const FName Previous = Preferences.CarModel;
+        Preferences.CarModel = PaddleSkins::Models()[PreviewIndex].Id;
+        if (!SaveBindings(Bindings))
+        {
+            Preferences.CarModel = Previous;
+            return;
+        }
+        ApplyCarModel(PreviewIndex);
+    }
+    bGarage = false;
+    HomeChoice = GarageRow;
+    MenuFeedback.Reset();
+    if (PreviewIndex != EquippedIndex) BuildParkedCar();
+}
+
 void APaddlePlayerController::ShowHome()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -1427,6 +1476,7 @@ void APaddlePlayerController::ShowHome()
         HomeChoice = Online->IsBusy() ? HomeRows() - 1 : MatchCode.IsEmpty() ? 0 : 1;
     }
     Orbit = OrbitStick = 0;
+    GarageZoom = 0;
     Settle = 1;
     bOldCameraPaused = GetWorld()->bIsCameraMoveableWhenPaused;
     GetWorld()->bIsCameraMoveableWhenPaused = true;
@@ -1466,15 +1516,21 @@ void APaddlePlayerController::UpdateOrbit(float Delta)
     if (!bControlsMenuOpen)
     {
         if (FMath::Abs(OrbitStick) > 0.18f) OrbitBy(OrbitStick * Delta * 95);
-        else if (FPlatformTime::Seconds() - LastOrbit > 3.) Orbit = FMath::FInterpTo(Orbit, 0.f, Delta, 2.8f);
+        else if (FPlatformTime::Seconds() - LastOrbit > 3.)
+            Orbit = bGarage ? FRotator::NormalizeAxis(Orbit - 13.f * Delta) : FMath::FInterpTo(Orbit, 0.f, Delta, 2.8f);
     }
+    GarageZoom = FMath::FInterpTo(GarageZoom, bGarage ? 1.f : 0.f, Delta, 7.f);
     Settle = FMath::FInterpTo(Settle, 0.f, Delta, 4.f);
     if (auto* Outdoor = Cast<APaddleOutdoorSample>(GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetStyle()))
         Outdoor->RevealLamps(1 - Settle);
     const float Yaw = 25 + Orbit + 5 * Settle;
+    // Allow room for the longer rear overhang as the car turns broadside.
+    const double Broadside = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Yaw - ParkedCar->GetActorRotation().Yaw)));
+    const double Distance = 335 + 55 * Settle + GarageZoom * (35 * Broadside - 29);
     const FVector Eye = ParkedCar->GetActorLocation() + APaddleCar::VisualScale *
-        (FVector(0, 0, 46 + 18 * Settle) - FRotator(0, Yaw, 0).Vector() * (335 + 55 * Settle));
-    HomeCamera->SetActorLocationAndRotation(Eye, FRotator(-4 - Settle, Yaw - 13, 0));
+        (FVector(0, 0, 46 + 18 * Settle + 8 * GarageZoom) -
+            FRotator(0, Yaw, 0).Vector() * Distance);
+    HomeCamera->SetActorLocationAndRotation(Eye, FRotator(-4 - Settle - 6 * GarageZoom, Yaw - 11.5, 0));
 }
 
 void APaddlePlayerController::LeaveHome(bool bDuel)
@@ -1618,6 +1674,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
     if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
     HighlightHome(Choice);
+    if (bGarage) return CloseGarage(Choice == 0);
     if (bOnlineMenu)
     {
         auto* Online = UPaddleOnline::Get(GetWorld());
@@ -1645,7 +1702,15 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         bOnlineMenu = true;
         HomeChoice = 0;
     }
-    else if (Choice == 4)
+    else if (Choice == GarageRow)
+    {
+        bGarage = true;
+        PreviewIndex = EquippedIndex;
+        HomeChoice = 0;
+        LastOrbit = 0;
+        MenuFeedback.Reset();
+    }
+    else if (Choice == GarageRow + 1)
     {
 #if WITH_EDITOR
         if (GetWorld()->WorldType == EWorldType::PIE)
@@ -1668,10 +1733,17 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         if (Key == EKeys::Gamepad_RightX && bHome) OrbitStick = Args.AmountDepressed;
         if (bAxisWasDeflected || FMath::Abs(Args.AmountDepressed) < NeutralThreshold) return;
         if (Key == EKeys::Gamepad_LeftY) Key = Args.AmountDepressed < 0 ? EKeys::Down : EKeys::Up;
-        if (Key == EKeys::Gamepad_LeftX && (IsConfirmingLeave() || GetHomeChoice() == MapRow))
+        if (Key == EKeys::Gamepad_LeftX && (bGarage || IsConfirmingLeave() || GetHomeChoice() == MapRow))
             Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
     }
     else if (Args.Event != IE_Pressed) return;
+    if (bGarage)
+    {
+        if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right)
+            return CloseGarage(false);
+        if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) return BrowseCar(-1);
+        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) return BrowseCar(1);
+    }
     if (bOnlineMenu)
     {
         if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return ChooseHome(2);
@@ -1699,5 +1771,5 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
     else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
         Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right || Key == EKeys::F1)) ChooseHome(0);
-    else if (!bOnlineMenu && bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
+    else if (!bGarage && !bOnlineMenu && bHome && (Key == EKeys::F1 || Key == EKeys::Gamepad_Special_Right)) ChooseHome(2);
 }

@@ -165,18 +165,20 @@ finally { $graphics.Dispose(); $pixel.Dispose() }
 try {
     # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on.
     Invoke-Session 'first' @(
-        'shot:home', 'tap:Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
+        'shot:home', 'tap:Down,Down,Down,Down,Enter,Right', 'wait:700', 'shot:garage', 'tap:Enter',
+        'tap:Up,Up,Up,Up,Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
         'tap:F1', 'shot:pause', 'tap:M', 'wait:700', 'tap:Down,Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
         'tap:F1', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
         'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
         'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
-        'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up', 'quit:menu')
+        'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up,Up', 'quit:menu')
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'
     }
-    # A fresh launch must show the FPS counter in the upper right.
-    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up', 'quit:menu')
+    # A fresh launch must show the FPS counter and Kestrel in the Garage.
+    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Enter', 'wait:700',
+        'shot:garage-kept', 'tap:Enter,Down', 'quit:menu')
 } finally {
     Stop-Game
 }

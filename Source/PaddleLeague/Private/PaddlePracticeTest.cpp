@@ -5301,7 +5301,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         {
             const double Gap = FMath::Abs(Car->GetTrailPoints(1).Last().Location.Y - Car->GetTrailPoints(0).Last().Location.Y);
             TestTrue(FString::Printf(TEXT("Ground: twin trails are a track width apart (%.0f)"), Gap),
-                FMath::Abs(Gap - 2.0 * APaddleCar::ShownTrackHalf()) < 12.0);
+                FMath::Abs(Gap - 2.0 * Car->ShownTrackHalf()) < 12.0);
         }
         // Dynamic FOV leaves the stored lens and automatic aim untouched.
         const FMinimalViewInfo View = Player->PlayerCameraManager->GetCameraCacheView();
@@ -6008,11 +6008,12 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
             else AddError(TEXT("Missing flag fabric or cross"));
             if (Outdoor->Grass)
             {
+                const auto* Driver = Player->GetPawn<APaddleCar>();
                 FLinearColor Tread;
                 TestTrue(TEXT("Grass contact follows the displayed wheel centres"),
                     Outdoor->Grass->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Bank")), Tread)
-                    && FMath::IsNearlyEqual(double(Tread.G), APaddleCar::ShownWheelBaseHalf(), .001)
-                    && FMath::IsNearlyEqual(double(Tread.B), APaddleCar::ShownTrackHalf(), .001));
+                    && FMath::IsNearlyEqual(double(Tread.G), Driver->ShownWheelBaseHalf(), .001)
+                    && FMath::IsNearlyEqual(double(Tread.B), Driver->ShownTrackHalf(), .001));
                 const FTransform Flat(FVector(0,0,APaddleCar::RideHeight));
                 const FVector Skid(1250,900,0);
                 Outdoor->SprayGrass(Flat, Skid, 0., .05, 0);
@@ -6025,8 +6026,8 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Both drivers throw clippings"), Outdoor->FlyingGrass.Num() == 6 && Outdoor->Clippings->IsVisible());
                 for (const auto& Piece : Outdoor->FlyingGrass)
                     TestTrue(TEXT("Clippings originate at the rear tyres"),
-                        FMath::IsNearlyEqual(Piece.Start.X, -APaddleCar::ShownWheelBaseHalf(), .001)
-                        && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), APaddleCar::ShownTrackHalf(), .001));
+                        FMath::IsNearlyEqual(Piece.Start.X, -Driver->ShownWheelBaseHalf(), .001)
+                        && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), Driver->ShownTrackHalf(), .001));
                 Outdoor->UpdateClippings(.5);
                 TestTrue(TEXT("Clippings expire"), Outdoor->FlyingGrass.IsEmpty() && !Outdoor->Clippings->IsVisible());
             }
@@ -6294,6 +6295,116 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGarageTest, "PaddleLeague.Menu.Garage",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleGarageTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || !World->GetAuthGameMode<APaddleGameMode>()) return false;
+    const auto Original = P->Preferences;
+    const auto Slot = P->BindingsSlot;
+    const int32 Start = P->EquippedModel();
+    const bool bShots = FParse::Param(FCommandLine::Get(), TEXT("GarageScreens"));
+    P->BindingsSlot = TEXT("PaddleGarageTest-") + FGuid::NewGuid().ToString();
+    P->ShowHome();
+    for (int32 I = 0; I < APaddlePlayerController::GarageRow; ++I) TapKey(*P, EKeys::Down);
+    TestEqual(TEXT("Unknown body falls back to Rally"), PaddleSkins::ModelIndex(TEXT("Missing")), 0);
+    TestEqual(TEXT("Legacy save defaults to Rally"), PaddleSkins::ModelIndex(NAME_None), 0);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, P, Car, Original, Slot, Start, bShots, Stage = 0, Frame = 0]() mutable
+        {
+            const auto Models = PaddleSkins::Models();
+            const int32 Next = (Start + 1) % Models.Num();
+            const auto HasBody = [](AActor* Actor, const TCHAR* Name)
+            {
+                if (!IsValid(Actor)) return false;
+                TInlineComponentArray<UStaticMeshComponent*> Parts(Actor);
+                for (const auto* Part : Parts)
+                    if (GetNameSafe(Part->GetStaticMesh()) == Name) return true;
+                return false;
+            };
+            const int32 Wait = bShots ? 65 : 3;
+            if (++Frame == Wait && bShots)
+            {
+                const TCHAR* Shots[] = {TEXT("GarageMenu"), TEXT("GarageCurrent"), TEXT("GaragePreview"), TEXT("GarageApplied")};
+                FScreenshotRequest::RequestScreenshot(FString(Shots[Stage])+TEXT(".png"), true, false);
+            }
+            if (Frame < Wait + 3) return false;
+            Frame = 0;
+            switch (Stage++)
+            {
+            case 0:
+                TapKey(*P, EKeys::Enter);
+                TestTrue(TEXT("Garage opens on equipped model"), P->IsGarage() && P->PreviewModel() == Start && World->IsPaused());
+                return false;
+            case 1:
+                TestTrue(TEXT("Automatic orbit while paused"), !FMath::IsNearlyZero(P->Orbit));
+                if (bShots && P->ControlsMenu.IsValid())
+                {
+                    // Send clicks within this Slate viewport, without moving the system pointer.
+                    const auto& G = P->ControlsMenu->GetCachedGeometry();
+                    const FVector2D Size(G.GetLocalSize());
+                    const double Scale = FMath::Min(Size.X/1280., Size.Y/720.);
+                    auto& Slate = FSlateApplication::Get();
+                    if (const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef()))
+                    {
+                        for (double X : {428., 90.})
+                        {
+                            const FVector2D Point = G.LocalToAbsolute(FVector2D(X * Scale, Size.Y*.5 - 64 * Scale));
+                            const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+                            const TSet<FKey> Held = {EKeys::LeftMouseButton};
+                            const TSet<FKey> Released;
+                            Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+                            Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+                            TestEqual(TEXT("Arrow click previews the expected model"), P->PreviewModel(), X > 100 ? Next : Start);
+                        }
+                    }
+                    else AddError(TEXT("Missing Garage viewport"));
+                }
+                TapKey(*P, EKeys::Left);
+                TestEqual(TEXT("Previous wraps"), P->PreviewModel(), (Start + Models.Num() - 1) % Models.Num());
+                TapKey(*P, EKeys::Right);
+                TapKey(*P, EKeys::Gamepad_DPad_Right);
+                TestTrue(TEXT("Preview changes only parked meshes"), HasBody(P->ParkedCar, Models[Next].Body)
+                    && HasBody(Car, Models[Start].Body) && P->EquippedModel() == Start);
+                return false;
+            case 2:
+                TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+                TestTrue(TEXT("Cancel restores the preview without saving"), !P->IsGarage()
+                    && P->GetHomeChoice() == APaddlePlayerController::GarageRow && HasBody(P->ParkedCar, Models[Start].Body)
+                    && !UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
+                TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
+                SendAxis(*P, EKeys::Gamepad_LeftX, 1);
+                SendAxis(*P, EKeys::Gamepad_LeftX, 1);
+                SendAxis(*P, EKeys::Gamepad_LeftX, 0);
+                TestEqual(TEXT("One choice per stick deflection"), P->PreviewModel(), Next);
+                TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
+                TestTrue(TEXT("Equipped body reaches gameplay"), !P->IsGarage() && HasBody(Car, Models[Next].Body)
+                    && !HasBody(Car, Models[Start].Body) && P->EquippedModel() == Next);
+                P->Preferences.CarModel = NAME_None;
+                P->LoadSettings();
+                TestEqual(TEXT("Saved body identifier survives reload"), P->Preferences.CarModel, Models[Next].Id);
+                TestTrue(TEXT("Preserves other preferences"), P->Preferences.BoostMeter == Original.BoostMeter);
+                TapKey(*P, EKeys::Enter);
+                TestEqual(TEXT("Reopened Garage uses saved choice"), P->PreviewModel(), Next);
+                return false;
+            default:
+                TapKey(*P, EKeys::Escape);
+                UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+                P->BindingsSlot = Slot;
+                P->Preferences = Original;
+                P->ApplyCarModel(Start);
+                P->ChooseHome(0);
+                P->FinishEntry();
+                return true;
+            }
+        }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHomeTest, "PaddleLeague.Menu.Flow",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -6320,8 +6431,8 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             ++Hubs;
             const FVector Offset = Display->GetActorTransform().InverseTransformPositionNoScale(Part->GetComponentLocation());
             TestTrue(TEXT("Parked wheels match the visible axle and track"),
-                FMath::IsNearlyEqual(FMath::Abs(Offset.X), APaddleCar::ShownWheelBaseHalf(), .01)
-                && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), APaddleCar::ShownTrackHalf(), .01));
+                FMath::IsNearlyEqual(FMath::Abs(Offset.X), Car->ShownWheelBaseHalf(), .01)
+                && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), Car->ShownTrackHalf(), .01));
             TestTrue(TEXT("Parked tyres rest on the turf"),
                 FMath::Abs(Part->GetComponentLocation().Z - APaddleCar::ShownWheelRadius) < 1.5);
         }

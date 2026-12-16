@@ -9,7 +9,12 @@ param(
     # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
     # are saved in Saved/StyleRuns/<run> only, never in Saved/StyleFrames.csv.
     [string[]]$ExtraCommands = @(),
-    [switch]$Lighting
+    [switch]$Lighting,
+    # Custom is Stadium Quality with flat grass and low environment detail.
+    [ValidateSet('Performance','Balanced','Quality','Custom')]
+    [string]$Preset,
+    # Optional path to the packaged Development directory containing PaddleLeague.exe.
+    [string]$DevelopmentDir
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -55,13 +60,35 @@ if ($Lighting) {
     }
     $options += '-StyleLighting'
 }
+if ($Preset) {
+    if ($Lighting -or $Mode -notin 'Fullscreen','Offscreen') { throw '-Preset requires standard Fullscreen or Offscreen timing views.' }
+    if ($Preset -eq 'Custom' -and $Style -ne 'Stadium') { throw 'The Custom benchmark requires Stadium.' }
+    $options += "-StylePreset=$Preset", '-NoSaveConfig'
+    $logName = "Style$Mode-$Style-$Preset.log"
+    $log = Join-Path $saved "Logs\$logName"
+}
 if ($ExtraCommands.Count -and $Mode -ne 'Profile') { throw '-ExtraCommands only works with -Mode Profile, so experiments never enter the timing history.' }
 $setup = @('r.ScreenPercentage 100','r.DynamicRes.OperationMode 0','r.VSync 0','t.MaxFPS 0')
+if ($Preset) { $setup += 'r.DynamicGlobalIlluminationMethod','r.ReflectionMethod','r.AntiAliasingMethod' }
 if ($Mode -eq 'Profile') { $setup += 'r.ProfileGPU.ShowUI 0' }
 $commands = (($setup + $ExtraCommands + "Automation RunTests $test") -join ',')
+if ($DevelopmentDir) {
+    $profile = Join-Path $saved 'StyleRuns\Development'
+    $log = Join-Path $profile "Saved\Logs\$logName"
+}
 Write-Output "Running $test ($Style, $Mode). Log: $log"
-& $editor $project -game -NoGamepad -Unattended -NoSound -nosplash "-PaddleStyle=$Style" -ForceRes @options "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
-$code = $LASTEXITCODE
+$arguments = @('-NoGamepad','-Unattended','-NoSound','-nosplash',"-PaddleStyle=$Style",'-ForceRes') + $options
+if ($DevelopmentDir) {
+    if (!$Preset) { throw 'Packaged timing requires -Preset.' }
+    $binary = Join-Path $DevelopmentDir 'PaddleLeague\Binaries\Win64\PaddleLeague.exe'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
+    $arguments += @("`"-ExecCmds=$commands`"", '"-TestExit=Automation Test Queue Empty"', "`"-UserDir=$profile`"", "`"-abslog=$log`"")
+    $game = Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    $code = $game.ExitCode
+} else {
+    & $editor $project -game @arguments "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
+    $code = $LASTEXITCODE
+}
 $lines = Get-Content -LiteralPath $log
 $expected = if ($Mode -eq 'WallRun') { "$test.Enclosure", "$test.LocalFade", "$test.WallView" } else { $test }
 $success = $true

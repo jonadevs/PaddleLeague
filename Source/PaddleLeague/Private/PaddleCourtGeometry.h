@@ -16,9 +16,13 @@ namespace PaddleCourtGeometry
     // Cable patches: two bays of the old gallery wide, and tiers of about 8 m. The lid is cut like the beams above it.
     constexpr double PatchTier = 540.0;
     constexpr double LidHeight = APaddleArena::RoofHeight + 8.0;
-    constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth + 7.0;
-    constexpr double GoalPostWidth = 56.0;
-    constexpr double GoalFrameDepth = 102.0;
+    constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth;
+    // The opening is measured at the goal line. The rounded lip rolls out toward the pitch.
+    constexpr double GoalPostWidth = 68.0;
+    constexpr double GoalShoulderRadius = 128.0;
+    constexpr double GoalLipRadius = 16.0;
+    constexpr double GoalReturn = 48.0;
+    constexpr double GoalBackCut = 150.0;
     constexpr double BankLineAngle = UE_PI * 0.25;
 
     // A half plane A * u + B * v <= C of a flat region, used to clip cable panels and floor shapes.
@@ -65,6 +69,12 @@ namespace PaddleCourtGeometry
 
     // Every floor and ceiling bank of the boundary as one mesh: the collision and its visible copy.
     PaddleVisuals::FMesh BankMesh();
+    // Each upright, shoulder and the bar fades independently. Collision uses all the same faces in one mesh.
+    struct FGoalSection
+    {
+        PaddleVisuals::FMesh Frame, Paint, Light, Return;
+    };
+    PaddleVisuals::FMesh GoalFrame(double Side, TArray<FGoalSection>* Sections = nullptr);
     // The curves at the back of a goal (Side +1 for the copper end at +X), floor and roof, as one mesh.
     PaddleVisuals::FMesh GoalCurves(double Side);
 

@@ -9,6 +9,13 @@ public class PaddleLeague : ModuleRules
         // unity builds paste files together in batches that shift whenever a file is added or edited, so the same
         // code built or failed depending on the batching. The module is small enough that this costs little.
         bUseUnity = false;
+        if (Target.Platform == UnrealTargetPlatform.Win64)
+        {
+            // Use the engine's SDL3 headers and stage the Windows controller runtime.
+            AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
+            RuntimeDependencies.Add("$(ProjectDir)/ThirdParty/SDL3/SDL3.dll");
+            RuntimeDependencies.Add("$(ProjectDir)/ThirdParty/SDL3/LICENSE.txt");
+        }
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore" });
         PrivateDependencyModuleNames.AddRange(new[] { "EOSSDK", "EOSShared", "SocketSubsystemEOS", "NetCore", "Sockets", "ApplicationCore", "AudioMixer", "Chaos", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore" });
     }

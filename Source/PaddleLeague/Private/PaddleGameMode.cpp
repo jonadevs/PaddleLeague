@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleCourtGeometry.h"
 #include "PaddleScript.h"
 #include "PaddleLan.h"
 #include "PaddleOnline.h"
@@ -242,8 +243,12 @@ bool APaddleGameMode::IsBallScored(const FVector& Location, double GoalBase)
 {
     // Keep the standard scoring plane. On the raised map also require the centre inside the pocket.
     if (FMath::Abs(Location.X) <= APaddleArena::GoalLine + APaddleBall::Radius) return false;
-    return GoalBase == 0.0 || (FMath::Abs(Location.Y) < APaddleArena::GoalHalfWidth
-        && Location.Z > GoalBase && Location.Z < GoalBase + APaddleArena::GoalHeight);
+    if (GoalBase == 0.) return true;
+    constexpr double Radius = PaddleCourtGeometry::GoalShoulderRadius;
+    constexpr double HalfHeight = APaddleArena::GoalHeight * .5;
+    const double Y = FMath::Max(0., FMath::Abs(Location.Y) - (APaddleArena::GoalHalfWidth - Radius));
+    const double Z = FMath::Max(0., FMath::Abs(Location.Z - GoalBase - HalfHeight) - (HalfHeight - Radius));
+    return Y * Y + Z * Z < Radius * Radius;
 }
 
 FTransform APaddleGameMode::KickoffPlacement(int32 Index, bool bOrange)

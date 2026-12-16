@@ -21,7 +21,7 @@ private:
     void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
     FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
     FReply OnPreviewMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
-    TSharedPtr<class SScrollBox> Lists[4];
+    TSharedPtr<class SScrollBox> Lists[5];
     TMap<int32, TSharedRef<SWidget>> Rows;
     int32 LastRow = INDEX_NONE;
     float Fade = 0.f;

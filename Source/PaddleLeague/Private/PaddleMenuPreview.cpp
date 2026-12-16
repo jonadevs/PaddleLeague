@@ -83,7 +83,7 @@ void APaddlePlayerController::ReleaseMenuPreview()
 // capture when its inputs change. The display meshes never join the physics simulation.
 UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
 {
-    if (!bControlsMenuOpen || MenuSection < 2 || IsConfirmingLeave() || GUsingNullRHI || !FApp::CanEverRender())
+    if (!bControlsMenuOpen || MenuSection < 2 || MenuSection == 4 || IsConfirmingLeave() || GUsingNullRHI || !FApp::CanEverRender())
     {
         ReleaseMenuPreview();
         return nullptr;

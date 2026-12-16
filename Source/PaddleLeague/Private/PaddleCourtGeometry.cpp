@@ -110,11 +110,13 @@ namespace PaddleCourtGeometry
         Mesh.AddBox(FVector(Center, Height), FRotator(0, Yaw, 0).Quaternion(), FVector(Delta.Size() + Overlap, Width, Thickness) * 0.5);
     }
 
+    constexpr int32 BankSteps = 192;
+
     void AddRamp(PaddleVisuals::FMesh& Mesh, const FVector2D& A, const FVector2D& B,
         const FVector2D& InsetA, const FVector2D& InsetB, bool bCeiling, double CeilingHeight)
     {
         // Both the tires and the ball use the visible surface. No internal hull edges.
-        constexpr int32 Steps = 192;
+        constexpr int32 Steps = BankSteps;
         // The goal uses a continuous half-circle for a gentler turn at speed.
         const double Radius = CeilingHeight < APaddleArena::RoofHeight ? CeilingHeight * 0.5 : APaddleArena::BankRadius;
         const int32 First = Mesh.Vertices.Num();
@@ -185,35 +187,54 @@ namespace PaddleCourtGeometry
         }
     }
 
+    // Reduce the radius continuously to zero at the post. Each cross section
+    // remains tangent to both the turf and wall, with no side cap to hit.
+    static void AddPostBank(PaddleVisuals::FMesh& Mesh, FVector2D Post, FVector2D Away, FVector2D Inside)
+    {
+        constexpr int32 Strips = 12;
+        constexpr double R = APaddleArena::BankRadius;
+        const bool Reverse = FVector2D::CrossProduct(Away, Inside) < 0;
+        const int32 Tip = Mesh.Vertices.Num();
+        Mesh.Vertices.Add(FVector(Post + Inside * (WallThickness * .5), 0));
+        Mesh.Normals.Add(FVector::UpVector);
+        for (int32 J = 1; J <= Strips; ++J)
+        {
+            const double T = double(J) / Strips;
+            const double Radius = R * T * T * (3 - 2 * T);
+            const double Slope = R * 6 * T * (1 - T) / PostTaper;
+            const FVector2D Center = Post + Away * (T * PostTaper) + Inside * (WallThickness * .5);
+            for (int32 I = 0; I <= BankSteps; ++I)
+            {
+                const double Angle = double(I) * UE_HALF_PI / BankSteps;
+                const double S = FMath::Sin(Angle), C = FMath::Cos(Angle);
+                const int32 V = Mesh.Vertices.Add(FVector(Center + Inside * (Radius * (1 - S)), Radius * (1 - C)));
+                Mesh.Normals.Add(FVector(Inside * S - Away * (Slope * (S + C - 1)), C).GetSafeNormal());
+                if (I == 0) continue;
+                const int32 Prev = J == 1 ? Tip : V - BankSteps - 1;
+                if (Reverse) Mesh.Triangles.Append({Prev, V-1, V});
+                else Mesh.Triangles.Append({Prev, V, V-1});
+                if (J > 1)
+                {
+                    if (Reverse) Mesh.Triangles.Append({Prev-1, V-1, Prev});
+                    else Mesh.Triangles.Append({Prev-1, Prev, V-1});
+                }
+            }
+        }
+    }
+
     PaddleVisuals::FMesh BankMesh(bool bRaised)
     {
-        // Wall by wall: the ceiling bank, then the floor bank (split around the goal mouth on the end walls).
         PaddleVisuals::FMesh Banks;
-        // Seal the exposed end of the ramp against the post, using its actual edge vertices.
-        const auto CloseRamp = [&](int32 First, int32 Edge)
-        {
-            const int32 End = Banks.Vertices.Num();
-            const FVector Top = Banks.Vertices[End - 2 + Edge];
-            const FVector Foot(Top.X, Top.Y, 0.);
-            for (int32 I = First + Edge; I + 2 < End; I += 2)
-            {
-                const FVector A = Banks.Vertices[I];
-                const FVector B = Banks.Vertices[I + 2];
-                if (Edge == 1) Banks.AddTriangle(Foot, A, B);
-                else Banks.AddTriangle(Foot, B, A);
-            }
-        };
         for (const FWallSegment& Wall : WallSegments())
         {
             AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB, true);
             if (Wall.bGoalLine && !bRaised)
             {
-                const int32 First = Banks.Vertices.Num();
-                AddRamp(Banks, Wall.A, Wall.PostA, Wall.InsetA, Wall.Inside);
-                CloseRamp(First, 1);
-                const int32 Second = Banks.Vertices.Num();
-                AddRamp(Banks, Wall.PostB, Wall.B, Wall.Inside, Wall.InsetB);
-                CloseRamp(Second, 0);
+                const FVector2D Along = (Wall.B - Wall.A).GetSafeNormal();
+                AddRamp(Banks, Wall.A, Wall.PostA - Along * PostTaper, Wall.InsetA, Wall.Inside);
+                AddRamp(Banks, Wall.PostB + Along * PostTaper, Wall.B, Wall.Inside, Wall.InsetB);
+                AddPostBank(Banks, Wall.PostA, -Along, Wall.Inside);
+                AddPostBank(Banks, Wall.PostB, Along, Wall.Inside);
             }
             else
             {
@@ -244,38 +265,37 @@ namespace PaddleCourtGeometry
         };
         TArray<FStation> Arch;
         const bool bRaised = Base > 0;
+        const auto Corner = [&](double YSign, double ZSign)
+        {
+            const FVector2D Center(YSign * (W - R), Base + H * .5 + ZSign * (H * .5 - R));
+            for (int32 I = 0; I <= CornerSteps; ++I)
+            {
+                const double Angle = (YSign * ZSign < 0 ? I : CornerSteps - I) * UE_HALF_PI / CornerSteps;
+                const FVector2D Normal(YSign * FMath::Cos(Angle), ZSign * FMath::Sin(Angle));
+                Arch.Add({Center + Normal * R, Normal});
+            }
+        };
+        if (bRaised) Corner(-1, -1);
+        else Arch.Add({{-W, 0}, {-1, 0}});
+        Corner(-1, 1);
+        Corner(1, 1);
         if (bRaised)
         {
-            // Mitre all four corners. Each offset moves both edges by the same amount,
-            // so the lip closes seamlessly at the sill as well as the crossbar.
-            Arch = {{{-W, Base}, {-1, -1}}, {{-W, Base + H}, {-1, 1}},
-                {{W, Base + H}, {1, 1}}, {{W, Base}, {1, -1}}, {{-W, Base}, {-1, -1}}};
+            Corner(1, -1);
+            const FStation Start = Arch[0];
+            Arch.Add(Start);
         }
-        else
-        {
-            Arch.Add({{-W, 0}, {-1, 0}});
-            for (const double Sign : {-1., 1.})
-            {
-                const FVector2D Center(Sign * (W - R), H - R);
-                for (int32 I = 0; I <= CornerSteps; ++I)
-                {
-                    const double Angle = (Sign < 0 ? I : CornerSteps - I) * UE_HALF_PI / CornerSteps;
-                    const FVector2D Normal(Sign * FMath::Cos(Angle), FMath::Sin(Angle));
-                    Arch.Add({Center + Normal * R, Normal});
-                }
-            }
-            Arch.Add({{W, 0}, {1, 0}});
-        }
+        else Arch.Add({{W, 0}, {1, 0}});
 
         PaddleVisuals::FMesh Collision;
-        if (Sections) Sections->SetNum(bRaised ? 4 : 5);
+        if (Sections) Sections->SetNum(bRaised ? 8 : 5);
         for (int32 I = 1; I < Arch.Num(); ++I)
         {
             const FStation& A = Arch[I - 1];
             const FStation& B = Arch[I];
-            const bool bCorner = !bRaised && !A.Out.Equals(B.Out, 1.e-6);
-            const int32 Part = bRaised ? I - 1 :
-                bCorner ? (A.Edge.X < 0 ? 1 : 3) : (A.Out.Y > 0.99 ? 2 : A.Out.X < 0 ? 0 : 4);
+            const bool bCorner = !A.Out.Equals(B.Out, 1.e-6);
+            const int32 Part = bCorner ? (A.Edge.Y < Base + H * .5 ? (A.Edge.X < 0 ? 5 : 6) : (A.Edge.X < 0 ? 1 : 3))
+                : A.Out.Y < -.99 ? 7 : A.Out.Y > .99 ? 2 : A.Out.X < 0 ? 0 : 4;
             auto* Section = Sections ? &(*Sections)[Part] : nullptr;
             auto& Frame = Section ? Section->Frame : Collision;
             auto* Paint = Section ? &Section->Paint : nullptr;
@@ -289,7 +309,7 @@ namespace PaddleCourtGeometry
             // under the round edge for a glancing shot or a wheel to catch on.
             const auto Outer = [Side](const FStation& S)
             {
-                const double Extent = FMath::Max(FMath::Abs(S.Out.X), S.Out.Y);
+                const double Extent = FMath::Max(FMath::Abs(S.Out.X), FMath::Abs(S.Out.Y));
                 return S.At(Side, 0., (R + GoalPostWidth) / Extent - R);
             };
             Frame.AddFace(Outer(A), Outer(B), B.At(Side, -Lip, 54.), A.At(Side, -Lip, 54.));

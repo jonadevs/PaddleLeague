@@ -63,6 +63,11 @@ namespace
 
         int32 OnGenerateAudio(float* Output, int32 Count) override
         {
+            // Ramp gain changes over a buffer to avoid clicks, including on mute.
+            const float MasterTarget = Inputs->Master.Load();
+            const float EngineTarget = Inputs->Engine.Load();
+            const float EffectsTarget = Inputs->Effects.Load();
+            const float AmbientTarget = Inputs->Ambience.Load();
             if (Inputs->Menu.Load())
             {
                 // A slow swell in the stands above a lower band of wind and the lamp hum.
@@ -75,9 +80,13 @@ namespace
                     Jet += (Air - Jet) * FMath::Min(1.f, 4300 * Dt);
                     const float Crowd = 0.042f + 0.013f * FMath::Sin(MenuTime * 0.74);
                     const float Wind = 0.066f + 0.019f * FMath::Sin(MenuTime * 1.24);
-                    Output[I] = FMath::Min(1., MenuTime * 2.) * (Crowd * (Jet - Rumble)
+                    const float T = float(I + 1) / Count;
+                    Output[I] = FMath::Lerp(Master, MasterTarget, T) * FMath::Lerp(Ambient, AmbientTarget, T)
+                        * FMath::Min(1., MenuTime * 2.) * (Crowd * (Jet - Rumble)
                         + Wind * Rumble + 0.002f * FMath::Sin(MenuTime * 100. * UE_TWO_PI));
                 }
+                Master = MasterTarget;
+                Ambient = AmbientTarget;
                 return Count;
             }
             const float Speed = Inputs->Speed.Load();
@@ -128,13 +137,17 @@ namespace
                 // Round off the jet with two low-pass stages and a longer release.
                 Air += (Noise - Air) * FMath::Min(1.0f, 6200 * Dt);
                 Jet += (Air - Jet) * FMath::Min(1.0f, 3200 * Dt);
-                Sample += Boost * (0.32f * Jet + 0.14f * Rumble + 0.019f * FMath::Sin(P));
+                const float Mix = float(I + 1) / Count;
+                const float FxGain = FMath::Lerp(Effects, EffectsTarget, Mix);
+                const float Motor = Sample * FMath::Lerp(Engine, EngineTarget, Mix);
+                Sample = Boost * (0.32f * Jet + 0.14f * Rumble + 0.019f * FMath::Sin(P));
 
                 // Hits, bounces and the goal cut through: the motor dips under them and comes back over half a second.
                 float Duck = 1;
                 if (HitAge < 0.5f) Duck -= 0.4f * Strength * FMath::Exp(-7 * HitAge);
                 if (GoalAge < 1.2f) Duck -= 0.35f * FMath::Exp(-2 * GoalAge);
-                Sample *= FMath::Max(0.3f, Duck);
+                Duck = FMath::Lerp(1.f, FMath::Max(0.3f, Duck), FxGain);
+                Sample *= Duck;
                 // What the hall echoes: the impacts and the goal, not the motor.
                 float Send = 0;
                 if (HitAge < 0.5f)
@@ -208,15 +221,19 @@ namespace
                     }
                     GoalAge += Dt;
                 }
-                Sample += 0.3f * Room.Process(Send);
+                Sample = Motor * Duck + FxGain * (Sample + 0.3f * Room.Process(Send));
                 // Soft clip so loud overlaps round off instead of cracking.
                 const float X = FMath::Clamp(Sample, -3.0f, 3.0f);
-                Output[I] = X * (27 + X * X) / (27 + 9 * X * X);
+                Output[I] = FMath::Lerp(Master, MasterTarget, Mix) * X * (27 + X * X) / (27 + 9 * X * X);
             }
+            Master = MasterTarget;
+            Engine = EngineTarget;
+            Effects = EffectsTarget;
             return Count;
         }
 
     private:
+        float Master = 1, Engine = 1, Effects = 1, Ambient = 1;
         TSharedRef<FPaddleSoundInputs> Inputs;
         const float Dt;
         double MenuTime = 0;
@@ -310,7 +327,23 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     const float FadeIn = AverageLevel();
     const float Crowd = AverageLevel();
     TestTrue(TEXT("Ambience fades in below the idle engine"), FadeIn > 0 && Crowd > FadeIn && Crowd < Idle);
+    Inputs->Ambience.Store(0);
+    Measure();
+    TestEqual(TEXT("Ambience mutes independently"), Measure(), 0.f);
     Inputs->Menu.Store(false);
+    Inputs->Engine.Store(0);
+    Inputs->Effects.Store(0);
+    Inputs->Strike.Store(1);
+    Measure();
+    TestEqual(TEXT("Motor, effects and room tail mute"), Measure(), 0.f);
+    Inputs->Effects.Store(1);
+    Inputs->Goal.Store(true);
+    TestTrue(TEXT("Effects work with motor muted"), Measure() > 0);
+    Inputs->Master.Store(0);
+    Measure();
+    TestEqual(TEXT("Master mutes gameplay"), Measure(), 0.f);
+    Inputs->SetLevels({100,100,100,100});
+    Measure();
     if (FParse::Param(FCommandLine::Get(), TEXT("HitPreview")))
     {
         // Saved/Hits.wav: soft, medium and hard car hits, then soft and firm bounces, then a goal, over a slow cruise.

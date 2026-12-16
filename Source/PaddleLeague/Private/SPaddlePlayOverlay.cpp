@@ -195,7 +195,7 @@ namespace
             const bool Pad = Player.UsesMenuGamepad() && !Player.IsBoundToControl(Entry.Pad);
             const bool Center = Pad && Entry.Action == PaddleFreePlay::EAction::Possession && Car && Car->HasFreeLookOffset();
             if (!Pad) Key(P,Entry.Keyboard.GetDisplayName().ToString(),30);
-            else if (Entry.Pad == EKeys::Gamepad_FaceButton_Right) Key(P,TEXT("B"),26,true);
+            else if (Entry.Pad == EKeys::Gamepad_FaceButton_Right) Key(P, Player.UsesPlayStation() ? TEXT("O") : TEXT("B"),26,true);
             else
             {
                 Stroke(P,{{-5,-13},{5,-13},{5,-5},{13,-5},{13,5},{5,5},{5,13},{-5,13},
@@ -264,10 +264,11 @@ namespace
         Label(T+Vec(0,66),Player.GetMenuFeedback(),13,White);
         Box(O+Vec(60,637),{1160,1},Rule);
         const bool Pad = Player.UsesMenuGamepad();
-        Key(O+Vec(522,678),Pad ? TEXT("A") : TEXT("Enter"),Pad ? 26 : 57,Pad);
+        const bool Sony = Pad && Player.UsesPlayStation();
+        Key(O+Vec(522,678),Sony ? TEXT("X") : Pad ? TEXT("A") : TEXT("Enter"),Pad ? 26 : 57,Pad);
         Label(O+Vec(565,678),TEXT("Select"),16,White);
         Box(O+Vec(647,664),{1,28},Rule);
-        Key(O+Vec(701,678),Pad ? TEXT("Menu") : TEXT("F1"),Pad ? 60 : 38);
+        Key(O+Vec(701,678),Sony ? TEXT("Options") : Pad ? TEXT("Menu") : TEXT("Esc"),Sony ? 80 : Pad ? 60 : 38);
         Label(O+Vec(747,678),TEXT("Resume"),16,White);
     }
 }

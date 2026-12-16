@@ -43,7 +43,7 @@ Play on two PCs
 5. Check that both players see the same scores. Each chooses L / Y for the
    lobby or Enter / A for a rematch. Once both respond, a rematch starts
    only with two rematch votes. Otherwise both return to the lobby. Use
-   F1 / Menu to leave. If the guest leaves, the host can wait for a rejoin.
+   Esc / Menu to leave. If the guest leaves, the host can wait for a rejoin.
    Leaving as host closes the lobby. A new match gets a new code.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.

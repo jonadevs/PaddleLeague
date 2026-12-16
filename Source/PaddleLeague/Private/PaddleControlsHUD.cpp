@@ -156,7 +156,9 @@ void APaddleControlsHUD::DrawHUD()
             Center(Lan && (Lan->LobbyVotes & Seat) ? TEXT("Lobby selected, waiting for opponent") :
                 Lan && (Lan->RematchVotes & Seat) ? TEXT("Rematch selected, waiting for opponent") :
                 TEXT("Enter / A / Cross    Rematch"), 0, 162, 1.0f, Text);
-            Center(Lan ? TEXT("L / Y   Lobby     M / X   Leave     F1   Settings") : TEXT("M / X    Main Menu      F1 / Menu    Settings"), 0, 184, 0.85f, Text);
+            if (Player->UsesPlayStation())
+                Center(Lan ? TEXT("Triangle   Lobby     Square   Leave     Options   Settings") : TEXT("Square    Main Menu      Options    Settings"), 0, 184, 0.85f, Text);
+            else Center(Lan ? TEXT("L / Y   Lobby     M / X   Leave     Esc   Settings") : TEXT("M / X    Main Menu      Esc / Menu    Settings"), 0, 184, 0.85f, Text);
             break;
         }
         default: break;

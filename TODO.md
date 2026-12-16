@@ -4,7 +4,7 @@ Reference values come from RocketSim, an open-source simulator of the reference 
 
 ## Multiplayer playtest follow-up · 16 December 2026
 
-The [playtest polish and controller support plan](Planung/PlaytestPolish.md) tracks seven open items across menus, input, audio and goal geometry. It includes priorities, implementation order and checks for the next Windows playtest.
+The [playtest polish and controller support plan](Planung/PlaytestPolish.md) tracks the seven changes in Windows playtest build 0.7.1, the automated checks and the remaining hands-on tests.
 
 ## Physics implementation plan
 

@@ -60,7 +60,7 @@ public static class PaddleSmokeInput {
 }
 '@
 [PaddleSmokeInput]::SetProcessDPIAware() | Out-Null
-$keys = @{ Enter = 0x0D; M = 0x4D; Up = 0x26; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; F1 = 0x70; W = 0x57; Shift = 0xA0 }
+$keys = @{ Enter = 0x0D; M = 0x4D; Up = 0x26; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; Esc = 0x1B; W = 0x57; Shift = 0xA0 }
 
 function Save-Shot([string]$Name) {
     $w = [PaddleSmokeInput]::GetSystemMetrics(0); $h = [PaddleSmokeInput]::GetSystemMetrics(1)
@@ -167,8 +167,8 @@ try {
     Invoke-Session 'first' @(
         'shot:home', 'tap:Down,Down,Down,Down,Enter,Right', 'wait:700', 'shot:garage', 'tap:Enter',
         'tap:Up,Up,Up,Up,Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
-        'tap:F1', 'shot:pause', 'tap:M', 'wait:700', 'tap:Down,Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
-        'tap:F1', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
+        'tap:Esc', 'shot:pause', 'tap:M', 'wait:700', 'tap:Down,Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
+        'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
         'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
         'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',

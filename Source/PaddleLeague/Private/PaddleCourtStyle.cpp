@@ -256,6 +256,7 @@ void APaddleCourtStyle::BuildCourt()
 {
     constexpr int32 StripeCount = 12;
     const FPaddleStylePalette& P = Palette;
+    const double BaseZ = Court->GoalBase();
 
     // The apron: the floor beyond the cables out to the recessed walls (and past them, so no edge is ever seen).
     // It sits a centimetre under the turf, so the turf covers it everywhere inside.
@@ -275,11 +276,14 @@ void APaddleCourtStyle::BuildCourt()
         };
         PaddleVisuals::FMesh Base, Light;
         Floor(Base, ClipPolygon({{-HalfLength, -HalfWidth}, {HalfLength, -HalfWidth}, {HalfLength, HalfWidth}, {-HalfLength, HalfWidth}}, Outline), 0.0);
-        for (const double End : {-1.0, 1.0})
+        if (BaseZ == 0) // The raised pocket has its own floor above the pitch.
         {
-            const double Near = End > 0.0 ? HalfLength : -HalfLength - GoalDepth;
-            const double Far = End > 0.0 ? HalfLength + GoalDepth : -HalfLength;
-            Floor(Base, {{Near, -PocketHalfWidth}, {Far, -PocketHalfWidth}, {Far, PocketHalfWidth}, {Near, PocketHalfWidth}}, 0.0);
+            for (const double End : {-1.0, 1.0})
+            {
+                const double Near = End > 0.0 ? HalfLength : -HalfLength - GoalDepth;
+                const double Far = End > 0.0 ? HalfLength + GoalDepth : -HalfLength;
+                Floor(Base, {{Near, -PocketHalfWidth}, {Far, -PocketHalfWidth}, {Far, PocketHalfWidth}, {Near, PocketHalfWidth}}, 0.0);
+            }
         }
         // Polygons run counter clockwise seen from above, so the faces look up.
         const double StripeSpan = 2 * HalfLength / StripeCount;
@@ -333,7 +337,8 @@ void APaddleCourtStyle::BuildCourt()
         {
             Grid->Cuts[1] = {-640.0, -20.0};
             // The threshold must not fade the lintel when sight lines pass through an empty goal.
-            Grid->Cuts[2].Insert(GoalHeight, 0);
+            Grid->Cuts[2] = {BaseZ + GoalHeight, BaseZ + WallHeight, 2000.0};
+            if (BaseZ > 0) Grid->Cuts[2].Insert(BaseZ, 0);
         }
 
         // Where the cable plane stands: a few centimetres into the wall, mitred like the banks.
@@ -344,12 +349,20 @@ void APaddleCourtStyle::BuildCourt()
         AddBankLine(Upper.Line(Wall), Upper.Ticks, A, B, Wall.InsetA, Wall.InsetB, true);
         if (Wall.bGoalLine)
         {
-            AddBankLine(LineMesh, Lower.Ticks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
-            AddBankLine(LineMesh, Lower.Ticks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
+            if (BaseZ > 0)
+            {
+                AddBankLine(LineMesh, Lower.Ticks, A, B, Wall.InsetA, Wall.InsetB, false);
+                AddCableWall(Plane(Wall.PostA, Wall.Inside), Plane(Wall.PostB, Wall.Inside), 0.0, BaseZ - GoalPostWidth, Trim, true);
+            }
+            else
+            {
+                AddBankLine(LineMesh, Lower.Ticks, A, Wall.PostA, Wall.InsetA, Wall.Inside, false);
+                AddBankLine(LineMesh, Lower.Ticks, Wall.PostB, B, Wall.Inside, Wall.InsetB, false);
+            }
             AddCableWall(Plane(A, Wall.InsetA), Plane(Wall.PostA, Wall.Inside), 0.0, RoofHeight, Trim, true);
             AddCableWall(Plane(Wall.PostB, Wall.Inside), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
             // Above the goal opening the cables start at the top of the goal frame.
-            AddCableWall(Plane(Wall.PostA, Wall.Inside), Plane(Wall.PostB, Wall.Inside), WallHeight, RoofHeight, Trim, true);
+            AddCableWall(Plane(Wall.PostA, Wall.Inside), Plane(Wall.PostB, Wall.Inside), BaseZ + WallHeight, RoofHeight, Trim, true);
             BuildGoal(FMath::Sign(A.X), Trim);
         }
         else
@@ -360,7 +373,7 @@ void APaddleCourtStyle::BuildCourt()
     }
     Grid.Reset();
     // The banks the cars drive on: the arena's collision mesh, drawn here.
-    PaddleVisuals::AddMesh(*this, BankMesh(), ColorMaterial, P.Bank, PaddleVisuals::EMeshRole::Shaded);
+    PaddleVisuals::AddMesh(*this, BankMesh(BaseZ > 0), ColorMaterial, P.Bank, PaddleVisuals::EMeshRole::Shaded);
     // The camera can look back through the ceiling bank. Its paint must be
     // single-sided like the bank itself or a bright stripe passes over the ball.
     const auto Paint = [&](const FBankPaint& Lines, bool bCeiling)
@@ -424,7 +437,8 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     const FLinearColor NetLine = FMath::Lerp(Slate, Accent, 0.45f);
 
     TArray<FGoalSection> Sections;
-    GoalFrame(Side, &Sections);
+    const double Base = Court->GoalBase();
+    GoalFrame(Side, Base, &Sections);
     const auto Alloy = FMath::Lerp(Slate, Palette.Post, .5f);
     for (const auto& Section : Sections)
     {
@@ -439,27 +453,37 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         }
     }
     const double WallX = Mouth + Side * WallThickness * .5;
-    AddBox(FVector(WallX, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
+    AddBox(FVector(WallX, 0, Base + (GoalHeight + PostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
-    AddBox(FVector(WallX, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
+    AddBox(FVector(WallX, 0, Base + WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
     const double FaceX = Mouth - Side * 6;
+    const double Badge = Base > 0 ? 1640.0 : 1400.0;
     // Leave the Alpine saddle visible through the cable panel above the crossbar.
     if (GetStyle() == EPaddleVisualStyle::Classic)
     {
-        AddBox(FVector(FaceX, 0, WallHeight + 340), FVector(10, FullWidth, 680), Slate * 0.28f);
-        AddBox(FVector(FaceX - Side * 8, 0, 1400), FVector(12, 410, 410), Accent, FRotator(0, 0, 45));
-        AddBox(FVector(FaceX - Side * 16, 0, 1400), FVector(12, 292, 292), Slate * 0.4f, FRotator(0, 0, 45));
-        AddBox(FVector(FaceX - Side * 24, 0, 1400), FVector(12, 108, 108), Palette.Chalk, FRotator(0, 0, 45));
+        const double Scale = Base > 0 ? 0.5 : 1.0;
+        AddBox(FVector(FaceX, 0, Base + WallHeight + 340 * Scale), FVector(10, FullWidth, 680 * Scale), Slate * 0.28f);
+        AddBox(FVector(FaceX - Side * 8, 0, Badge), FVector(12, 410 * Scale, 410 * Scale), Accent, FRotator(0, 0, 45));
+        AddBox(FVector(FaceX - Side * 16, 0, Badge), FVector(12, 292 * Scale, 292 * Scale), Slate * 0.4f, FRotator(0, 0, 45));
+        AddBox(FVector(FaceX - Side * 24, 0, Badge), FVector(12, 108 * Scale, 108 * Scale), Palette.Chalk, FRotator(0, 0, 45));
     }
-    AddBox(FVector(PocketCenter, 0, 1.5), FVector(GoalDepth, 2 * GoalHalfWidth, 3), Pocket);
-    AddBox(FVector(Mouth, 0, 3.5), FVector(20, 2 * GoalHalfWidth, 2), Accent);
+    if (Base > 0)
+    {
+        AddBox(FVector(PocketCenter + Side * GoalReturn * .5, 0, Base - 14),
+            FVector(GoalDepth - GoalReturn, FullWidth, 28), Pocket, FRotator::ZeroRotator, true);
+    }
+    else
+    {
+        AddBox(FVector(PocketCenter, 0, 1.5), FVector(GoalDepth, 2 * GoalHalfWidth, 3), Pocket);
+        AddBox(FVector(Mouth, 0, 3.5), FVector(20, 2 * GoalHalfWidth, 2), Accent);
+    }
 
     for (const double End : {-1.0, 1.0})
     {
         for (int32 Line = 0; Line < 3 && GetStyle() == EPaddleVisualStyle::Classic; ++Line)
         {
             const double Width = Line == 1 ? 600 : 430;
-            AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
+            AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), Badge + (Line - 1) * 90),
                 FVector(10, Width, 28), Accent);
         }
     }
@@ -482,7 +506,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         Spec.RailWidth = 12.0;
         Spec.RailDepth = 18.0;
         // Back: across the pocket, from the floor to the roof.
-        Spec.Origin = FVector(Back + Side * CableSetback, -Wide, 0.0);
+        Spec.Origin = FVector(Back + Side * CableSetback, -Wide, Base);
         Spec.U = FVector::RightVector;
         Spec.V = FVector::UpVector;
         Spec.UCuts = {0.0, Wide, 2.0 * Wide};
@@ -492,14 +516,14 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         const double Run = GoalDepth - GoalReturn;
         for (const double End : {-1.0, 1.0})
         {
-            Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), 0.0);
+            Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), Base);
             Spec.U = FVector(Side, 0, 0);
             Spec.UCuts = {0.0, Run};
             Spec.VCuts = {0.0, GoalHeight};
             AddCablePanel(Spec);
         }
         // Roof, between the sides.
-        Spec.Origin = FVector(Mouth + Start, -Wide, GoalHeight + CableSetback);
+        Spec.Origin = FVector(Mouth + Start, -Wide, Base + GoalHeight + CableSetback);
         Spec.U = FVector(Side, 0, 0);
         Spec.V = FVector::RightVector;
         Spec.UCuts = {0.0, Run};
@@ -508,16 +532,16 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     }
     // The curves at the back: the arena's collision mesh, drawn here. One-sided and inward facing, so the curves
     // never block a view from behind the goal.
-    PaddleVisuals::AddMesh(*this, GoalCurves(Side), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Shaded);
+    PaddleVisuals::AddMesh(*this, GoalCurves(Side, Base), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Shaded);
 
     const double NetX = Back - Side * 6.0;
     for (int32 Line = -7; Line <= 7; ++Line)
     {
-        AddBox(FVector(NetX, Line * (GoalHalfWidth / 8.0), GoalHeight * 0.5), FVector(5, 9, GoalHeight), NetLine);
+        AddBox(FVector(NetX, Line * (GoalHalfWidth / 8.0), Base + GoalHeight * 0.5), FVector(5, 9, GoalHeight), NetLine);
     }
     for (int32 Line = 1; Line < 5; ++Line)
     {
-        AddBox(FVector(NetX, 0, Line * (GoalHeight / 5.0)), FVector(5, 2 * GoalHalfWidth, 9), NetLine);
+        AddBox(FVector(NetX, 0, Base + Line * (GoalHeight / 5.0)), FVector(5, 2 * GoalHalfWidth, 9), NetLine);
     }
 }
 

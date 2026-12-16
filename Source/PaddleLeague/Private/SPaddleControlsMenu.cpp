@@ -734,6 +734,7 @@ FText SPaddleControlsMenu::GetStatus() const
 namespace
 {
     // One coordinate system for drawing and hit testing, including ultrawide windows.
+    constexpr int32 PasteCode = -2;
     struct FHomeLayout
     {
         float Scale;
@@ -749,6 +750,8 @@ namespace
 
         FVector2f Button(int32 Index, bool bConfirm) const
         {
+            // Up from Free Play selects the map, the last entry in the navigation cycle.
+            if (Index == APaddlePlayerController::MapRow) return Origin - FVector2f(0, 60);
             return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * 70));
         }
     };
@@ -781,12 +784,13 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     if (Player->IsOnlineMenu() && !Player->IsLanRecovery())
     {
         const auto Point = Cursor - Layout.Origin;
-        if (Point.Y >= 238 && Point.Y < 288 && Point.X >= 0 && Point.X < 415) return 5;
+        if (Point.Y >= 238 && Point.Y < 288 && Point.X >= 0 && Point.X < 415) return PasteCode;
     }
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
+        const float Height = I == APaddlePlayerController::MapRow ? 46.f : 58.f;
+        if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
 }
@@ -796,7 +800,7 @@ FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E
     if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
     Player->UseMenuPointer();
     Pressed = Hit(G, E);
-    if (Pressed != INDEX_NONE && Pressed != 5) Player->HighlightHome(Pressed);
+    if (Pressed >= 0) Player->HighlightHome(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
 
@@ -805,7 +809,7 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     if (E.GetEffectingButton() != EKeys::LeftMouseButton || !HasMouseCapture()) return FReply::Unhandled();
     if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E))
     {
-        if (Pressed == 5) Player->PasteMatchCode();
+        if (Pressed == PasteCode) Player->PasteMatchCode();
         else Player->ChooseHome(Pressed);
     }
     Pressed = INDEX_NONE;
@@ -820,7 +824,7 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     {
         if (Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
     }
-    else if (const int32 Hover = Hit(G, E); Hover != INDEX_NONE && Hover != 5) Player->HighlightHome(Hover);
+    else if (const int32 Hover = Hit(G, E); Hover >= 0) Player->HighlightHome(Hover);
     Invalidate(EInvalidateWidgetReason::Paint);
     return FReply::Handled();
 }
@@ -891,10 +895,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         {FSlateGradientStop(FVector2f(0,0), Navy),
          FSlateGradientStop(FVector2f(210,0), {.003f,.016f,.043f,.90f}),
          FSlateGradientStop(FVector2f(670,0), {.003f,.016f,.043f,0})}, Orient_Vertical);
-    Label(O + FVector2f(8,-210), TEXT("PADDLE"), 66, White, -.32f);
-    Label(O + FVector2f(0,-142), TEXT("LEAGUE"), 66, Ice, -.32f);
-    Box(O + FVector2f(-12,-176), {40,4}, White, -.32f);
-    Box(O + FVector2f(328,-81), {39,4}, Ice, -.32f);
+    Label(O + FVector2f(8,-234), TEXT("PADDLE"), 66, White, -.32f);
+    Label(O + FVector2f(0,-166), TEXT("LEAGUE"), 66, Ice, -.32f);
+    Box(O + FVector2f(-12,-200), {40,4}, White, -.32f);
+    Box(O + FVector2f(328,-105), {39,4}, Ice, -.32f);
 
     const bool bOnline = Player->IsOnlineMenu();
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
@@ -932,12 +936,26 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         const auto B = Layout.Button(I, false);
         const bool bSelected = I == Active;
         const auto Color = bSelected ? Navy : White;
+        if (I == APaddlePlayerController::MapRow)
+        {
+            Box(B, {316,46}, bSelected ? Ice : Surface, -.32f);
+            Label(B + FVector2f(18,11), TEXT("MAP"), 13, bSelected ? Navy : Ice, -.12f);
+            const bool bRaised = Player->HasRaisedGoals();
+            Label(B + FVector2f(bRaised ? 117 : 139,9), bRaised ? TEXT("Raised Goals") : TEXT("Standard"), 17, Color, -.15f);
+            for (float Sign : {-1.f,1.f})
+            {
+                const float X = 185 + Sign * 109;
+                FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B, {316,46}),
+                    TArray<FVector2f>{{X,16},{X+Sign*6,23},{X,30}}, ESlateDrawEffect::None, Color, true, 2.f);
+            }
+            continue;
+        }
         if (bSelected)
         {
             Box(B, {316,58}, Ice, -.39f);
             Box(B - FVector2f(14,0), {5,58}, {.02f,.91f,1.f}, -.39f);
         }
-        if (I + 1 < Player->HomeRows()) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
+        if (I + 1 < (bOnline ? Player->HomeRows() : APaddlePlayerController::MapRow)) Box(B + FVector2f(0,64), {289,1}, {1,1,1,.25f});
         Label(B + FVector2f(74,7), Titles[I], 22, Color, -.20f);
         const auto Stroke = [&](TArray<FVector2f> Points, float Width = 3.f)
         {

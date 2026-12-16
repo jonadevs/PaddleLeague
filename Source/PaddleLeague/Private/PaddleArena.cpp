@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "ProceduralMeshComponent.h"
 #include "PaddleCar.h"
@@ -46,6 +47,18 @@ APaddleArena::APaddleArena()
     Surface = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("CourtSurface"));
     Surface->Friction = static_cast<float>(Friction);
     Surface->Restitution = static_cast<float>(Restitution);
+}
+
+APaddleArena* APaddleArena::Spawn(UWorld& World, bool bRaisedGoals)
+{
+    auto* Court = World.SpawnActorDeferred<APaddleArena>(StaticClass(), FTransform::Identity,
+        nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (Court)
+    {
+        Court->bRaised = bRaisedGoals;
+        Court->FinishSpawning(FTransform::Identity);
+    }
+    return Court;
 }
 
 void APaddleArena::PostInitializeComponents()
@@ -130,8 +143,13 @@ void APaddleArena::BuildCourt()
         {
             AddWallCollision(Wall.A, Wall.PostA);
             AddWallCollision(Wall.PostB, Wall.B);
-            // Above the goal opening.
-            AddCollisionStrip(Wall.A, Wall.B, (RoofHeight + WallHeight) * 0.5, WallThickness, RoofHeight - WallHeight, 44);
+            const double Top = GoalBase() + WallHeight;
+            AddCollisionStrip(Wall.A, Wall.B, (RoofHeight + Top) * 0.5, WallThickness, RoofHeight - Top, 44);
+            if (bRaised)
+            {
+                const double Below = GoalBase() - GoalPostWidth;
+                AddCollisionStrip(Wall.PostA, Wall.PostB, Below * 0.5, WallThickness, Below, GoalPostWidth);
+            }
             BuildGoal(FMath::Sign(Wall.A.X));
         }
         else
@@ -140,7 +158,7 @@ void APaddleArena::BuildCourt()
         }
     }
     // The banks collide on both sides of their surface. Hidden: the style draws the same mesh, inward facing.
-    UProceduralMeshComponent* Banks = PaddleVisuals::AddMesh(*this, BankMesh(), ColorMaterial,
+    UProceduralMeshComponent* Banks = PaddleVisuals::AddMesh(*this, BankMesh(bRaised), ColorMaterial,
         FLinearColor::FromSRGBColor(FColor(19, 47, 62)), PaddleVisuals::EMeshRole::Solid);
     Banks->SetPhysMaterialOverride(Surface);
     Banks->SetVisibility(false);
@@ -159,22 +177,25 @@ void APaddleArena::BuildGoal(double Side)
     const double FullWidth = (GoalHalfWidth + GoalPostWidth) * 2.0;
 
     // The arch and its rounded inner lip use the same triangles that each venue draws.
-    auto* Frame = PaddleVisuals::AddMesh(*this, GoalFrame(Side), ColorMaterial, FLinearColor::White, PaddleVisuals::EMeshRole::Solid);
+    const double Base = GoalBase();
+    auto* Frame = PaddleVisuals::AddMesh(*this, GoalFrame(Side, Base), ColorMaterial, FLinearColor::White, PaddleVisuals::EMeshRole::Solid);
     Frame->SetPhysMaterialOverride(Surface);
     Frame->SetVisibility(false);
-    AddCollisionBox(FVector(Mouth + Side * WallThickness * 0.5, 0, (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
+    AddCollisionBox(FVector(Mouth + Side * WallThickness * 0.5, 0, Base + (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - GoalPostWidth));
-    AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
-    AddCollisionBox(FVector(Back + Side * 18, 0, GoalHeight * 0.5), FVector(36, FullWidth, GoalHeight));
+    if (bRaised)
+        AddCollisionBox(FVector(PocketCenter, 0, Base - 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
+    AddCollisionBox(FVector(PocketCenter, 0, Base + GoalHeight + 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
+    AddCollisionBox(FVector(Back + Side * 18, 0, Base + GoalHeight * 0.5), FVector(36, FullWidth, GoalHeight));
     for (const double End : {-1.0, 1.0})
     {
-        AddCollisionBox(FVector(PocketCenter, End * (PocketHalfWidth + 18.), GoalHeight * 0.5),
+        AddCollisionBox(FVector(PocketCenter, End * (PocketHalfWidth + 18.), Base + GoalHeight * 0.5),
             FVector(GoalDepth - GoalReturn, 36., GoalHeight));
     }
     // The curves at the back, floor and roof. Hidden: the style draws the same mesh.
     const FLinearColor Pocket = FMath::Lerp(FLinearColor::FromSRGBColor(FColor(26, 40, 53)),
         FLinearColor::FromSRGBColor(Side > 0.0 ? FColor(235, 138, 72) : FColor(99, 213, 192)), 0.045f);
-    UProceduralMeshComponent* Curves = PaddleVisuals::AddMesh(*this, GoalCurves(Side), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Solid);
+    UProceduralMeshComponent* Curves = PaddleVisuals::AddMesh(*this, GoalCurves(Side, Base), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Solid);
     Curves->SetPhysMaterialOverride(Surface);
     Curves->SetVisibility(false);
 }

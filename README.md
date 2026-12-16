@@ -64,6 +64,8 @@ Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing 
 
 Choose **Free Play**, **Play 1v1**, **Settings**, **Online** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
+Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rectangular opening halfway up each end wall and continues the bank underneath. The selection lasts for this offline session and works with all three visual styles. LAN and Online use Standard. For direct practice, launch with `-Training -RaisedGoals`.
+
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.

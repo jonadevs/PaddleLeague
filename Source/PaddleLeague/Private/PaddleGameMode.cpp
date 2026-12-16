@@ -52,12 +52,6 @@ namespace
             || FMath::Abs(Location.X) > APaddleArena::HalfLength + APaddleArena::GoalDepth + 250.0
             || FMath::Abs(Location.Y) > APaddleArena::HalfWidth + 250.0;
     }
-
-    // As the reference scores it: the ball's centre a radius past the goal line.
-    bool IsBallInGoal(const FVector& Location)
-    {
-        return FMath::Abs(Location.X) > APaddleArena::GoalLine + APaddleBall::Radius;
-    }
 }
 
 APaddleGameMode::APaddleGameMode()
@@ -244,9 +238,12 @@ void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
         AddEvent(Victim == RivalCar.Get() ? TEXT("bot demolished") : TEXT("player demolished"));
 }
 
-bool APaddleGameMode::IsBallScored(const FVector& Location)
+bool APaddleGameMode::IsBallScored(const FVector& Location, double GoalBase)
 {
-    return IsBallInGoal(Location);
+    // Keep the standard scoring plane. On the raised map also require the centre inside the pocket.
+    if (FMath::Abs(Location.X) <= APaddleArena::GoalLine + APaddleBall::Radius) return false;
+    return GoalBase == 0.0 || (FMath::Abs(Location.Y) < APaddleArena::GoalHalfWidth
+        && Location.Z > GoalBase && Location.Z < GoalBase + APaddleArena::GoalHeight);
 }
 
 FTransform APaddleGameMode::KickoffPlacement(int32 Index, bool bOrange)
@@ -384,7 +381,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     const bool bFloor = Location.Z <= APaddleBall::Radius + 2.0
         || (LastBallVz < -1.0 && VerticalSpeed >= 0.0 && Location.Z <= APaddleBall::Radius + 40.0);
     LastBallVz = VerticalSpeed;
-    if (IsBallInGoal(Location))
+    if (IsBallScored(Location, Arena->GoalBase()))
     {
         bBlueScored = Location.X > 0;
         if (bBlueScored) ++BlueGoals;
@@ -449,7 +446,7 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    Arena = GetWorld()->SpawnActor<APaddleArena>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParameters);
+    Arena = APaddleArena::Spawn(*GetWorld(), !bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals")));
 
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
@@ -487,6 +484,23 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 FPaddleSightFade* APaddleGameMode::GetSightFade() const
 {
     return IsValid(Style) ? &Style->GetSightFade() : nullptr;
+}
+
+bool APaddleGameMode::ToggleGoalLayout()
+{
+    // Change the static physics scene only between offline games, while the menu has play paused.
+    if (bLan || IsDuel() || !GetWorld()->IsPaused() || !Arena || !Style) return false;
+    APaddleArena* Next = APaddleArena::Spawn(*GetWorld(), Arena->GoalBase() == 0.0);
+    if (!Next) return false;
+    if (!APaddleCourtStyle::Swap(Style->GetStyle(), Style->GetDetail(), Next, Style, PlayerCar, RivalCar, Ball))
+    {
+        Next->Destroy();
+        return false;
+    }
+    Court.Gather(*Next);
+    Arena->Destroy();
+    Arena = Next;
+    return true;
 }
 
 bool APaddleGameMode::SetVisualStyle(EPaddleVisualStyle NewStyle, const FPaddleGraphicsDetail& Detail)
@@ -752,7 +766,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
-    if (bBallReady && IsBallInGoal(Ball->GetActorLocation()))
+    if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GoalBase()))
     {
         ++GoalsScored;
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;

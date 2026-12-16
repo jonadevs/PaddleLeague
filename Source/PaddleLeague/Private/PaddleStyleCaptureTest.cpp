@@ -111,6 +111,12 @@ namespace PaddleBaseline
         const FPose Wall{TEXT("Wall"), {2000, Side-H, 627}, {2360, Side-R, 693},
             {1693, Side-233, 727}, {2360, Side-R, 693}, true};
         const bool bLighting = FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"));
+        if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals")))
+        {
+            return {Kickoff,
+                {TEXT("GoalFront"), {3600,-420,H}, {4800,390,950}, {2810,0,375}, {5120,0,830}},
+                {TEXT("GoalAngle"), {-3890,250,H}, {-4940,-240,320}, {-3110,-1860,550}, {-5120,-130,765}}};
+        }
         if (bTiming && !bLighting)
         {
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},

@@ -64,7 +64,7 @@ namespace PaddleFreePlay
         return (Delta - FVector(0, 0, Drop)) / Travel;
     }
 
-    static void Apply(EAction Action, APaddleBall& Ball, const APaddleCar& Car)
+    static void Apply(EAction Action, APaddleBall& Ball, const APaddleCar& Car, double GoalBase)
     {
         const FVector From = Ball.GetActorLocation();
         const FVector ToCar = Car.GetActorLocation() - From;
@@ -99,7 +99,7 @@ namespace PaddleFreePlay
         {
             // At midfield break the tie toward the goal on the player's side.
             const double Side = (From.X == 0.0 ? Car.GetActorLocation().X : From.X) < 0.0 ? -1.0 : 1.0;
-            const FVector Goal(Side * APaddleArena::GoalLine, 0, APaddleArena::GoalHeight * 0.45);
+            const FVector Goal(Side * APaddleArena::GoalLine, 0, GoalBase + APaddleArena::GoalHeight * 0.45);
             Ball.Launch(Aim(Goal - From, 2800.0));
             break;
         }
@@ -121,7 +121,7 @@ namespace PaddleFreePlay
         if (!Game || Game->IsLan() || Game->IsDuel() || World->IsPaused() || !Car || !IsValid(Game->GetBall()))
             return false;
         if (Key == EKeys::Gamepad_DPad_Down && Car->HasFreeLookOffset()) return false;
-        Apply(Shortcut->Action, *Game->GetBall(), *Car);
+        Apply(Shortcut->Action, *Game->GetBall(), *Car, Game->GetArena()->GoalBase());
         return true;
     }
 }

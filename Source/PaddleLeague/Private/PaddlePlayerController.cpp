@@ -855,6 +855,14 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
         if (BlendRemaining <= 0) HandleHomeInput(Args, bAxisWasDeflected);
         return true;
     }
+    if (Args.Event == IE_Pressed && !bControlsMenuOpen && Args.Key == EKeys::F3)
+    {
+        if (auto* State = GetWorld()->GetGameState<APaddleLanState>())
+        {
+            State->bShowNetwork = !State->bShowNetwork;
+            return true;
+        }
+    }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && (Args.Key == EKeys::L || Args.Key == EKeys::Gamepad_FaceButton_Top))
     {
         if (auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Score.Phase == EDuelPhase::Finished)

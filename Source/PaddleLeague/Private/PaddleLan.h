@@ -113,6 +113,11 @@ public:
     void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls& Driver, uint16 Sequence);
     void NextRound() { ++Frame.Round; }
     void Predict(const FPaddleControls& Controls, uint16 Sequence);
+    void PresentPrediction(float DeltaSeconds);
+    bool bShowNetwork = false;
+    double CarCorrectionCm = 0;
+    double BallCorrectionCm = 0;
+    int32 UpdateGapMs = 0;
     void Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest);
     bool SetVisualStyle(EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
 

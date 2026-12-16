@@ -1,6 +1,9 @@
 #include "PaddleControlsHUD.h"
 
 #include "Engine/Canvas.h"
+#include "Engine/NetConnection.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
@@ -58,6 +61,33 @@ void APaddleControlsHUD::DrawHUD()
     }
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if (Lan && Lan->bShowNetwork)
+    {
+        const bool bHost = Lan->HasAuthority();
+        const auto* Remote = bHost && Lan->GuestCar ? Cast<APlayerController>(Lan->GuestCar->GetController()) : Player;
+        const auto* Link = Remote ? Remote->GetNetConnection() : nullptr;
+        const auto* State = Lan->GuestCar ? Lan->GuestCar->GetPlayerState() : nullptr;
+        const float X = 22.f * Scale;
+        const float Y = 68.f * Scale;
+        DrawRect(Panel, X, Y, 211.f * Scale, (bHost ? 73.f : 113.f) * Scale);
+        auto Row = [&](int32 I, const FString& Value, FLinearColor Color)
+        {
+            Label(Value, X + 11.f * Scale, Y + (8 + 20 * I) * Scale, .84f, Color);
+        };
+        Row(0, bHost ? TEXT("NETWORK    /    HOST") : TEXT("NETWORK    /    GUEST"), Cyan);
+        if (Link)
+        {
+            const double Ping = State ? State->GetPingInMilliseconds() : 0.;
+            Row(1, FString::Printf(TEXT("Ping  %.0f ms     Jitter  %.0f ms"), Ping, Link->GetAverageJitterInMS()), Text);
+            Row(2, FString::Printf(TEXT("Incoming loss  %.1f%%"), 100. * Link->GetInLossPercentage().GetAvgLossPercentage()), Text);
+        }
+        else Row(1, TEXT("Waiting for connection"), Text);
+        if (!bHost)
+        {
+            Row(3, FString::Printf(TEXT("Last update  %d ms ago"), Lan->UpdateGapMs), Lan->UpdateGapMs >= 250 ? FLinearColor::Yellow : Text);
+            Row(4, FString::Printf(TEXT("Car  %.1f cm     Ball  %.1f cm"), Lan->CarCorrectionCm, Lan->BallCorrectionCm), Text);
+        }
+    }
     const bool bDuel = Lan || (Game && Game->IsDuel());
     if (bDuel)
     {
@@ -139,7 +169,7 @@ void APaddleControlsHUD::DrawHUD()
         }
         if (Rival && !Rival->IsHidden() && Score.Phase != EDuelPhase::Finished)
         {
-            const FVector Tag = Project(Rival->GetActorLocation() + FVector(0, 0, 162));
+            const FVector Tag = Project(Rival->GetSkinRoot()->GetComponentLocation() + FVector(0, 0, 162));
             if (Tag.Z > 0 && Tag.Y > 118 * Scale && Tag.Y < Canvas->ClipY - 30 * Scale)
             {
                 DrawRect(Panel, Tag.X - 18 * Scale, Tag.Y - 16 * Scale, 36 * Scale, 16 * Scale);

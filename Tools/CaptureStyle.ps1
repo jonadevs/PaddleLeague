@@ -1,7 +1,7 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','Fullscreen','Offscreen','Profile')]
+    [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
@@ -15,11 +15,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'PaddleLeague.uproject'
 $editor = Join-Path $Engine 'Binaries\Win64\UnrealEditor-Cmd.exe'
-$logName = "Style$Mode.log"
+$logName = if ($Mode -eq 'WallRun') { "StyleWallRun$Style.log" } else { "Style$Mode.log" }
 $saved = Join-Path $root 'Saved'
 $log = Join-Path $saved "Logs\$logName"
 $test = 'PaddleLeague.Style.'
-if ($Mode -eq 'ShadowRun') {
+if ($Mode -eq 'WallRun') {
+    $test = 'PaddleLeague.Camera'
+    $options = '-StyleScreens','-WallViewMotion','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
+    # Separate court captures can share a PC without competing for the editor's MCP port.
+    $options += '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'
+} elseif ($Mode -eq 'ShadowRun') {
     if ($Style -ne 'Stadium') { throw 'ShadowRun requires -Style Stadium.' }
     $test += 'Samples'
     $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
@@ -58,7 +63,14 @@ Write-Output "Running $test ($Style, $Mode). Log: $log"
 & $editor $project -game -NoGamepad -Unattended -NoSound -nosplash "-PaddleStyle=$Style" -ForceRes @options "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
 $code = $LASTEXITCODE
 $lines = Get-Content -LiteralPath $log
-$success = $lines -match ('Test Completed\. Result=\{Success\}.*Path=\{' + [regex]::Escape($test) + '\}')
+$expected = if ($Mode -eq 'WallRun') { "$test.Enclosure", "$test.LocalFade", "$test.WallView" } else { $test }
+$success = $true
+foreach ($path in $expected) {
+    if (!($lines -match ('Test Completed\. Result=\{Success\}.*Path=\{' + [regex]::Escape($path) + '\}'))) {
+        Write-Warning "Missing successful result for $path"
+        $success = $false
+    }
+}
 if ($Mode -eq 'Probe' -and ($lines -match 'LogPython: (Python enabled|Using Python)')) {
     throw "Python unexpectedly active during the runtime probe. Check $log"
 }

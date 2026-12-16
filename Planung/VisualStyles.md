@@ -349,7 +349,7 @@ Stadium loses blue body detail in the roof carry and the sparse grass has dark t
 **Build and verification · 15 December 2026.** The Mac editor build and material generation passed. All six headless checks passed from each starting court. With rendering enabled, `Settings.StyleSwitch`, `Menu.Flow` and `Style.Swap` passed from Stadium. Run `./Tools/ReviewOutdoor.command Playtest` for the six tests per style and interactive menu. Run screenshot capture separately because `-StyleScreens` bypasses normal player settings. Check packaged materials, Quit, saved court after restart and performance on Windows.
 
 - [x] **09 · Enclose the shared outdoor court.** Cable walls continue across the 20.48 m ceiling at 1.4 m spacing. The rails stay in their local fade patches. Each pair of adjacent supports meets at a shared saddle. The bank marks follow the court perimeter.
-- [ ] **09 · Review in motion.** Check distant cable shimmer at native resolution on both walls, in the corners, above the ceiling and behind the goals.
+- [x] **09 · Review in motion.** [Windows 4K wall and aerial review](#wall-and-aerial-review) completed for all three courts. The outdoor ceiling strands now have a deeper profile. Some distant lines still break up at shallow angles.
 - [ ] **10 · Finish the Stadium layout.** Extend the apron, stands, mountain layers and goals beyond camera travel. Fit the parked-car position and distinct full and empty pad visuals. Add `Style.Venue` checks for positive view margin at every wall camera pose and correct pad states after pickup and reset.
 - [x] **11 · Stadium turf.** Flat hides the blades. Sparse and Dense use overlapping 8 m and 32 m patches with world-fixed roots. The original 165,000 blades are split between fine grass near the wheels and wider coverage. Both cars and the ball bend the grass. The outdoor sun has priority over the fill.
 - [x] **11 · Stadium lighting.** Keep the sun aligned with the skyline and exposure fixed. Broaden the warm highlights, lift the shaded side of the car with cool fill and reduce glare on the mowing bands. Flat turf and blades share a short-range shading term at the chassis, tyres and ball. It fades with height and clears when the actor is hidden. The sun casts the long shadows.
@@ -358,6 +358,22 @@ Stadium loses blue body detail in the roof carry and the sparse grass has dark t
 - [x] **12 · Outdoor atmosphere.** Both venues use a separate cloud layer masked by the mountain skyline. Low keeps clouds still. Medium adds drift and soft haze beneath the lamps. High increases both effects and adds five birds above alternating stands for 20 seconds each minute. The flock follows game time and the haze follows the menu lamp reveal. Neither changes exposure, casts shadows or affects collisions.
 - [ ] **13 · Complete Alpine Dusk.** Extend the painted scenery, outline treatment, pad states and parked-car view around the court. Compare the same plays with Stadium, including an aerial near the cables. Check each detail level and record the cost of the ink treatment.
 - [ ] **14 · Polish Classic.** Preserve the simple indoor look. Refine pad states, edges, shadows and floor reflections, and place the parked car. Recheck all three venues using the same wall and dribble views.
+
+#### Wall and aerial review
+
+After building the Windows editor, run the camera suite once per starting court.
+
+```powershell
+foreach ($court in 'Stadium', 'AlpineDusk', 'Classic') {
+    .\Tools\CaptureStyle.ps1 -Mode WallRun -Style $court
+}
+```
+
+`WallRun` captures the right and left climbs, one corner, a ceiling turn, the back of a goal, a boosted jump off the wall and a dribble. Each court produces 150 numbered PNGs under its own `Saved/StyleRuns` folder, about 1.3 GB. The gameplay camera runs at a fixed 60 Hz at 3840 × 2160 and 100% render scale. The dribble places the ball ahead of the car every frame to test framing. In the jump the ball stays at midfield.
+
+**16 December 2026 · Windows editor, Radeon RX 9070 XT.** All three courts passed `Camera.Enclosure`, `Camera.LocalFade` and `Camera.WallView`. In 11 drives per court, the minimum camera clearance from the scenery was 185 cm in Stadium, 184 cm in Alpine Dusk and 166 cm in Classic. No distant patch faded. Ball cam kept the ball centred and the horizon level. The scripted checks also covered reversing, chase cam and the longest camera boom.
+
+The original ceiling stripe crossed the ball in `Wall_Ceiling_004.png` even though the cable check reported zero obstruction. The ceiling paint now faces into the court and the enclosure test checks all four marking materials. The stripe cleared the ball in the repeat captures. In Stadium and Alpine Dusk, deeper roof strands reduced broken lines against the sky and the apron and forest floor lost the bright reflection visible from above. Some fine shimmer remains at grazing angles. The blue car's underside is dark on wall climbs, especially in shade.
 
 #### Stadium lighting comparison
 

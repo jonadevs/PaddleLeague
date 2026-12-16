@@ -12,7 +12,10 @@
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -23,6 +26,7 @@
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
@@ -3558,6 +3562,9 @@ namespace
     // What a wall run shows, gathered frame by frame.
     struct FWallViewTrack
     {
+        int32 Captured = 0;
+        uint64 LastCaptureFrame = 0;
+        FString PendingImage;
         double Began = -1.0;
         double StageAt = -1.0;
         double Settled = -1.0;
@@ -3725,6 +3732,32 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
     const FPaddlePreferences SavedPreferences = Paddle->Preferences;
     const bool bOriginalCamera = Car->IsBallCameraActive();
     const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("WallViewScreens"));
+    const bool bMotion = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));
+    FString Folder;
+    if (bMotion)
+    {
+        FString Requested;
+        EPaddleVisualStyle Expected;
+        if (bCapture || !FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) ||
+            !PaddleStyle::Parse(Requested, Expected) || Expected != Style->GetStyle() ||
+            !GEngine->GameViewport || !GEngine->GameViewport->Viewport ||
+            GEngine->GameViewport->Viewport->GetSizeXY() != FIntPoint(3840, 2160) ||
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat() != 100 ||
+            IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"))->GetInt() != 0 ||
+            !FApp::UseFixedTimeStep() || !FMath::IsNearlyEqual(FApp::GetFixedDeltaTime(), 1. / 60., 1.e-6))
+        {
+            AddError(TEXT("Wall motion needs the requested court at native 4K, fixed 60 Hz and no -WallViewScreens"));
+            return false;
+        }
+        Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") /
+            (FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8));
+        if (!IFileManager::Get().MakeDirectory(*Folder, true))
+        {
+            AddError(TEXT("Cannot create the wall motion capture directory"));
+            return false;
+        }
+        AddInfo(FString::Printf(TEXT("Style capture %s in %s"), PaddleStyle::GetName(Expected), *Folder));
+    }
     // The same climb at both ends of the stiffness range must glide identically.
     const TSharedRef<TArray<double>> SoftGlide = MakeShared<TArray<double>>();
 
@@ -3751,6 +3784,10 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
             TEXT("JumpAway"), TEXT("Dribble"), TEXT("StiffRight"), TEXT("ChaseCam")};
         const TCHAR* Name = bFar ? (Run == ERun::Right ? TEXT("FarRight") : TEXT("FarCeiling")) : Names[static_cast<int32>(Run)];
         const bool bTrack = Run != ERun::ChaseCam;
+        // Record only the seven distinct ball-cam plays. Keep the extra boom,
+        // stiffness and chase-camera runs for their normal measurement checks.
+        const int32 ClipFrames = bMotion && !bFar && Run != ERun::StiffRight && bTrack
+            ? (Run == ERun::JumpAway || Run == ERun::Dribble ? 30 : 18) : 0;
         const bool bBoost = Run == ERun::Ceiling || Run == ERun::JumpAway;
         const bool bReverse = Run == ERun::Right || Run == ERun::Left || Run == ERun::Corner || Run == ERun::Dribble
             || Run == ERun::StiffRight || Run == ERun::ChaseCam;
@@ -3795,6 +3832,28 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                 const FVector Up = Car->GetActorUpVector();
                 const bool bOnFace = FVector::DotProduct(Up, Outward) < -0.85;
                 Track.bWall |= bOnFace && FVector::DotProduct(Face - Position, Outward) < 120.0;
+                if (!Track.PendingImage.IsEmpty())
+                {
+                    if (GFrameCounter != Track.LastCaptureFrame + 1 || FScreenshotRequest::IsScreenshotRequested() ||
+                        IFileManager::Get().FileSize(*Track.PendingImage) <= 0)
+                        AddError(FString::Printf(TEXT("Missing wall motion frame %s"), *Track.PendingImage));
+                    Track.PendingImage.Reset();
+                }
+                if (Track.Captured < ClipFrames && Track.Stage < 3)
+                {
+                    // Start slightly before takeoff or the roof turn. At the goal,
+                    // start inside the net. The dribble turns back low on the bank.
+                    const bool bStart = Run == ERun::GoalBack ? Position.X > APaddleArena::HalfLength + 400. :
+                        Run == ERun::Ceiling ? Position.Z > APaddleArena::RoofHeight - 380. :
+                        Run == ERun::Dribble ? Position.Z > APaddleCar::RideHeight + 15. :
+                        Run == ERun::JumpAway ? Position.Z > 940. : Track.bWall && Position.Z > 370.;
+                    if (Track.Captured || bStart)
+                    {
+                        Track.LastCaptureFrame = GFrameCounter;
+                        Track.PendingImage = Folder / FString::Printf(TEXT("Wall_%s_%03d.png"), Name, Track.Captured++);
+                        FScreenshotRequest::RequestScreenshot(Track.PendingImage, false, false);
+                    }
+                }
                 const auto Capture = [&](const TCHAR* Moment)
                 {
                     if (bCapture) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("WallView_%s_%s.png"), Name, Moment), true, false);
@@ -3896,6 +3955,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
 
                 if (Track.Stage == 3 && Track.Settled < 0.0)
                 {
+                    if (ClipFrames) TestEqual(FString::Printf(TEXT("%s motion frames"), Name), Track.Captured, ClipFrames);
                     for (const FKey& Key : {EKeys::W, EKeys::S, EKeys::LeftShift}) SendKey(*Player, Key, IE_Released);
                     AddInfo(FString::Printf(TEXT("%s: wall %d roof %d frames %d aim %.4f deg roll %.3f car %.2f..%.2f wide %.2f "
                         "glide %.2f rad choices %d flips %d offset speed %.0f jolt %.0f turn %.0f deg/s "
@@ -4229,7 +4289,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         Primitives.Append(Visuals);
     }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
-    int32 LidPatches = 0, OversizedLidPatches = 0;
+    int32 LidPatches = 0, OversizedLidPatches = 0, CeilingMarks = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
     {
@@ -4240,6 +4300,12 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
             Responds += Primitive->GetCollisionResponseToChannel(Channel) != ECR_Ignore;
         }
         if (Primitive->IsVisible()) Visible += Primitive->Bounds.GetBox();
+        if (Primitive->ComponentHasTag(TEXT("CeilingBankMark")))
+        {
+            ++CeilingMarks;
+            const auto* Paint = Primitive->GetMaterial(0);
+            TestTrue(TEXT("Ceiling paint is invisible from outside the bank"), Paint && !Paint->IsTwoSided());
+        }
         Shadows += Primitive->IsVisible() && Primitive->CastShadow;
     }
     TSet<const UPrimitiveComponent*> FadeParts;
@@ -4271,6 +4337,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
     TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
     TestTrue(TEXT("Ceiling is split into local cable patches"), LidPatches > 0);
+    TestEqual(TEXT("Ceiling has side, team and distance markings"), CeilingMarks, 4);
     TestEqual(TEXT("Each ceiling rail stays inside its own row"), OversizedLidPatches, 0);
     TestTrue(TEXT("A cable patch is a few draw calls"), Cables > 0 && Sections <= 3 * Cables);
     TestEqual(TEXT("Cable parts have no collision"), Collides, 0);

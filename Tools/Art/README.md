@@ -2,18 +2,20 @@
 
 ## Kestrel EV playtest
 
+The detailed Kestrel uses the existing Garage entry and boost mounts. The silver wing, three-pixel lamp signatures and five-spoke wheels carry over from the first playable body. The sculpted hatch, layered lenses, tyre tread, brake discs and ribbed undertray are geometry. Each of the three exported meshes still uses one shared material slot.
+
 Use **Garage** from the main menu to equip a body for both teams on this device. Modern Rally is the default for new profiles. The roster in `PaddleSkins::Models()` pairs stable save identifiers with mesh names and wheel and exhaust positions.
 
 Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. The `-Kestrel` flag overrides the saved body at startup. To use the saved selection, launch the game normally.
 
-The [Blender generator](Car/BuildKestrel.py) builds three meshes and assembles an editable geometry preview at `Saved/Art/Match/Kestrel.blend`. The match material reads the exported UV data in Unreal. After building PaddleLeagueEditor, run these from the project root with the editor closed.
+The [Blender generator](Car/BuildKestrel.py) builds three meshes and assembles an editable preview at `Saved/Art/Match/Kestrel.blend`. It assigns named finishes for Blender’s solid viewport after exporting the FBX files. Unreal reads the surface properties from the exported UV channels. Make lasting changes in the generator because each run replaces the preview. After building PaddleLeagueEditor, run these from the project root with the editor closed.
 
 ```powershell
 .\Tools\Art\BuildMatchAssets.ps1 -Kestrel
 .\Tools\CaptureStyle.ps1 -Mode Fit -Style Stadium -Kestrel
 ```
 
-Repackage to include new assets in an existing Windows build. The body with outlets measures approximately 142.7 × 72.7 cm. Its front projects 5.8 cm beyond the collision box, the rear projects 16.3 cm beyond it, and the sides sit 7 cm inside it. The physical wheel rays and collision box are unchanged. Run the [fit tests](../FitChecks.md) with `-Kestrel -FitStrict` for the intended overhangs, roof, steering and outlet checks. Repeat without `-Kestrel` to verify Modern Rally.
+Repackage to include new assets in an existing Windows build. The body with outlets measures approximately 142.5 × 72.7 cm. Its front projects 5.6 cm beyond the collision box, the rear projects 16.4 cm beyond it, and the sides sit 7 cm inside it. The physical wheel rays and collision box are unchanged. Run the [fit tests](../FitChecks.md) with `-Kestrel -FitStrict` for the intended overhangs, roof, steering and outlet checks. Repeat without `-Kestrel` to verify Modern Rally.
 
 ## Modern Rally and Orbit
 

@@ -8,7 +8,8 @@ param(
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
     # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
     # are saved in Saved/StyleRuns/<run> only, never in Saved/StyleFrames.csv.
-    [string[]]$ExtraCommands = @()
+    [string[]]$ExtraCommands = @(),
+    [switch]$Lighting
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -37,6 +38,12 @@ if ($Mode -in 'Screens','Probe','Fit','Review') {
     }
     # Offscreen timing plus one ProfileGPU pass tree per view in the log, after that view's measured frames.
     if ($Mode -eq 'Profile') { $options += '-StyleProfile' }
+}
+if ($Lighting) {
+    if ($Style -ne 'Stadium' -or $Mode -notin 'Screens','Review','Offscreen','Fullscreen') {
+        throw 'Use -Lighting with -Style Stadium and -Mode Screens, Review, Offscreen or Fullscreen.'
+    }
+    $options += '-StyleLighting'
 }
 if ($ExtraCommands.Count -and $Mode -ne 'Profile') { throw '-ExtraCommands only works with -Mode Profile, so experiments never enter the timing history.' }
 $setup = @('r.ScreenPercentage 100','r.DynamicRes.OperationMode 0','r.VSync 0','t.MaxFPS 0')

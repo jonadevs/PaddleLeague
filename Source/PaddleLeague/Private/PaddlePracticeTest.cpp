@@ -5040,6 +5040,9 @@ namespace
             if (bOutdoor)
                 Test.TestEqual(TEXT("Only the outdoor sun has forward shading priority"),
                     It->ForwardShadingPriority, It->CastShadows ? 1 : 0);
+            if (Style.GetStyle() == EPaddleVisualStyle::Stadium && It->CastShadows)
+                Test.TestTrue(TEXT("Stadium keeps a broad, warm sun"),
+                    It->LightSourceAngle > 1.f && It->GetLightColor().R > It->GetLightColor().B);
         }
         Test.TestEqual(TEXT("One shadow-casting sun"), Suns, 1);
         Test.TestEqual(TEXT("Only outdoor courts have directional fill"), Lights, bOutdoor ? 2 : 1);
@@ -5411,6 +5414,27 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 Outdoor->UpdateBirds(10.);
                 TestEqual(TEXT("Only High shows birds"), Outdoor->Birds->IsVisible(), Detail.Environment == 2);
                 TestFalse(TEXT("Birds have no collision"), Outdoor->Birds->IsCollisionEnabled());
+                TestEqual(TEXT("Stadium alone lights both turf bands and any blades"),
+                    Outdoor->TurfMaterials.Num(), Active == EPaddleVisualStyle::Stadium ? (Outdoor->Grass ? 3 : 2) : 0);
+                for (UMaterialInstanceDynamic* Material : Outdoor->TurfMaterials)
+                {
+                    FLinearColor Footprint;
+                    TestTrue(TEXT("Contact shading uses chassis dimensions"),
+                        Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Footprint")), Footprint)
+                        && FMath::IsNearlyEqual(double(Footprint.R), APaddleCar::HalfLength, .001)
+                        && FMath::IsNearlyEqual(double(Footprint.G), APaddleCar::HalfWidth, .001));
+                    const auto CheckContact = [&](FName Name, const AActor* Actor, double Height)
+                    {
+                        FLinearColor Position;
+                        const FVector Expected = Actor->GetActorLocation() - FVector(0,0,Height);
+                        TestTrue(TEXT("Paused contacts follow both cars and ball at every grass level"),
+                            Material->GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Position)
+                            && FVector(Position.R,Position.G,Position.B).Equals(Expected,.01));
+                    };
+                    CheckContact(TEXT("Blue"), Player->GetPawn(), APaddleCar::RideHeight);
+                    CheckContact(TEXT("Orange"), Bot, APaddleCar::RideHeight);
+                    CheckContact(TEXT("Orbit"), Game->GetBall(), APaddleBall::Radius);
+                }
                 if (Detail.Environment == 2)
                 {
                     TestTrue(TEXT("Flock clears the court"), Outdoor->Birds->Bounds.GetBox().Min.Y > APaddleArena::HalfWidth);
@@ -5498,6 +5522,18 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
                 FMath::Abs(Part->GetComponentLocation().Z - APaddleCar::ShownWheelRadius) < 1.5);
         }
         TestEqual(TEXT("Four parked wheels"), Hubs, 4);
+        if (const auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
+        {
+            for (UMaterialInstanceDynamic* Material : Outdoor->TurfMaterials)
+            {
+                FLinearColor Blue, Orbit;
+                TestTrue(TEXT("Menu turf follows the parked car and clears the hidden ball"),
+                    Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Blue")), Blue)
+                    && FVector2D(Blue.R,Blue.G).Equals(FVector2D(Display->GetActorLocation()),.01)
+                    && Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Orbit")), Orbit)
+                    && Orbit.B > APaddleBall::Radius);
+            }
+        }
     }
     const double Start = World->GetTimeSeconds();
     SendAxis(*Player, EKeys::Gamepad_RightX, .9f);

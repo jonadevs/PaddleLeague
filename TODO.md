@@ -13,7 +13,7 @@ Reference values come from RocketSim, an open-source simulator of the reference 
 - **No paired traces yet.** RocketSim was read, not built or run. Every expected value is a constant or a hand calculation (P01).
 - **Flat court.** The court has RocketSim’s flat faces at native size, but its banks, goal curves and corner ramps (RocketSim’s collision meshes) aren’t used. P02’s slope profiles are unmeasured.
 - **Visual refits.** The parked car, ball shell, visible goal frame, stands, grass contacts and review cameras now use the native court and vehicle dimensions. P11’s live camera, audio and feedback checks remain open.
-- **Not yet on Windows.** P12’s full matrix and player review need the gaming PC and playtests. Use the pinned RocketSim revision as a measurable benchmark for Paddle League. A passing comparison establishes agreement with that simulator in the tested scenarios. Retail gameplay, camera feel and perceived input delay need separate evidence.
+- **Player feedback.** Jona reported a [successful native-scale physics playtest](#playtest-feedback). P12’s full Windows matrix and scenario-by-scenario keyboard and gamepad checks remain open. Use the pinned RocketSim revision as a measurable benchmark for Paddle League. A passing comparison establishes agreement with that simulator in the tested scenarios. Retail gameplay, camera feel and perceived input delay need separate evidence.
 
 This sequence takes precedence over conflicting targets in the older playtest notes below. In particular, item 1 retained the old speeds, item 6 tuned a custom roof force and item 9 specified a different supersonic timer. Keep those notes as the baseline. Preserve the 120 Hz step, shared physics across all courts, original artwork, control bindings and existing saves.
 
@@ -119,6 +119,8 @@ This sequence takes precedence over conflicting targets in the older playtest no
 - [ ] **Close the audit.** Include a dimension and angle report for P02 with source, target, measured value, worst deviation and location for each surface, orientation and transition. Flag any residual world-scale multiplier or unverified angle. Publish a before/after table for each row in [PhysicsComparison.md](Planung/PhysicsComparison.md) with scenario, revision, result, tolerance and remaining uncertainty. Identify verified matches, intentional Paddle League differences and unresolved cases explicitly. Update README values and older checklist entries where the accepted behaviour changed. Keep failed or unmeasured cases open.
 
 ## Playtest feedback
+
+**16 December 2026 · Native-scale physics ([PR #44](https://github.com/jonadevs/PaddleLeague/pull/44)).** Jona reported that the playtest was a full success and that all the physics changes felt awesome.
 
 > **Historical measurements.** The 1.5× dimensions, speeds, offsets, pad radii, camera distances and test poses below describe earlier builds. For new work, use the [native-scale targets](#physics-implementation-plan) and recalculate dependent measurements. Previous checkmarks record the original tests only.
 

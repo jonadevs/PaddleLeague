@@ -25,6 +25,7 @@
 #include "PaddleCar.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
+#include "PaddleGraphics.h"
 #include "PaddlePlayerController.h"
 #include "RenderTimer.h"
 #include "Tests/AutomationCommon.h"
@@ -142,6 +143,8 @@ namespace PaddleBaseline
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
+            Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
+            Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});
             // Drive the real pickup state for matched views. Move the car back
             // behind the camera before capture, well inside the recharge time.
@@ -204,6 +207,41 @@ namespace PaddleBaseline
         uint64 PreviousFrame = 0;
         FString PendingImage, Rows;
         FTimes Frame, GameThread, RenderThread, GPU;
+        FString Preset;
+        FPaddleGraphicsDetail ExpectedDetail;
+        Scalability::FQualityLevels ExpectedLevels;
+        TOptional<Scalability::FQualityLevels> OriginalLevels;
+
+        // Dedicated timing sessions bypass player preferences. Use the same two mappings as
+        // ApplyGraphics, without touching a save slot, display mode or frame limit.
+        bool ApplyPreset()
+        {
+            if (!FParse::Value(FCommandLine::Get(), TEXT("StylePreset="), Preset)) return true;
+            if (!bTiming || bProfile || FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"))) return false;
+            const EPaddleVisualStyle Venue = Game.GetStyle()->GetStyle();
+            FPaddleGraphicsChoice Choice;
+            if (Preset == TEXT("Performance")) Choice.SelectPreset(EPaddleGraphicsPreset::Performance);
+            else if (Preset == TEXT("Balanced")) Choice.SelectPreset(EPaddleGraphicsPreset::Balanced);
+            else if (Preset == TEXT("Quality")) Choice.SelectPreset(EPaddleGraphicsPreset::Quality);
+            else if (Preset == TEXT("Custom") && Venue == EPaddleVisualStyle::Stadium)
+            {
+                Choice.SelectPreset(EPaddleGraphicsPreset::Quality);
+                Choice.SetGrass(0, Venue);
+                Choice.SetEnvironment(0);
+            }
+            else return false;
+            Preset = PaddleGraphics::GetPresetName(Choice.GetShownPreset());
+            OriginalDetail = Game.GetStyle()->GetDetail();
+            OriginalLevels = Scalability::GetQualityLevels();
+            ExpectedDetail = PaddleGraphics::Resolve(Choice, Venue);
+            ExpectedLevels = PaddleGraphics::ToQualityLevels(Choice, Venue, OriginalLevels.GetValue());
+            Game.GetStyle()->ApplyDetail(ExpectedDetail);
+            Scalability::SetQualityLevels(ExpectedLevels);
+            Test.AddInfo(FString::Printf(TEXT("Benchmark %s %s: shadow %d reflection %d grass %d environment %d effects %d"),
+                *Style, *Preset, ExpectedDetail.Shadows, ExpectedDetail.Reflections, ExpectedDetail.Grass,
+                ExpectedDetail.Environment, ExpectedDetail.Effects));
+            return true;
+        }
 
         // Change just the tint on the parked body. The orange review shot uses the
         // opponent's colour without entering a duel, changing input or spawning a bot.
@@ -213,6 +251,7 @@ namespace PaddleBaseline
         bool Finish(const TCHAR* Error = nullptr)
         {
             if (Error) Test.AddError(Error);
+            if (OriginalLevels.IsSet()) Scalability::SetQualityLevels(OriginalLevels.GetValue());
             if (OriginalDetail.IsSet()) Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
             if (Repainted.IsValid()) Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(false));
             Player.SetViewTarget(&Car);
@@ -227,6 +266,11 @@ namespace PaddleBaseline
             const FString Header = TEXT("RunUTC,Style,Mode,Width,Height,ScalePct,View,Frames,Seconds,FrameMedianMs,FrameP95Ms,GameMedianMs,GameP95Ms,RenderMedianMs,RenderP95Ms,GpuMedianMs,GpuP95Ms\n");
             const FString File = FPaths::ProjectSavedDir() / TEXT("StyleFrames.csv");
             using EEncoding = FFileHelper::EEncodingOptions;
+            // The original history has no preset column. Keep these runs separate so the
+            // "previous" comparison cannot silently compare Performance with Quality.
+            if (!Preset.IsEmpty())
+                return FFileHelper::SaveStringToFile(TEXT("Preset,") + Header + Rows,
+                    *(Folder / TEXT("PresetFrames.csv")), EEncoding::ForceUTF8WithoutBOM);
             const FString All = Header + Rows;
             if (!FFileHelper::SaveStringToFile(All, *(Folder / TEXT("StyleFrames.csv")), EEncoding::ForceUTF8WithoutBOM))
                 return false;
@@ -309,6 +353,7 @@ namespace PaddleBaseline
 
         bool Update() override
         {
+            if (Index == 0 && Entered == 0 && !ApplyPreset()) return Finish(TEXT("Invalid timing preset or capture mode"));
             FViewport& Viewport = *GEngine->GameViewport->Viewport;
             const FIntPoint Size = Viewport.GetSizeXY();
             if (Game.GetWorld()->IsPaused()) return Finish(TEXT("Capture interrupted by pause"));
@@ -328,7 +373,7 @@ namespace PaddleBaseline
                     else Detail.Environment = bHigh ? 2 : 0;
                     Game.GetStyle()->ApplyDetail(Detail);
                 }
-                else if (OriginalDetail.IsSet())
+                else if (OriginalDetail.IsSet() && Preset.IsEmpty())
                 {
                     Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
                     OriginalDetail.Reset();
@@ -400,6 +445,9 @@ namespace PaddleBaseline
                     if (++Index < Views.Num()) return false;
                     return WriteTimes() ? Finish() : Finish(TEXT("Could not save StyleFrames.csv"));
                 }
+                if (!Preset.IsEmpty() && (Started == 0 || Now - Started >= 10.0) &&
+                    (!(Game.GetStyle()->GetDetail() == ExpectedDetail) || Scalability::GetQualityLevels() != ExpectedLevels))
+                    return Finish(TEXT("Active court or engine quality does not match the requested preset"));
                 if (Started == 0)
                 {
                     Started = LastFrame = Now;
@@ -415,6 +463,7 @@ namespace PaddleBaseline
                 GPU.Values.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
                 if (Now - Started < 10.0) return false;
                 if (GPU.Values.Contains(0.0)) return Finish(TEXT("GPU timings unavailable"));
+                if (!Preset.IsEmpty()) Rows += Preset + TEXT(",");
                 Rows += FString::Printf(TEXT("%s,%s,%s,%d,%d,%d,%s,%d,%.4f,%s,%s,%s,%s\n"),
                     *Run, *Style, bProfile ? TEXT("Profile") : bOffscreen ? TEXT("Offscreen") : TEXT("Fullscreen"), Size.X, Size.Y, FMath::RoundToInt(Scale->GetFloat()),
                     Pose.Name, Frame.Values.Num(), Now-Started, *Frame.Summary(), *GameThread.Summary(),

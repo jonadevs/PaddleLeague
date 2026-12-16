@@ -30,7 +30,7 @@
 
 | Area | Where to start | Invariant |
 |---|---|---|
-| Court | [Arena](../Source/PaddleLeague/Private/PaddleArena.cpp) and [shared geometry](../Source/PaddleLeague/Private/PaddleCourtGeometry.cpp) | Keep all 33 collision shapes and fingerprint `264075078` in [Enclosure](../Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Boost pad positions and timers belong to the arena. |
+| Court | [Arena](../Source/PaddleLeague/Private/PaddleArena.cpp) and [shared geometry](../Source/PaddleLeague/Private/PaddleCourtGeometry.cpp) | Keep all 29 collision shapes and fingerprint `359199185` in [Enclosure](../Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Boost pad positions and timers belong to the arena. |
 | Venue | [Court style](../Source/PaddleLeague/Private/PaddleCourtStyle.cpp), [Classic](../Source/PaddleLeague/Private/PaddleStyleClassic.cpp) and [local fade](../Source/PaddleLeague/Private/PaddleSightFade.h) | The style owns the lights, scenery, pad visuals and fade. No visible part blocks a trace. |
 | Skins | [Car and ball builders](../Source/PaddleLeague/Private/PaddleSkins.cpp) | Replace the visible skin on the existing actors. Keep the hubs, effects, ball marker and physics. |
 | Settings | [Preferences](../Source/PaddleLeague/Private/PaddlePlayerController.h) and [Video tab](../Source/PaddleLeague/Private/SPaddleControlsMenu.cpp) | Resolution and render scale already work. Keep both independent of graphics quality. |
@@ -416,10 +416,11 @@ The review adds six 2560 × 1440 images to the standard fourteen. Each pair plac
   - `PaddleLeague.Settings.GraphicsModel` and `Settings.Graphics` cover presets, overrides, invalid data, Restore defaults and frame caps. They also load a real save written by the build before this change.
   - `Tools/TestGraphicsRestarts.ps1` checks two real restarts in separate game processes.
   - Quality maps to engine level 3 in every group, as the game used before, so Classic looks the same.
-  - The session still starts in `APaddleGameMode::DefaultVisualStyle` (Classic). The saved style is stored but not yet used at startup.
+  - Startup now reads the saved style. New players and older profiles without a style start in Stadium at Quality.
 - [ ] **16 · Expose Video controls.** Add named rows, preset descriptions, a left-aligned preview panel and safe switching in a paused duel. Set `FPaddlePreferences::VisualStyle` when the player picks a style and call `SetGraphicsChoice` from the rows. Start the session in the saved style. Make `DefaultVisualStyle` Stadium, so first launch and saves without style data (`NoStyleChosen`) get Stadium Quality. Verify the old selection survives a failed load. Test Restore defaults, mouse, keyboard and gamepad with `Settings.Video`, the planned `Settings.StyleSwitch` and `-VideoScreens`.
   - `PaddleLeague.Settings.GraphicsRestart` now selects a second style distinct from the active one. Repeat it when changing the default. Preserve the numeric order of `EPaddleVisualStyle` so existing graphics choices stay with their styles. Check HUD legibility at native 4K with 150% Windows scaling before changing the current HUD scale cap.
-- [ ] **17 · Verify all styles.** In phase (e), test all nine style and preset pairs plus Stadium Quality with flat grass and low environment detail. Swap while paused, restart and compare the same plays. Publish the performance table, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS. Record any target misses at native resolution.
+- [x] **17a · Native 4K.** [Frame times and matched views](Graphics4K.md) cover nine preset combinations and Stadium Custom in the editor and packaged Development. The automated checks include a paused swap, failed asset load and two restarts.
+- [ ] **17b · Follow-up.** Compare identical plays across presets, then test Lumen on Stadium Quality only. Keep it off unless the visual gain is clear and every view sustains at least 60 FPS.
 
 ### Milestone 6 · Add the menu and Windows build
 
@@ -442,7 +443,7 @@ The [overnight tools and verification](ClaudeHandover.md#integration-verificatio
 ### Evidence for each change
 
 - **Gameplay.** Run affected tests after every change. Use fixed-step, headless runs for Practice and Duel comparisons. Record known rendered roof-test variability separately. Check contact, scoring and pickups against 01. A paused `Style.Swap` must preserve bodies, velocities, mass, centre of mass, boost, pad timers, clock and score. Check for component leaks and force a load failure.
-- **Court and camera.** Run `PaddleLeague.Camera.Enclosure`, `LocalFade` and `WallView` for venue changes. Keep the enclosure fingerprint at `264075078`. No visual component may block a car, ball, probe, marker or camera.
+- **Court and camera.** Run `PaddleLeague.Camera.Enclosure`, `LocalFade` and `WallView` for venue changes. Keep the enclosure fingerprint at `359199185`. No visual component may block a car, ball, probe, marker or camera.
 - **Images.** `PaddleLeague.Style.Samples` and `-StyleScreens` capture Kickoff, LowDribble, Wall, BallSky and BallShadow at 2560 × 1440. Save `Style_<Style>_<Shot>.png` per view. Reuse `-HeightScreens` and `-SupersonicScreens` as needed. Check both teams and a wheel close-up for the art review.
 - **Frame times.** `PaddleLeague.Style.FrameTimes` and `-StyleFrames` run in real time, fullscreen at 3840 × 2160 and 100% render scale. Disable VSync and lift the cap for measurement only. Warm each view for 2 seconds and record 10 seconds at kickoff, a grass close-up near a tyre and the wall. Save median and p95 frame, game, render and GPU times to `Saved/StyleFrames.csv` with run identifiers. Compare against 01 and the preceding change. Performance targets 5.00 ms per frame and Quality 16.67 ms. Report actual results. Keep native resolution if a target is missed.
 - **Release.** Repeat items 6–9 at 60, 120, 200 and 240 FPS. Verify the release package independently of editor results. Keep individual scenery toggles, the Electric car, detailed cabin customisation and optional upscaling outside this first delivery.
@@ -450,6 +451,8 @@ The [overnight tools and verification](ClaudeHandover.md#integration-verificatio
 ---
 
 ## 5. From art review to the pitch-side menu
+
+See the [16 December 4K comparison](Graphics4K.md) for the nine preset combinations, Stadium Custom, goal close-ups and instructions for repeating the tests.
 
 **One art review after phase (b).** Show both outdoor samples alongside Classic at matching camera settings, with the shared car and both team colours. Include a close view of the wheels and the five gameplay views in section 4. Ask Jona to approve or revise the silhouette, grass, mountain layers, lighting and ball visibility. Record the outcome before expanding either venue. Keep Classic as the playable default while the outdoor venues are partial.
 

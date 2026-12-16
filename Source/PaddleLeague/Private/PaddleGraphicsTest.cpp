@@ -360,8 +360,9 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     FPaddlePreferences& P = Player->Preferences;
 
     const EPaddleVisualStyle Active = Player->GetActiveVisualStyle();
-    TestEqual(TEXT("The session runs the build's default style"), static_cast<int32>(Active),
-        static_cast<int32>(APaddleGameMode::DefaultVisualStyle));
+    const auto* Game = World->GetAuthGameMode<APaddleGameMode>();
+    TestTrue(TEXT("A fresh session starts in Stadium at Quality"), Active == EPaddleVisualStyle::Stadium
+        && Game && Game->GetStyle() && Game->GetStyle()->GetDetail() == FPaddleGraphicsDetail());
     const FStyleRoles Roles = PickRoles(Active);
     const EPaddleVisualStyle Other = Roles.Other;
     const int32 OtherIndex = static_cast<int32>(Other);
@@ -492,7 +493,15 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Restore defaults keeps the other styles"), P.GetGraphics(Other) == OtherChoice
         && P.Graphics[ThirdIndex].GetPreset() == EPaddleGraphicsPreset::Balanced);
     TestEqual(TEXT("Restore defaults keeps the chosen style"), P.VisualStyle, OtherIndex);
-    TestTrue(TEXT("Restore defaults restores the video rows"), P.RenderScale == 100 && P.GameFPS == 200 && !P.bShowFPS);
+    TestTrue(TEXT("Restore defaults restores fullscreen native at 100%, 200/60 caps, VSync and counter off"),
+        P.DisplayMode == 0 && P.ResolutionX == 0 && P.ResolutionY == 0 && P.RenderScale == 100
+        && P.GameFPS == 200 && P.IdleFPS == 60 && !P.bVSync && !P.bShowFPS);
+    P = {};
+    Player->LoadSettings();
+    TestTrue(TEXT("Video reset persists while retaining inactive choices"), P.GetGraphics(Active) == FPaddleGraphicsChoice()
+        && P.GetGraphics(Other) == OtherChoice && P.Graphics[ThirdIndex].GetPreset() == EPaddleGraphicsPreset::Balanced
+        && P.VisualStyle == OtherIndex && P.GameFPS == 200 && P.IdleFPS == 60 && P.RenderScale == 100
+        && P.DisplayMode == 0 && !P.bVSync && !P.bShowFPS);
     TestTrue(TEXT("Video defaults keep camera and controller settings"), P.Distance == BeforeRestore.Distance
         && P.FieldOfView == BeforeRestore.FieldOfView && P.DeadZonePercent == BeforeRestore.DeadZonePercent
         && P.BallCamStiffness == BeforeRestore.BallCamStiffness && Player->Bindings == BindingsBefore);
@@ -501,9 +510,6 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         : FString(TEXT("Editor viewport: only the saved choices and the style detail were checked"));
     AddInfo(Scope);
     UE_LOG(LogTemp, Display, TEXT("PaddleLeague.Settings.Graphics: %s"), *Scope);
-    P = {};
-    Player->LoadSettings();
-    TestTrue(TEXT("Restore defaults is saved"), P.GetGraphics(Active) == FPaddleGraphicsChoice() && P.GetGraphics(Other) == OtherChoice);
     // The View tab's reset leaves graphics alone.
     Player->SetGraphicsChoice(Active, ActiveChoice);
     Player->SelectMenuSection(2);

@@ -2,7 +2,11 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
-## Multiplayer 0.6 · Reconnecting
+## Multiplayer 0.7 · Map selection
+
+In the LAN or private online lobby, the host selects **Map** to switch between **Standard** and **Raised Goals**. **Arena** changes the venue independently. Both players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+
+### Reconnecting
 
 If an established connection drops, the guest returns to the menu and tries the same host up to three times. The waits are 2, 4 and 8 seconds, plus the time spent connecting. Press **Esc / B** to cancel. If the attempts fail, retry from the menu. The private code or LAN endpoint stays in memory only until you leave.
 
@@ -30,9 +34,9 @@ Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, 
 
 ### Two-PC playtest
 
-Use the same 0.6 build on both PCs. After the online setup, try this on separate internet connections.
+Use the same 0.7 build on both PCs. After the online setup, try this on separate internet connections.
 
-1. Choose a three-minute match. Press **F3** on both PCs and let the ping readings settle after the court loads.
+1. Choose Raised Goals and a three-minute match. Confirm that both players see the raised openings and can drive up the banks beneath them. Press **F3** on both PCs and let the ping readings settle after the court loads.
 2. Contest the first kickoff together. Then try a wall rebound and a side collision. Watch for a second ball bounce, a car jumping sideways or the camera jerking.
 3. Have the guest jump and boost while turning. Check that the input feels immediate and that the score, clock and respawns agree.
 4. Return to the lobby, switch teams and play again. For a second test, close the room and have the other PC host.
@@ -50,7 +54,7 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
-Use matching 0.6 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Use matching 0.7 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
 ### Develop and test
 
@@ -60,11 +64,13 @@ Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or ad
 
 Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency. Add `-JitterMs 15` to vary the delay on each peer by up to 15 ms in either direction. The test checks the network emulation settings on both processes. For a rendered online menu and private lobby test without Epic credentials, combine these options with `-PrivateLoopback -Render`.
 
+Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to have the host select Raised Goals, check both goal openings on each PC, score through a raised opening and verify the map after reconnecting. Omit `-PrivateLoopback` to test the LAN flow.
+
 ## Start pitch-side
 
 Choose **Free Play**, **Play 1v1**, **Settings**, **Online** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rectangular opening halfway up each end wall and continues the bank underneath. The selection lasts for this offline session and works with all three visual styles. LAN and Online use Standard. For direct practice, launch with `-Training -RaisedGoals`.
+Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to switch between **Standard** and **Raised Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rectangular opening halfway up each end wall and continues the bank underneath. The selection lasts for this offline session and works with all three visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 

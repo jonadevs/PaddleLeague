@@ -7,7 +7,7 @@
 UENUM()
 enum class EPaddleLobbyAction : uint8
 {
-    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return
+    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map
 };
 
 USTRUCT()
@@ -40,6 +40,8 @@ struct FPaddleLobby
     uint32 Revision = 0;
     UPROPERTY()
     uint8 Arena = 0;
+    UPROPERTY()
+    bool bRaisedGoals = false;
     UPROPERTY()
     int32 Minutes = 5;
     UPROPERTY()

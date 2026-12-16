@@ -65,6 +65,10 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         if (Seat != 0) return false;
         Arena = (Arena + 1) % static_cast<int32>(EPaddleVisualStyle::Count);
         break;
+    case EPaddleLobbyAction::Map:
+        if (Seat != 0) return false;
+        bRaisedGoals = !bRaisedGoals;
+        break;
     case EPaddleLobbyAction::Duration:
         if (Seat != 0) return false;
         Minutes = Minutes == 5 ? 10 : Minutes == 10 ? 3 : 5;

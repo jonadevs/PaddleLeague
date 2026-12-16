@@ -7,10 +7,12 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
+#include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
+#include "SPaddleLobby.h"
 
 // Tools/TestLan.ps1 launches two independent processes. Use the actual keyboard bindings,
 // possession, input RPCs and replicated views. Script the goal, clock and setup for the demolition.
@@ -20,6 +22,7 @@ void APaddleLanState::RunSmokeTest()
     // Choose the straight centre kickoff so both drivers can contest it by holding W.
     if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(13);
     static const bool bReconnect = FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
+    static const bool bRaised = FParse::Param(FCommandLine::Get(), TEXT("TestRaisedGoals"));
     static bool bDropped = false;
     if (Game && SmokeStep == 8 && !GuestCar && Score.Phase == EDuelPhase::Training)
     {
@@ -47,6 +50,25 @@ void APaddleLanState::RunSmokeTest()
     };
     const bool bPrivate = Player->IsPrivateMatch();
     const float Duration = bPrivate ? 600.f : 300.f;
+    const auto CheckMap = [&]
+    {
+        const auto* Arena = Game ? Game->GetArena() : ClientArena.Get();
+        if (Lobby.bRaisedGoals != bRaised || Arena->HasRaisedGoals() != bRaised ||
+            Player->LobbyRowEnabled(PaddleLobbyUI::Map) != HasAuthority())
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong map or map permissions"));
+        for (double Side : {-1., 1.})
+        {
+            const auto WallAt = [&](double Z, double X)
+            {
+                FHitResult Hit;
+                return GetWorld()->LineTraceSingleByObjectType(Hit, {0,0,Z}, {Side*6200,0,Z},
+                    FCollisionObjectQueryParams(ECC_WorldStatic)) && FMath::IsNearlyEqual(Hit.ImpactPoint.X, Side*X, 1.);
+            };
+            if (!WallAt(320, bRaised ? 5120 : 6000) || !WallAt(1024, bRaised ? 6000 : 5120))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong goal collision on side %.0f"), Side);
+        }
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST map %s"), bRaised ? TEXT("Raised Goals") : TEXT("Standard"));
+    };
     if (bReconnect && ((Game && SmokeStep >= 12) || (!Game && bDropped)))
     {
         if (!Game && SmokeStep == 11) return; // Closing the previous connection.
@@ -56,7 +78,8 @@ void APaddleLanState::RunSmokeTest()
             if (Lobby.Minutes * 60 != Duration || Lobby.bUnlimited != bPrivate ||
                 HostCar->IsOrange() != bPrivate || GuestCar->IsOrange() == bPrivate || Score.Blue || Score.Orange)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST stale settings or score on rejoin"));
-            Player->ChooseLobby(0);
+            CheckMap();
+            Player->ChooseLobby(PaddleLobbyUI::Ready);
             SmokeStep = 13;
         }
         else if (SmokeStep == 13 && Score.Phase == EDuelPhase::Countdown)
@@ -77,21 +100,30 @@ void APaddleLanState::RunSmokeTest()
     {
         if (Lobby.Players.Num() != 2 || !Lobby.Players[0].bLoaded || !Lobby.Players[1].bLoaded) return;
         static int32 Setup = 0;
-        if (Game && bPrivate && SmokeStep == 0 && Setup < 4)
+        constexpr int32 Rows[] = {PaddleLobbyUI::Arena, PaddleLobbyUI::Duration, PaddleLobbyUI::Boost, PaddleLobbyUI::Team};
+        if (Game && bPrivate && SmokeStep == 0 && Setup < UE_ARRAY_COUNT(Rows))
         {
-            // Set the second arena, ten minutes, unlimited boost and put the host on orange.
-            const int32 Rows[] = {3, 4, 5, 1};
             Player->ChooseLobby(Rows[Setup++]);
             return;
         }
         if (bPrivate && (!Lobby.Players[0].bOrange || !Lobby.bUnlimited || Lobby.Minutes != 10)) return;
+        if (SmokeStep == 0 && bRaised && !Lobby.bRaisedGoals)
+        {
+            if (Game)
+            {
+                Player->FocusLobby(PaddleLobbyUI::Map);
+                Key(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+                Key(EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+            }
+            return;
+        }
         const int32 Seat = Game ? 0 : 1;
         const FString Driver = Game ? TEXT("Riley") : TEXT("Sam");
         static bool bRenamed = false;
         if (!bRenamed)
         {
             bRenamed = true;
-            Player->ChooseLobby(2);
+            Player->ChooseLobby(PaddleLobbyUI::Name);
             for (TCHAR C : Driver) Player->TypeName(C);
             Key(EKeys::Enter, IE_Pressed);
             Key(EKeys::Enter, IE_Released);
@@ -115,7 +147,8 @@ void APaddleLanState::RunSmokeTest()
             if (FPlatformTime::Seconds() - Start < .65) return;
         }
         LastVote = SmokeStep;
-        Player->FocusLobby(0);
+        CheckMap();
+        Player->FocusLobby(PaddleLobbyUI::Ready);
         Key(EKeys::Enter, IE_Pressed);
         Key(EKeys::Enter, IE_Released);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST ready in lobby, seat %d, minutes %d, arena %d, guest ping %d"),
@@ -136,6 +169,12 @@ void APaddleLanState::RunSmokeTest()
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
         if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
+        if (Game)
+        {
+            const uint32 Revision = Lobby.Revision;
+            Player->ServerLobbyAction(EPaddleLobbyAction::Map, Revision, {});
+            if (Lobby.Revision != Revision) UE_LOG(LogTemp, Error, TEXT("LAN TEST changed map after kickoff"));
+        }
         Key(EKeys::F3, IE_Pressed);
         Key(EKeys::F3, IE_Released);
         if (!bShowNetwork) UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot show network diagnostics"));
@@ -169,7 +208,12 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 2 && Score.Clock < Duration - 1 && Score.Phase == EDuelPhase::Playing && Game)
     {
-        Ball->ResetTo(FVector(-5400, 0, 140));
+        if (bRaised)
+        {
+            Ball->ResetTo(FVector(-4800, 0, APaddleArena::RoofHeight * .5));
+            Ball->Launch(FVector(-1200, 0, 0));
+        }
+        else Ball->ResetTo(FVector(-5400, 0, 140));
         ++SmokeStep;
     }
     else if ((SmokeStep == 2 || SmokeStep == 3) && Score.Phase == EDuelPhase::Goal &&

@@ -7,6 +7,7 @@
 #include "ProceduralMeshComponent.h"
 #include "PaddleCar.h"
 #include "PaddleCourtGeometry.h"
+#include "PaddleCourtQuery.h"
 #include "PaddleVisuals.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -59,6 +60,25 @@ APaddleArena* APaddleArena::Spawn(UWorld& World, bool bRaisedGoals)
         Court->FinishSpawning(FTransform::Identity);
     }
     return Court;
+}
+
+bool APaddleArena::ApplyLayout(TObjectPtr<APaddleArena>& Active, FPaddleCourtQuery& Query,
+    bool bRaisedGoals, TFunctionRef<bool(APaddleArena*)> BuildStyle)
+{
+    if (!IsValid(Active)) return false;
+    if (Active->HasRaisedGoals() == bRaisedGoals) return BuildStyle(Active);
+
+    APaddleArena* Next = Spawn(*Active->GetWorld(), bRaisedGoals);
+    if (!Next) return false;
+    if (!BuildStyle(Next))
+    {
+        Next->Destroy();
+        return false;
+    }
+    Query.Gather(*Next);
+    Active->Destroy();
+    Active = Next;
+    return true;
 }
 
 void APaddleArena::PostInitializeComponents()

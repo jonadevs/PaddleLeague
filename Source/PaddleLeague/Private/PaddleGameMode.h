@@ -71,6 +71,7 @@ public:
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
     bool ToggleGoalLayout();
+    bool SetCourt(bool bRaisedGoals, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
 

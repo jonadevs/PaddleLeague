@@ -23,12 +23,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogPaddleGame, Log, All);
 
+// The preview and Free Play share the same starting pose and ball collision margin.
+const FVector APaddleGameMode::BallStart(0.0, 0.0, 93.15);
+const FTransform APaddleGameMode::CarStart = APaddleCar::PlacementFor(FVector(-1400.0, 0.0, APaddleCar::RestMassHeight), 0.0);
+
 namespace
 {
-    // The ball rests a little above its radius in the reference (its arena mesh has a collision margin).
-    const FVector BallStart(0.0, 0.0, 93.15);
-    const FTransform CarStart = APaddleCar::PlacementFor(FVector(-1400.0, 0.0, APaddleCar::RestMassHeight), 0.0);
-
     // The reference's spots for the blue (player) side, turned onto our court: our X is its Y, our Y is minus its X.
     // Centre of mass X, Y and yaw in degrees. Orange takes the same spot mirrored through the centre.
     struct FSpot

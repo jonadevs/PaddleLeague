@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -14,6 +15,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "GameFramework/GameUserSettings.h"
@@ -3360,7 +3362,15 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     Player->SelectMenuSection(3);
     if (FParse::Param(FCommandLine::Get(), TEXT("VideoScreens")))
     {
-        FScreenshotRequest::RequestScreenshot(TEXT("Video.png"), true, false);
+        // The widget is created by this command. Let Slate lay it out and the
+        // deferred camera capture finish before reviewing the Video tab.
+        ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([this, Player]
+        {
+            TestNotNull(TEXT("Video preview ready"), Player->MenuCapture.Get());
+            FScreenshotRequest::RequestScreenshot(TEXT("Video.png"), true, false);
+            return true;
+        }));
         ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.35f));
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("CameraScreens")))
@@ -5734,6 +5744,164 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     Player->ApplyGraphics();
     Game->ReturnToTraining();
     TapKey(*Player, EKeys::F1);
+    return true;
+}
+
+// Opt in to rendered checks. Never persist the sample camera or remap a real binding.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleMenuViewsTest, "PaddleLeague.Menu.Views",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("MenuScreens"))) return true;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || !P->GetPawn()) return false;
+    const FPaddlePreferences Original = P->Preferences;
+    P->ShowHome();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Game, P, Original, Stage = 0, Frame = 0, Start = 0., Captures = 0, Wait = 0]() mutable
+        {
+            using Player = APaddlePlayerController;
+            const TCHAR* Names[] = {TEXT("Home"), TEXT("Driving"), TEXT("Binding"), TEXT("Aerial"),
+                TEXT("View110"), TEXT("View90"), TEXT("Stick"), TEXT("Court"), TEXT("Pause"), TEXT("Confirm")};
+            if (P->IsHome() && Stage == 8)
+            {
+                if (++Wait < 360) return false;
+                AddError(TEXT("Timed out entering duel from Settings"));
+                return true;
+            }
+            if (Frame == 0)
+            {
+                switch (Stage)
+                {
+                case 1:
+                    TapKey(*P, EKeys::Gamepad_DPad_Down);
+                    TapKey(*P, EKeys::Gamepad_DPad_Down);
+                    TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
+                    P->SelectMenuSection(0);
+                    break;
+                case 2: TapKey(*P, EKeys::Gamepad_FaceButton_Bottom); break;
+                case 3:
+                {
+                    TapKey(*P, EKeys::Escape);
+                    // Exercise the real Slate hit grid, including DPI and ultrawide margins.
+                    // Route events only to this viewport. No OS cursor movement or injected keys.
+                    if (!TestTrue(TEXT("Settings widget"), P->ControlsMenu.IsValid())) return true;
+                    const auto& G = P->ControlsMenu->GetCachedGeometry();
+                    const FVector2D Size(G.GetLocalSize());
+                    const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+                    const FVector2D Point = G.LocalToAbsolute(Size*.5 + FVector2D(285-640,145-360)*Scale);
+                    auto& Slate = FSlateApplication::Get();
+                    if (const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef()))
+                    {
+                        const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+                        const TSet<FKey> Held = {EKeys::LeftMouseButton};
+                        const TSet<FKey> Released;
+                        if (!TestTrue(TEXT("Hit test finds the settings viewport"), Path.ContainsWidget(P->ControlsMenu.Get())))
+                            return true;
+                        Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
+                        Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+                        Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+                        Slate.RoutePointerMoveEvent(FWidgetPath(),FPointerEvent(0,Point-FVector2D(1.,0.),Point,Released,EKeys::Invalid,0,{}),false);
+                    }
+                    TestEqual(TEXT("Pointer selects Aerial & camera"),P->GetMenuSection(),1);
+                    break;
+                }
+                case 4:
+                    static_cast<FPaddleCameraSettings&>(P->Preferences) = FPaddleCameraSettings{};
+                    Captures = P->PreviewCaptures;
+                    TapKey(*P, EKeys::Gamepad_RightShoulder);
+                    TestTrue(TEXT("Controller prompts on shoulder input"), P->UsesMenuGamepad());
+                    P->SelectMenuRow(Player::FieldOfViewRow);
+                    break;
+                case 5: P->Preferences.CycleCameraPreset(1); break;
+                case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
+                case 7: P->SelectMenuRow(Player::StyleRow); break;
+                case 8:
+                    TapKey(*P, EKeys::F1);
+                    static_cast<FPaddleCameraSettings&>(P->Preferences) = FPaddleCameraSettings{};
+                    P->SelectMenuRow(Player::FieldOfViewRow);
+                    break;
+                case 9: TapKey(*P, EKeys::M); break;
+                }
+            }
+            const bool bMeasure = Stage == 0 || Stage == 4;
+            const int32 Count = bMeasure ? 100 : 36;
+            if (++Frame == 40) Start = FPlatformTime::Seconds();
+            if (Frame == Count)
+            {
+                if (bMeasure)
+                    UE_LOG(LogTemp, Display, TEXT("Menu sample %s: %.2f ms/frame, %.1f MiB process working set"),
+                        Names[Stage], (FPlatformTime::Seconds()-Start)*1000./60., FPlatformMemory::GetStats().UsedPhysical / 1048576.);
+                FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"), true, false);
+            }
+            if (Frame < Count + 3) return false;
+            if (Stage == 8)
+            {
+                // Change only the in-memory pose, after the screenshot. The last
+                // input wins even when several properties change in the same frame.
+                const int32 Step = Frame - Count - 3;
+                if (Step == 0)
+                {
+                    Captures = P->PreviewCaptures;
+                    Start = FPlatformTime::Seconds();
+                }
+                if (Step < 40)
+                {
+                    P->Preferences.Distance = 200 + (Step%10)*10;
+                    P->Preferences.CameraHeight = 80 + (Step%5)*10;
+                    P->Preferences.CameraAngle = -1 - Step%8;
+                    return false;
+                }
+                UE_LOG(LogTemp, Display, TEXT("Menu sample rapid adjustment: %.2f ms/frame"),
+                    (FPlatformTime::Seconds()-Start)*1000./40.);
+                TestEqual(TEXT("One preview update per adjustment"),P->PreviewCaptures-Captures,40);
+                TestTrue(TEXT("Final chase pose displayed"), P->MenuCapture &&
+                    P->MenuCapture->GetComponentLocation().Equals(APaddleGameMode::CarStart.GetLocation()+FVector(-290,0,120),.01)
+                    && FMath::IsNearlyEqual(P->MenuCapture->GetComponentRotation().Pitch,-8.,.01));
+                P->Preferences = Original;
+            }
+            TestTrue(TEXT("Menus keep play paused"), World->IsPaused());
+            if (Stage >= 4 && Stage <= 7)
+            {
+                TestEqual(TEXT("One capture per lens change, none for idle and scrolling"),
+                    P->PreviewCaptures - Captures, Stage == 4 ? 1 : 2);
+                if (TestNotNull(TEXT("Preview while parked"), P->MenuCapture.Get()))
+                {
+                    TestEqual(TEXT("Horizontal field of view"), P->MenuCapture->FOVAngle, Stage == 4 ? 110.f : 90.f);
+                    TestTrue(TEXT("Capture stays independent of parked and gameplay cars"),
+                        P->MenuCapture->HiddenActors.Contains(P->ParkedCar) && P->MenuCapture->HiddenActors.Contains(P->GetPawn()));
+                }
+            }
+            if (Stage == 8)
+            {
+                TestTrue(TEXT("Preview in paused duel"), Game->IsDuel() && P->MenuCapture &&
+                    P->MenuCapture->HiddenActors.Contains(Game->GetBot()));
+            }
+            if (Stage == 9) TestNull(TEXT("Release preview before confirmation"), P->MenuCapture.Get());
+            if (Stage == 7)
+            {
+                P->Preferences = Original;
+                TapKey(*P, EKeys::Escape);
+                TestEqual(TEXT("Back to Settings"), P->GetHomeChoice(), 2);
+                TestNull(TEXT("Release preview before play"), P->MenuCapture.Get());
+                P->ChooseHome(1);
+            }
+            if (Stage == 9)
+            {
+                TestTrue(TEXT("Confirm and stay"), P->IsConfirmingLeave() && P->GetHomeChoice() == 0);
+                TapKey(*P, EKeys::Escape);
+                P->SelectMenuSection(0);
+                P->ToggleControlsMenu();
+                Game->ReturnToTraining();
+                return true;
+            }
+            ++Stage;
+            Frame = 0;
+            return false;
+        }));
     return true;
 }
 

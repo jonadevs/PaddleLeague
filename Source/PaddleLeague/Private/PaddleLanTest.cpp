@@ -81,6 +81,20 @@ void APaddleLanState::RunSmokeTest()
     else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && !Game &&
         Score.Blue == 0 && Score.Orange == 0 && Score.Clock == 300 && !RematchVotes)
     {
+        Key(EKeys::F1, IE_Pressed);
+        Key(EKeys::F1, IE_Released);
+        Player->SelectMenuSection(2);
+        if (!Player->IsControlsMenuOpen() || GetWorld()->IsPaused() ||
+            (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Player->RefreshMenuPreview()))
+        {
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST guest settings or preview failed"));
+        }
+        ++SmokeStep;
+    }
+    else if (SmokeStep == 6 && !Game && Score.PhaseTime < 2.4)
+    {
+        Key(EKeys::F1, IE_Pressed);
+        Key(EKeys::F1, IE_Released);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest passed"));
         FPlatformMisc::RequestExit(false);
         ++SmokeStep;

@@ -39,6 +39,8 @@ class APaddleGameMode : public AGameModeBase
 
 public:
     APaddleGameMode();
+    static const FVector BallStart;
+    static const FTransform CarStart;
 
     void StartPlay() override;
     void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;

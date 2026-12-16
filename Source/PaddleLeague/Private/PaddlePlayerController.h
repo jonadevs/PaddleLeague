@@ -247,12 +247,15 @@ public:
 
     bool IsLan() const;
     bool IsPrivateMatch() const;
+    bool IsLanRecovery() const { return bLanRecovery; }
     bool IsOnlineMenu() const { return bOnlineMenu; }
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
-    int32 HomeRows() const { return IsConfirmingLeave() ? 2 : bOnlineMenu ? 3 : 5; }
+    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : 5; }
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    UFUNCTION(Client, Reliable)
+    void ClientHostClosed();
     UFUNCTION(Server, Reliable)
     void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     void ShowLobby(bool bShow);
@@ -342,6 +345,7 @@ private:
     void LobbyInput(FKey Key);
     bool bHome = false;
     bool bOnlineMenu = false;
+    bool bLanRecovery = false;
     FString MatchCode;
     void LeaveNetworkMatch();
     bool bOldCameraPaused = false;

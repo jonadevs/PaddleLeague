@@ -1,6 +1,9 @@
 #include "PaddleOnline.h"
 
 #include "PaddleEpic.h"
+#include "PaddlePlayerController.h"
+#include "PaddleLan.h"
+#include "PaddleCar.h"
 #include "Engine/NetConnection.h"
 #include "IEOSSDKManager.h"
 #include "Engine/Engine.h"
@@ -98,6 +101,12 @@ bool UPaddleOnline::TransportInstalled()
 void UPaddleOnline::Start(bool bCreate, const FString& Input)
 {
     if (IsBusy() || bTravel) return;
+    Recovery = {};
+    BeginPrivate(bCreate, Input);
+}
+
+void UPaddleOnline::BeginPrivate(bool bCreate, const FString& Input)
+{
     if (!GetWorld() || GetWorld()->WorldType != EWorldType::Game || GetWorld()->GetNetMode() != NM_Standalone)
         return Fail(TEXT("Use a standalone game for online play."));
     bHost = bCreate;
@@ -120,11 +129,11 @@ void UPaddleOnline::Start(bool bCreate, const FString& Input)
     if (!Epic) Epic = FPaddleEpic::Open();
     if (!Epic) return Fail(TEXT("Epic services unavailable. Check the client setup."));
     Message = bHost ? TEXT("Signing in and opening a private match...") : TEXT("Signing in and finding the host...");
-    Deadline = FPlatformTime::Seconds() + 40;
+    Deadline = FPlatformTime::Seconds() + (Recovery.Attempts ? 15 : 40);
     Epic->Enter(bHost, Code, [Weak = TWeakObjectPtr<UPaddleOnline>(this)](const FString& Error, const FString& Owner)
     {
         if (!Weak.IsValid()) return;
-        if (!Error.IsEmpty()) Weak->Fail(Error);
+        if (!Error.IsEmpty()) Weak->Fail(Error, Weak->Recovery.Attempts > 0);
         else Weak->Travel(Owner);
     });
 }
@@ -153,20 +162,27 @@ void UPaddleOnline::Travel(const FString& HostId)
 #endif
     Message = bHost ? TEXT("Opening the court...") : TEXT("Connecting to the host...");
     bTravel = true;
-    Deadline = FPlatformTime::Seconds() + 45;
+    Deadline = FPlatformTime::Seconds() + (Recovery.Attempts ? 12 : 30);
     if (bHost) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true, TEXT("listen?PrivateMatch"));
     else Player->ClientTravel(Address, TRAVEL_Absolute);
 }
 
 void UPaddleOnline::Arrived()
 {
-    if (!bTravel) return;
     auto* Driver = GetWorld()->GetNetDriver();
-    if (!Driver || (!bTest && Driver->GetClass()->GetPathName() != EpicDriver.ToString()))
-        return Fail(TEXT("Could not start the private connection."));
+    if (!Driver || (bTravel && !bTest && Driver->GetClass()->GetPathName() != EpicDriver.ToString()))
+        return Fail(TEXT("Could not start the match connection."));
+    Driver->ConnectionTimeout = 12.f;
+    if (Recovery.Attempts) UE_LOG(LogTemp, Display, TEXT("Guest reconnected to lobby"));
+    Recovery = {};
+    if (Driver->ServerConnection)
+    {
+        if (bTravel) Recovery.PrivateCode = Code;
+        else Recovery.LanAddress = Driver->ServerConnection->LowLevelGetRemoteAddress(true);
+    }
     Deadline = 0;
     Message.Reset();
-    UE_LOG(LogTemp, Display, TEXT("Private match %s connected"), bHost ? TEXT("host") : TEXT("guest"));
+    if (bTravel) UE_LOG(LogTemp, Display, TEXT("Private match %s connected"), bHost ? TEXT("host") : TEXT("guest"));
 }
 
 bool UPaddleOnline::Accepts(const FString& Address) const
@@ -180,6 +196,12 @@ bool UPaddleOnline::Accepts(const FString& Address) const
 
 void UPaddleOnline::Leave()
 {
+    Recovery = {};
+    ResetTransport();
+}
+
+void UPaddleOnline::ResetTransport()
+{
     if (Epic) Epic->Leave();
     if (!OriginalDriver.IsNone())
     {
@@ -190,18 +212,56 @@ void UPaddleOnline::Leave()
         }
         OriginalDriver = NAME_None;
     }
-    Deadline = 0;
+    CloseAt = Deadline = 0;
     bTravel = bHost = bTest = false;
     Message.Reset();
     Code.Reset();
 }
 
-void UPaddleOnline::Fail(const FString& Reason)
+void UPaddleOnline::Fail(const FString& Reason, bool bRetry)
 {
-    const bool bReturn = bTravel;
-    Leave();
+    const bool bReturn = bTravel || (GetWorld() && GetWorld()->GetNetMode() == NM_Client) ||
+        (IsLanRecovery() && Deadline != 0);
+    ResetTransport();
     Message = Reason;
+    if (bRetry && Recovery.HasTarget())
+    {
+        if (!Recovery.Schedule(FPlatformTime::Seconds()))
+            Message = TEXT("Could not reconnect. Check the host and retry.");
+        else
+            UE_LOG(LogTemp, Display, TEXT("Guest reconnect scheduled, attempt %d"), Recovery.Attempts + 1);
+    }
     if (bReturn && GetWorld()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+}
+
+void UPaddleOnline::WaitForGuestExit()
+{
+    // Keep the driver alive until the closing RPC is delivered, even with lag.
+    if (!CloseAt) CloseAt = FPlatformTime::Seconds() + 2.;
+}
+
+void UPaddleOnline::HostClosed()
+{
+    Leave();
+    Message = TEXT("The host closed the match.");
+    UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+}
+
+void UPaddleOnline::RetryLan()
+{
+    if (!IsLanRecovery() || IsBusy() || bTravel) return;
+    Recovery.Attempts = 0;
+    ConnectLan();
+}
+
+void UPaddleOnline::ConnectLan()
+{
+    auto* Player = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!Player || !IsLanRecovery() || GetWorld()->GetNetMode() != NM_Standalone)
+        return Fail(TEXT("LAN host unavailable. Use Join LAN again."));
+    Deadline = FPlatformTime::Seconds() + 12.;
+    Message = TEXT("Reconnecting to LAN host...");
+    Player->ClientTravel(Recovery.LanAddress, TRAVEL_Absolute);
 }
 
 bool UPaddleOnline::Tick(float Delta)
@@ -209,18 +269,69 @@ bool UPaddleOnline::Tick(float Delta)
 #if WITH_DEV_AUTOMATION_TESTS
     RunMenuTest();
 #endif
-    if (IsBusy() && FPlatformTime::Seconds() >= Deadline) Fail(TEXT("Connection timed out. Try again."));
-    else if (bTravel && Epic && !Epic->Connected()) Fail(TEXT("Private match closed. Please reconnect."));
+    const double Now = FPlatformTime::Seconds();
+    if (IsClosing())
+    {
+        const auto* State = GetWorld() ? GetWorld()->GetGameState<APaddleLanState>() : nullptr;
+        if (Now >= CloseAt || !State || !IsValid(State->GuestCar))
+        {
+            Leave();
+            if (GetWorld()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+        }
+        return true;
+    }
+    if (Recovery.RetryAt)
+    {
+        // Wait for the standalone menu to load before beginning another travel.
+        auto* Player = GetWorld() ? Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr;
+        if (!Player || !Player->IsHome() || GetWorld()->GetNetMode() != NM_Standalone) return true;
+        Message = FString::Printf(TEXT("Connection lost. Retry %d/%d in %d s. Esc to cancel."),
+            Recovery.Attempts + 1, FPaddleReconnect::MaxAttempts, FMath::Max(0, FMath::CeilToInt32(Recovery.RetryAt - Now)));
+        if (Recovery.BeginIfDue(Now))
+        {
+            if (IsLanRecovery()) ConnectLan();
+            else BeginPrivate(false, Recovery.PrivateCode);
+        }
+    }
+    else if (Deadline && Now >= Deadline)
+        Fail(TEXT("Connection timed out. Is the host still online?"), true);
+    else if (bTravel && Epic && !Epic->Connected())
+        Fail(TEXT("Private match disconnected. Check the host."), true);
     return true;
 }
 
 void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Error, const FString& Reason)
 {
-    if (bTravel && (!World || World == GetWorld()) && (!bHost || IsBusy()))
-        Fail(TEXT("Connection lost. Check the host and game version."));
+    if ((World && World != GetWorld()) || !Driver || Recovery.RetryAt ||
+        (Driver->NetDriverName != NAME_GameNetDriver && Driver->NetDriverName != NAME_PendingNetDriver)) return;
+    // A client leaving or being refused must never take down the listen server.
+    if ((bHost && !Deadline) || (World && World->GetNetMode() == NM_ListenServer && !Deadline)) return;
+    if (!bTravel && !Recovery.HasTarget() && Driver->NetDriverName != NAME_PendingNetDriver) return;
+    // PendingNetGame reports the localized upgrade message as a pending failure.
+    FText Upgrade;
+    const bool bUpgrade = Error == ENetworkFailure::PendingConnectionFailure &&
+        (Reason.Contains(TEXT("incompatible version")) ||
+            (FText::FindTextInLiveTable_Advanced(TEXT("Engine"), TEXT("ClientOutdated"), Upgrade) && Reason == Upgrade.ToString()));
+    if (FPaddleReconnect::IsMismatch(Error) || bUpgrade)
+    {
+        UE_LOG(LogTemp, Display, TEXT("Match version mismatch"));
+        return Fail(TEXT("Version mismatch. Use the same build on both PCs."));
+    }
+    // UE can follow the host's terminal failure message with ConnectionLost.
+    // Forget the previous endpoint before the second notification arrives.
+    if (Error == ENetworkFailure::FailureReceived && Recovery.HasTarget() && !Deadline)
+        return HostClosed();
+    if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("duel is full")))
+        return Fail(Reason.Contains(TEXT("duel is full")) ? TEXT("Match full. Wait for a free slot.")
+            : TEXT("The host refused this connection. Check the room."));
+    const bool bTransient = Error == ENetworkFailure::ConnectionLost ||
+        Error == ENetworkFailure::ConnectionTimeout || Error == ENetworkFailure::PendingConnectionFailure;
+    Fail(bTransient ? TEXT("Lost contact with the host. Check the connection.")
+        : TEXT("Could not open the connection. Check the game setup."), bTransient);
 }
 
 void UPaddleOnline::TravelError(UWorld* World, ETravelFailure::Type Error, const FString& Reason)
 {
-    if (bTravel && (!World || World == GetWorld())) Fail(TEXT("Could not load the match. Try again."));
+    if ((World && World != GetWorld()) || Recovery.RetryAt) return;
+    if (bTravel || (IsLanRecovery() && Deadline)) Fail(TEXT("Could not load the match. Check both installations."));
 }

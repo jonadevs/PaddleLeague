@@ -217,12 +217,13 @@ void APaddleLanState::UpdateLobby()
     if (!Local || !Local->IsLocalController()) return;
     const bool bOpen = Score.Phase == EDuelPhase::Training;
     Local->ShowLobby(bOpen);
-    if (!bOpen || !HostCar || (!HasAuthority() && !Prediction) ||
+    if (!bOpen || !IsValid(HostCar) || (!HasAuthority() && !Prediction) ||
         !Lobby.Players.IsValidIndex(HasAuthority() ? 0 : 1) ||
-        (Lobby.Players.Num() > 1 && !GuestCar) || AppliedRevision == Lobby.Revision) return;
+        (Lobby.Players.Num() > 1 && !IsValid(GuestCar)) || AppliedRevision == Lobby.Revision) return;
+    APaddleCar* Guest = Lobby.Players.Num() > 1 ? GuestCar.Get() : nullptr;
     const bool bOrange = Lobby.Players[0].bOrange;
     HostCar->ConfigureMatch(bOrange, Lobby.bUnlimited);
-    if (GuestCar) GuestCar->ConfigureMatch(!bOrange, Lobby.bUnlimited);
+    if (Guest) Guest->ConfigureMatch(!bOrange, Lobby.bUnlimited);
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
     auto* Style = PaddleLan::LocalStyle(GetWorld());
     const bool bChangeCourt = !Style || Style->GetStyle() != Wanted;
@@ -240,7 +241,7 @@ void APaddleLanState::UpdateLobby()
     else
     {
         Style->SkinCar(*HostCar, bOrange);
-        if (GuestCar) Style->SkinCar(*GuestCar, !bOrange);
+        if (Guest) Style->SkinCar(*Guest, !bOrange);
     }
     if (!AppliedRevision || bChangeCourt) Local->ApplyGraphics();
     Local->LobbyNotice.Reset();

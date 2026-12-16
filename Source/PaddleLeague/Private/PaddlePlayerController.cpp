@@ -1,6 +1,7 @@
 #include "PaddlePlayerController.h"
 
 #include "Engine/Engine.h"
+#include "Engine/NetConnection.h"
 #include "RHI.h"
 #include "Scalability.h"
 #include "Engine/GameViewportClient.h"
@@ -1418,6 +1419,12 @@ void APaddlePlayerController::ShowHome()
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
     bOnlineMenu = Online && !Online->Feedback().IsEmpty();
+    bLanRecovery = bOnlineMenu && Online->IsLanRecovery();
+    if (bOnlineMenu)
+    {
+        MatchCode = Online->PreviousCode();
+        HomeChoice = Online->IsBusy() ? HomeRows() - 1 : MatchCode.IsEmpty() ? 0 : 1;
+    }
     Orbit = OrbitStick = 0;
     Settle = 1;
     bOldCameraPaused = GetWorld()->bIsCameraMoveableWhenPaused;
@@ -1506,20 +1513,43 @@ bool APaddlePlayerController::IsPrivateMatch() const
     return Online && Online->IsPrivate();
 }
 
+void APaddlePlayerController::ClientHostClosed_Implementation()
+{
+    if (HasAuthority()) return;
+    if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->HostClosed();
+}
+
 void APaddlePlayerController::LeaveNetworkMatch()
 {
+    // Give the guest a clean exit before the host tears down the room.
+    auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if (HasAuthority() && Lan && IsValid(Lan->GuestCar))
+    {
+        if (auto* Guest = Cast<APaddlePlayerController>(Lan->GuestCar->GetController()))
+        {
+            if (auto* Online = UPaddleOnline::Get(GetWorld()))
+            {
+                if (Online->IsClosing()) return;
+                Online->WaitForGuestExit();
+                Guest->ClientHostClosed();
+                if (auto* Link = Guest->GetNetConnection()) Link->FlushNet();
+                return;
+            }
+        }
+    }
     if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Leave();
     UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
 }
 
 void APaddlePlayerController::PasteMatchCode()
 {
-    if (!bOnlineMenu) return;
+    auto* Service = UPaddleOnline::Get(GetWorld());
+    if (!bOnlineMenu || bLanRecovery || !Service || Service->IsBusy()) return;
     FString Text;
     FPlatformApplicationMisc::ClipboardPaste(Text);
     MatchCode = UPaddleOnline::Normalize(Text);
     HomeChoice = 1;
-    if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->ClearFeedback();
+    Service->ClearFeedback();
 }
 
 void APaddlePlayerController::RequestHome()
@@ -1585,11 +1615,12 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     {
         auto* Online = UPaddleOnline::Get(GetWorld());
         if (!Online) return;
-        if (Choice == 2)
+        if (bLanRecovery && Choice == 0) return Online->RetryLan();
+        if (Choice == 2 || bLanRecovery)
         {
-            if (Online->IsPrivate()) return LeaveNetworkMatch();
+            if (Online->IsPrivate() || (bLanRecovery && Online->IsBusy())) return LeaveNetworkMatch();
             Online->Leave();
-            bOnlineMenu = false;
+            bOnlineMenu = bLanRecovery = false;
             HomeChoice = 3;
             MatchCode.Reset();
         }
@@ -1632,11 +1663,12 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
     if (bOnlineMenu)
     {
         if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return ChooseHome(2);
+        auto* Service = UPaddleOnline::Get(GetWorld());
         if (Key == EKeys::Gamepad_FaceButton_Left) return PasteMatchCode();
         FString Glyph = Key.GetDisplayName().ToString();
-        if (Key == EKeys::BackSpace || (Glyph.Len() == 1 && FChar::IsHexDigit(Glyph[0])))
+        if (!bLanRecovery && Service && !Service->IsBusy() && (Key == EKeys::BackSpace || (Glyph.Len() == 1 && FChar::IsHexDigit(Glyph[0]))))
         {
-            if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->ClearFeedback();
+            Service->ClearFeedback();
             HomeChoice = 1;
             if (Key == EKeys::BackSpace) MatchCode.LeftChopInline(MatchCode.IsEmpty() ? 0 : 1);
             else if (MatchCode.Len() < 20) MatchCode += Glyph.ToUpper();

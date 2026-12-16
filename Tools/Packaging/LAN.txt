@@ -1,4 +1,4 @@
-Paddle League - Multiplayer 0.5 / Windows Development
+Paddle League - Multiplayer 0.6 / Windows Development
 
 Use the same extracted build on two PCs on the same trusted local network.
 No account, rented server or internet matchmaking is needed.
@@ -13,6 +13,11 @@ No account, rented server or internet matchmaking is needed.
    During play use F1 / Menu, then M / X and confirm to leave. Settings do not pause play.
    If the guest leaves the host waits for a new player. Closing the host ends the session.
 
+If the connection drops, the guest retries after 2, 4 and 8 seconds.
+Press Esc or B to cancel. Keep the host in the lobby and the seat free.
+The rules stay the same. Both players ready up again with a fresh score.
+Leaving through the menu as host ends the room.
+
 During play press F3 to show or hide ping, jitter and incoming packet loss.
 Guests also see the time since the last host update and recent car and ball
 position corrections in centimetres.
@@ -22,5 +27,5 @@ The host listens on UDP 7777. Use a private LAN only. Do not expose this build t
 Launch PaddleLeague.exe directly for the normal offline menu.
 
 The guest predicts both cars and the ball. The host decides the result.
-You may see corrections after collisions. Use 0.5 on both PCs.
+You may see corrections after collisions. Use 0.6 on both PCs.
 For private internet 1v1 through Epic, see ONLINE.txt.

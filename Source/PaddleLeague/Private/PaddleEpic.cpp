@@ -177,7 +177,7 @@ namespace
                 Options.MaxLobbyMembers = 2;
                 // Unlisted, no presence association. Share the ID only with the invited guest.
                 Options.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE;
-                Options.BucketId = "PaddlePrivate05";
+                Options.BucketId = "PaddlePrivate06";
                 Options.bDisableHostMigration = EOS_TRUE;
                 Options.bEnableJoinById = EOS_TRUE;
                 Options.LobbyId = Id.Get();
@@ -208,7 +208,7 @@ namespace
             if (!bOpened)
             {
                 Self->Error(Data->ResultCode, Op->bHost ? TEXT("Could not host. Try again.")
-                    : TEXT("Match unavailable. Check the code or ask the host."));
+                    : TEXT("Match unavailable. Check code and game version."));
                 return;
             }
             Self->User->Lobby = UTF8_TO_TCHAR(Data->LobbyId);
@@ -312,7 +312,7 @@ namespace
             Complete = MoveTemp(Callback);
             bHosting = bHost;
             bClosed = false;
-            Requested = TEXT("pl05") + Code.ToLower();
+            Requested = TEXT("pl06") + Code.ToLower();
             EOS_Connect_CreateDeviceIdOptions Options{};
             Options.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
             Options.DeviceModel = "Windows PC";

@@ -2,7 +2,13 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
-## Multiplayer 0.5 · Network play
+## Multiplayer 0.6 · Reconnecting
+
+If an established connection drops, the guest returns to the menu and tries the same host up to three times. The waits are 2, 4 and 8 seconds, plus the time spent connecting. Press **Esc / B** to cancel. If the attempts fail, retry from the menu. The private code or LAN endpoint stays in memory only until you leave.
+
+The host keeps the room and match settings. The score and ready votes reset. After a successful rejoin, both players must ready up for a fresh match. The open seat is available to another guest. Leaving deliberately closes your connection without scheduling a retry. The session ends when the host leaves.
+
+### Network display
 
 Press **F3** during a match to toggle network diagnostics. Both players see ping, jitter and incoming packet loss. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
 
@@ -24,13 +30,14 @@ Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, 
 
 ### Two-PC playtest
 
-Use the same 0.5 build on both PCs. After the online setup, try this on separate internet connections.
+Use the same 0.6 build on both PCs. After the online setup, try this on separate internet connections.
 
 1. Choose a three-minute match. Press **F3** on both PCs and let the ping readings settle after the court loads.
 2. Contest the first kickoff together. Then try a wall rebound and a side collision. Watch for a second ball bounce, a car jumping sideways or the camera jerking.
 3. Have the guest jump and boost while turning. Check that the input feels immediate and that the score, clock and respawns agree.
 4. Return to the lobby, switch teams and play again. For a second test, close the room and have the other PC host.
-5. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
+5. Interrupt the guest connection long enough to reach the retry screen. Restore connectivity while the host stays in the room. Check the lobby settings and ready up again. Then have the host leave through the menu and check the guest returns to the menu.
+6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
 
 ## LAN 1v1
 
@@ -43,13 +50,13 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
-Use matching 0.5 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Use matching 0.6 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
 ### Develop and test
 
 With the editor module built, pass `/Engine/Maps/Entry?listen -game` after the project argument to host or `192.168.1.23:7777 -game` to join, substituting the host's address. The packaged Development executable accepts the same URL as its first argument. Run `.\Tools\PackageWindows.ps1 -Configuration Development -Zip` to include both launchers.
 
-Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Render` to capture the lobby and kickoff from both sides. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. During the rematch it checks a guest jump and sets up a supersonic side impact to verify demolition and respawn. The normal match seed and duration are unchanged.
+Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Reconnect` to drop the guest transport after the respawn and verify a rejoin, a new kickoff and a clean host exit. Add `-Render` to capture the lobby and kickoff from both sides. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. During the rematch it checks a guest jump and sets up a supersonic side impact to verify demolition and respawn. The normal match seed and duration are unchanged.
 
 Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency. Add `-JitterMs 15` to vary the delay on each peer by up to 15 ms in either direction. The test checks the network emulation settings on both processes. For a rendered online menu and private lobby test without Epic credentials, combine these options with `-PrivateLoopback -Render`.
 

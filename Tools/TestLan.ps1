@@ -5,6 +5,7 @@ param(
     [string]$Game,
     [switch]$Render,
     [switch]$PrivateLoopback,
+    [switch]$Reconnect,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,200)][int]$JitterMs = 0,
     [ValidateRange(0,20)][int]$LossPercent = 0,
@@ -26,6 +27,7 @@ if (!$Game) {
 function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    if ($Reconnect) { $options += ' -TestReconnect' }
     if ($PrivateLoopback) {
         $options += ' -PrivateLoopback'
         if ($Side -eq 'Blue') { $options += ' -PrivateHost' }
@@ -69,7 +71,29 @@ try {
     }
     foreach ($side in 'Blue','Orange') {
         $log = "$run\$side.log"
-        if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) { throw "Errors in $log" }
+        $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
+        if ($Reconnect) {
+            if (!(Select-String -Quiet -SimpleMatch 'LAN TEST fresh kickoff after rejoin' -Path $log)) { throw "Missing $side rejoin" }
+            if ($side -eq 'Orange') {
+                # Allow only the loss injected by this test, between the drop and the retry.
+                $drop = @(Select-String -SimpleMatch 'LAN TEST closing guest transport' -Path $log)
+                $retry = @(Select-String -SimpleMatch 'Guest reconnect scheduled' -Path $log)
+                $joined = @(Select-String -SimpleMatch 'Guest reconnected to lobby' -Path $log)
+                if ($drop.Count -ne 1 -or $retry.Count -ne 1 -or $joined.Count -ne 1 -or $joined[0].LineNumber -le $retry[0].LineNumber) {
+                    throw "Unexpected rejoin sequence in $log"
+                }
+                $loss = @($errors | Where-Object { $_.Line -match 'LogNet: Error: UEngine::BroadcastNetworkFailure: FailureType = ConnectionLost,' })
+                if ($loss.Count -ne 1 -or $loss[0].LineNumber -le $drop[0].LineNumber -or $loss[0].LineNumber -ge $retry[0].LineNumber) {
+                    throw "Missing intentional connection loss in $log"
+                }
+                $errors = @($errors | Where-Object {
+                    $_.LineNumber -ne $loss[0].LineNumber -and
+                    !($_.LineNumber -gt $drop[0].LineNumber -and $_.LineNumber -lt $joined[0].LineNumber -and
+                        $_.Line -match 'LogNet: (Log: )?NetworkFailure: ConnectionLost, Error:')
+                })
+            }
+        }
+        if ($errors.Count) { throw "Errors in $log" }
         if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
         if ($JitterMs -and !(Select-String -Quiet -SimpleMatch "PktLagVariance set to $JitterMs" -Path $log)) { throw "Jitter unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
@@ -86,6 +110,9 @@ try {
     }
 } finally {
     foreach ($p in @($orange, $blue)) {
-        if ($p -and !$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+        if ($p -and !$p.HasExited) {
+            if ($PSVersionTable.PSVersion.Major -ge 7) { $p.Kill($true) } else { $p.Kill() }
+            $p.WaitForExit()
+        }
     }
 }

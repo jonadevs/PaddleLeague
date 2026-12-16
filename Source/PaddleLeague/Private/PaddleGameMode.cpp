@@ -771,9 +771,9 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     }
 }
 
-bool APaddleGameMode::IsGoalAnnouncementVisible() const
+float APaddleGameMode::GoalAnnouncementOpacity() const
 {
-    return GetWorld()->GetTimeSeconds() < GoalAnnouncementUntil;
+    return FMath::Clamp((GoalAnnouncementUntil - GetWorld()->GetTimeSeconds()) / .35, 0., 1.);
 }
 
 void APaddleGameMode::ResetPractice(APaddleCar& Car)

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Starts <OutputDir>\<Configuration>\PaddleLeague.exe with Unreal Editor closed, waits for the game window,
-    then sends real keyboard input: drive in Free Play, start a 1v1 with Enter, boost, open Settings, switch to
+    then sends real keyboard input: drive in Free Play, start a 1v1 from the main menu, boost, open Settings, switch to
     the Video tab and close it again. A second launch checks that a setting changed in the first one is still
     set. Screenshots of the primary monitor go to Saved\PackageSmoke\<time>\.
 
@@ -166,11 +166,11 @@ try {
     # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on.
     Invoke-Session 'first' @(
         'shot:home', 'tap:Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
-        'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
+        'tap:F1', 'shot:pause', 'tap:M', 'wait:700', 'tap:Down,Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
         'tap:F1', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
         'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
-        'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
+        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
         'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up', 'quit:menu')
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'

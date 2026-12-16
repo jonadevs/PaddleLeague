@@ -148,6 +148,22 @@ Both cars use the same boost pads. Hitting the other car at supersonic speed dem
 
 New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority.
 
+### Free Play ball controls
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Take possession in front of the bumper | 1 | D-pad down |
+| Start a dribble on the car | 2 | D-pad up |
+| Pass the ball toward your car | 3 | D-pad left |
+| Launch the ball up and away | 4 | D-pad right |
+| Shoot toward the goal nearest the ball | 5 | B / Circle |
+
+Tap **Right** and then **B / Circle** while the ball is high to practise an aerial save. Tap **Left** to call it back. The two placements match your speed. If a wall blocks one placement, the game tries the other. **R / View** still resets the car and ball together.
+
+If free look is off-centre, **Down** recentres it first. Tap again for possession. If you have assigned a shortcut to a driving or camera control, that binding wins and the Free Play guide shows the keyboard key instead. These shortcuts are inactive in menus, 1v1 and LAN.
+
+### Settings
+
 Open **Settings** to edit the **Driving** or **Aerial & camera** bindings. Switch tabs with Tab or the shoulder buttons. Select a row with A / Cross or Enter, then press or move the new gamepad input. If another action already uses it, the two bindings swap. To clear a gamepad binding, select its row and press Y / Triangle or Delete, or click **Clear binding**. Changes save automatically.
 
 In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.

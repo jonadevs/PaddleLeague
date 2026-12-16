@@ -6,9 +6,17 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
 
-Every goal changes the skate park. One round favors weaving through pillars and banking shots off blocks. The next gives you more ramps to launch the ball. Each park has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
+Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
-In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends both drivers the same layout seed. Both players need the updated build.
+Select Reshuffle to tune it on the home screen, in Free Play pause, or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
+
+- **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
+- **Obstacle count** sets 2 to 14 obstacles, two at a time.
+- **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
+
+Changing a slider during Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears both ready votes.
+
+In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends both drivers the same layout seed and obstacle settings. Both players need the updated build.
 
 ## Multiplayer map selection
 

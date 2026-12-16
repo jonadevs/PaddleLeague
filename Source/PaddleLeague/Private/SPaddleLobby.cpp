@@ -24,18 +24,25 @@ namespace
     {
         float Scale;
         FVector2f Origin;
-        explicit FLayout(const FGeometry& G)
+        float Extra;
+        FLayout(const FGeometry& G, bool bPark) : Extra(bPark ? 82.f : 0.f)
         {
             const FVector2f Size(G.GetLocalSize());
-            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1120, Size.Y / 678));
-            Origin = .5f * (Size / Scale - FVector2f(972, 574));
+            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1120, Size.Y / (678 + Extra)));
+            Origin = .5f * (Size / Scale - FVector2f(972, 574 + Extra));
+        }
+        FButton Button(int32 I) const
+        {
+            auto B = Buttons[I];
+            if (B.Y == 445) B.Y += Extra;
+            return B;
         }
         int32 Hit(const FGeometry& G, const FPointerEvent& E) const
         {
             const FVector2f Mouse = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale - Origin;
             for (int32 I = 0; I < Count; ++I)
             {
-                const auto B = Buttons[I];
+                const auto B = Button(I);
                 if (Mouse.X >= B.X && Mouse.X < B.X+B.W && Mouse.Y >= B.Y && Mouse.Y < B.Y+B.H) return I;
             }
             return INDEX_NONE;
@@ -125,6 +132,7 @@ void APaddlePlayerController::LobbyInput(FKey Key)
         }
         return;
     }
+    if (HandleParkInput(Key, LobbyChoice, Count)) return;
     if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return ChooseLobby(LobbyChoice);
     if (Key == EKeys::C) return ChooseLobby(Copy);
     if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return FocusLobby(Leave);
@@ -167,14 +175,14 @@ FReply SPaddleLobby::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEv
 FReply SPaddleLobby::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
     if (Player.IsValid() && !Player->bEditingName && !E.GetCursorDelta().IsNearlyZero())
-        Player->FocusLobby(FLayout(G).Hit(G,E));
+        Player->FocusLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E));
     return FReply::Handled();
 }
 
 FReply SPaddleLobby::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
     if (Player.IsValid() && E.GetEffectingButton() == EKeys::LeftMouseButton)
-        Player->ChooseLobby(FLayout(G).Hit(G,E));
+        Player->ChooseLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E));
     return FReply::Handled();
 }
 
@@ -188,7 +196,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const bool bHost = Player->HasAuthority();
     const int32 Local = bHost ? 0 : 1;
     const bool bPrivate = Player->IsPrivateMatch();
-    const FLayout L(G);
+    const FLayout L(G, Player->ShowParkSettings());
     const auto Geo = [&](float X, float Y, float W, float H, float Shear = 0.f)
     {
         return G.ToPaintGeometry(FVector2f(W,H), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale),
@@ -210,7 +218,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const FLinearColor Mint(.24f,1,.6f);
     const FVector2f Size = FVector2f(G.GetLocalSize()) / L.Scale;
     Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,{.002f,.01f,.025f,.46f});
-    Box(0,0,972,574,{.003f,.016f,.043f,.958f});
+    Box(0,0,972,574+L.Extra,{.003f,.016f,.043f,.958f});
     Box(0,0,972,4,Ice);
     Label(52,30,bPrivate ? TEXT("PRIVATE   /   1V1") : TEXT("LAN   /   1V1"),13,Ice);
     Label(48,51,TEXT("Match lobby"),33,White,true);
@@ -261,7 +269,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     for (int32 I = 0; I < Count; ++I)
     {
         if (I == Copy && !(bPrivate && bHost)) continue;
-        const auto B = Buttons[I];
+        const auto B = L.Button(I);
         const bool bFocus = Player->LobbyChoice == I;
         const bool bOption = I >= Arena && I <= Boost;
         const float Tilt = bOption ? 0.f : -.22f;
@@ -277,9 +285,13 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :
         Lobby.Players.Num() < 2 ? TEXT("Invite a second driver to start.") :
         bReady ? TEXT("Waiting for your opponent to ready up.") : TEXT("Kickoff starts when both drivers are ready.");
-    Label(52,397,Status,14,bReady ? Mint : White);
-    Label(52,529,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
+    Label(52,397+L.Extra,Status,14,bReady ? Mint : White);
+    Label(52,529+L.Extra,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
         Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
         TEXT("Arrows    Navigate       Enter    Select       Esc    Focus Leave"),12,Muted);
+    if (bHost && L.Extra > 0)
+        Label(744,529+L.Extra,Player->UsesMenuGamepad() ?
+            (Player->UsesPlayStation() ? TEXT("Triangle    Obstacles") : TEXT("Y    Obstacles")) :
+            TEXT("Tab    Obstacles"),12,Ice);
     return Layer;
 }

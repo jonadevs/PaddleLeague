@@ -16,6 +16,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Widgets/SViewport.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
@@ -3603,36 +3604,54 @@ bool FPaddleParkLayoutTest::RunTest(const FString& Parameters)
 {
     using namespace PaddleReshuffle;
     const auto Pads = PaddleCourtGeometry::BoostPadLayout();
-    for (uint32 Seed = 0; Seed < 512; ++Seed)
+    for (int32 Scenario = 0; Scenario < 5; ++Scenario)
     {
-        const auto Pieces = Generate(Seed);
-        const auto Next = Generate(Seed + 1);
-        bool bChanged = false;
-        for (int32 I = 0; I < Pieces.Num(); ++I)
+        FPaddleParkSettings Settings;
+        if (Scenario == 1) { Settings.Size = 130; Settings.Count = 14; }
+        if (Scenario == 2) { Settings.Size = 50; Settings.Count = 2; }
+        if (Scenario == 3) Settings.Randomness = 50;
+        if (Scenario == 4) Settings.Randomness = 100;
+        TSet<int32> Counts;
+        for (uint32 Seed = 0; Seed < 512; ++Seed)
         {
-            const auto& Piece = Pieces[I];
-            const FVector2D P = Piece.Center;
-            const auto& Twin = Pieces[I ^ 1];
-            bChanged |= P != Next[I].Center;
-            bool bSafe = Twin.Center == -P && Piece.Shape == Twin.Shape && Piece.Height == Twin.Height;
-            for (int32 J = 0; J < I; ++J)
-                bSafe &= FVector2D::Distance(P, Pieces[J].Center) > 2 * Radius + 200.;
-            for (const auto& Pad : Pads)
-                bSafe &= FVector2D::Distance(P, Pad.Position) > Radius + (Pad.bLarge ? 208. : 144.);
-            for (int32 J = 0; J < APaddleGameMode::KickoffCount; ++J)
+            const auto Pieces = Generate(Seed, Settings);
+            const auto Next = Generate(Seed + 1, Settings);
+            const auto Replay = Generate(Seed, Settings);
+            Counts.Add(Pieces.Num());
+            if (!TestTrue(TEXT("Valid count"), Pieces.Num() >= 2 && Pieces.Num() <= 14 && Pieces.Num() % 2 == 0 &&
+                (Settings.Randomness || Pieces.Num() == Settings.Count))) return false;
+            bool bChanged = Pieces.Num() != Next.Num();
+            for (int32 I = 0; I < Pieces.Num(); ++I)
             {
-                const auto Start = APaddleGameMode::KickoffPlacement(J, false).GetLocation();
-                bSafe &= FMath::PointDistToSegment(FVector(P,0), Start, FVector::ZeroVector) > Radius + 160.;
+                const auto& Piece = Pieces[I];
+                const FVector2D P = Piece.Center;
+                const auto& Twin = Pieces[I ^ 1];
+                if (Next.IsValidIndex(I) && P != Next[I].Center) bChanged = true;
+                const double R = Radius * Piece.Scale;
+                bool bSafe = Twin.Center == -P && Piece.Shape == Twin.Shape && Piece.Height == Twin.Height &&
+                    Piece.Scale == Twin.Scale && Piece.Scale >= .5 && Piece.Scale <= 1.3 &&
+                    (Settings.Randomness || Piece.Scale == Settings.Size / 100.) &&
+                    P == Replay[I].Center && Piece.Shape == Replay[I].Shape && Piece.Height == Replay[I].Height;
+                for (int32 J = 0; J < I; ++J)
+                    bSafe &= FVector2D::Distance(P, Pieces[J].Center) > R + Radius * Pieces[J].Scale + 200.;
+                for (const auto& Pad : Pads)
+                    bSafe &= FVector2D::Distance(P, Pad.Position) > R + (Pad.bLarge ? 208. : 144.);
+                for (int32 J = 0; J < APaddleGameMode::KickoffCount; ++J)
+                {
+                    const auto Start = APaddleGameMode::KickoffPlacement(J, false).GetLocation();
+                    bSafe &= FMath::PointDistToSegment(FVector(P,0), Start, FVector::ZeroVector) > R + 160.;
+                }
+                for (int32 J = 0; J < APaddleGameMode::RespawnCount; ++J)
+                    bSafe &= FVector::Dist2D(FVector(P,0), APaddleGameMode::RespawnPlacement(J, false).GetLocation()) > R + 160.;
+                if (!bSafe)
+                {
+                    AddError(FString::Printf(TEXT("Unsafe piece %d on seed %u scenario %d at %s"), I, Seed, Scenario, *P.ToString()));
+                    return false;
+                }
             }
-            for (int32 J = 0; J < APaddleGameMode::RespawnCount; ++J)
-                bSafe &= FVector::Dist2D(FVector(P,0), APaddleGameMode::RespawnPlacement(J, false).GetLocation()) > Radius + 160.;
-            if (!bSafe)
-            {
-                AddError(FString::Printf(TEXT("Unsafe piece %d on seed %u"), I, Seed));
-                return false;
-            }
+            if (!TestTrue(TEXT("Next seed moves the park"), bChanged)) return false;
         }
-        if (!TestTrue(TEXT("Next seed moves the park"), bChanged)) return false;
+        if (Settings.Randomness == 100) TestEqual(TEXT("All seven counts roll"), Counts.Num(), 7);
     }
     return true;
 }
@@ -3656,8 +3675,66 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         TapKey(*Player, Original == EPaddleMap::Standard ? EKeys::Left : EKeys::Right);
     TestTrue(TEXT("Select Reshuffle"), Player->GetSelectedMap() == EPaddleMap::Reshuffle);
     const uint32 Seed = Game->GetArena()->GetLayoutSeed();
-    Player->ChooseHome(0);
+    const auto OriginalSettings = Player->GetParkSettings();
+    TapKey(*Player, EKeys::Tab);
+    TapKey(*Player, EKeys::Right);
+    TapKey(*Player, EKeys::Down);
+    TapKey(*Player, EKeys::Left);
+    TestTrue(TEXT("Home sliders"), Player->GetParkSettings().Size == 110 && Player->GetParkSettings().Count == 10);
+    const bool bScreens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0]() mutable
+    {
+        if (bScreens && ++Frame < 12)
+        {
+            if (Frame == 4)
+            {
+                auto& Slate = FSlateApplication::Get();
+                const auto View = World->GetGameViewport()->GetGameViewportWidget();
+                const auto Window = Slate.FindWidgetWindow(View.ToSharedRef());
+                const auto& G = View->GetCachedGeometry();
+                const FVector2D Size(G.GetLocalSize());
+                const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+                // Press at the left of the size track, then drag to the right end.
+                const auto Point = [&](double X) { return G.LocalToAbsolute(Size*.5 + FVector2D(X-640,279-360)*Scale); };
+                const auto A = Point(897.), B = Point(1199.);
+                const auto Path = Slate.LocateWindowUnderMouse(A,{Window.ToSharedRef()});
+                const TSet<FKey> Held = {EKeys::LeftMouseButton};
+                Slate.RoutePointerDownEvent(Path,FPointerEvent(0,A,A,Held,EKeys::LeftMouseButton,0,{}));
+                TestEqual(TEXT("Click for smallest size"), int32(Player->GetParkSettings().Size), 50);
+                Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,B,A,Held,EKeys::Invalid,0,{}),false);
+                Slate.RoutePointerUpEvent(Path,FPointerEvent(0,B,B,TSet<FKey>{},EKeys::LeftMouseButton,0,{}));
+                TestEqual(TEXT("Drag to largest size"), int32(Player->GetParkSettings().Size), 130);
+                Player->SetParkStep(0, 6);
+            }
+            if (Frame == 8) FScreenshotRequest::RequestScreenshot(TEXT("ReshuffleMenu.png"), true, false);
+            return false;
+        }
+        Player->ChooseHome(0);
+        return true;
+    }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .3));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0]() mutable
+    {
+        if (++Frame == 1)
+        {
+            TapKey(*Player, EKeys::Gamepad_Special_Right);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            for (int32 I = 0; I < 10; ++I) TapKey(*Player, EKeys::Gamepad_DPad_Right);
+            TestTrue(TEXT("Pause randomizes"), Player->IsFreePlayPaused() && Player->GetParkSettings().Randomness == 100);
+            TestEqual(TEXT("Tuning preserves seed"), Game->GetArena()->GetLayoutSeed(), Seed);
+        }
+        if (bScreens && Frame < 12)
+        {
+            if (Frame == 8) FScreenshotRequest::RequestScreenshot(TEXT("ReshufflePause.png"), true, false);
+            return false;
+        }
+        Player->SetParkStep(2, 0);
+        TestTrue(TEXT("Auto keeps the manual values"), Player->GetParkSettings().Size == 110 && Player->GetParkSettings().Count == 10);
+        Player->ChoosePause(0);
+        return true;
+    }));
     ACameraActor* ParkCamera = nullptr;
     if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
     {
@@ -3674,7 +3751,9 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     const auto CheckLayout = [=, this](uint32 Expected)
     {
         TestEqual(TEXT("One new layout per goal"), Game->GetArena()->GetLayoutSeed(), Expected);
-        const auto Pieces = PaddleReshuffle::Generate(Expected);
+        const auto Settings = Game->GetArena()->GetParkSettings();
+        TestTrue(TEXT("Tuning survives the goal"), Settings.Size == 110 && Settings.Count == 10);
+        const auto Pieces = PaddleReshuffle::Generate(Expected, Settings);
         for (const auto& Piece : Pieces)
         {
             FHitResult Hit;
@@ -3707,7 +3786,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         }
         CheckLayout(Seed + 2);
         TestEqual(TEXT("Both Free Play goals counted"), Game->GetGoalsScored(), Goals + 2);
-        const auto Kicker = PaddleReshuffle::Generate(Seed + 2)[2];
+        const auto Kicker = PaddleReshuffle::Generate(Seed + 2, Player->GetParkSettings())[2];
         const FVector Forward = FRotator(0, Kicker.Yaw, 0).Vector();
         Car->ResetTo(APaddleCar::PlacementFor(FVector(Kicker.Center, APaddleCar::RestMassHeight) - 460. * Forward, Kicker.Yaw));
         Car->Launch(Forward * 1200.);
@@ -3740,6 +3819,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         CheckLayout(Seed + 3);
         Game->ReturnToTraining();
         Player->ShowHome();
+        Game->SetParkSettings(OriginalSettings);
         if (Original != EPaddleMap::Reshuffle)
         {
             Player->ChooseHome(APaddlePlayerController::MapRow);

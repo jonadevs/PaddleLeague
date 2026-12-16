@@ -7,10 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Lobby map id and layout seed replace the old raised-goals bit. Reject
-        // peers that would decode a different court before they join the match.
-        FNetworkVersion::SetGameNetworkProtocolVersion(1);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(1);
+        // Older peers lack the replicated park controls and would build different collision.
+        FNetworkVersion::SetGameNetworkProtocolVersion(2);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(2);
     }
 };
 

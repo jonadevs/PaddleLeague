@@ -110,7 +110,7 @@ void APaddleLanState::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     UpdateLobby();
     if (!HasAuthority() && ClientArena && Lobby.Map == EPaddleMap::Reshuffle)
-        ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt);
+        ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt, Lobby.Park);
 #if WITH_DEV_AUTOMATION_TESTS
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
     if (bSmoke) RunSmokeTest();
@@ -123,7 +123,7 @@ void APaddleLanState::Tick(float DeltaSeconds)
             !HostCar->HasActorBegunPlay() || !GuestCar->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
         if (!Lobby.Players.IsValidIndex(1)) return;
         GuestCar->SetRival();
-        ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.Map, Lobby.LayoutSeed);
+        ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.Map, Lobby.LayoutSeed, Lobby.Park);
         if (!ClientArena) return;
         StartPrediction();
         if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
@@ -227,8 +227,8 @@ void APaddleLanState::UpdateLobby()
     if (bChangeCourt)
     {
         const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);
-        const bool bLoaded = Game ? Game->SetCourt(Lobby.Map, Lobby.LayoutSeed, Wanted, Detail)
-            : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.Map, Lobby.LayoutSeed, [&](APaddleArena* Next)
+        const bool bLoaded = Game ? Game->SetCourt(Lobby.Map, Lobby.LayoutSeed, Lobby.Park, Wanted, Detail)
+            : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.Map, Lobby.LayoutSeed, Lobby.Park, [&](APaddleArena* Next)
             {
                 return APaddleCourtStyle::Swap(Wanted, Detail, Next, ClientStyle, HostCar, Guest, Ball);
             });
@@ -241,6 +241,11 @@ void APaddleLanState::UpdateLobby()
     }
     else
     {
+        if (Lobby.Map == EPaddleMap::Reshuffle)
+        {
+            if (Game) Game->SetParkSettings(Lobby.Park);
+            else ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt, Lobby.Park);
+        }
         Style->SkinCar(*HostCar, bOrange);
         if (Guest) Style->SkinCar(*Guest, !bOrange);
     }

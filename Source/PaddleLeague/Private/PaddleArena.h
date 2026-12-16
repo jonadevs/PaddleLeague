@@ -52,16 +52,17 @@ public:
     static double RecessMargin(const FVector& Point);
 
     APaddleArena();
-    static APaddleArena* Spawn(UWorld& World, EPaddleMap Map, uint32 Seed);
+    static APaddleArena* Spawn(UWorld& World, EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings = {});
     // Between games, bind the visuals and fixed-step probes to the same arena.
     // A failed visual build leaves the previous court intact.
     static bool ApplyLayout(TObjectPtr<APaddleArena>& Active, class FPaddleCourtQuery& Query,
-        EPaddleMap Map, uint32 Seed, TFunctionRef<bool(APaddleArena*)> BuildStyle);
+        EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings, TFunctionRef<bool(APaddleArena*)> BuildStyle);
     EPaddleMap GetMap() const { return Layout; }
     bool HasRaisedGoals() const { return Layout == EPaddleMap::RaisedGoals; }
     uint32 GetLayoutSeed() const { return LayoutSeed; }
     TConstArrayView<FSphere> GetBotObstacles() const { return BotObstacles; }
-    void RefreshObstacles(uint32 Seed, FPaddleCourtQuery& Query);
+    const FPaddleParkSettings& GetParkSettings() const { return ParkSettings; }
+    void RefreshObstacles(uint32 Seed, FPaddleCourtQuery& Query, const FPaddleParkSettings& Settings);
     double GoalBase() const { return HasRaisedGoals() ? RaisedGoalBase : 0.0; }
     void ResetBoostPads();
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
@@ -99,6 +100,7 @@ private:
 
     EPaddleMap Layout = EPaddleMap::Standard;
     uint32 LayoutSeed = 0;
+    FPaddleParkSettings ParkSettings;
     void BuildObstacles();
     TArray<FSphere> BotObstacles;
     UPROPERTY()

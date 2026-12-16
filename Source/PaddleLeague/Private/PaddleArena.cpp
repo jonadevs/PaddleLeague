@@ -50,7 +50,7 @@ APaddleArena::APaddleArena()
     Surface->Restitution = static_cast<float>(Restitution);
 }
 
-APaddleArena* APaddleArena::Spawn(UWorld& World, EPaddleMap Map, uint32 Seed)
+APaddleArena* APaddleArena::Spawn(UWorld& World, EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings)
 {
     auto* Court = World.SpawnActorDeferred<APaddleArena>(StaticClass(), FTransform::Identity,
         nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -58,23 +58,24 @@ APaddleArena* APaddleArena::Spawn(UWorld& World, EPaddleMap Map, uint32 Seed)
     {
         Court->Layout = Map;
         Court->LayoutSeed = Seed;
+        Court->ParkSettings = Settings;
         Court->FinishSpawning(FTransform::Identity);
     }
     return Court;
 }
 
 bool APaddleArena::ApplyLayout(TObjectPtr<APaddleArena>& Active, FPaddleCourtQuery& Query,
-    EPaddleMap Map, uint32 Seed, TFunctionRef<bool(APaddleArena*)> BuildStyle)
+    EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings, TFunctionRef<bool(APaddleArena*)> BuildStyle)
 {
     if (!IsValid(Active)) return false;
     if (Active->GetMap() == Map)
     {
         if (!BuildStyle(Active)) return false;
-        Active->RefreshObstacles(Seed, Query);
+        Active->RefreshObstacles(Seed, Query, Settings);
         return true;
     }
 
-    APaddleArena* Next = Spawn(*Active->GetWorld(), Map, Seed);
+    APaddleArena* Next = Spawn(*Active->GetWorld(), Map, Seed, Settings);
     if (!Next) return false;
     if (!BuildStyle(Next))
     {

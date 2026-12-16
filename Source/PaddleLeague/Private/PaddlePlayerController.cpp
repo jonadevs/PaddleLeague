@@ -33,6 +33,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
 #include "SPaddleLobby.h"
+#include "SPaddleParkControls.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
@@ -1116,9 +1118,16 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
             ControlsMenu = SNew(SPaddleHome).Player(this);
         else
             ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
+        const auto Focus = ControlsMenu;
+        if (bLobbyOpen || bFreePlayPause || (bHome && !bControlsMenuOpen))
+        {
+            ControlsMenu = SNew(SOverlay)
+                + SOverlay::Slot()[Focus.ToSharedRef()]
+                + SOverlay::Slot()[SNew(SPaddleParkControls).Player(this)];
+        }
         Viewport->AddViewportWidgetContent(ControlsMenu.ToSharedRef(), 100);
         FInputModeGameAndUI InputMode;
-        InputMode.SetWidgetToFocus(ControlsMenu);
+        InputMode.SetWidgetToFocus(Focus);
         InputMode.SetHideCursorDuringCapture(false);
         SetInputMode(InputMode);
     }
@@ -1455,6 +1464,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args, bo
 
     if (bFreePlayPause)
     {
+        if (HandleParkInput(Key, PauseChoice, 4)) return;
         const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
         const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
         if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : 3)) % 4;
@@ -1839,8 +1849,88 @@ void APaddlePlayerController::RequestExit(EExit Destination)
     }
 }
 
+bool APaddlePlayerController::ShowParkSettings() const
+{
+    return !IsConfirmingLeave() && (bLobbyOpen || bFreePlayPause ||
+        (bHome && !bControlsMenuOpen && HomeRows() == MapRow + 1)) && GetSelectedMap() == EPaddleMap::Reshuffle;
+}
+
+FPaddleParkSettings APaddlePlayerController::GetParkSettings() const
+{
+    if (const auto* State = GetWorld()->GetGameState<APaddleLanState>()) return State->Lobby.Park;
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && Game->GetArena() ? Game->GetArena()->GetParkSettings() : FPaddleParkSettings{};
+}
+
+void APaddlePlayerController::SetParkStep(int32 Row, int32 Step)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game || Game->IsDuel() || !ShowParkSettings() || Row < 0 || Row >= FPaddleParkSettings::Rows) return;
+    auto Settings = GetParkSettings();
+    if (Row != 2 && Settings.Randomness == 100) return;
+    Settings.SetStep(Row, Step);
+    if (Settings == GetParkSettings()) return;
+    if (Settings.Randomness == 100 && ParkSelection() >= 0)
+    {
+        // Skip the two disabled manual rows even when switching from keys to mouse.
+        if (bLobbyOpen) LobbyChoice = PaddleLobbyUI::Count + 2;
+        else if (bFreePlayPause) PauseChoice = 4 + 2;
+        else HomeChoice = HomeRows() + 2;
+    }
+    if (bLobbyOpen)
+    {
+        if (auto* State = GetWorld()->GetGameState<APaddleLanState>())
+        {
+            State->Lobby.Park = Settings;
+            State->Lobby.ResetReady();
+            State->ForceNetUpdate();
+        }
+    }
+    else if (GetWorld()->IsPaused())
+    {
+        Game->SetParkSettings(Settings);
+        // The new solids may cover the car or ball. Resume from a safe kickoff.
+        if (bFreePlayPause)
+        {
+            if (auto* Car = Cast<APaddleCar>(GetPawn())) Game->ResetPractice(*Car);
+        }
+    }
+}
+
+int32 APaddlePlayerController::ParkSelection() const
+{
+    return bLobbyOpen ? LobbyChoice - PaddleLobbyUI::Count : bFreePlayPause ? PauseChoice - 4 : HomeChoice - HomeRows();
+}
+
+bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 First)
+{
+    if (!ShowParkSettings() || !HasAuthority()) return false;
+    const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+    const int32 Start = First + (GetParkSettings().Randomness == 100 ? 2 : 0);
+    if (Key == EKeys::Tab || Key == EKeys::Gamepad_FaceButton_Top)
+    {
+        Choice = Choice >= First ? 0 : Start;
+        return true;
+    }
+    if (Choice < First)
+    {
+        if (!bDown || Choice != First - 1) return false;
+        Choice = Start;
+        return true;
+    }
+    const int32 Row = Choice - First;
+    if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) SetParkStep(Row, GetParkSettings().Step(Row) - 1);
+    else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) SetParkStep(Row, GetParkSettings().Step(Row) + 1);
+    else if (bDown) Choice = Row + 1 < FPaddleParkSettings::Rows ? Choice + 1 : 0;
+    else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up) Choice = Choice > Start ? Choice - 1 : First - 1;
+    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) Choice = 0;
+    else return false;
+    return true;
+}
+
 EPaddleMap APaddlePlayerController::GetSelectedMap() const
 {
+    if (const auto* State = GetWorld()->GetGameState<APaddleLanState>()) return State->Lobby.Map;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     return Game && Game->GetArena() ? Game->GetArena()->GetMap() : EPaddleMap::Standard;
 }
@@ -1936,7 +2026,7 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         if (Key == EKeys::Gamepad_RightX && bHome) OrbitStick = Args.AmountDepressed;
         if (bAxisWasDeflected || FMath::Abs(Args.AmountDepressed) < NeutralThreshold) return;
         if (Key == EKeys::Gamepad_LeftY) Key = Args.AmountDepressed < 0 ? EKeys::Down : EKeys::Up;
-        if (Key == EKeys::Gamepad_LeftX && (bGarage || IsConfirmingLeave() || GetHomeChoice() == MapRow))
+        if (Key == EKeys::Gamepad_LeftX && (bGarage || IsConfirmingLeave() || GetHomeChoice() >= MapRow))
             Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
     }
     else if (Args.Event != IE_Pressed) return;
@@ -1963,6 +2053,7 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         }
     }
     const int32 Count = HomeRows();
+    if (HandleParkInput(Key, HomeChoice, Count)) return;
     if (GetHomeChoice() == MapRow && (Key == EKeys::Left || Key == EKeys::Right ||
         Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)) return CycleHomeMap(Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1);
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||

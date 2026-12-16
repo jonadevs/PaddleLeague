@@ -282,6 +282,11 @@ public:
     int32 PreviewModel() const { return PreviewIndex; }
     void BrowseCar(int32 Direction);
     EPaddleMap GetSelectedMap() const;
+    bool ShowParkSettings() const;
+    FPaddleParkSettings GetParkSettings() const;
+    void SetParkStep(int32 Row, int32 Step);
+    int32 ParkSelection() const;
+    bool HandleParkInput(FKey Key, int32& Choice, int32 First);
     void CycleHomeMap(int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();

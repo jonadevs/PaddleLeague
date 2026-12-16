@@ -59,12 +59,16 @@ void APaddleLanState::RunSmokeTest()
     const auto CheckPark = [&]
     {
         const auto* Arena = Game ? Game->GetArena() : ClientArena.Get();
-        const auto Pieces = PaddleReshuffle::Generate(Lobby.LayoutSeed);
-        const auto& Pillar = Pieces[0];
+        const auto Pieces = PaddleReshuffle::Generate(Lobby.LayoutSeed, Lobby.Park);
+        const auto& First = Pieces[0];
+        const double Height = First.Shape == PaddleReshuffle::EShape::Kicker ? First.Height * .25 : First.Height;
+        if (Lobby.Park.Size != 120 || Lobby.Park.Count != 10 || Lobby.Park.Randomness != 30 ||
+            Arena->GetParkSettings() != Lobby.Park)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong Reshuffle settings"));
         FHitResult Hit;
         if (Arena->GetLayoutSeed() != Lobby.LayoutSeed ||
-            !GetWorld()->LineTraceSingleByObjectType(Hit, FVector(Pillar.Center, 1000), FVector(Pillar.Center, 0),
-                FCollisionObjectQueryParams(ECC_WorldStatic)) || !FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Pillar.Height, 1.))
+            !GetWorld()->LineTraceSingleByObjectType(Hit, FVector(First.Center, 1200), FVector(First.Center, 0),
+                FCollisionObjectQueryParams(ECC_WorldStatic)) || !FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Height, 1.))
             UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong Reshuffle collision"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST park seed %u"), Lobby.LayoutSeed);
     };
@@ -136,6 +140,17 @@ void APaddleLanState::RunSmokeTest()
             }
             return;
         }
+        if (bPark && SmokeStep == 0 && Lobby.Park.Randomness != 30)
+        {
+            if (Game)
+            {
+                Player->SetParkStep(0, 7);
+                Player->SetParkStep(1, 4);
+                Player->SetParkStep(2, 3);
+            }
+            return;
+        }
+        if (bPark && !Game) Player->SetParkStep(1, 0); // Guests cannot override the host.
         const int32 Seat = Game ? 0 : 1;
         const FString Driver = Game ? TEXT("Riley") : TEXT("Sam");
         static bool bRenamed = false;

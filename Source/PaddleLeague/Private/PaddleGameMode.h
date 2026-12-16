@@ -71,7 +71,8 @@ public:
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
     bool CycleMap(int32 Direction);
-    bool SetCourt(EPaddleMap Map, uint32 Seed, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
+    void SetParkSettings(const FPaddleParkSettings& Settings);
+    bool SetCourt(EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail);
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
 

@@ -499,14 +499,20 @@ bool APaddleGameMode::CycleMap(int32 Direction)
 {
     if (bLan || IsDuel() || !GetWorld()->IsPaused() || !Arena || !Style) return false;
     const auto Map = PaddleMap::Cycle(Arena->GetMap(), Direction);
-    return SetCourt(Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0, Style->GetStyle(), Style->GetDetail());
+    return SetCourt(Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0, Arena->GetParkSettings(), Style->GetStyle(), Style->GetDetail());
 }
 
-bool APaddleGameMode::SetCourt(EPaddleMap Map, uint32 Seed, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
+void APaddleGameMode::SetParkSettings(const FPaddleParkSettings& Settings)
+{
+    if (!IsDuel() && (bLan || GetWorld()->IsPaused()) && Arena)
+        Arena->RefreshObstacles(Arena->GetLayoutSeed(), Court, Settings);
+}
+
+bool APaddleGameMode::SetCourt(EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Settings, EPaddleVisualStyle Wanted, const FPaddleGraphicsDetail& Detail)
 {
     // Only the offline menu or the pre-match lobby may replace static collision.
     if (IsDuel() || (!bLan && !GetWorld()->IsPaused())) return false;
-    return APaddleArena::ApplyLayout(Arena, Court, Map, Seed, [&](APaddleArena* Next)
+    return APaddleArena::ApplyLayout(Arena, Court, Map, Seed, Settings, [&](APaddleArena* Next)
     {
         return APaddleCourtStyle::Swap(Wanted, Detail, Next, Style, PlayerCar, RivalCar, Ball);
     });
@@ -765,7 +771,7 @@ void APaddleGameMode::RegeneratePark()
 {
     if (Arena->GetMap() != EPaddleMap::Reshuffle) return;
     const uint32 Seed = Arena->GetLayoutSeed() + 1;
-    Arena->RefreshObstacles(Seed, Court);
+    Arena->RefreshObstacles(Seed, Court, Arena->GetParkSettings());
     if (auto* State = GetGameState<APaddleLanState>())
     {
         State->Lobby.LayoutSeed = Seed;

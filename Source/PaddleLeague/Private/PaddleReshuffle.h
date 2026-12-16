@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CoreMinimal.h"
+#include "PaddleMap.h"
 
 namespace PaddleReshuffle
 {
@@ -12,9 +12,10 @@ namespace PaddleReshuffle
         FVector2D Center;
         double Yaw;
         double Height;
+        double Scale;
     };
 
     // Every mesh fits inside this footprint, including the flared bases.
     constexpr double Radius = 420.;
-    TArray<FPiece> Generate(uint32 Seed);
+    TArray<FPiece> Generate(uint32 Seed, const FPaddleParkSettings& Settings = {});
 }

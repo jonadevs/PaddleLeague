@@ -47,6 +47,8 @@ struct FPaddleLobby
     UPROPERTY()
     uint32 LayoutSeed = 0;
     UPROPERTY()
+    FPaddleParkSettings Park;
+    UPROPERTY()
     int32 Minutes = 5;
     UPROPERTY()
     bool bUnlimited = false;

@@ -252,7 +252,7 @@ if (Test-Path -LiteralPath $manifest) {
     Stop-Package 'Missing staged file list. Cannot verify DevProbe exclusion.'
 }
 
-# The 0.1 LAN prototype uses Unreal's startup URL support in Development builds.
+# The LAN prototype uses Unreal's startup URL support in Development builds.
 if ($Configuration -eq 'Development') {
     foreach ($file in 'Host LAN.cmd','Join LAN.cmd','LAN.txt') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "Packaging\$file") -Destination $incoming

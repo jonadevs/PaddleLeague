@@ -2,7 +2,7 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or try a two-player LAN match in the Windows Development build.
 
-## Multiplayer 0.1 · LAN 1v1
+## Multiplayer 0.2 · LAN 1v1 prototype
 
 Use the **same Windows Development build** on two PCs on a trusted local network. Extract the entire folder on both PCs. The normal executable still starts the offline menu.
 
@@ -11,13 +11,17 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 3. Play the usual five-minute match, including last ball and sudden death. Both players press **Enter** or **A / Cross** at the result to play again.
 4. **F1 / Menu** opens settings while play continues. Choose **Leave LAN match** or press **M / X** there and confirm. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
 
-The host runs the simulation at 120 Hz. The guest sends controls and displays smoothed server updates, so expect some input delay. This version has no prediction, matchmaking, authentication or relay. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
+
+0.2 and 0.1 builds cannot play together. There is no matchmaking, authentication or relay. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
 ### Develop and test
 
 With the editor module built, pass `/Engine/Maps/Entry?listen -game` after the project argument to host or `192.168.1.23:7777 -game` to join, substituting the host's address. The packaged Development executable accepts the same URL as its first argument. Run `.\Tools\PackageWindows.ps1 -Configuration Development -Zip` to include both launchers.
 
-Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Render` to capture both kickoff views. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. The normal match seed and duration are unchanged.
+Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Render` to capture both kickoff views. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. During the rematch it checks a guest jump and sets up a supersonic side impact to verify demolition and respawn. The normal match seed and duration are unchanged.
+
+Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency.
 
 ## Start pitch-side
 

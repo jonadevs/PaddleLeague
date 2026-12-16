@@ -139,11 +139,6 @@ void APaddleCar::BeginPlay()
     // The limit itself is applied after the solve (FinishStep); this only stops a runaway inside it.
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed * 2.0);
     PaddlePhysics::NeverSleep(Chassis->BodyInstance);
-    if (!HasAuthority())
-    {
-        Chassis->SetSimulatePhysics(false);
-        Chassis->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    }
     BuildEffects();
     // The active style skins the car. Without the game mode (another level), use the Classic look.
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -167,7 +162,7 @@ void APaddleCar::SetOrange()
 
 void APaddleCar::PlayContact(double Speed) const
 {
-    if (bBot || (HasAuthority() && bOrange))
+    if (bBot || HasAuthority() == bOrange)
     {
         const APlayerController* Local = GetWorld()->GetFirstPlayerController();
         if (const APaddleCar* Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr)
@@ -186,7 +181,7 @@ void APaddleCar::PlayGoal() const
 
 void APaddleCar::PlayBounce(double Speed, const FVector& Where) const
 {
-    if (bBot) return;
+    if (bBot || HasAuthority() == bOrange) return;
     // Louder for a harder bounce and quieter the farther away it is: half as loud 25 m off.
     const double Fade = 1.0 / (1.0 + FVector::Dist(Where, GetActorLocation()) / 2500.0);
     CourtAudio->Inputs->Bounce.Store(FMath::Clamp(Speed / 3000.0, 0.1, 1.0) * Fade);
@@ -210,11 +205,6 @@ void APaddleCar::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
     PlayerInputComponent->BindAction(TEXT("BallCam"), IE_Released, this, &APaddleCar::ReleaseBallKey);
 }
 
-FVector APaddleCar::GetVelocity() const
-{
-    return HasAuthority() ? Super::GetVelocity() : DisplayVelocity;
-}
-
 void APaddleCar::ReceiveControls(const FPaddleControls& Input)
 {
     Controls = Input;
@@ -226,6 +216,7 @@ FPaddleControls APaddleCar::RemoteInput() const
     if (GetWorld()->GetTimeSeconds() - LastPacket < 0.25) return Controls;
     FPaddleControls Neutral;
     Neutral.JumpPresses = Controls.JumpPresses;
+    Neutral.Sequence = Controls.Sequence;
     return Neutral;
 }
 
@@ -440,7 +431,7 @@ void APaddleCar::Demolish()
     ResetDrivingState();
 }
 
-APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second, const FVector& Point)
+APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second, const FVector& Point, bool bAllowDemo)
 {
     APaddleCar* Victim = nullptr;
     for (int32 Round = 0; Round < 2; ++Round)
@@ -464,6 +455,7 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
         if ((Point - Center).Dot(Forward) <= BumpMinForward) continue;
         if (Hitter.bSupersonic)
         {
+            if (!bAllowDemo) return nullptr;
             Other.bDemolishPending = true;
             Victim = &Other;
             Hitter.PlayContact(3000);
@@ -827,7 +819,6 @@ void APaddleCar::UpdateJump(PaddlePhysics::FBody& Body, bool bJumpPressed, doubl
         JumpTime = 0.0;
         PaddlePhysics::AddVelocity(Body, Up * JumpImpulse);
         PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * RestMassHeight, Up, 1.0});
-        ++JumpSerial;
         if (!bBot) CourtAudio->Inputs->Jump.Store(1.0f);
     }
     if (bJumping)
@@ -883,7 +874,6 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             const double Roll = StepControls.Roll;
             const FVector Up = Rotation.GetUpVector();
             PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * (RestMassHeight * 0.6), Up, 0.65});
-            ++JumpSerial;
             if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);
             if (FMath::Abs(Pitch) + FMath::Abs(Yaw) + FMath::Abs(Roll) >= DodgeDeadZone)
             {

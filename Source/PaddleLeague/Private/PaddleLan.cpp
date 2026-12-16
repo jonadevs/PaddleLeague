@@ -3,65 +3,47 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "PaddleArena.h"
-#include "PaddleAudio.h"
+#include "PaddleMatchStep.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
 
-void FPaddlePose::Capture(const FTransform& Pose)
+void FPaddleRigidFrame::Capture(const PaddlePhysics::FBody& Body)
 {
-    Position = Pose.GetLocation();
-    Rotation = Pose.Rotator();
-}
-
-void FPaddlePose::Show(AActor& Actor, float Delta, bool bSnap) const
-{
-    const FVector From = Actor.GetActorLocation();
-    const double Alpha = bSnap || FVector::DistSquared(From, Position) > FMath::Square(500.)
-        ? 1. : 1. - FMath::Exp(-65. * Delta);
-    Actor.SetActorLocationAndRotation(FMath::Lerp(From, FVector(Position), Alpha),
-        FQuat::Slerp(Actor.GetActorQuat(), Rotation.Quaternion(), Alpha));
+    Position = Body.X();
+    Rotation = FQuat(Body.R()).Rotator();
+    Velocity = Body.V();
+    Spin = Body.W();
 }
 
 void FPaddleCarView::Capture(const APaddleCar& Car)
 {
-    Pose.Capture(Car.IsOut() ? Car.WreckPose : Car.GetActorTransform());
-    Velocity = Car.GetVelocity();
+    Body.Capture(*Car.GetStepBody());
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
-    Boost = FMath::RoundToInt(Car.BoostCharge);
-    Jump = Car.JumpSerial;
-    Steering = FMath::RoundToInt(Car.StepControls.Steering * 127.);
-    bBoosting = Car.bBoosting;
-    bSupersonic = Car.IsSupersonic();
-    bOnGround = Car.IsDriving();
+    Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
 }
 
-void FPaddleCarView::Show(APaddleCar& Car, float Delta, bool bSnap) const
+void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies, uint16 Input)
 {
-    const bool bOut = Respawn > 0;
-    bSnap |= bOut != Car.bOut;
-    Pose.Show(Car, Delta, bSnap);
-    Car.DisplayVelocity = Velocity;
-    Car.RespawnPreview = Preview;
-    Car.RespawnSteps = Respawn;
-    Car.bOut = bOut;
-    if (bOut) Car.WreckPose = Car.GetActorTransform();
-    Car.SetActorHiddenInGame(bOut);
-    Car.BoostCharge = Boost;
-    if (!Car.IsOrange()) Car.Controls.Steering = Steering / 127.;
-    if (Car.JumpSerial != Jump && !bSnap)
-    {
-        const FVector Up = Car.GetActorUpVector();
-        Car.SpawnJumpBurst(Car.GetActorLocation() - Up * APaddleCar::RideHeight, Up, 1.);
-        if (Car.IsOrange()) Car.CourtAudio->Inputs->Jump.Store(1.f);
-    }
-    Car.JumpSerial = Jump;
-    Car.bBoosting = bBoosting;
-    Car.bSupersonic = bSupersonic;
-    Car.bOnGround = bOnGround;
-    if (bSnap) Car.ResetPresentation();
+    ++Step;
+    HeldSteps = Input == Sequence ? uint16(HeldSteps + 1) : 0;
+    Sequence = Input;
+    Host.Capture(*Bodies.Cars[0]);
+    Guest.Capture(*Bodies.Cars[1]);
+    Ball.Capture(*Bodies.Ball->GetStepBody());
+}
+
+void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls& Driver, uint16 Sequence)
+{
+    Frame.Capture(Bodies, Sequence);
+    Frame.Steering = FMath::RoundToInt(Driver.Steering * 127.);
+    Frame.Throttle = FMath::RoundToInt(Driver.Throttle * 127.);
+    Frame.Pitch = FMath::RoundToInt(Driver.Pitch * 127.);
+    Frame.Roll = FMath::RoundToInt(Driver.Roll * 127.);
+    Frame.Buttons = uint8(Driver.bFreeRoll) | Driver.bPowerslide << 1 | Driver.bBoost << 2 | Driver.bJumpHeld << 3;
+    Frame.Jumps = Driver.JumpPresses;
 }
 
 void FPaddleScore::Capture(const APaddleGameMode& Game)
@@ -92,12 +74,9 @@ void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(APaddleLanState, Ball);
     DOREPLIFETIME(APaddleLanState, Score);
     DOREPLIFETIME(APaddleLanState, RematchVotes);
-    DOREPLIFETIME(APaddleLanState, HostView);
-    DOREPLIFETIME(APaddleLanState, GuestView);
-    DOREPLIFETIME(APaddleLanState, BallPose);
+    DOREPLIFETIME(APaddleLanState, Frame);
     DOREPLIFETIME(APaddleLanState, AvailablePads);
     DOREPLIFETIME(APaddleLanState, LastTouch);
-    DOREPLIFETIME(APaddleLanState, Round);
 }
 
 void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest)
@@ -105,17 +84,9 @@ void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCa
     Blue = Host;
     Orange = Guest;
     Ball = Game.GetBall();
-    if (Game.GetPhase() == EDuelPhase::Countdown && Score.Phase != EDuelPhase::Countdown) ++Round;
     Score.Capture(Game);
     if (!Host || !Guest || !Ball) return;
-    HostView.Capture(*Host);
-    GuestView.Capture(*Guest);
-    BallPose.Capture(Ball->GetActorTransform());
     LastTouch = Ball->LastTouchTime < 0 ? 0 : Ball->bOrangeTouch ? 2 : 1;
-    HitSerial = Ball->HitSerial;
-    HitStrength = Ball->HitStrength;
-    BounceSerial = Ball->BounceSerial;
-    BounceStrength = Ball->BounceStrength;
     const APaddleArena& Arena = *Game.GetArena();
     check(Arena.NumBoostPads() <= 64);
     AvailablePads = 0;
@@ -148,29 +119,15 @@ void APaddleLanState::Tick(float DeltaSeconds)
             ? APaddleGameMode::DefaultVisualStyle : static_cast<EPaddleVisualStyle>(Prefs.VisualStyle);
         if (!SetVisualStyle(Wanted, PaddleGraphics::Resolve(Prefs.GetGraphics(Wanted), Wanted)))
             SetVisualStyle(EPaddleVisualStyle::Classic, {});
+        StartPrediction();
         Player->ServerLanReady();
         UE_LOG(LogTemp, Display, TEXT("LAN guest ready"));
     }
-    const bool bSnap = !bReady || ShownRound != Round;
-    HostView.Show(*Blue, DeltaSeconds, bSnap);
-    GuestView.Show(*Orange, DeltaSeconds, bSnap);
-    BallPose.Show(*Ball, DeltaSeconds, bSnap);
-    Ball->LastTouchTime = LastTouch ? GetWorld()->GetTimeSeconds() : -1;
     Ball->bOrangeTouch = LastTouch == 2;
-    if (!bSnap && Ball->HitSerial != HitSerial)
-    {
-        Orange->PlayContact(HitStrength * (Ball->bOrangeTouch ? 1. : 0.45));
-        if (HitStrength >= 1100) Ball->FlashTime = GetWorld()->GetTimeSeconds();
-    }
-    if (!bSnap && Ball->BounceSerial != BounceSerial)
-        Orange->PlayBounce(BounceStrength, BallPose.Position);
-    Ball->HitSerial = HitSerial;
-    Ball->BounceSerial = BounceSerial;
     for (int32 I = 0; I < ClientArena->NumBoostPads(); ++I)
         ClientArena->BoostPads[I].bAvailable = (AvailablePads & (uint64(1) << I)) != 0;
     if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) Orange->PlayGoal();
     LastPhase = Score.Phase;
-    ShownRound = Round;
     bReady = true;
 }
 
@@ -202,12 +159,16 @@ void APaddlePlayerController::ServerLanReady_Implementation()
 void APaddlePlayerController::SendLanControls(const FPaddleControls& Input, float Delta)
 {
     InputElapsed += Delta;
-    if (InputElapsed < 1.f / 60 && SentJumps == Input.JumpPresses) return;
-    InputElapsed = FMath::Fmod(InputElapsed, 1.f / 60);
-    SentJumps = Input.JumpPresses;
-    auto Pack = [](double Axis) { return int8(FMath::RoundToInt(FMath::Clamp(Axis, -1., 1.) * 127)); };
-    const uint8 Buttons = uint8(Input.bFreeRoll) | Input.bPowerslide << 1 | Input.bBoost << 2 | Input.bJumpHeld << 3;
-    ServerDrive(++InputSequence, Pack(Input.Throttle), Pack(Input.Steering), Pack(Input.Pitch), Pack(Input.Roll), Buttons, SentJumps);
+    if (InputElapsed >= 1.f / 60 || SentJumps != Input.JumpPresses)
+    {
+        InputElapsed = FMath::Fmod(InputElapsed, 1.f / 60);
+        SentJumps = Input.JumpPresses;
+        auto Pack = [](double Axis) { return int8(FMath::RoundToInt(FMath::Clamp(Axis, -1., 1.) * 127)); };
+        const uint8 Buttons = uint8(Input.bFreeRoll) | Input.bPowerslide << 1 | Input.bBoost << 2 | Input.bJumpHeld << 3;
+        ServerDrive(++InputSequence, Pack(Input.Throttle), Pack(Input.Steering), Pack(Input.Pitch), Pack(Input.Roll), Buttons, SentJumps);
+    }
+    // Local control runs every frame, including frames between outgoing packets.
+    if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>()) Lan->Predict(Input, InputSequence);
 }
 
 void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch,
@@ -226,6 +187,7 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
     Input.bPowerslide = Buttons & 2;
     Input.bBoost = Buttons & 4;
     Input.bJumpHeld = Buttons & 8;
+    Input.Sequence = Sequence;
     Input.JumpPresses = JumpCount;
     Car->ReceiveControls(Input);
 }

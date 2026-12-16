@@ -26,6 +26,7 @@ public:
     static constexpr double GoalHeight = 642.775;
     static constexpr double GoalDepth = 880.0;
     static constexpr double RoofHeight = 2048.0;
+    static constexpr double RaisedGoalBase = (RoofHeight - GoalHeight) * 0.5;
     static constexpr double CornerCut = 1152.0;
     static constexpr double BankRadius = 256.0;
     // A goal counts once the ball's centre is a radius past this line (the reference's score threshold).
@@ -51,6 +52,8 @@ public:
     static double RecessMargin(const FVector& Point);
 
     APaddleArena();
+    static APaddleArena* Spawn(UWorld& World, bool bRaisedGoals);
+    double GoalBase() const { return bRaised ? RaisedGoalBase : 0.0; }
     void ResetBoostPads();
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
     // mass is inside a pad's cylinder takes it; a car that touched the pad on the step before only needs its box
@@ -85,6 +88,7 @@ private:
     UStaticMeshComponent* AddCollisionBox(const FVector& Center, const FVector& Size, const FRotator& Rotation = FRotator::ZeroRotator);
     void AddCollisionStrip(const FVector2D& From, const FVector2D& To, double Height, double Width, double Thickness, double Overlap);
 
+    bool bRaised = false;
     TArray<FBoostPad> BoostPads;
 
     UPROPERTY()

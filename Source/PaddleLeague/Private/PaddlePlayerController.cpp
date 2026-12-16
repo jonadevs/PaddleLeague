@@ -9,6 +9,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "PaddleCar.h"
+#include "PaddleArena.h"
 #include "PaddleFreePlay.h"
 #include "PaddleLan.h"
 #include "PaddleOnline.h"
@@ -1587,6 +1588,12 @@ void APaddlePlayerController::RequestExit(EExit Destination)
     }
 }
 
+bool APaddlePlayerController::HasRaisedGoals() const
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && Game->GetArena() && Game->GetArena()->GoalBase() > 0;
+}
+
 void APaddlePlayerController::HighlightHome(int32 Choice)
 {
     if (IsConfirmingLeave()) LeaveChoice = FMath::Clamp(Choice, 0, 1);
@@ -1628,6 +1635,10 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         return;
     }
     if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
+    else if (Choice == MapRow)
+    {
+        if (GetWorld()->GetAuthGameMode<APaddleGameMode>()->ToggleGoalLayout()) BuildParkedCar();
+    }
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
     {
@@ -1657,7 +1668,8 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         if (Key == EKeys::Gamepad_RightX && bHome) OrbitStick = Args.AmountDepressed;
         if (bAxisWasDeflected || FMath::Abs(Args.AmountDepressed) < NeutralThreshold) return;
         if (Key == EKeys::Gamepad_LeftY) Key = Args.AmountDepressed < 0 ? EKeys::Down : EKeys::Up;
-        if (Key == EKeys::Gamepad_LeftX && IsConfirmingLeave()) Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
+        if (Key == EKeys::Gamepad_LeftX && (IsConfirmingLeave() || GetHomeChoice() == MapRow))
+            Key = Args.AmountDepressed < 0 ? EKeys::Left : EKeys::Right;
     }
     else if (Args.Event != IE_Pressed) return;
     if (bOnlineMenu)
@@ -1676,6 +1688,8 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args, bo
         }
     }
     const int32 Count = HomeRows();
+    if (GetHomeChoice() == MapRow && (Key == EKeys::Left || Key == EKeys::Right ||
+        Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)) return ChooseHome(MapRow);
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
         HighlightHome((GetHomeChoice() + 1) % Count);

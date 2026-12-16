@@ -185,7 +185,7 @@ namespace PaddleCourtGeometry
         }
     }
 
-    PaddleVisuals::FMesh BankMesh()
+    PaddleVisuals::FMesh BankMesh(bool bRaised)
     {
         // Wall by wall: the ceiling bank, then the floor bank (split around the goal mouth on the end walls).
         PaddleVisuals::FMesh Banks;
@@ -206,7 +206,7 @@ namespace PaddleCourtGeometry
         for (const FWallSegment& Wall : WallSegments())
         {
             AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB, true);
-            if (Wall.bGoalLine)
+            if (Wall.bGoalLine && !bRaised)
             {
                 const int32 First = Banks.Vertices.Num();
                 AddRamp(Banks, Wall.A, Wall.PostA, Wall.InsetA, Wall.Inside);
@@ -223,7 +223,7 @@ namespace PaddleCourtGeometry
         return Banks;
     }
 
-    PaddleVisuals::FMesh GoalFrame(double Side, TArray<FGoalSection>* Sections)
+    PaddleVisuals::FMesh GoalFrame(double Side, double Base, TArray<FGoalSection>* Sections)
     {
         // Sweep one cross section up one post, over the bar and down the other post.
         // Mirroring both court axes keeps the triangles facing play at either end.
@@ -243,27 +243,39 @@ namespace PaddleCourtGeometry
             }
         };
         TArray<FStation> Arch;
-        Arch.Add({{-W, 0}, {-1, 0}});
-        for (const double Sign : {-1., 1.})
+        const bool bRaised = Base > 0;
+        if (bRaised)
         {
-            const FVector2D Center(Sign * (W - R), H - R);
-            for (int32 I = 0; I <= CornerSteps; ++I)
-            {
-                const double Angle = (Sign < 0 ? I : CornerSteps - I) * UE_HALF_PI / CornerSteps;
-                const FVector2D Normal(Sign * FMath::Cos(Angle), FMath::Sin(Angle));
-                Arch.Add({Center + Normal * R, Normal});
-            }
+            // Mitre all four corners. Each offset moves both edges by the same amount,
+            // so the lip closes seamlessly at the sill as well as the crossbar.
+            Arch = {{{-W, Base}, {-1, -1}}, {{-W, Base + H}, {-1, 1}},
+                {{W, Base + H}, {1, 1}}, {{W, Base}, {1, -1}}, {{-W, Base}, {-1, -1}}};
         }
-        Arch.Add({{W, 0}, {1, 0}});
+        else
+        {
+            Arch.Add({{-W, 0}, {-1, 0}});
+            for (const double Sign : {-1., 1.})
+            {
+                const FVector2D Center(Sign * (W - R), H - R);
+                for (int32 I = 0; I <= CornerSteps; ++I)
+                {
+                    const double Angle = (Sign < 0 ? I : CornerSteps - I) * UE_HALF_PI / CornerSteps;
+                    const FVector2D Normal(Sign * FMath::Cos(Angle), FMath::Sin(Angle));
+                    Arch.Add({Center + Normal * R, Normal});
+                }
+            }
+            Arch.Add({{W, 0}, {1, 0}});
+        }
 
         PaddleVisuals::FMesh Collision;
-        if (Sections) Sections->SetNum(5);
+        if (Sections) Sections->SetNum(bRaised ? 4 : 5);
         for (int32 I = 1; I < Arch.Num(); ++I)
         {
             const FStation& A = Arch[I - 1];
             const FStation& B = Arch[I];
-            const bool bCorner = !A.Out.Equals(B.Out, 1.e-6);
-            const int32 Part = bCorner ? (A.Edge.X < 0 ? 1 : 3) : (A.Out.Y > 0.99 ? 2 : A.Out.X < 0 ? 0 : 4);
+            const bool bCorner = !bRaised && !A.Out.Equals(B.Out, 1.e-6);
+            const int32 Part = bRaised ? I - 1 :
+                bCorner ? (A.Edge.X < 0 ? 1 : 3) : (A.Out.Y > 0.99 ? 2 : A.Out.X < 0 ? 0 : 4);
             auto* Section = Sections ? &(*Sections)[Part] : nullptr;
             auto& Frame = Section ? Section->Frame : Collision;
             auto* Paint = Section ? &Section->Paint : nullptr;
@@ -300,7 +312,7 @@ namespace PaddleCourtGeometry
         return Collision;
     }
 
-    PaddleVisuals::FMesh GoalCurves(double Side)
+    PaddleVisuals::FMesh GoalCurves(double Side, double Base)
     {
         // Use the same curvature as the outer banks, with reversed endpoints
         // in the mint goal to keep both playing faces inward.
@@ -322,6 +334,7 @@ namespace PaddleCourtGeometry
             if (Sign == Side) Curves.AddFace(Front, Rear, Rear + Up, Front + Up);
             else Curves.AddFace(Rear, Front, Front + Up, Rear + Up);
         }
+        for (FVector& Vertex : Curves.Vertices) Vertex.Z += Base;
         return Curves;
     }
 

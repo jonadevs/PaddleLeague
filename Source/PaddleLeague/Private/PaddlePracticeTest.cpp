@@ -3552,6 +3552,138 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRaisedGoalsTest, "PaddleLeague.Practice.RaisedGoals",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Player || !Game || !Game->GetBall() || !Player->GetPawn() || Game->IsLan()) return false;
+    auto* Ball = Game->GetBall();
+    const int32 Goals = Game->GetGoalsScored();
+    const auto Style = Player->GetActiveVisualStyle();
+    const bool bStartedRaised = Player->HasRaisedGoals();
+    Player->ShowHome();
+    TapKey(*Player, EKeys::Up);
+    TestEqual(TEXT("Map above Free Play"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
+    if (!bStartedRaised) TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TestTrue(TEXT("Raised map keeps the venue"), Player->HasRaisedGoals() && Player->GetActiveVisualStyle() == Style);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame = 0]() mutable
+    {
+        if (++Frame == 8 && FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+            FScreenshotRequest::RequestScreenshot(TEXT("RaisedMenu.png"), true, false);
+        if (Frame < 12) return false;
+        TapKey(*Player, EKeys::Down);
+        TestEqual(TEXT("Down returns to Free Play"), Player->GetHomeChoice(), 0);
+        Player->ChooseHome(0);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    for (double Side : {1., -1.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            constexpr double Base = APaddleArena::RaisedGoalBase;
+            constexpr double Middle = APaddleArena::RoofHeight * .5;
+            const double X = Side * APaddleArena::HalfLength;
+            const auto Check = [&](const TCHAR* Name, FVector Start, FVector End, FVector Expected)
+            {
+                FHitResult Hit;
+                TestTrue(Name, World->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic))
+                    && Hit.ImpactPoint.Equals(Expected, 1.));
+            };
+            const FVector Inside(X + Side * 300, 0, Middle);
+            Check(TEXT("Back through opening"), {0,0,Middle}, {Side*6200,0,Middle}, {Side*6000,0,Middle});
+            Check(TEXT("Wall below"), {0,0,400}, {Side*5500,0,400}, {X,0,400});
+            Check(TEXT("Wall above"), {0,0,1600}, {Side*5500,0,1600}, {X,0,1600});
+            Check(TEXT("Pocket floor"), Inside, {Inside.X,0,0}, {Inside.X,0,Base});
+            Check(TEXT("Pocket roof"), Inside, {Inside.X,0,1900}, {Inside.X,0,Base + APaddleArena::GoalHeight});
+            Check(TEXT("Pocket width"), Inside, {Inside.X,1100,Middle}, {Inside.X,APaddleArena::GoalHalfWidth,Middle});
+            TestFalse(TEXT("Below the pocket never scores"), Game->IsBallScored({Inside.X,0,300}, Base));
+            Ball->ResetTo({X - Side * 480, 0, APaddleBall::Radius + 2});
+            Ball->Launch({Side * 1400, 0, 0});
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .39));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            const FVector P = Ball->GetActorLocation();
+            TestTrue(TEXT("Low shot climbs the centre bank"), P.Z > 190 && P.X * Side < APaddleArena::HalfLength);
+            TestEqual(TEXT("Low shot stays in play"), Game->GetGoalsScored(), Goals + (Side < 0 ? 1 : 0));
+            Ball->ResetTo({Side * 2300, 1100, 550});
+            TapKey(*Player, EKeys::Five);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.4));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TestEqual(TEXT("Defend shot scores once at this end"), Game->GetGoalsScored(), Goals + (Side > 0 ? 1 : 2));
+            return true;
+        }));
+    }
+    // Exercise the fixed-step wheel probes after replacing the arena, including the bank under the goal.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        auto* Car = CastChecked<APaddleCar>(Player->GetPawn());
+        Car->ResetTo(FTransform(FRotator::ZeroRotator, FVector(4600,0,APaddleCar::RideHeight)));
+        Car->Launch({1500,0,0});
+        SendKey(*Player, EKeys::W, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .5));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        SendKey(*Player, EKeys::W, IE_Released);
+        const auto* Car = CastChecked<APaddleCar>(Player->GetPawn());
+        TestTrue(TEXT("Car drives up the wall below the goal"), Car->IsDriving()
+            && Car->GetActorUpVector().X < -.9 && Car->GetActorLocation().Z > 250);
+        Game->StartDuel();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
+    {
+        if (Start < 0) Start = World->GetTimeSeconds();
+        if (Game->GetPhase() != EDuelPhase::Playing && World->GetTimeSeconds() - Start < 10.) return false;
+        TestTrue(TEXT("Bot reaches kickoff on raised map"), Game->GetPhase() == EDuelPhase::Playing);
+        Ball->ResetTo({4700,0,1024});
+        Ball->Launch({1800,0,0});
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .6));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Raised goal counts in a duel"), Game->GetPhase() == EDuelPhase::Goal && Game->GetBlueGoals() == 1);
+        Game->ReturnToTraining();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Player->ShowHome();
+        Player->ChooseHome(APaddlePlayerController::MapRow);
+        Player->ChooseHome(0);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        FHitResult Hit;
+        TestTrue(TEXT("Standard floor goal restored"), !Player->HasRaisedGoals()
+            && World->LineTraceSingleByObjectType(Hit, {0,0,320}, {6200,0,320}, FCollisionObjectQueryParams(ECC_WorldStatic))
+            && FMath::IsNearlyEqual(Hit.ImpactPoint.X, 6000., 1.));
+        if (bStartedRaised)
+        {
+            Player->ShowHome();
+            Player->ChooseHome(APaddlePlayerController::MapRow);
+            Player->ChooseHome(0);
+        }
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFreePlayTest, "PaddleLeague.Practice.FreePlayBallControls",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

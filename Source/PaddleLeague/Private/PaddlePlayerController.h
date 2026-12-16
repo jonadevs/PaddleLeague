@@ -251,7 +251,9 @@ public:
     bool IsOnlineMenu() const { return bOnlineMenu; }
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
-    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : 5; }
+    static constexpr int32 MapRow = 5;
+    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
+    bool HasRaisedGoals() const;
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
     UFUNCTION(Client, Reliable)

@@ -68,15 +68,15 @@ namespace PaddleCourtGeometry
         const FVector2D& InsetP, const FVector2D& InsetQ, bool bCeiling);
 
     // Every floor and ceiling bank of the boundary as one mesh: the collision and its visible copy.
-    PaddleVisuals::FMesh BankMesh();
+    PaddleVisuals::FMesh BankMesh(bool bRaised);
     // Each upright, shoulder and the bar fades independently. Collision uses all the same faces in one mesh.
     struct FGoalSection
     {
         PaddleVisuals::FMesh Frame, Paint, Light, Return;
     };
-    PaddleVisuals::FMesh GoalFrame(double Side, TArray<FGoalSection>* Sections = nullptr);
+    PaddleVisuals::FMesh GoalFrame(double Side, double Base, TArray<FGoalSection>* Sections = nullptr);
     // The curves at the back of a goal (Side +1 for the copper end at +X), floor and roof, as one mesh.
-    PaddleVisuals::FMesh GoalCurves(double Side);
+    PaddleVisuals::FMesh GoalCurves(double Side, double Base);
 
     // Boost pads in a fixed order, mirrored in both halves. Pad indices match APaddleArena's.
     struct FPadSpot

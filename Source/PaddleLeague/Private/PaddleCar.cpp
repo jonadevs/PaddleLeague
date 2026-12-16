@@ -1473,13 +1473,14 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const auto BoomDistance = [&](const FVector& Heading)
     {
         // Reduce the boom when approaching the lens. Constrain travel on walls and near the ceiling.
-        const double Along = FVector::DotProduct(Velocity, Heading) / PaddlePhysics::MaxSpeed;
-        const double Travel = FMath::Lerp(-Speed, Speed, FMath::SmoothStep(-0.5, 0., Along));
+        // Direction determines the sign even at low speed. Only magnitude scales with speed.
+        const double Approach = -FVector::DotProduct(Velocity.GetSafeNormal(), Heading);
+        const double Travel = Speed * (1. - 2. * FMath::SmoothStep(0., 1., Approach));
         const double Bank = bOnGround ? FMath::SmoothStep(0.35, 0.9, CameraUp.Z) : 1.;
         const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 360., APaddleArena::RoofHeight - 60., Position.Z);
         // Ease the whole target so leaving a wall cannot reapply the full stretch in one frame.
         TravelRatio = FMath::Lerp(TravelRatio, Travel * Bank * (1. - Roof), Response);
-        PullbackCm = FMath::Max(90. - Settings.Distance, 100. * TravelRatio * (1. - Stiffness));
+        PullbackCm = FMath::Max(90. - Settings.Distance, 114.7 * TravelRatio * (1. - Stiffness));
         return Settings.CameraDistanceCm() + PullbackCm;
     };
     const double Pitch = Settings.CameraAngle + 2. * SpeedRatio * (1. - Stiffness);
@@ -1555,11 +1556,12 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         // aim stays exact. A reset ball or a camera switch is a cut.
         const bool bCut = !bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
         LastBallPosition = BallPosition;
-        BallCamTilt = bCut ? TargetTilt : FMath::FInterpTo(BallCamTilt, TargetTilt, static_cast<double>(DeltaTime), 10.);
-        const double Tilt = BallCamTilt;
+        BallCamTilt = bCut ? TargetTilt : FMath::Lerp(BallCamTilt, TargetTilt, 1. - FMath::Exp(-10. * DeltaTime));
+        // Stop the arc at floor clearance. Clamping Z after the rotation shortened the boom on high balls.
+        const double FloorTilt = FMath::Asin(FMath::Clamp((40. - Position.Z) / Distance, -1., 1.));
+        const double Tilt = FMath::Max(BallCamTilt, FloorTilt);
         const FVector Boom = FVector::UpVector * FMath::Sin(Tilt) - BallCameraHeading * FMath::Cos(Tilt);
         Destination = Position + Boom * Distance;
-        Destination.Z = FMath::Max(Destination.Z, 40.);
         if (!IsOut())
             Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
                 FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)), FMath::Tan(HalfVertical), DeltaTime);

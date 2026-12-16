@@ -496,11 +496,18 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 const FVector LocalCar = View.Rotation.UnrotateVector(Position - View.Location);
                 const double CarWidth = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * LocalCar.X;
                 const bool bCarVisible = FMath::Abs(LocalCar.Y) < CarWidth && LocalCar.Z < 0 && -LocalCar.Z < CarWidth * 9.0 / 16.0;
-                if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked || !bCarVisible)) || FVector::Dist(View.Location, Position) < 225.0))
+                // The ball-cam boom contracts when driving toward the lens. Verify the signed travel on
+                // every frame, including the boosted approach. Chase can also move to clear an obstacle.
+                const auto& Camera = CastChecked<APaddlePlayerController>(Player)->GetPreferences();
+                const double Boom = FVector::Dist(View.Location, Position);
+                const double Target = Camera.CameraDistanceCm() + Car->GetCameraPullbackCm();
+                const bool bBadDistance = bTrack ? FMath::Abs(Boom - Target) > 0.1 : Boom < 225.;
+                if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked || !bCarVisible)) || bBadDistance))
                 {
                     bLost = true;
-                    AddError(FString::Printf(TEXT("Run %d lost view at %s, camera %s, local ball %s, car %s, blocked %d, FOV %.1f"),
-                        Run, *Position.ToString(), *View.Location.ToString(), *Local.ToString(), *LocalCar.ToString(), bBlocked, View.FOV));
+                    AddError(FString::Printf(TEXT("Run %d lost view at %s, camera %s, local ball %s, car %s, blocked %d, FOV %.1f, boom %.2f target %.2f"),
+                        Run, *Position.ToString(), *View.Location.ToString(), *Local.ToString(), *LocalCar.ToString(),
+                        bBlocked, View.FOV, Boom, Target));
                 }
                 if ((Stage == EDriveStage::Approach || Stage == EDriveStage::Boost)
                     && Position.Z > 730.0 && WallGap < 85.0 && FVector::DotProduct(Up, Outward) < -0.93)
@@ -1726,7 +1733,28 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             // it. The camera stays on its boom instead of backing away to keep the car in view.
             const double Boom = FVector::Dist(View.Location, Car->GetActorLocation());
             TestTrue(FString::Printf(TEXT("Ball cam stays on its boom under a high ball (%.0f cm)"), Boom),
-                Boom <= Paddle->Preferences.CameraDistanceCm() + 1.0 && Local.Z < 0);
+                FMath::Abs(Boom - Paddle->Preferences.CameraDistanceCm()) < 0.1 && Local.Z < 0 && View.Location.Z >= 39.99);
+            TestTrue(TEXT("High ball remains centered"), View.Rotation.Vector().Equals(
+                (Ball->GetActorLocation() - View.Location).GetSafeNormal(), 1.e-5));
+        }
+        // Repeat the same second at each test rate. Launch sets the pending velocity before physics ticks.
+        for (const int32 Stiffness : {0, 50, 100})
+        for (const double Fraction : {-0.1, 0., 0.1, 1.})
+        {
+            Paddle->Preferences.BallCamStiffness = Stiffness;
+            Car->ResetTo(FTransform(FVector(0, 0, APaddleCar::RideHeight)));
+            Ball->ResetTo(FVector(0, 2000, APaddleBall::Radius));
+            Car->Launch(FVector(0, Fraction * PaddlePhysics::MaxSpeed, 0));
+            const int32 Rate = FMath::RoundToInt(1. / World->GetDeltaSeconds());
+            for (int32 Frame = 0; Frame < Rate; ++Frame) Car->CalcCamera(1.f / Rate, View);
+            const double Expected = 270. + 114.7 * Fraction * (1. - Stiffness * 0.01);
+            const double Actual = FVector::Dist(View.Location, Car->GetActorLocation());
+            TestTrue(FString::Printf(TEXT("Ball cam at %.0f%% speed, stiffness %d: %.2f of %.2f cm"),
+                Fraction * 100., Stiffness, Actual, Expected), FMath::Abs(Actual - Expected) < 0.05);
+            TestTrue(TEXT("Speed FOV is independent of stiffness and direction"),
+                FMath::Abs(View.FOV - 90. - 5. * FMath::Abs(Fraction)) < 0.01);
+            TestTrue(TEXT("Ball cam tracks a side target regardless of car yaw"), View.Rotation.Vector().Equals(
+                (Ball->GetActorLocation() - View.Location).GetSafeNormal(), 1.e-5));
         }
         Paddle->Preferences = {};
         Game->ResetPractice(*Car);
@@ -4465,7 +4493,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Cable parts have no collision"), Collides, 0);
     TestEqual(TEXT("Visual-only parts ignore camera, visibility and probe channels"), Responds, 0);
 
-    // Collision is exactly the native court's set of shapes (RocketSim's standard arena, flat faces).
+    // Guard the shared court bounds. Reference.CourtGeometry also checks the profile inside them.
     uint32 Fingerprint = 0;
     int32 Shapes = 0;
     for (const UPrimitiveComponent* Primitive : Primitives)
@@ -4483,7 +4511,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
     TestTrue(FString::Printf(TEXT("Collision shapes are unchanged (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
-        Shapes == 33 && Fingerprint == 1946210667u);
+        Shapes == 29 && Fingerprint == 359199185u);
 
     // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
     const auto Covered = [&](const FVector& Point)
@@ -4556,6 +4584,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     // Behind the goal, and over the ceiling: only a small patch near the sight lines fades, then returns.
     struct FView { const TCHAR* Name; FVector Eye; TArray<FPaddleSightFade::FTarget> Targets; int32 MostFaded; };
     const TArray<FView> Views = {
+        {TEXT("behind the post"), FVector(Mouth + 200, 980, 300),
+            {{FVector(Mouth - 200, 860, 300), 40.0, 70.0}}, 5},
         {TEXT("behind the goal"), FVector(Back + 350, 300, 700),
             {{FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
         {TEXT("above the ceiling"), FVector(600, 200, APaddleArena::RoofHeight + 300),
@@ -4655,7 +4685,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
     constexpr double Threshold = PaddlePhysics::Supersonic;
     constexpr double Band = PaddlePhysics::Supersonic - PaddlePhysics::SupersonicMaintain;
     constexpr double FastSpeed = 3550.0;
-    constexpr double FullPullback = 100.;
+    constexpr double FullPullback = 114.7;
     const double Distance = FPaddlePreferences().CameraDistanceCm();
     TestEqual(TEXT("The default camera distance is 2.70 m"), Distance, 270.);
 
@@ -4826,7 +4856,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         const double Ease = St.PullFull - St.PullOn;
         TestTrue(TEXT("Ground: the supersonic lens bonus takes about 0.2 s"), Ease > 0.18 && Ease < 0.2 + 1.5 * Dt + 0.01);
         TestTrue(TEXT("Ground: full soft-camera stretch"), FMath::Abs(St.MaxPullback - FullPullback) < 0.4);
-        TestTrue(TEXT("Ground: the camera sits a metre further out"), FMath::Abs(Car->GetCameraDistanceCm() - Distance - FullPullback) < 0.6);
+        TestTrue(TEXT("Ground: the camera reaches full extension"), FMath::Abs(Car->GetCameraDistanceCm() - Distance - FullPullback) < 0.6);
         for (int32 Side = 0; Side < 2; ++Side)
         {
             const TArray<APaddleCar::FTrailPoint>& Points = Car->GetTrailPoints(Side);
@@ -4890,7 +4920,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Dip: the state ends once it has lasted a second"), Ended > 0.6 && Ended < 0.8);
         TestFalse(TEXT("Dip: the state is over after the grace period"), Car->IsSupersonic());
         TestTrue(TEXT("Dip: supersonic cue ends while normal stretch remains"), Car->GetSupersonicPull() <= 0.0
-            && Car->GetCameraPullbackCm() > 0. && Car->GetCameraPullbackCm() < 50.);
+            && Car->GetCameraPullbackCm() > 0. && Car->GetCameraPullbackCm() < FullPullback * 0.5);
         return true;
     });
 

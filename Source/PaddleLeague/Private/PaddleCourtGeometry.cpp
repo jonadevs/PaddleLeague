@@ -188,15 +188,32 @@ namespace PaddleCourtGeometry
     PaddleVisuals::FMesh BankMesh()
     {
         // Wall by wall: the ceiling bank, then the floor bank (split around the goal mouth on the end walls).
-        // The order is the one the collision has always used, so the collision mesh stays identical.
         PaddleVisuals::FMesh Banks;
+        // Seal the exposed end of the ramp against the post, using its actual edge vertices.
+        const auto CloseRamp = [&](int32 First, int32 Edge)
+        {
+            const int32 End = Banks.Vertices.Num();
+            const FVector Top = Banks.Vertices[End - 2 + Edge];
+            const FVector Foot(Top.X, Top.Y, 0.);
+            for (int32 I = First + Edge; I + 2 < End; I += 2)
+            {
+                const FVector A = Banks.Vertices[I];
+                const FVector B = Banks.Vertices[I + 2];
+                if (Edge == 1) Banks.AddTriangle(Foot, A, B);
+                else Banks.AddTriangle(Foot, B, A);
+            }
+        };
         for (const FWallSegment& Wall : WallSegments())
         {
             AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB, true);
             if (Wall.bGoalLine)
             {
+                const int32 First = Banks.Vertices.Num();
                 AddRamp(Banks, Wall.A, Wall.PostA, Wall.InsetA, Wall.Inside);
+                CloseRamp(First, 1);
+                const int32 Second = Banks.Vertices.Num();
                 AddRamp(Banks, Wall.PostB, Wall.B, Wall.Inside, Wall.InsetB);
+                CloseRamp(Second, 0);
             }
             else
             {
@@ -204,6 +221,83 @@ namespace PaddleCourtGeometry
             }
         }
         return Banks;
+    }
+
+    PaddleVisuals::FMesh GoalFrame(double Side, TArray<FGoalSection>* Sections)
+    {
+        // Sweep one cross section up one post, over the bar and down the other post.
+        // Mirroring both court axes keeps the triangles facing play at either end.
+        constexpr double W = APaddleArena::GoalHalfWidth;
+        constexpr double H = APaddleArena::GoalHeight;
+        constexpr double R = GoalShoulderRadius;
+        constexpr double Lip = GoalLipRadius;
+        constexpr int32 CornerSteps = 32;
+        constexpr int32 LipSteps = 12;
+        struct FStation
+        {
+            FVector2D Edge, Out;
+            FVector At(double End, double Depth, double Offset) const
+            {
+                const FVector2D P = Edge + Out * Offset;
+                return FVector(End * (APaddleArena::HalfLength + Depth), End * P.X, P.Y);
+            }
+        };
+        TArray<FStation> Arch;
+        Arch.Add({{-W, 0}, {-1, 0}});
+        for (const double Sign : {-1., 1.})
+        {
+            const FVector2D Center(Sign * (W - R), H - R);
+            for (int32 I = 0; I <= CornerSteps; ++I)
+            {
+                const double Angle = (Sign < 0 ? I : CornerSteps - I) * UE_HALF_PI / CornerSteps;
+                const FVector2D Normal(Sign * FMath::Cos(Angle), FMath::Sin(Angle));
+                Arch.Add({Center + Normal * R, Normal});
+            }
+        }
+        Arch.Add({{W, 0}, {1, 0}});
+
+        PaddleVisuals::FMesh Collision;
+        if (Sections) Sections->SetNum(5);
+        for (int32 I = 1; I < Arch.Num(); ++I)
+        {
+            const FStation& A = Arch[I - 1];
+            const FStation& B = Arch[I];
+            const bool bCorner = !A.Out.Equals(B.Out, 1.e-6);
+            const int32 Part = bCorner ? (A.Edge.X < 0 ? 1 : 3) : (A.Out.Y > 0.99 ? 2 : A.Out.X < 0 ? 0 : 4);
+            auto* Section = Sections ? &(*Sections)[Part] : nullptr;
+            auto& Frame = Section ? Section->Frame : Collision;
+            auto* Paint = Section ? &Section->Paint : nullptr;
+            auto* Light = Section ? &Section->Light : nullptr;
+            const auto Band = [&](double D0, double W0, double D1, double W1, PaddleVisuals::FMesh* Material = nullptr)
+            {
+                (Material ? *Material : Frame).AddFace(A.At(Side, D0, W0), B.At(Side, D0, W0),
+                    B.At(Side, D1, W1), A.At(Side, D1, W1));
+            };
+            // Fill the shoulder out to the square opening in the wall. There is no separate box
+            // under the round edge for a glancing shot or a wheel to catch on.
+            const auto Outer = [Side](const FStation& S)
+            {
+                const double Extent = FMath::Max(FMath::Abs(S.Out.X), S.Out.Y);
+                return S.At(Side, 0., (R + GoalPostWidth) / Extent - R);
+            };
+            Frame.AddFace(Outer(A), Outer(B), B.At(Side, -Lip, 54.), A.At(Side, -Lip, 54.));
+            Band(-Lip, 54., -Lip, 44., Paint);
+            Band(-Lip, 44., -Lip, 37.);
+            Band(-Lip, 37., -Lip, 27., Light);
+            Band(-Lip, 27., -Lip, Lip, Paint);
+            for (int32 J = 0; J < LipSteps; ++J)
+            {
+                const double U = J * UE_HALF_PI / LipSteps;
+                const double V = (J + 1) * UE_HALF_PI / LipSteps;
+                Band(-Lip * FMath::Cos(U), Lip * (1. - FMath::Sin(U)),
+                    -Lip * FMath::Cos(V), Lip * (1. - FMath::Sin(V)), Paint);
+            }
+            Band(0., 0., GoalReturn, 0.);
+            // Carry the shoulders through the pocket. The straight spans stay open to the cable net.
+            if (bCorner)
+                Band(GoalReturn, 0., APaddleArena::GoalDepth, 0., Section ? &Section->Return : nullptr);
+        }
+        return Collision;
     }
 
     PaddleVisuals::FMesh GoalCurves(double Side)
@@ -218,6 +312,16 @@ namespace PaddleCourtGeometry
         PaddleVisuals::FMesh Curves;
         AddRamp(Curves, A, B, Inward, Inward, false, APaddleArena::GoalHeight);
         AddRamp(Curves, A, B, Inward, Inward, true, APaddleArena::GoalHeight);
+        // In plan, the pocket narrows at both rear corners. Intersect these panels with the
+        // existing floor-to-roof arc so cars still drive continuously around the back.
+        for (const double Sign : {-1., 1.})
+        {
+            const FVector Front(Back - Side * GoalBackCut, Sign * PocketHalfWidth, 0);
+            const FVector Rear(Back, Sign * (PocketHalfWidth - GoalBackCut), 0);
+            const FVector Up(0, 0, APaddleArena::GoalHeight);
+            if (Sign == Side) Curves.AddFace(Front, Rear, Rear + Up, Front + Up);
+            else Curves.AddFace(Rear, Front, Front + Up, Rear + Up);
+        }
         return Curves;
     }
 

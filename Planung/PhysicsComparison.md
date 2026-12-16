@@ -53,9 +53,17 @@ Several gameplay tests checked the old assists rather than the game. They now ch
 - **Half flip.** Cancel early and hold the stick until the dodge torque ends. The roll only starts once the nose points back.
 - **Roof slide.** It slows at the chassis friction, about 195 cm/s², instead of stopping in about 2 s.
 
+### Goal profile on Windows, 16 December 2026
+
+The opening measures 1785.51 cm across and 642.775 cm high, using [RLGym’s centre-to-post distance and height](https://rlgym.org/Cheatsheets/game_values/). The back is 880 cm beyond the physical goal plane at 5120 cm, following [RLBot’s field dimensions](https://wiki.rlbot.org/v4/botmaking/useful-game-values/). Scoring still uses the separate 5215.5 cm threshold.
+
+The [shared goal mesh](../Source/PaddleLeague/Private/PaddleCourtGeometry.cpp) uses an original rounded profile. Both ends use 128 cm upper corner radii, a 16 cm inner lip rolling out onto the field, 68 cm trim and a 150 cm cut across each rear corner. These are design estimates informed by [game views](https://store.steampowered.com/app/252950/Rocket_League/) and the [field diagram](https://wiki.rlbot.org/img/useful-game-values/basic-dimensions.png). Only the opening and pocket dimensions above are verified against documented values.
+
+`Reference.CourtGeometry` checks both shoulder diagonals within 0.1 cm and 1.5°, including the normal of the contacted facet. It also checks the post front at 5104 cm, the ramp end at 926.755 cm from centre and a rear diagonal at 5925 cm. The earlier square frame projected 51 cm onto the field. Visual sections fade separately while collision stays with the arena.
+
 ### Still unverified
 
-- **Curved surfaces.** The court uses flat faces. RocketSim’s banks, goal curves and corner ramps come from its collision meshes, which were not used here, so ramp transitions are only checked by the gameplay tests.
+- **Curved surfaces.** The local mesh has its own sampled curves. Exact RocketSim bank, post and corner profiles remain unverified.
 - **RocketSim not run.** Expected values come from reading its source. Paired traces from a RocketSim build would catch anything misread.
 - **Retail game.** Agreement is with RocketSim `c2baacb` only. Retail behaviour, camera feel and input delay need playtests.
 - **Windows.** The P12 Windows runs and frame-rate sweeps on the gaming PC haven’t been done; every result here is from the Mac.

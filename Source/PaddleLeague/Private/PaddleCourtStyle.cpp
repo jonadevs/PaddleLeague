@@ -290,7 +290,12 @@ void APaddleCourtStyle::BuildCourt()
             AddBayCuts(0.0, (B - A).Size(), Columns);
         }
         Grid = MakeWallGrid(A, B, Columns);
-        if (Wall.bGoalLine) Grid->Cuts[1] = {-640.0, -20.0};
+        if (Wall.bGoalLine)
+        {
+            Grid->Cuts[1] = {-640.0, -20.0};
+            // The threshold must not fade the lintel when sight lines pass through an empty goal.
+            Grid->Cuts[2].Insert(GoalHeight, 0);
+        }
 
         // Where the cable plane stands: a few centimetres into the wall, mitred like the banks.
         const auto Plane = [](const FVector2D& Point, const FVector2D& Mitre) { return Point + Mitre * (WallThickness * 0.5 - CableSetback); };
@@ -379,12 +384,26 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     const FLinearColor Pocket = FMath::Lerp(Slate, Accent, 0.045f);
     const FLinearColor NetLine = FMath::Lerp(Slate, Accent, 0.45f);
 
-    // The frame and the wall above it stand where their collision is, and cast shadows like solid shapes.
-    AddBox(FVector(Mouth, 0, GoalHeight + PostWidth * 0.5), FVector(GoalFrameDepth, FullWidth, PostWidth), Accent, FRotator::ZeroRotator, true);
-    AddBox(FVector(Mouth, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
+    TArray<FGoalSection> Sections;
+    GoalFrame(Side, &Sections);
+    const auto Alloy = FMath::Lerp(Slate, Palette.Post, .5f);
+    for (const auto& Section : Sections)
+    {
+        const int32 Patch = SightFade.AddPatch(FTransform::Identity);
+        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Frame, ColorMaterial, Alloy, PaddleVisuals::EMeshRole::Shaded));
+        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
+        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Accent * 2.2f));
+        if (!Section.Return.Vertices.IsEmpty())
+        {
+            SightFade.AddPart(SightFade.AddPatch(FTransform::Identity),
+                PaddleVisuals::AddMesh(*this, Section.Return, ColorMaterial, Alloy, PaddleVisuals::EMeshRole::Shaded));
+        }
+    }
+    const double WallX = Mouth + Side * WallThickness * .5;
+    AddBox(FVector(WallX, 0, (GoalHeight + PostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
-    AddBox(FVector(Mouth, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
-    const double FaceX = Mouth - Side * (WallThickness * 0.5 + 6);
+    AddBox(FVector(WallX, 0, WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
+    const double FaceX = Mouth - Side * 6;
     // Leave the Alpine saddle visible through the cable panel above the crossbar.
     if (GetStyle() == EPaddleVisualStyle::Classic)
     {
@@ -398,22 +417,20 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
 
     for (const double End : {-1.0, 1.0})
     {
-        const double PostY = End * (GoalHalfWidth + PostWidth * 0.5);
         for (int32 Line = 0; Line < 3 && GetStyle() == EPaddleVisualStyle::Classic; ++Line)
         {
             const double Width = Line == 1 ? 600 : 430;
             AddBox(FVector(FaceX - Side * 9, End * (GoalHalfWidth - 30 - Width * 0.5), 1400 + (Line - 1) * 90),
                 FVector(10, Width, 28), Accent);
         }
-        AddBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(GoalFrameDepth, PostWidth, GoalHeight), Accent, FRotator::ZeroRotator, true);
     }
 
     // Cable panels on the pocket's inner faces: the back, both sides and the roof. They stand a few centimetres
     // into the collision, like the walls'. The curved back bank and the net stay in front of them.
     {
         // Half the pocket's width between the side slabs' inner faces, and where the panels start behind the frame.
-        const double Wide = GoalHalfWidth + PostWidth * 0.5 - PostWidth * 0.75 * 0.5;
-        const double Start = Side * GoalFrameDepth * .5;
+        const double Wide = PocketHalfWidth;
+        const double Start = Side * GoalReturn;
         FCableSpec Spec;
         Spec.Rail = Accent * 0.7f;
         Spec.bEndPost = true;
@@ -433,7 +450,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
         Spec.VCuts = {0.0, GoalHeight};
         AddCablePanel(Spec);
         // Sides, from the goal frame to the back.
-        const double Run = GoalDepth - GoalFrameDepth * .5;
+        const double Run = GoalDepth - GoalReturn;
         for (const double End : {-1.0, 1.0})
         {
             Spec.Origin = FVector(Mouth + Start, End * (Wide + CableSetback), 0.0);

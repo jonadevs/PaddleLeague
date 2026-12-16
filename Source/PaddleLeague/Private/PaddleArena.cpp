@@ -155,21 +155,21 @@ void APaddleArena::BuildGoal(double Side)
 {
     const double Mouth = Side * HalfLength;
     const double Back = Side * (HalfLength + GoalDepth);
-    const double PocketCenter = (Mouth + Back) * 0.5;
+    const double PocketCenter = (Mouth + Side * GoalReturn + Back) * 0.5;
     const double FullWidth = (GoalHalfWidth + GoalPostWidth) * 2.0;
 
-    // The crossbar, the wall above the goal, and the pocket's roof and back.
-    AddCollisionBox(FVector(Mouth, 0, GoalHeight + GoalPostWidth * 0.5), FVector(GoalFrameDepth, FullWidth, GoalPostWidth));
-    AddCollisionBox(FVector(Mouth, 0, (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
+    // The arch and its rounded inner lip use the same triangles that each venue draws.
+    auto* Frame = PaddleVisuals::AddMesh(*this, GoalFrame(Side), ColorMaterial, FLinearColor::White, PaddleVisuals::EMeshRole::Solid);
+    Frame->SetPhysMaterialOverride(Surface);
+    Frame->SetVisibility(false);
+    AddCollisionBox(FVector(Mouth + Side * WallThickness * 0.5, 0, (GoalHeight + GoalPostWidth + WallHeight) * 0.5),
         FVector(WallThickness, FullWidth, WallHeight - GoalHeight - GoalPostWidth));
-    AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 14), FVector(GoalDepth, FullWidth, 28));
+    AddCollisionBox(FVector(PocketCenter, 0, GoalHeight + 14), FVector(GoalDepth - GoalReturn, FullWidth, 28));
     AddCollisionBox(FVector(Back + Side * 18, 0, GoalHeight * 0.5), FVector(36, FullWidth, GoalHeight));
-    // The posts and the pocket's sides.
     for (const double End : {-1.0, 1.0})
     {
-        const double PostY = End * (GoalHalfWidth + GoalPostWidth * 0.5);
-        AddCollisionBox(FVector(Mouth, PostY, GoalHeight * 0.5), FVector(GoalFrameDepth, GoalPostWidth, GoalHeight));
-        AddCollisionBox(FVector(PocketCenter, PostY, GoalHeight * 0.5), FVector(GoalDepth, GoalPostWidth * 0.75, GoalHeight));
+        AddCollisionBox(FVector(PocketCenter, End * (PocketHalfWidth + 18.), GoalHeight * 0.5),
+            FVector(GoalDepth - GoalReturn, 36., GoalHeight));
     }
     // The curves at the back, floor and roof. Hidden: the style draws the same mesh.
     const FLinearColor Pocket = FMath::Lerp(FLinearColor::FromSRGBColor(FColor(26, 40, 53)),

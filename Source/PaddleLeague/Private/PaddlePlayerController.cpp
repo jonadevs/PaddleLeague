@@ -400,11 +400,16 @@ bool APaddlePlayerController::SelectStyle(EPaddleVisualStyle Wanted)
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
-    if ((!Game && !Lan) || static_cast<int32>(Wanted) >= PaddleGraphics::StyleCount) return false;
+    if (Lan)
+    {
+        MenuFeedback = TEXT("The host chooses the court in the match lobby.");
+        return false;
+    }
+    if (!Game || static_cast<int32>(Wanted) >= PaddleGraphics::StyleCount) return false;
     const auto SetStyle = [&](EPaddleVisualStyle Style)
     {
         const auto Detail = PaddleGraphics::Resolve(Preferences.GetGraphics(Style), Style);
-        return Game ? Game->SetVisualStyle(Style, Detail) : Lan->SetVisualStyle(Style, Detail);
+        return Game->SetVisualStyle(Style, Detail);
     };
     const auto Old = GetActiveVisualStyle();
     const int32 Saved = Preferences.VisualStyle;
@@ -586,7 +591,7 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case FreeMouseRow: return TEXT("Hold Left Alt for temporary mouse look. Middle click to recenter.");
     case FreeAccelerationRow:
     case FreeDecelerationRow: return TEXT("Higher values respond faster when smoothing is on.");
-    case StyleRow: return TEXT("Switch courts without restarting the current game.");
+    case StyleRow: return IsLan() ? TEXT("The host chooses the court in the match lobby.") : TEXT("Switch courts without restarting the current game.");
     case QualityRow:
         if (Preferences.GetGraphics(Active).IsCustom())
             return FString::Printf(TEXT("Custom settings based on %s. Press Enter or A to restore that preset."),

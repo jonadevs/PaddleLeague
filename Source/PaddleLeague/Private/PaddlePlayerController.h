@@ -268,6 +268,7 @@ public:
     void ChooseHome(int32 Choice);
     void OrbitBy(float Degrees);
     bool SelectStyle(EPaddleVisualStyle Style);
+    void ApplyGraphics();
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
     int32 GetSelectedRow() const { return SelectedRow; }
@@ -364,7 +365,6 @@ private:
     bool CanApplyVideo() const;
     bool CanApplyGraphics() const;
     // Applies the active style's graphics choice: the style's own detail, then the engine quality levels.
-    void ApplyGraphics();
     void ApplyVideo(bool bResize);
     void RefreshFrameLimit();
     void OnFocusChanged(bool bActive);

@@ -1,10 +1,10 @@
 # Paddle League
 
-Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or try a two-player LAN match in the Windows Development build.
+Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
 ## Multiplayer 0.4 · Match lobby
 
-LAN and private internet matches share a two-player lobby. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** exchanges the two colors without changing who hosts. The host chooses Stadium, Classic or Alpine Dusk, a 3, 5 or 10 minute clock, and standard or unlimited boost. Both players see readiness and guest round-trip time. Each keeps their camera and graphics quality preferences.
+LAN and private internet matches share a two-player lobby. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** exchanges the two colors without changing who hosts. The host chooses Stadium, Classic or Alpine Dusk, a 3, 5 or 10 minute clock, and standard or unlimited boost. Both players see readiness and guest round-trip time. The court stays fixed during play. Each player keeps their own camera and graphics quality preferences.
 
 Use the mouse or navigate with arrows or the D-pad and select with Enter or A. Both drivers choose **Ready up** after the court loads. Either can unready before the second vote. Changing sides or rules resets both votes. At the result, each player chooses **L / Y** for the lobby or **Enter / A** for a rematch. Once both respond, a rematch starts only if both requested it. Otherwise both return to the lobby. Leaving as host ends the room.
 
@@ -33,13 +33,13 @@ Use matching 0.4 builds. The LAN launchers bypass Epic sign-in and relays. Use a
 
 With the editor module built, pass `/Engine/Maps/Entry?listen -game` after the project argument to host or `192.168.1.23:7777 -game` to join, substituting the host's address. The packaged Development executable accepts the same URL as its first argument. Run `.\Tools\PackageWindows.ps1 -Configuration Development -Zip` to include both launchers.
 
-Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Render` to capture both kickoff views. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. During the rematch it checks a guest jump and sets up a supersonic side impact to verify demolition and respawn. The normal match seed and duration are unchanged.
+Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or add `-Game .\Build\Windows\Development\PaddleLeague.exe` for a packaged Development build. Add `-Render` to capture the lobby and kickoff from both sides. Logs and isolated profiles go to `Saved\LanTest`. The test drives both cars through keyboard events on a centre kickoff, checks ball contact and boost use, places the ball in the blue goal, shortens the clock and verifies the result, mutual rematch and guest disconnect. During the rematch it checks a guest jump and sets up a supersonic side impact to verify demolition and respawn. The normal match seed and duration are unchanged.
 
 Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency.
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. During play the same shortcut resumes the paused game.
+Choose **Free Play**, **Play 1v1**, **Settings**, **Online** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. During play the same shortcut resumes the paused game.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 

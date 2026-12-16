@@ -98,6 +98,9 @@ void APaddleLanState::RunSmokeTest()
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
         if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
+        const auto OtherCourt = static_cast<EPaddleVisualStyle>((Lobby.Arena + 1) % static_cast<int32>(EPaddleVisualStyle::Count));
+        if (Player->SelectStyle(OtherCourt) || Player->GetActiveVisualStyle() != static_cast<EPaddleVisualStyle>(Lobby.Arena))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST changed the shared court during play"));
         Key(EKeys::W, IE_Pressed);
         Key(EKeys::LeftShift, IE_Pressed);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST driving"));
@@ -130,10 +133,11 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1)
     {
-        const FKey Result = bPrivate ? EKeys::L : EKeys::Enter;
+        // A split decision must return both players to the lobby.
+        const FKey Result = bPrivate && Game ? EKeys::L : EKeys::Enter;
         Key(Result, IE_Pressed);
         Key(Result, IE_Released);
-        UE_LOG(LogTemp, Display, TEXT("LAN TEST final, %s"), bPrivate ? TEXT("return to lobby") : TEXT("vote"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST final, %s"), Result == EKeys::L ? TEXT("return to lobby") : TEXT("vote"));
         ++SmokeStep;
     }
     else if (SmokeStep == 5 && Game && Score.Phase == EDuelPhase::Kickoff && GuestCar->GetVelocity().Z > 150)

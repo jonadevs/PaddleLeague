@@ -93,7 +93,8 @@ void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCa
     if (Score.Phase == EDuelPhase::Training && Lobby.Players.Num() == 2)
     {
         const auto* State = Guest->GetPlayerState();
-        if (State && State->GetPingInMilliseconds() > 0)
+        // The first ping window includes map travel and synchronous court loading.
+        if (State && Guest->GetGameTimeSinceCreation() >= 5.f && State->GetPingInMilliseconds() > 0)
             Lobby.Players[1].Ping = FMath::RoundToInt(State->GetPingInMilliseconds());
     }
     LastTouch = Ball->LastTouchTime < 0 ? 0 : Ball->bOrangeTouch ? 2 : 1;
@@ -224,7 +225,8 @@ void APaddleLanState::UpdateLobby()
     if (GuestCar) GuestCar->ConfigureMatch(!bOrange, Lobby.bUnlimited);
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
     auto* Style = PaddleLan::LocalStyle(GetWorld());
-    if (!Style || Style->GetStyle() != Wanted)
+    const bool bChangeCourt = !Style || Style->GetStyle() != Wanted;
+    if (bChangeCourt)
     {
         const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);
         auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -240,6 +242,7 @@ void APaddleLanState::UpdateLobby()
         Style->SkinCar(*HostCar, bOrange);
         if (GuestCar) Style->SkinCar(*GuestCar, !bOrange);
     }
+    if (!AppliedRevision || bChangeCourt) Local->ApplyGraphics();
     Local->LobbyNotice.Reset();
     AppliedRevision = Lobby.Revision;
     Local->ServerLobbyAction(EPaddleLobbyAction::Loaded, AppliedRevision, {});

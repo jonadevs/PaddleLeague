@@ -243,7 +243,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Label(X+303,143,Seat == 0 ? (bHost ? TEXT("YOU / HOST") : TEXT("HOST")) :
             (bHost ? TEXT("GUEST") : TEXT("YOU")),11,Muted);
         Label(X+21,220,!P.bLoaded ? TEXT("Loading court...") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),13,P.bReady ? Mint : Muted);
-        Label(X+315,220,Seat == 0 ? (bHost ? TEXT("Local") : TEXT("Host")) : P.Ping < 0 ? TEXT("... ms") : FString::Printf(TEXT("%d ms"),P.Ping),12,Muted);
+        if (Seat == 1)
+            Label(X+315,220,P.Ping < 0 ? TEXT("Ping ...") : FString::Printf(TEXT("%d ms"),P.Ping),12,Muted);
     }
     Label(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
     const bool bReady = Lobby.Players.IsValidIndex(Local) && Lobby.Players[Local].bReady;

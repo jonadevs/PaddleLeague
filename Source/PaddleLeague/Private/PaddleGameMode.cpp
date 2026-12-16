@@ -507,6 +507,7 @@ void APaddleGameMode::PreLogin(const FString& Options, const FString& Address, c
     if (bLan && (UGameplayStatics::HasOption(OptionsString, TEXT("PrivateMatch")) || (Online && Online->IsPrivate()))
         && (!Online || !Online->Accepts(Address)))
         Error = TEXT("Join this private match with its current code");
+    if (bLan && Online && Online->IsClosing()) Error = TEXT("Host is closing the match");
     if (bLan && (GuestController.IsValid() || UGameplayStatics::HasOption(Options, TEXT("SpectatorOnly"))))
         Error = TEXT("LAN duel is full or does not allow spectators");
 }
@@ -592,19 +593,23 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
 
 void APaddleGameMode::Logout(AController* Exiting)
 {
-    if (bLan && Exiting == GuestController.Get())
+    if (bLan && Exiting == GuestController.Get() && !GetWorld()->bIsTearingDown)
     {
         GuestController.Reset();
         RivalCar = nullptr;
         Phase = EDuelPhase::Training;
         bKickoffPending = false;
         BlueGoals = OrangeGoals = 0;
-        Clock = 300;
         bOvertime = false;
         if (auto* State = GetGameState<APaddleLanState>())
         {
             State->RematchVotes = State->LobbyVotes = 0;
+            // Logout can run before the next Publish. Never reskin the departing pawn.
+            State->GuestCar = nullptr;
             State->Lobby.DisconnectGuest();
+            Clock = State->Lobby.Minutes * 60.;
+            State->Score.Capture(*this);
+            State->ForceNetUpdate();
         }
         if (IsValid(PlayerCar) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*PlayerCar);
         UE_LOG(LogPaddleGame, Display, TEXT("LAN opponent left, waiting for opponent"));

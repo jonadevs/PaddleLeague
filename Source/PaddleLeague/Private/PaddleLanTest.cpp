@@ -2,6 +2,8 @@
 
 #include "PaddleLan.h"
 #include "Engine/World.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputKeyEventArgs.h"
 #include "UnrealClient.h"
@@ -17,8 +19,18 @@ void APaddleLanState::RunSmokeTest()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     // Choose the straight centre kickoff so both drivers can contest it by holding W.
     if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(13);
-    if (SmokeStep == 8 && Game && !GuestCar && Score.Phase == EDuelPhase::Training)
+    static const bool bReconnect = FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
+    static bool bDropped = false;
+    if (Game && SmokeStep == 8 && !GuestCar && Score.Phase == EDuelPhase::Training)
     {
+        if (bReconnect)
+        {
+            if (Lobby.Players.Num() != 1 || Lobby.Players[0].bReady || RematchVotes || LobbyVotes)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST stale host lobby after drop"));
+            SmokeStep = 12;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST host waiting for rejoin"));
+            return;
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST host passed"));
         FPlatformMisc::RequestExit(false);
         ++SmokeStep;
@@ -35,6 +47,32 @@ void APaddleLanState::RunSmokeTest()
     };
     const bool bPrivate = Player->IsPrivateMatch();
     const float Duration = bPrivate ? 600.f : 300.f;
+    if (bReconnect && ((Game && SmokeStep >= 12) || (!Game && bDropped)))
+    {
+        if (!Game && SmokeStep == 11) return; // Closing the previous connection.
+        if (Score.Phase == EDuelPhase::Training && (SmokeStep == 12 || SmokeStep == 0))
+        {
+            if (!Player->InLobby() || Lobby.Players.Num() != 2 || !Lobby.Players[0].bLoaded || !Lobby.Players[1].bLoaded) return;
+            if (Lobby.Minutes * 60 != Duration || Lobby.bUnlimited != bPrivate ||
+                HostCar->IsOrange() != bPrivate || GuestCar->IsOrange() == bPrivate || Score.Blue || Score.Orange)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST stale settings or score on rejoin"));
+            Player->ChooseLobby(0);
+            SmokeStep = 13;
+        }
+        else if (SmokeStep == 13 && Score.Phase == EDuelPhase::Countdown)
+        {
+            if (Score.Clock != Duration) UE_LOG(LogTemp, Error, TEXT("LAN TEST bad clock after rejoin"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST fresh kickoff after rejoin"));
+            SmokeStep = 14;
+        }
+        else if (Game && SmokeStep == 14 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < 1.5)
+        {
+            SmokeStep = 15;
+            Player->RequestHome();
+            Player->ChooseHome(1);
+        }
+        return;
+    }
     if ((SmokeStep == 0 || SmokeStep == 5) && Score.Phase == EDuelPhase::Training && Player->InLobby())
     {
         if (Lobby.Players.Num() != 2 || !Lobby.Players[0].bLoaded || !Lobby.Players[1].bLoaded) return;
@@ -229,6 +267,13 @@ void APaddleLanState::RunSmokeTest()
         GuestCar->GetActorLocation().X * (bPrivate ? -1 : 1) > 4000 && FVector::Dist(GuestCar->GetActorLocation(), Frame.Guest.Body.Position) < 15)
     {
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest respawn"));
+        if (bReconnect)
+        {
+            bDropped = true;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST closing guest transport"));
+            GetWorld()->GetNetDriver()->ServerConnection->Close();
+            return;
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest passed"));
         FPlatformMisc::RequestExit(false);
         ++SmokeStep;

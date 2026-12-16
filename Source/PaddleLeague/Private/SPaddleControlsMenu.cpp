@@ -778,7 +778,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const FHomeLayout Layout(Geometry, bConfirm);
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (!Player.IsValid()) return INDEX_NONE;
-    if (Player->IsOnlineMenu())
+    if (Player->IsOnlineMenu() && !Player->IsLanRecovery())
     {
         const auto Point = Cursor - Layout.Origin;
         if (Point.Y >= 238 && Point.Y < 288 && Point.X >= 0 && Point.X < 415) return 5;
@@ -901,8 +901,15 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Quit")};
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
-    const auto Titles = bOnline ? Private : Main;
-    if (bOnline)
+    const TCHAR* Lan[] = {bBusy ? TEXT("Reconnecting") : TEXT("Retry LAN"), bBusy ? TEXT("Cancel") : TEXT("Back")};
+    const auto Titles = Player->IsLanRecovery() ? Lan : bOnline ? Private : Main;
+    if (Player->IsLanRecovery() && Online)
+    {
+        Label(O + FVector2f(3,-39), TEXT("LAN   /   1V1"), 15, Ice, -.12f);
+        Box(O + FVector2f(0,148), {524,44}, Navy);
+        Label(O + FVector2f(10,159), *Online->Feedback(), 13, Ice, 0);
+    }
+    else if (bOnline)
     {
         Label(O + FVector2f(3,-39), TEXT("PRIVATE   /   1V1"), 15, Ice, -.12f);
         Label(O + FVector2f(0,211), TEXT("MATCH CODE"), 13, White, 0);
@@ -943,9 +950,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         }
         if (bOnline)
         {
-            if (I == 0) { Stroke({{-12,0},{12,0}}); Stroke({{0,-12},{0,12}}); }
-            if (I == 1) { Stroke({{-14,0},{8,0}}); Stroke({{0,-9},{9,0},{0,9}}); }
-            if (I == 2) { Stroke({{12,0},{-10,0}}); Stroke({{0,-10},{-10,0},{0,10}}); }
+            const int32 Icon = Player->IsLanRecovery() ? I + 1 : I;
+            if (Icon == 0) { Stroke({{-12,0},{12,0}}); Stroke({{0,-12},{0,12}}); }
+            if (Icon == 1) { Stroke({{-14,0},{8,0}}); Stroke({{0,-9},{9,0},{0,9}}); }
+            if (Icon == 2) { Stroke({{12,0},{-10,0}}); Stroke({{0,-10},{-10,0},{0,10}}); }
             continue;
         }
         if (I == 0) Stroke({{-8,-12},{12,0},{-8,12},{-8,-12}}, 4);

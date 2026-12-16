@@ -12,6 +12,26 @@ void UPaddleOnline::RunMenuTest()
 {
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("PrivateLoopback")) &&
         FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("TestReconnect")) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
+    {
+        static bool bShot = false;
+        if (Recovery.RetryAt && !bShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) &&
+            GetWorld()->GetNetMode() == NM_Standalone && Message.Contains(TEXT("Retry 1/")))
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("Reconnecting.png"), true, false);
+            bShot = true;
+        }
+        static bool bHosted = false;
+        if (GetWorld()->GetNetMode() == NM_ListenServer) bHosted = true;
+        const auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        if (Player && Player->IsHome() && !IsBusy() && (bHosted || Message == TEXT("The host closed the match.")))
+        {
+            if (bTravel || Recovery.HasTarget()) UE_LOG(LogTemp, Error, TEXT("LAN TEST intentional leave kept retry state"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST %s passed"), bHosted ? TEXT("host") : TEXT("guest"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+    }
     if (bSmoke && !bTravel && GetWorld())
     {
         static int32 Step = 0;
@@ -39,6 +59,36 @@ void UPaddleOnline::RunMenuTest()
             if (Step == 5) Player->ChooseHome(bCreate ? 0 : 1);
         }
     }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOnlineRecoveryTest, "PaddleLeague.Online.Recovery",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleOnlineRecoveryTest::RunTest(const FString& Parameters)
+{
+    FPaddleReconnect Plan;
+    TestFalse(TEXT("No retries before arrival"), Plan.Schedule(10));
+    Plan.PrivateCode = TEXT("ABCD1234ABCD1234ABCD");
+    double Now = 10.;
+    for (double Delay : {2., 4., 8.})
+    {
+        TestTrue(TEXT("Schedule retry"), Plan.Schedule(Now));
+        TestTrue(TEXT("Repeated error is idempotent"), Plan.Schedule(Now + 1.));
+        Now += Delay;
+        TestFalse(TEXT("Wait until due"), Plan.BeginIfDue(Now - .01));
+        TestTrue(TEXT("Start one attempt"), Plan.BeginIfDue(Now));
+        TestFalse(TEXT("No duplicate travel"), Plan.BeginIfDue(Now));
+    }
+    TestFalse(TEXT("Stop after third attempt"), Plan.Schedule(Now));
+    Plan = {};
+    Plan.LanAddress = TEXT("127.0.0.1:7777");
+    TestTrue(TEXT("LAN retry"), Plan.Schedule(Now));
+    Plan = {};
+    TestFalse(TEXT("Cancel clears target and timer"), Plan.HasTarget() || Plan.BeginIfDue(Now + 60.));
+    TestTrue(TEXT("Reject older guest"), FPaddleReconnect::IsMismatch(ENetworkFailure::OutdatedClient));
+    TestTrue(TEXT("Reject older host"), FPaddleReconnect::IsMismatch(ENetworkFailure::OutdatedServer));
+    TestFalse(TEXT("Timeout can recover"), FPaddleReconnect::IsMismatch(ENetworkFailure::ConnectionTimeout));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddlePrivateTest, "PaddleLeague.Online.PrivateMatch",

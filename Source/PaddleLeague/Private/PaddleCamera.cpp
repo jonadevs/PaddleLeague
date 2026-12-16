@@ -89,7 +89,7 @@ void APaddleCar::UpdateCameraInput(float DeltaTime, const APaddlePlayerControlle
     // Integrate an exponential response analytically so the mouse travels the same angle at any render rate.
     if (P.bFreeSmooth)
     {
-        const double Response = 4. + 0.4 * (Rate.SizeSquared() > FreeRate.SizeSquared() ? P.FreeAcceleration : P.FreeDeceleration);
+        const double Response = P.FreeLookRate(Rate.SizeSquared() > FreeRate.SizeSquared() ? P.FreeAcceleration : P.FreeDeceleration);
         const FVector2D Change = (Rate - FreeRate) * (1. - FMath::Exp(-Response * DeltaTime));
         FreeLook += Rate * DeltaTime - Change / Response;
         FreeRate += Change;

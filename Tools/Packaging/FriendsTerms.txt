@@ -1,0 +1,31 @@
+PADDLE LEAGUE   /   PRIVATE PLAYTEST TERMS AND ONLINE PRIVACY
+
+Please read before launching. By using this playtest you agree to these
+terms. If you do not agree, do not use the build.
+
+JonaDevs grants invited testers a limited, non-exclusive, non-transferable
+license to run this build for private playtesting. Keep it private. Do not
+redistribute the build or extract, share or reuse its client credentials.
+Use the included Unreal Engine and Epic Online Services software only as
+part of this game. All rights remain with their respective owners.
+
+This test build may change, disconnect or lose progress. To the fullest
+extent permitted by applicable law, JonaDevs, Epic Games and their licensors
+disclaim all representations, warranties, conditions and liabilities related
+to the Epic materials, including Unreal Engine, licensed content, the Epic
+Online Services SDK and related services. Nothing here limits rights or
+liability that cannot legally be excluded.
+
+Online play
+-----------
+Hosting or joining uses Epic Online Services for device-based identification,
+room membership and relayed game traffic. Epic processes network addresses,
+identifiers and service diagnostics such as latency and errors. Processing
+may occur outside your country, including in the United States. A device
+identity can persist across launches. Your chosen name, game actions and
+match state are shared with the other player. Use a nickname and keep the
+room code private. Local settings can persist on this Windows profile.
+
+You can use offline modes without hosting or joining. Contact JonaDevs
+through the person who invited you with questions about this playtest.
+Epic privacy information is available at https://www.epicgames.com/privacypolicy

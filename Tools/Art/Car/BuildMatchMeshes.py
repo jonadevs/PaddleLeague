@@ -461,7 +461,8 @@ def body():
     mesh.export("SM_ModernRally")
 
 
-body()
-wheel()
-outlet()
-ball()
+if __name__ == "__main__":
+    body()
+    wheel()
+    outlet()
+    ball()

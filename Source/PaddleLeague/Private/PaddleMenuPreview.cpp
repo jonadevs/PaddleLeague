@@ -28,6 +28,7 @@ namespace
         // Both the body and hubs inherit the same design-to-world scale here.
         ParkedCar->SetActorScale3D(FVector(APaddleCar::VisualScale));
         ParkedCar->SetActorLocationAndRotation(Position, Rotation);
+        const auto& Layout = FPaddleCarLayout::Selected();
         for (double Side : {-1., 1.})
         {
             for (double Axle : {-1., 1.})
@@ -35,7 +36,7 @@ namespace
                 auto* Hub = NewObject<USceneComponent>(ParkedCar);
                 ParkedCar->AddInstanceComponent(Hub);
                 Hub->SetupAttachment(Target.Root);
-                Hub->SetRelativeLocation(FVector(Axle * APaddleCar::WheelBaseHalf, Side * APaddleCar::TrackHalf,
+                Hub->SetRelativeLocation(FVector(Axle * Layout.WheelBaseHalf, Side * Layout.TrackHalf,
                     APaddleCar::WheelRadius - APaddleCar::DesignRideHeight));
                 Hub->ComponentTags.Add(TEXT("WheelHub"));
                 Hub->RegisterComponent();

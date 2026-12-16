@@ -1674,7 +1674,8 @@ void APaddleCar::UpdateSpeedTrails()
         TArray<FTrailPoint>& Points = TrailPoints[Index];
         if (bRecord)
         {
-            const FVector Wheel = Pose.TransformPositionNoScale(FVector(-ShownWheelBaseHalf, (Index == 0 ? -1.0 : 1.0) * ShownTrackHalf, 4.0 - RideHeight));
+            const FVector Wheel = Pose.TransformPositionNoScale(FVector(-VisualLayout.WheelBaseHalf * VisualScale,
+                (Index == 0 ? -1.0 : 1.0) * VisualLayout.TrackHalf * VisualScale, 4.0 - RideHeight));
             if (!bTrailRecording || Points.IsEmpty())
             {
                 FTrailPoint Start;
@@ -1797,7 +1798,8 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bShowBoost)
                 Ember.Velocity = GetVelocity() * 0.22 + CarTransform.TransformVectorNoScale(
                     FVector(-480.0, Side * FMath::FRandRange(10.0, 58.0), FMath::FRandRange(-32.0, 60.0)));
                 Ember.Life = EmberLifetime - EmberDelay;
-                Ember.Location = CarTransform.TransformPosition(FVector(ExhaustX - 10.0, Side * ExhaustOffset, -11.5) * VisualScale)
+                Ember.Location = CarTransform.TransformPosition(FVector(VisualLayout.ExhaustX - 10.0,
+                    Side * VisualLayout.ExhaustOffset, VisualLayout.ExhaustZ) * VisualScale)
                     - Travel * Behind + Ember.Velocity * EmberDelay;
                 EmberTransforms[Index] = FTransform(Ember.Velocity.Rotation(), Ember.Location, FVector(0.0001));
                 bVisible = true;
@@ -1887,20 +1889,15 @@ void APaddleCar::BuildEffects()
     JumpBurst->AddInstances(JumpSparkTransforms, false, true);
 
     // Wheel hubs at the wheel centres: left rear, left front, right rear, right front. Tick spins and steers them.
-    for (const double Side : {-1.0, 1.0})
+    for (int32 Index = 0; Index < 4; ++Index)
     {
-        for (const double Axle : {-1.0, 1.0})
-        {
-            USceneComponent* Hub = NewObject<USceneComponent>(this);
-            AddInstanceComponent(Hub);
-            Hub->SetupAttachment(Chassis);
-            // Skins keep their design size; the hubs and the skin root shrink them to the physical car.
-            Hub->SetRelativeLocation(FVector(Axle * WheelBaseHalf, Side * TrackHalf, WheelRadius - DesignRideHeight) * VisualScale);
-            Hub->SetRelativeScale3D(FVector(VisualScale));
-            Hub->ComponentTags.Add(TEXT("WheelHub"));
-            Hub->RegisterComponent();
-            WheelHubs.Add(Hub);
-        }
+        USceneComponent* Hub = NewObject<USceneComponent>(this);
+        AddInstanceComponent(Hub);
+        Hub->SetupAttachment(Chassis);
+        Hub->SetRelativeScale3D(FVector(VisualScale));
+        Hub->ComponentTags.Add(TEXT("WheelHub"));
+        Hub->RegisterComponent();
+        WheelHubs.Add(Hub);
     }
 }
 
@@ -1923,7 +1920,14 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     FPaddleCarSkinTarget Target;
     Target.Car = this;
     Target.Root = SkinRoot;
-    for (USceneComponent* Hub : WheelHubs) Target.Hubs.Add(Hub);
+    VisualLayout = Skin.Layout;
+    for (int32 Index = 0; Index < WheelHubs.Num(); ++Index)
+    {
+        const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
+        WheelHubs[Index]->SetRelativeLocation(FVector(Axle * VisualLayout.WheelBaseHalf,
+            Side * VisualLayout.TrackHalf, WheelRadius - DesignRideHeight) * VisualScale);
+        Target.Hubs.Add(WheelHubs[Index]);
+    }
     if (Skin.Build) Skin.Build(Target);
     BoostPlumes.Append(Target.Plumes);
 
@@ -1945,8 +1949,10 @@ void APaddleCar::UpdatePlumes()
         const bool bCore = Index % 2 == 1;
         const double Length = (bCore ? 1.32 : 1.85) * BoostVisualStrength;
         Plume->SetVisibility(BoostVisualStrength > 0.018);
-        Plume->SetRelativeLocation(FVector(ExhaustX - 50.0 * Length, Index < 2 ? -ExhaustOffset : ExhaustOffset, ExhaustZ));
+        Plume->SetRelativeLocation(FVector(VisualLayout.ExhaustX - 50.0 * Length,
+            (Index < 2 ? -1.0 : 1.0) * VisualLayout.ExhaustOffset, VisualLayout.ExhaustZ));
         const double Width = (bCore ? 0.095 : 0.124) * FMath::Sqrt(BoostVisualStrength);
-        Plume->SetRelativeScale3D(FVector(Width, Width, FMath::Max(0.01, Length)));
+        const double Height = VisualLayout.bKestrel ? Width * .48 : Width;
+        Plume->SetRelativeScale3D(FVector(Height, VisualLayout.bKestrel ? Width * 1.5 : Width, FMath::Max(0.01, Length)));
     }
 }

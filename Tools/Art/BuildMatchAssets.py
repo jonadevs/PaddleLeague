@@ -95,8 +95,13 @@ def import_mesh(name, size, material):
 
 
 mat = pbr_material()
-import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat)
-import_mesh("SM_RallyWheel", (50, 18.5, 50), mat)
-import_mesh("SM_RallyOutlet", (10.38, 15.22, 15.22), mat)
-import_mesh("SM_Orbit", (274, 274, 274), mat)
+if "-Kestrel" in ue.SystemLibrary.get_command_line().split():
+    import_mesh("SM_Kestrel", (214, 109, 63), mat)
+    import_mesh("SM_KestrelWheel", (50, 18.5, 50), mat)
+    import_mesh("SM_KestrelOutlet", (3, 23, 7), mat)
+else:
+    import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat)
+    import_mesh("SM_RallyWheel", (50, 18.5, 50), mat)
+    import_mesh("SM_RallyOutlet", (10.38, 15.22, 15.22), mat)
+    import_mesh("SM_Orbit", (274, 274, 274), mat)
 ue.log("Match import passed")

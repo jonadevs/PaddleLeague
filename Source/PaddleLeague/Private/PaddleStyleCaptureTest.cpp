@@ -79,7 +79,7 @@ namespace PaddleBaseline
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
-        const FVector Wheel = Start + FVector(APaddleCar::ShownWheelBaseHalf, -APaddleCar::ShownTrackHalf,
+        const FVector Wheel = Start + FVector(APaddleCar::ShownWheelBaseHalf(), -APaddleCar::ShownTrackHalf(),
             APaddleCar::ShownWheelRadius - H);
         // Close-up offsets were composed in the same design coordinates as the car mesh.
         const auto Detail = [](double X, double Y, double Z) { return FVector(X,Y,Z)*APaddleCar::VisualScale; };
@@ -384,11 +384,12 @@ namespace PaddleBaseline
                     {
                         auto* Body = Cast<UStaticMeshComponent>(Child);
                         if (!Body || Body->ComponentHasTag(TEXT("PaddleInk")) ||
-                            GetNameSafe(Body->GetStaticMesh()) != TEXT("SM_ModernRally")) continue;
+                            GetNameSafe(Body->GetStaticMesh()) != (Car.GetVisualLayout().bKestrel
+                                ? TEXT("SM_Kestrel") : TEXT("SM_ModernRally"))) continue;
                         Repainted = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0));
                         break;
                     }
-                    if (!Repainted.IsValid()) return Finish(TEXT("Missing Modern Rally paint instance"));
+                    if (!Repainted.IsValid()) return Finish(TEXT("Missing car paint instance"));
                     Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(true));
                 }
                 Entered = Now;

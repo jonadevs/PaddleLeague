@@ -5052,7 +5052,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
         {
             const double Gap = FMath::Abs(Car->GetTrailPoints(1).Last().Location.Y - Car->GetTrailPoints(0).Last().Location.Y);
             TestTrue(FString::Printf(TEXT("Ground: twin trails are a track width apart (%.0f)"), Gap),
-                FMath::Abs(Gap - 2.0 * APaddleCar::ShownTrackHalf) < 12.0);
+                FMath::Abs(Gap - 2.0 * APaddleCar::ShownTrackHalf()) < 12.0);
         }
         // Dynamic FOV leaves the stored lens and automatic aim untouched.
         const FMinimalViewInfo View = Player->PlayerCameraManager->GetCameraCacheView();
@@ -5762,8 +5762,8 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 FLinearColor Tread;
                 TestTrue(TEXT("Grass contact follows the displayed wheel centres"),
                     Outdoor->Grass->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Bank")), Tread)
-                    && FMath::IsNearlyEqual(double(Tread.G), APaddleCar::ShownWheelBaseHalf, .001)
-                    && FMath::IsNearlyEqual(double(Tread.B), APaddleCar::ShownTrackHalf, .001));
+                    && FMath::IsNearlyEqual(double(Tread.G), APaddleCar::ShownWheelBaseHalf(), .001)
+                    && FMath::IsNearlyEqual(double(Tread.B), APaddleCar::ShownTrackHalf(), .001));
                 const FTransform Flat(FVector(0,0,APaddleCar::RideHeight));
                 const FVector Skid(1250,900,0);
                 Outdoor->SprayGrass(Flat, Skid, 0., .05, 0);
@@ -5776,8 +5776,8 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Both drivers throw clippings"), Outdoor->FlyingGrass.Num() == 6 && Outdoor->Clippings->IsVisible());
                 for (const auto& Piece : Outdoor->FlyingGrass)
                     TestTrue(TEXT("Clippings originate at the rear tyres"),
-                        FMath::IsNearlyEqual(Piece.Start.X, -APaddleCar::ShownWheelBaseHalf, .001)
-                        && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), APaddleCar::ShownTrackHalf, .001));
+                        FMath::IsNearlyEqual(Piece.Start.X, -APaddleCar::ShownWheelBaseHalf(), .001)
+                        && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), APaddleCar::ShownTrackHalf(), .001));
                 Outdoor->UpdateClippings(.5);
                 TestTrue(TEXT("Clippings expire"), Outdoor->FlyingGrass.IsEmpty() && !Outdoor->Clippings->IsVisible());
             }
@@ -6071,8 +6071,8 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             ++Hubs;
             const FVector Offset = Display->GetActorTransform().InverseTransformPositionNoScale(Part->GetComponentLocation());
             TestTrue(TEXT("Parked wheels match the visible axle and track"),
-                FMath::IsNearlyEqual(FMath::Abs(Offset.X), APaddleCar::ShownWheelBaseHalf, .01)
-                && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), APaddleCar::ShownTrackHalf, .01));
+                FMath::IsNearlyEqual(FMath::Abs(Offset.X), APaddleCar::ShownWheelBaseHalf(), .01)
+                && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), APaddleCar::ShownTrackHalf(), .01));
             TestTrue(TEXT("Parked tyres rest on the turf"),
                 FMath::Abs(Part->GetComponentLocation().Z - APaddleCar::ShownWheelRadius) < 1.5);
         }

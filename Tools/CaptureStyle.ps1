@@ -5,6 +5,7 @@ param(
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
+    [switch]$Kestrel,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
     # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
     # are saved in Saved/StyleRuns/<run> only, never in Saved/StyleFrames.csv.
@@ -53,6 +54,10 @@ if ($Mode -eq 'WallRun') {
     }
     # Offscreen timing plus one ProfileGPU pass tree per view in the log, after that view's measured frames.
     if ($Mode -eq 'Profile') { $options += '-StyleProfile' }
+}
+if ($Kestrel) {
+    if ($Mode -notin 'Screens','Fit','Review') { throw 'Use -Kestrel with Screens, Fit or Review.' }
+    $options += '-Kestrel'
 }
 if ($Lighting) {
     if ($Style -ne 'Stadium' -or $Mode -notin 'Screens','Review','ShadowRun','Offscreen','Fullscreen') {

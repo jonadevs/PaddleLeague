@@ -4,6 +4,7 @@
 #include "GameFramework/Pawn.h"
 #include "PaddleBot.h"
 #include "PaddlePhysics.h"
+#include "PaddleSkins.h"
 #include "PaddleCar.generated.h"
 
 namespace PaddleBaseline { class FCapture; }
@@ -16,7 +17,6 @@ class UPaddleAudio;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
-struct FPaddleCarSkin;
 
 // Controls a car reads in one physics step. Presses are counted, so each one is used by exactly
 // one step however frames and steps line up.
@@ -63,16 +63,11 @@ public:
     static constexpr double VisualScale = HalfLength / DesignHalfLength;
     // Where skins put the wheels and exhausts, in design coordinates relative to the chassis.
     static constexpr double LengthScale = DesignHalfLength / 126.0;
-    static constexpr double WidthScale = DesignHalfWidth / 91.0;
-    static constexpr double WheelBaseHalf = 78.0 * LengthScale;
-    static constexpr double TrackHalf = 75.0 * WidthScale;
     static constexpr double WheelRadius = 25.0;
-    static constexpr double ExhaustX = -DesignHalfLength + 1.0;
-    static constexpr double ExhaustOffset = 42.0 * WidthScale;
-    static constexpr double ExhaustZ = -11.5;
     // The same wheel spots in world cm relative to the chassis, for effects that live outside the skin.
-    static constexpr double ShownWheelBaseHalf = WheelBaseHalf * VisualScale;
-    static constexpr double ShownTrackHalf = TrackHalf * VisualScale;
+    static double ShownWheelBaseHalf() { return FPaddleCarLayout::Selected().WheelBaseHalf * VisualScale; }
+    static double ShownTrackHalf() { return FPaddleCarLayout::Selected().TrackHalf * VisualScale; }
+    const FPaddleCarLayout& GetVisualLayout() const { return VisualLayout; }
     static constexpr double ShownWheelRadius = WheelRadius * VisualScale;
 
     // The physical wheels (reference Octane): front and rear, from the centre of mass, the right-hand wheel. Rays
@@ -439,6 +434,8 @@ private:
     TObjectPtr<UBoxComponent> Chassis;
 
     // The skin's body parts hang here, at the chassis.
+    FPaddleCarLayout VisualLayout;
+
     UPROPERTY()
     TObjectPtr<USceneComponent> SkinRoot;
 

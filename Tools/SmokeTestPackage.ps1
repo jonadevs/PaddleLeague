@@ -89,7 +89,7 @@ function Stop-Game {
 
 function Invoke-Session([string]$Name, [string[]]$Steps) {
     Write-Host "Session '$Name'"
-    $launcher = Start-Process -FilePath $exe -ArgumentList ('-UserDir="' + $userDir + '"') -PassThru
+    $launcher = Start-Process -FilePath $exe -ArgumentList ('-nosplash -UserDir="' + $userDir + '"') -PassThru
     try {
         Invoke-Steps $Name $Steps $launcher
     } catch {
@@ -107,11 +107,15 @@ function Invoke-Steps([string]$Name, [string[]]$Steps, $launcher) {
         $game = Get-TestGame | Where-Object { $_.Path -eq $gamePath -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     }
     if (-not $game) { throw "No game window within $StartTimeout s." }
-    $window = $game.MainWindowHandle
     Start-Sleep -Seconds 6   # let the court spawn and the camera settle
+    # Unreal can replace its startup window before the first rendered frame.
+    $game.Refresh()
+    $window = $game.MainWindowHandle
+    if ($game.HasExited -or $window -eq [IntPtr]::Zero) { throw 'No game window after startup. Stopping input.' }
+    if ([PaddleSmokeInput]::GetForegroundWindow() -ne $window) { [PaddleSmokeInput]::Focus($window) }
     foreach ($step in $Steps) {
         $kind, $arg = $step -split ':', 2
-        [PaddleSmokeInput]::Focus($window)
+        if ($game.HasExited) { throw 'Game exited. Stopping input.' }
         Start-Sleep -Milliseconds 150
         if ([PaddleSmokeInput]::GetForegroundWindow() -ne $window) { throw 'Game lost focus. Stopping input.' }
         switch ($kind) {
@@ -163,7 +167,8 @@ try {
     Invoke-Session 'first' @(
         'shot:home', 'tap:Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
         'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
-        'tap:F1', 'wait:600', 'tap:Tab,Tab,Tab', 'wait:300', 'shot:video',
+        'tap:F1', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
+        'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
         'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
         'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up', 'quit:menu')

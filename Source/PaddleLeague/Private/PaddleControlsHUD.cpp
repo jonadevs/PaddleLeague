@@ -29,7 +29,7 @@ void APaddleControlsHUD::DrawHUD()
         DrawText(Value, Color, X, Y, Font, Size * Scale);
     };
 
-    if (Player->GetPreferences().bShowFPS)
+    if (Player->GetPreferences().bShowFPS && (!Player->IsControlsMenuOpen() || Player->IsConfirmingLeave()))
     {
         const float X = Canvas->ClipX - 106.f * Scale;
         DrawRect(Panel, X, 16.f * Scale, 84.f * Scale, 27.f * Scale);

@@ -4,7 +4,11 @@ Paddle League is an offline car-soccer game for Unreal Engine 5.9. Play a five-m
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Backspace or B / Circle returns from Settings.
+Choose **Free Play**, **Play 1v1**, **Settings** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. During play the same shortcut resumes the paused game.
+
+The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+
+**View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
 In **Settings → Video**, change court and graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
@@ -53,7 +57,9 @@ Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.lo
 
 To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It starts the packaged game with real keyboard input: it drives in Free Play, starts a 1v1 and boosts, opens **Settings → Video** and switches **Show FPS** on, cycles through Classic and Alpine Dusk, returns to the menu and uses Quit. On the second launch check for the FPS counter and Alpine Dusk. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder.
 
-With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
+With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, the preview, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
+
+For just the menu review, run `PaddleLeague.Menu.Views` with `-MenuScreens` and rendering enabled. This captures Home, all four tabs, binding capture, 110° and 90° views, the last stick setting, pause and leave confirmation. It checks a Slate mouse click, changing input devices, idle and rapid preview updates, and resource cleanup. Use an isolated `-UserDir` for repeatable results.
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 

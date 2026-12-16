@@ -19,16 +19,20 @@ public:
 
 private:
     void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
-    TSharedRef<SWidget> MakeCameraTable();
-    TSharedPtr<class SScrollBox> CameraScroll;
-    TArray<TSharedRef<SWidget>> CameraRows;
+    FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
+    FReply OnPreviewMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
+    TSharedPtr<class SScrollBox> Lists[4];
+    TMap<int32, TSharedRef<SWidget>> Rows;
     int32 LastRow = INDEX_NONE;
+    float Fade = 0.f;
+    FSlateBrush Preview;
 
     TSharedRef<SWidget> MakeTab(const TCHAR* Title, int32 Section);
     TSharedRef<SWidget> MakeTable(int32 First, int32 Last);
     TSharedRef<SWidget> MakeRow(int32 Row);
-    TSharedRef<SWidget> MakePreference(const TCHAR* Title, int32 Index);
-    TSharedRef<SWidget> MakeAction(const TCHAR* Title, int32 Row, bool bPrimary);
+    TSharedRef<SWidget> MakeAction(const TCHAR* Title, int32 Row);
+    TSharedRef<SWidget> MakeDetails();
+    FText GetValue(int32 Row) const;
     FText GetStatus() const;
 
     TWeakObjectPtr<APaddlePlayerController> Player;
@@ -55,4 +59,6 @@ private:
     TWeakObjectPtr<APaddlePlayerController> Player;
     int32 Hit(const FGeometry& Geometry, const FPointerEvent& Event) const;
     int32 Pressed = INDEX_NONE;
+    float ReturnFade = 0.f;
+    void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
 };

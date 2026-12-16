@@ -1,7 +1,7 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Review','Fullscreen','Offscreen','Profile')]
+    [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk')]
     [string]$Style = 'Classic',
@@ -19,7 +19,12 @@ $logName = "Style$Mode.log"
 $saved = Join-Path $root 'Saved'
 $log = Join-Path $saved "Logs\$logName"
 $test = 'PaddleLeague.Style.'
-if ($Mode -in 'Screens','Probe','Fit','Review') {
+if ($Mode -eq 'ShadowRun') {
+    if ($Style -ne 'Stadium') { throw 'ShadowRun requires -Style Stadium.' }
+    $test += 'Samples'
+    $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
+    $Lighting = $true
+} elseif ($Mode -in 'Screens','Probe','Fit','Review') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
     if ($Mode -eq 'Review') { $options += '-StyleReview' }
@@ -40,8 +45,8 @@ if ($Mode -in 'Screens','Probe','Fit','Review') {
     if ($Mode -eq 'Profile') { $options += '-StyleProfile' }
 }
 if ($Lighting) {
-    if ($Style -ne 'Stadium' -or $Mode -notin 'Screens','Review','Offscreen','Fullscreen') {
-        throw 'Use -Lighting with -Style Stadium and -Mode Screens, Review, Offscreen or Fullscreen.'
+    if ($Style -ne 'Stadium' -or $Mode -notin 'Screens','Review','ShadowRun','Offscreen','Fullscreen') {
+        throw 'Use -Lighting with -Style Stadium and -Mode Screens, Review, ShadowRun, Offscreen or Fullscreen.'
     }
     $options += '-StyleLighting'
 }

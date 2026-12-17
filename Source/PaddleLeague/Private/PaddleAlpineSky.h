@@ -83,23 +83,138 @@ namespace PaddleAlpineSky
                 const double Cover = std::min((1.14-E)*4., Dusk ? (C>.45 ? .83 : C>.32 ? .36 : 0.) : (C-.2)*1.45);
                 auto& P = Pixels[Y*CloudWidth+X];
                 P = Color;
+                if (!Dusk)
+                {
+                    const double Tufts = Noise(U,V*.65,43) + .43*Noise(U,V*2.,120) + .26*Noise(U,V*6.,365);
+                    const double Density = std::clamp(Cover + .35*Tufts, 0., 1.);
+                    P = Blend({176,201,222}, {255,248,232}, .28+Density*.62+.22*Tufts).Pack();
+                    P.A = static_cast<uint8_t>(Density*Density*std::clamp((1.14-E)*4.,0.,1.)*238.);
+                    continue;
+                }
                 P.A = static_cast<uint8_t>(std::clamp(Cover, 0., 1.)*255.);
             }
         }
         return Pixels;
     }
 
+    inline int Row(double Elevation)
+    {
+        return std::clamp(int(Width*(.25-Elevation/Tau)), 0, Height-1);
+    }
+
+    // Angular profiles in radians. Leave a saddle over each goal, with steep
+    // faces on either side of the centre line and lower passes in the corners.
+    inline double Summit(double U)
+    {
+        double H = .123 + .025*Noise(U, 8, 24);
+        for (const auto& Peak : {std::pair{-.83,.202}, {-.56,.287}, {-.44,.231}, {-.25,.213},
+            {.265,.278}, {.375,.228}, {.66,.185}, {1.04,.245}, {1.38,.267}, {1.79,.215}, {2.13,.185},
+            {2.48,.24}, {2.81,.256}, {2.94,.178}, {3.43,.234}, {3.64,.282}, {4.05,.212},
+            {4.39,.264}, {4.71,.19}, {5.14,.242}})
+        {
+            const double D = std::remainder(U*Tau - Peak.first, Tau);
+            H = std::max(H, Peak.second - std::abs(D)*(D<0 ? .98 : .64));
+        }
+        return H;
+    }
+
+    // Sweep the ridgeline towards the valley floor. Shear the folds as they
+    // descend so that snow collects in long gullies between the buttresses.
+    inline void PaintAlps(std::vector<Pixel>& Pixels)
+    {
+        constexpr int Steps = 164;
+        std::vector<double> Profile(Width), Heights(Width);
+        // Hazy distant peaks show through the gaps between the nearer spurs.
+        for (int X=0; X<Width; ++X)
+        {
+            const double U = double(X)/Width;
+            Profile[X] = Summit(U);
+            double H = .115, A = .044;
+            for (int K=18; K<=1152; K*=2, A*=.61)
+                H += A*Noise(U,7,K);
+            for (int Y=Row(H); Y<Row(0.); ++Y)
+            {
+                const double Depth = (Y-Row(H))*.02;
+                const double V = U + Depth*.002;
+                const double Facet = Noise(V,Depth,90) + .58*Noise(V,Depth*3.,236) + .43*Noise(V,Depth*7.,720);
+                Tint Haze = Blend({136,164,193}, {234,236,231}, .85-Depth+Facet*.75);
+                auto& P = Pixels[Y*Width+X];
+                P = Haze.Pack();
+                P.A = 0;
+            }
+        }
+        std::vector<int> Last(Width);
+        for (int J=0; J<=Steps; ++J)
+        {
+            const double D = double(J)/Steps;
+            for (int X=0; X<Width; ++X)
+            {
+                const double U = double(X)/Width;
+                const double V = U + D*(.041*Noise(U,9,16) + .011*Noise(U,33,45))
+                    + .004*Noise(U, D*4, 83) + .0008*Noise(U, D*18, 230);
+                const double P = (1.+V)*Width;
+                const int I = int(P);
+                double H = Profile[I%Width]*(I+1-P) + Profile[(I+1)%Width]*(P-I) - D*.30;
+                double A = .063;
+                for (int K=32; K<=2048; K*=2, A*=.615)
+                    H += A*(.41-std::abs(Noise(V, 12+D*K*.044, K)));
+                Heights[X] = H;
+            }
+            for (int X=0; X<Width; ++X)
+            {
+                const double H = Heights[X];
+                // Compress the end views under the enclosure's upper rail.
+                // Keep the side peaks high enough to clear the grandstands.
+                const double U = double(X)/Width;
+                const double Side = std::sin(U*Tau);
+                const int Y = Row(H*(.722+.29*Side*Side));
+                if (J==0) Last[X] = Y;
+                if (Y<=Last[X] || Last[X]>=Row(-.02)) continue;
+                auto Slope = [&](int Span)
+                {
+                    return (Heights[(X+Span)%Width]-Heights[(X+Width-Span)%Width])*Width/(2*Span*Tau);
+                };
+                const double Fine = Slope(1), Broad = Slope(8);
+                const double Light = std::clamp(.39 + .36*Broad + .19*Fine,0.,1.);
+                const double Ice = (H-.124)*20. + Noise(U,D*11,91)*.55 + .22*Noise(U,7,23)
+                    - .48*std::abs(Fine) - .44*std::abs(Broad) + .25*Hash(X,J);
+                const Tint Rock = Blend({46,65,101}, {156,140,126}, Light);
+                const Tint Snow = Blend({127,166,209}, {249,236,215}, Light);
+                Tint Color = Blend(Rock, Snow, Ice*3.);
+                // Haze softens the valley directly behind each goal.
+                const double Pass = std::clamp(1.-std::abs(Side)*5.5,0.,1.);
+                Color = Blend(Color, {155,186,207}, (.193-H)*4.3+.32*Pass);
+                Pixel Face = Color.Pack();
+                Face.A = 0;
+                for (int R=Last[X]; R<Y; ++R) Pixels[R*Width+X] = Face;
+                Last[X] = Y;
+            }
+        }
+    }
+
     inline std::vector<Pixel> Paint(bool Dusk)
     {
         std::vector<Pixel> Pixels(Width*Height);
         const Tint Peach = Dusk ? Tint{255,166,101} : Tint{255,218,162};
-        const Tint Violet = Dusk ? Tint{121,103,183} : Tint{103,162,210};
-        const Tint Snow = Dusk ? Tint{255,186,122} : Tint{255,239,210};
-        const Tint Rock = Dusk ? Tint{51,48,115} : Tint{72,89,116};
+        const Tint Violet = Dusk ? Tint{121,103,183} : Tint{55,147,212};
         for (int X=0; X<Width; ++X)
         {
             const double U = double(X)/Width;
             const double Sun = std::cos(U*Tau+1.04);
+            for (int Y=0; Y<Height; ++Y)
+            {
+                const double E = (.25-double(Y)/Width)*Tau;
+                const double Warm = std::max(0., Sun)*std::max(0., 1.-std::abs(E-.22)*1.8);
+                Tint Sky = Blend(Dusk ? Tint{251,151,154} : Tint{255,234,201}, Violet, E*(Dusk ? 1.72 : 2.45));
+                Sky = Blend(Sky, Dusk ? Tint{45,43,102} : Tint{38,93,164}, (E-.48)*.96);
+                Sky = Blend(Sky, Peach, Warm*Warm);
+                Pixels[Y*Width+X] = Sky.Pack();
+            }
+        }
+        if (!Dusk) PaintAlps(Pixels);
+        for (int X=0; X<Width; ++X)
+        {
+            const double U = double(X)/Width;
             // Alpha is the fixed sky mask. Every terrain layer occludes clouds.
             auto Put = [&](int Y, Tint Color)
             {
@@ -107,21 +222,10 @@ namespace PaddleAlpineSky
                 P = Color.Pack();
                 P.A = 0;
             };
-            auto Row = [](double Elevation) { return std::clamp(int(Width*(.25-Elevation/Tau)), 0, Height-1); };
-            for (int Y=0; Y<Height; ++Y)
-            {
-                const double E = (.25-double(Y)/Width)*Tau;
-                const double Warm = std::max(0., Sun)*std::max(0., 1.-std::abs(E-.22)*1.8);
-                Tint Sky = Blend(Dusk ? Tint{251,151,154} : Tint{253,232,207}, Violet, E*1.72);
-                Sky = Blend(Sky, Dusk ? Tint{45,43,102} : Tint{38,93,164}, (E-.48)*.96);
-                Sky = Blend(Sky, Peach, Warm*Warm);
-                Pixels[Y*Width+X] = Sky.Pack();
-            }
-
             // Stack receding spurs, lighting the facets facing the sunset. Sliding the
             // profile outwards with depth produces rock ribs and narrow snow gullies.
             int Last = 0;
-            for (int Step=0; Step<=164; ++Step)
+            for (int Step=0; Dusk && Step<=164; ++Step)
             {
                 const double D = Step/164.;
                 const double V = U + .021*D*std::sin(U*Tau*9) + .009*Noise(U,D*2,74);
@@ -132,11 +236,11 @@ namespace PaddleAlpineSky
                 const double Slope = (Ridge(V+.00032,D)-Ridge(V-.00032,D))*170.;
                 const double Light = std::clamp(.42 + Slope*.62,0.,1.);
                 const double Ice = (H-.238)*12. + Noise(V,D*7,61)*.52 - std::abs(Slope)*.63;
-                const double Band = Dusk ? (Light>.68 ? 1. : Light>.35 ? .36 : .04) : Light;
-                const Tint Stone = Blend(Rock, Dusk ? Tint{223,107,117} : Tint{183,155,134}, Band*.87);
-                const Tint Frost = Blend(Dusk ? Tint{146,148,235} : Tint{158,187,218}, Snow, Band);
-                Tint Color = Blend(Stone, Frost, Dusk ? double(Ice>.47) : Ice);
-                Color = Blend(Color, Dusk ? Tint{126,107,185} : Tint{163,184,197}, (.25-H)*2.3);
+                const double Band = Light>.68 ? 1. : Light>.35 ? .36 : .04;
+                const Tint Stone = Blend({51,48,115}, {223,107,117}, Band*.87);
+                const Tint Frost = Blend({146,148,235}, {255,186,122}, Band);
+                Tint Color = Blend(Stone, Frost, double(Ice>.47));
+                Color = Blend(Color, {126,107,185}, (.25-H)*2.3);
                 for (int J=Last; J<Y; ++J) Put(J,Color);
                 Last = Y;
                 if (H<-.052) break;

@@ -11,6 +11,7 @@
 #include "PaddleBall.h"
 #include "Engine/World.h"
 #include "PaddleVisuals.h"
+#include "PaddleStadiumMaterials.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPaddleStyle, Log, All);
@@ -266,7 +267,9 @@ void APaddleCourtStyle::BuildCourt()
     // It sits a centimetre under the turf, so the turf covers it everywhere inside.
     auto* Apron = AddBox(FVector(0, 0, -31), FVector(2 * (APaddleArena::RecessHalfLength + 200), 2 * (APaddleArena::RecessHalfWidth + 200), 60), P.Apron);
     // Keep the strip in front of the trees free of the low sun's reflection too.
-    if (GetStyle() != EPaddleVisualStyle::Classic && GlowMaterial)
+    if (GetStyle()==EPaddleVisualStyle::Stadium)
+        PaddleVisuals::SetColor(*Apron,PaddleStadium::Material(PaddleStadium::EFinish::Meadow),FLinearColor::FromSRGBColor(FColor(62,95,63)));
+    else if (GetStyle() != EPaddleVisualStyle::Classic && GlowMaterial)
         PaddleVisuals::SetColor(*Apron, GlowMaterial, P.Apron * .55f);
     // The turf follows the playing outline, so no turf shows in the corners beyond the diagonal walls.
     {
@@ -279,7 +282,9 @@ void APaddleCourtStyle::BuildCourt()
             }
         };
         PaddleVisuals::FMesh Base, Light;
-        Floor(Base, ClipPolygon({{-HalfLength, -HalfWidth}, {HalfLength, -HalfWidth}, {HalfLength, HalfWidth}, {-HalfLength, HalfWidth}}, Outline), 0.0);
+        // Keep adjacent Stadium bands flush so the bank toe stays continuous.
+        const bool bFlush = GetStyle()==EPaddleVisualStyle::Stadium;
+        if (!bFlush) Floor(Base, ClipPolygon({{-HalfLength, -HalfWidth}, {HalfLength, -HalfWidth}, {HalfLength, HalfWidth}, {-HalfLength, HalfWidth}}, Outline), 0.0);
         if (BaseZ == 0) // The raised pocket has its own floor above the pitch.
         {
             for (const double End : {-1.0, 1.0})
@@ -291,10 +296,10 @@ void APaddleCourtStyle::BuildCourt()
         }
         // Polygons run counter clockwise seen from above, so the faces look up.
         const double StripeSpan = 2 * HalfLength / StripeCount;
-        for (int32 Index = 1; Index < StripeCount; Index += 2)
+        for (int32 Index = bFlush ? 0 : 1; Index < StripeCount; Index += bFlush ? 1 : 2)
         {
             const double From = -HalfLength + Index * StripeSpan;
-            Floor(Light, ClipPolygon({{From, -HalfWidth}, {From + StripeSpan, -HalfWidth}, {From + StripeSpan, HalfWidth}, {From, HalfWidth}}, Outline), 1.0);
+            Floor(Index%2 ? Light : Base, ClipPolygon({{From, -HalfWidth}, {From + StripeSpan, -HalfWidth}, {From + StripeSpan, HalfWidth}, {From, HalfWidth}}, Outline), bFlush ? 0. : 1.);
         }
         AddTurf(Base, P.Turf);
         AddTurf(Light, P.TurfLight);
@@ -379,7 +384,9 @@ void APaddleCourtStyle::BuildCourt()
     }
     Grid.Reset();
     // The banks the cars drive on: the arena's collision mesh, drawn here.
-    PaddleVisuals::AddMesh(*this, BankMesh(BaseZ > 0), ColorMaterial, P.Bank, PaddleVisuals::EMeshRole::Shaded);
+    auto* BankSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
+        PaddleStadium::Material(PaddleStadium::EFinish::Bank) : ColorMaterial.Get();
+    PaddleVisuals::AddMesh(*this, BankMesh(BaseZ > 0), BankSurface, P.Bank, PaddleVisuals::EMeshRole::Shaded);
     // The camera can look back through the ceiling bank. Its paint must be
     // single-sided like the bank itself or a bright stripe passes over the ball.
     const auto Paint = [&](const FBankPaint& Lines, bool bCeiling)
@@ -445,17 +452,19 @@ void APaddleCourtStyle::BuildGoal(double Side, const FLinearColor& Accent)
     TArray<FGoalSection> Sections;
     const double Base = Court->GoalBase();
     GoalFrame(Side, Base, &Sections);
+    auto* TrimSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
+        PaddleStadium::Material(PaddleStadium::EFinish::Metal) : ColorMaterial.Get();
     const auto Alloy = FMath::Lerp(Slate, Palette.Post, .5f);
     for (const auto& Section : Sections)
     {
         const int32 Patch = SightFade.AddPatch(FTransform::Identity);
-        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Frame, ColorMaterial, Alloy, PaddleVisuals::EMeshRole::Shaded));
+        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Frame, TrimSurface, Alloy, PaddleVisuals::EMeshRole::Shaded));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Accent * 2.2f));
         if (!Section.Return.Vertices.IsEmpty())
         {
             SightFade.AddPart(SightFade.AddPatch(FTransform::Identity),
-                PaddleVisuals::AddMesh(*this, Section.Return, ColorMaterial, Alloy, PaddleVisuals::EMeshRole::Shaded));
+                PaddleVisuals::AddMesh(*this, Section.Return, TrimSurface, Alloy, PaddleVisuals::EMeshRole::Shaded));
         }
     }
     const double WallX = Mouth + Side * WallThickness * .5;
@@ -709,7 +718,9 @@ void APaddleCourtStyle::AddStrip(const FVector2D& From, const FVector2D& To, dou
     const FVector2D Center = (From + To) * 0.5;
     const FVector2D Delta = To - From;
     const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X));
-    AddBox(FVector(Center.X, Center.Y, Height), FVector(Delta.Size() + Overlap, Width, Thickness), Color, FRotator(0, Yaw, 0), bShadow);
+    auto* Strip = AddBox(FVector(Center.X, Center.Y, Height), FVector(Delta.Size() + Overlap, Width, Thickness), Color, FRotator(0, Yaw, 0), bShadow);
+    if (Strip && GetStyle()==EPaddleVisualStyle::Stadium && Height<=4)
+        PaddleVisuals::SetColor(*Strip,PaddleStadium::Material(PaddleStadium::EFinish::Paint),Color);
 }
 
 UStaticMeshComponent* APaddleCourtStyle::MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,

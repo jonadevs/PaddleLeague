@@ -38,9 +38,9 @@ namespace PaddleFreePlay
         const FVector Origin = Car.GetActorLocation();
         const FVector Up = Car.GetActorUpVector();
         const FVector Forward = Car.GetActorForwardVector();
-        const FVector Carry = Origin + Forward * 12.0 + Up * (APaddleCar::RoofHeight + APaddleBall::Radius + 1.0);
-        FVector Ahead = Origin + Forward * (APaddleCar::HalfLength + APaddleBall::Radius + 40.0)
-            + Up * (APaddleGameMode::BallStart.Z - APaddleCar::RideHeight);
+        const FVector Carry = Origin + Forward * 12.0 + Up * (Car.BodyExtent().Z + APaddleBall::Radius + 1.0);
+        FVector Ahead = Origin + Forward * (Car.BodyExtent().X + APaddleBall::Radius + 40.0)
+            + Up * (APaddleGameMode::BallStart.Z - Car.BodyRideHeight());
         Ahead.Z = FMath::Max(Ahead.Z, APaddleGameMode::BallStart.Z);
 
         // Fall back to the other setup if a wall, bank or ceiling blocks the first.

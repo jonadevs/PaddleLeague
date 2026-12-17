@@ -4,6 +4,8 @@
 #include "PaddleScript.h"
 
 #include "Camera/CameraTypes.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
 #include "Components/BoxComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -125,6 +127,15 @@ void APaddleCar::BeginPlay()
 {
     Super::BeginPlay();
 
+    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    bBike = !bRival && !bBot && Game && !Game->IsLan() && GetNetMode() == NM_Standalone
+        && FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"));
+    if (bBike)
+    {
+        Chassis->SetBoxExtent(BikeExtent());
+        SetActorTransform(AdjustPlacement(GetActorTransform()), false, nullptr, ETeleportType::TeleportPhysics);
+        BoostLight->SetRelativeLocation(FVector(-73, 0, 5));
+    }
     UPhysicalMaterial* Surface = NewObject<UPhysicalMaterial>(this);
     // The reference's chassis against the court: friction 0.3, restitution 0.3 (the lower friction and the higher
     // restitution win against the court's 0.6 and 0.3). Car–car and car–ball pairs are set per contact.
@@ -136,13 +147,12 @@ void APaddleCar::BeginPlay()
     Surface->RestitutionCombineMode = EFrictionCombineMode::Max;
     Chassis->SetPhysMaterialOverride(Surface);
     Chassis->SetMassOverrideInKg(NAME_None, PaddlePhysics::CarMassKg, true);
-    Chassis->SetCenterOfMass(MassOffset());
+    Chassis->SetCenterOfMass(MassOffset() - FVector::UpVector * (BodyRideHeight() - RideHeight));
     // The limit itself is applied after the solve (FinishStep); this only stops a runaway inside it.
     PaddlePhysics::SetSpeedLimit(Chassis->BodyInstance, PaddlePhysics::MaxSpeed * 2.0);
     PaddlePhysics::NeverSleep(Chassis->BodyInstance);
     BuildEffects();
     // The active style skins the car. Without the game mode (another level), use the Classic look.
-    const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (const APaddleCourtStyle* Style = Game ? Game->GetStyle() : nullptr)
     {
         Style->SkinCar(*this, bOrange);
@@ -308,12 +318,19 @@ void APaddleCar::Tick(float DeltaSeconds)
 
     // Wheels, sound and boost effects follow the smoothed car the player sees.
     const FVector Velocity = GetVelocity();
+    if (bBike && bBikeOverlay && !IsOut())
+    {
+        DrawDebugBox(GetWorld(), GetActorLocation(), BodyExtent(), GetActorQuat(), FColor::Cyan, false, 0, 0, 1.4f);
+        if (GEngine) GEngine->AddOnScreenDebugMessage(78243, 0.1f, FColor::Cyan,
+            FString::Printf(TEXT("Bike   %+.1f deg   %.0f cm/s   %s   %d/4 probes"), LeanDegrees(),
+                Velocity.Size(), bOnGround ? TEXT("Ground") : TEXT("Air"), WheelContacts));
+    }
     const double ForwardSpeed = FVector::DotProduct(Velocity, GetActorForwardVector());
     WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / ShownWheelRadius));
     SteerAngle = FMath::FInterpTo(SteerAngle, (bBot ? StepControls : Controls).Steering * 28.0, DeltaSeconds, 14.0);
     for (USceneComponent* Hub : WheelHubs)
     {
-        const double Yaw = Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
+        const double Yaw = !bBike && Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
         Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
     }
     UpdateBoostVisuals(DeltaSeconds, bBoosting);
@@ -521,13 +538,14 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     // A tap shorter than a step still holds the button for that step.
     StepControls.bJumpHeld |= bJumpPressed;
     const double ForwardSpeed = FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::X));
+    if (bBike) UpdateBike(*Body, FMath::Abs(ForwardSpeed), DeltaSeconds);
     UpdateWheels(*Body, ForwardSpeed, DeltaSeconds);
     if (WheelContacts < 3) UpdateAirTorque(*Body, WheelContacts == 0);
     else bFlipping = false;
     UpdateJump(*Body, bJumpPressed, DeltaSeconds);
     UpdateAutoFlip(*Body, bJumpPressed, DeltaSeconds);
     UpdateDoubleJumpOrFlip(*Body, bJumpPressed, ForwardSpeed, DeltaSeconds);
-    if (StepControls.Throttle != 0.0 && ((WheelContacts > 0 && WheelContacts < 4) || bWorldContact)) UpdateAutoRoll(*Body);
+    if (!(bBike && bOnGround) && StepControls.Throttle != 0.0 && ((WheelContacts > 0 && WheelContacts < 4) || bWorldContact)) UpdateAutoRoll(*Body);
     bWorldContact = false;
     ApplySuspensionAndFriction(*Body, DeltaSeconds);
     UpdateBoost(*Body, DeltaSeconds);
@@ -538,7 +556,7 @@ void APaddleCar::EnforceReferenceInertia(PaddlePhysics::FBody& Body)
     // The reference takes the hitbox's own inertia about the centre of mass, with no shift for the offset (Bullet's
     // compound shape uses its bounding box). Chaos adds the shift, which also tilts the principal axes, so the box
     // values are set here, in the body's own axes.
-    const FVector Half(HalfLength, HalfWidth, RoofHeight);
+    const FVector Half = BodyExtent();
     const double Scale = PaddlePhysics::CarMassKg / 3.0;
     const Chaos::TVec3<Chaos::FRealSingle> Inertia(
         Scale * (Half.Y * Half.Y + Half.Z * Half.Z), Scale * (Half.X * Half.X + Half.Z * Half.Z), Scale * (Half.X * Half.X + Half.Y * Half.Y));
@@ -551,7 +569,7 @@ void APaddleCar::EnforceReferenceInertia(PaddlePhysics::FBody& Body)
 void APaddleCar::CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery& Court,
     TArrayView<const PaddlePhysics::FBody* const> Dynamic, double DeltaSeconds)
 {
-    const FQuat Rotation(Body.R());
+    const FQuat Rotation = WheelFrame(FQuat(Body.R()));
     const FVector Center = PaddlePhysics::MassCenter(Body);
     const FVector Up = Rotation.GetUpVector();
     const FVector Right = Rotation.GetRightVector();
@@ -560,7 +578,7 @@ void APaddleCar::CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery&
     {
         const FWheelSpec& Spec = WheelSpecs[Index];
         FWheelState& Wheel = Wheels[Index];
-        const FVector HardPoint = Center + Rotation.RotateVector(Spec.Connection);
+        const FVector HardPoint = Center + Rotation.RotateVector(ProbeConnection(Index));
         const double RayLength = Spec.RestLength + SuspensionTravel + Spec.Radius - SuspensionSubtraction;
         const FVector End = HardPoint - Up * RayLength;
         FPaddleCourtQuery::FHit Hit;
@@ -628,7 +646,13 @@ void APaddleCar::CastWheels(PaddlePhysics::FBody& Body, const FPaddleCourtQuery&
         Axle = (Axle - Wheel.Normal * Axle.Dot(Wheel.Normal)).GetSafeNormal();
         const FVector Forward = FVector::CrossProduct(Wheel.Normal, Axle).GetSafeNormal();
         const FVector Offset = Wheel.Point - Center;
-        const FVector PointVelocity = PaddlePhysics::PointVelocity(Body, Offset);
+        FVector PointVelocity = PaddlePhysics::PointVelocity(Body, Offset);
+        if (bBike)
+        {
+            // The virtual contact patches stay on the ground as the chassis banks.
+            const FVector Axis = Rotation.GetForwardVector();
+            PointVelocity -= FVector::CrossProduct(Axis * FVector(Body.W()).Dot(Axis), Offset);
+        }
         FVector GroundVelocity = FVector::ZeroVector;
         double InverseMass = PaddlePhysics::InverseMassAlong(Body, Offset, Axle);
         if (Wheel.Ground)
@@ -658,7 +682,7 @@ void APaddleCar::UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, d
     const double Speed = FMath::Abs(ForwardSpeed);
     // The wheels were cast with last step's steering; their friction this step uses those directions.
     const double CastSteer = Wheels[0].SteerAngle;
-    const bool bPowerslide = StepControls.bPowerslide;
+    const bool bPowerslide = !bBike && StepControls.bPowerslide;
     Handbrake = FMath::Clamp(Handbrake + (bPowerslide ? PowerslideRise : -PowerslideFall) * DeltaSeconds, 0.0, 1.0);
 
     double RealThrottle = StepControls.Throttle;
@@ -684,6 +708,7 @@ void APaddleCar::UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, d
             RealBrake = Speed < StoppingSpeed ? 1.0 : CoastingBrake;
         }
     }
+    if (bBike && bBikeAcceleration && bOnGround && EngineThrottle > 0) DriveScale *= 1.10;
     if (WheelContacts < 3) DriveScale /= 4.0;
     Pedal = EngineThrottle;
     for (FWheelState& Wheel : Wheels)
@@ -694,10 +719,10 @@ void APaddleCar::UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, d
 
     double Steer = PaddlePhysics::Curve(SteerAngleCurve, Speed);
     if (Handbrake > 0.0) Steer += (PaddlePhysics::Curve(SlideSteerAngleCurve, Speed) - Steer) * Handbrake;
-    Steer *= StepControls.Steering;
+    Steer *= bBike ? BikeTurn : StepControls.Steering;
     Wheels[0].SteerAngle = Wheels[1].SteerAngle = Steer;
 
-    const FQuat Rotation(Body.R());
+    const FQuat Rotation = WheelFrame(FQuat(Body.R()));
     const FVector Center = PaddlePhysics::MassCenter(Body);
     const FVector Up = Rotation.GetUpVector();
     bool bWorldWheels = false;
@@ -713,7 +738,7 @@ void APaddleCar::UpdateWheels(PaddlePhysics::FBody& Body, double ForwardSpeed, d
         // as cast this step, before the new steering angle.
         const FVector Axle = FQuat(Up, Index < 2 ? CastSteer : 0.0).RotateVector(Rotation.GetRightVector());
         const FVector Rolling = FVector::CrossProduct(Axle, Wheel.Normal);
-        const FVector HardPoint = Center + Rotation.RotateVector(WheelSpecs[Index].Connection);
+        const FVector HardPoint = Center + Rotation.RotateVector(ProbeConnection(Index));
         const FVector Slip = PaddlePhysics::PointVelocity(Body, HardPoint - Center);
         const double Sideways = FMath::Abs(Slip.Dot(Axle));
         const double Input = Sideways > 5.0 ? Sideways / (FMath::Abs(Slip.Dot(Rolling)) + Sideways) : 0.0;
@@ -973,7 +998,7 @@ void APaddleCar::ApplySuspensionAndFriction(PaddlePhysics::FBody& Body, double D
         PaddlePhysics::AddImpulseAt(Body, Wheel.Normal * (Forces[Index] * DeltaSeconds + Wheel.Pushback), Wheel.Point - Center);
     }
     // Tire friction acts at the contact point moved level with the centre of mass, so it doesn't tip the car.
-    const FVector Up = FQuat(Body.R()).GetUpVector();
+    const FVector Up = WheelFrame(FQuat(Body.R())).GetUpVector();
     for (const FWheelState& Wheel : Wheels)
     {
         if (Wheel.Impulse.IsZero()) continue;
@@ -1146,8 +1171,17 @@ void APaddleCar::QueueJump()
     ++Controls.JumpPresses;
 }
 
-void APaddleCar::ResetTo(const FTransform& Start)
+FTransform APaddleCar::AdjustPlacement(const FTransform& Start) const
 {
+    // Match spots use the stock chassis origin. Preserve the intended centre of mass.
+    FTransform Result = Start;
+    if (bBike) Result.AddToTranslation(Start.GetUnitAxis(EAxis::Z) * (BikeRideHeight - RideHeight));
+    return Result;
+}
+
+void APaddleCar::ResetTo(const FTransform& Placement)
+{
+    const FTransform Start = AdjustPlacement(Placement);
     if (IsOut() || bShowPending) SetActorHiddenInGame(false);
     bOut = false;
     RespawnSteps = 0;
@@ -1181,6 +1215,8 @@ void APaddleCar::ResetDrivingState()
     WheelContacts = 0;
     bOnGround = false;
     Handbrake = 0.0;
+    BikeLean = BikeTurn = 0.0;
+    SupportNormal = FVector::UpVector;
     bJumping = bHasJumped = bHasDoubleJumped = bHasFlipped = bFlipping = false;
     JumpTime = FlipTime = AirTime = AirTimeSinceJump = 0.0;
     FlipTorque = FVector::ZeroVector;
@@ -1230,8 +1266,9 @@ bool APaddleCar::StepRespawnWait()
     return RespawnSteps == 0;
 }
 
-void APaddleCar::PlaceInStep(const FTransform& Start)
+void APaddleCar::PlaceInStep(const FTransform& Placement)
 {
+    const FTransform Start = AdjustPlacement(Placement);
     PaddlePhysics::FBody* Body = PaddlePhysics::StepBody(Chassis->BodyInstance);
     if (!Body) return;
     // Keep a valid view origin while the car is hidden.
@@ -1344,7 +1381,8 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     const double Steep = bOnGround ? 1.0 - FMath::SmoothStep(0.35, 0.7, CameraUp.Z) : 0.0;
     GlideSurface = FMath::FInterpConstantTo(GlideSurface, Steep, static_cast<double>(DeltaTime), 3.0);
     const FTransform Body(ViewPose.GetRotation(), Position);
-    const FBox Hull(-FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0), FVector(HalfLength + 5.0, HalfWidth + 3.0, RoofHeight + 3.0));
+    const FVector CameraExtent = BodyExtent() + FVector(5, 3, 3);
+    const FBox Hull(-CameraExtent, CameraExtent);
     const double Reach = Offset.Size();
     const auto EyeAt = [&](double Angle, double Side)
     {
@@ -1472,7 +1510,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const double ChaseResponse = 1. / FMath::Max(0.01, 2. * (1. - Stiffness));
     const FTransform ViewPose = GetViewPose();
     const FVector Position = ViewPose.GetLocation();
-    const FVector ActorUp = ViewPose.GetUnitAxis(EAxis::Z);
+    // A bank changes ball reach, not the camera horizon or wall-follow blend.
+    const FVector ActorUp = bBike && bOnGround ? SupportNormal : ViewPose.GetUnitAxis(EAxis::Z);
     const FVector ActorForward = ViewPose.GetUnitAxis(EAxis::X);
     if (bCameraInitialized)
     {
@@ -1687,7 +1726,7 @@ void APaddleCar::UpdateSpeedTrails()
         if (bRecord)
         {
             const FVector Wheel = Pose.TransformPositionNoScale(FVector(-VisualLayout.WheelBaseHalf * VisualScale,
-                (Index == 0 ? -1.0 : 1.0) * VisualLayout.TrackHalf * VisualScale, 4.0 - RideHeight));
+                (Index == 0 ? -1.0 : 1.0) * VisualLayout.TrackHalf * VisualScale, 4.0 - BodyRideHeight()));
             if (!bTrailRecording || Points.IsEmpty())
             {
                 FTrailPoint Start;
@@ -1913,8 +1952,11 @@ void APaddleCar::BuildEffects()
     }
 }
 
-void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
+void APaddleCar::ApplySkin(const FPaddleCarSkin& Requested)
 {
+    FPaddleCarSkin BikeSkin;
+    if (bBike) BikeSkin = PaddleSkins::Bike({ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr});
+    const FPaddleCarSkin& Skin = bBike ? BikeSkin : Requested;
     // Remove the previous skin: everything under the skin root and on the hubs.
     // GetChildrenComponents empties its output, so collect per parent.
     TArray<USceneComponent*> Previous;
@@ -1937,7 +1979,7 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     {
         const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
         WheelHubs[Index]->SetRelativeLocation(FVector(Axle * VisualLayout.WheelBaseHalf,
-            Side * VisualLayout.TrackHalf, WheelRadius - DesignRideHeight) * VisualScale);
+            Side * VisualLayout.TrackHalf, WheelRadius - (bBike ? BikeRideHeight / VisualScale : DesignRideHeight)) * VisualScale);
         Target.Hubs.Add(WheelHubs[Index]);
     }
     if (Skin.Build) Skin.Build(Target);

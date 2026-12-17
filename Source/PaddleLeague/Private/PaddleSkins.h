@@ -92,6 +92,7 @@ namespace PaddleSkins
     int32 ModelIndex(FName Id);
     int32 StartupModel(FName SavedId);
     const FPaddleCarModel& Equipped(const UWorld* World);
+    FPaddleCarSkin Bike(const FPaddleSkinAssets& Assets);
     FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model);
     FPaddleBallSkin ClassicBall(const FPaddleSkinAssets& Assets);
 }

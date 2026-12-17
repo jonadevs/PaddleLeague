@@ -27,6 +27,7 @@
 
 # Generated from the outdoor material graphs before cooking
 /Content/PaddleLeague/Styles/Outdoor/M_*.uasset
+/Content/PaddleLeague/Styles/Outdoor/T_Stadium*.uasset
 
 # Per-build Epic game client credentials
 PaddleOnline.ini

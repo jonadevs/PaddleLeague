@@ -1,5 +1,23 @@
 # Match art in Blender and Unreal
 
+## Garage bodies
+
+![Blender preview, blue front and orange rear views of Vesper, Rampart and Manta from top to bottom](Lineup.jpg)
+
+Each body has its own visual wheelbase, track and boost outlets. All three share the original 120.51 × 86.70 × 38.66 cm collision box, suspension and handling. The visible bumpers extend past the box and the flanks sit inside it, as on Kestrel.
+
+| Body, top to bottom | Mesh length × width before visual scale | Width / length |
+|---|---:|---:|
+| Vesper fastback | 210.25 × 105.77 cm | 50.3% |
+| Rampart pickup | 202.57 × 113.40 cm | 56.0% |
+| Manta racer | 208.82 × 108.86 cm | 52.1% |
+
+These are body mesh bounds with the wheels and outlets excluded. The proportions draw on the ground-view silhouettes in [Trelgne's Rocket League comparisons](https://www.esportstales.com/rocket-league/best-cars-and-hitboxes). Approximate visible width divided by length was 48–49% for Dominus, 52% for Octane and Breakout, and 56% for Road Hog. The fit test measures each assembled body including outlets against its design bounds and checks the physical chassis separately.
+
+To regenerate these three body meshes, build PaddleLeagueEditor and run `.\Tools\Art\BuildMatchAssets.ps1 -Lineup -ToolsPort 58193` with an unused port in your worktree. [BuildLineup.py](Car/BuildLineup.py) exports the bodies and Manta’s original swept-spoke wheels. Vesper and Rampart use the Rally wheels.
+
+For [strict fit checks](../FitChecks.md), add `-CarBody=Vesper`, `-CarBody=Rampart` or `-CarBody=Manta` to the editor game command. This startup override takes precedence over `-Kestrel`, `-ModernRally` and the saved choice. Launch normally to use the Garage selection.
+
 ## Kestrel Line playtest
 
 [PlayKestrel.cmd](../../PlayKestrel.cmd) enters Free Play with Kestrel. [PlayGarage.cmd](../../PlayGarage.cmd) opens the main menu and respects the last equipped car. Both use `Saved/KestrelPlaytest`. They prefer a local Windows Development package and otherwise launch the built UE 5.9 editor game. Repackage if you have an older package.

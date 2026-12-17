@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$Kestrel,
+    [switch]$Lineup,
     [string]$Blend,
     [ValidateRange(1024,65535)][int]$ToolsPort = 18791,
     [string]$Blender = "$env:ProgramFiles\Blender Foundation\Blender 5.3\blender.exe",
@@ -12,7 +13,8 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $project = Join-Path $root 'PaddleLeague.uproject'
 $editor = Join-Path $Engine 'Binaries\Win64\UnrealEditor-Cmd.exe'
 $source = Join-Path $root 'Saved\Art\Match'
-$generator = if ($Kestrel) { 'BuildKestrel.py' } else { 'BuildMatchMeshes.py' }
+if ($Lineup -and $Kestrel) { throw 'Choose one set of car meshes per import.' }
+$generator = if ($Lineup) { 'BuildLineup.py' } elseif ($Kestrel) { 'BuildKestrel.py' } else { 'BuildMatchMeshes.py' }
 if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
     throw 'Select an unused -ToolsPort other than 8000.'
 }
@@ -33,6 +35,7 @@ $render = if (Test-Path -LiteralPath "$root\Content\PaddleLeague\Styles\Match\M_
 }
 $logName = "MatchAssets-$PID.log"
 if ($Kestrel) { $render = @($render) + '-Kestrel' }
+if ($Lineup) { $render = @($render) + '-CarLineup' }
 $log = Join-Path $root "Saved\Logs\$logName"
 & $editor $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$PSScriptRoot\BuildMatchAssets.py" @render -NoSound -Unattended -nop4 -NoSplash "-abslog=$log" "-UserDir=$root\Saved\MatchImport" "-ModelContextProtocolPort=$ToolsPort"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $log) -or

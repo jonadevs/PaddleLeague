@@ -423,8 +423,7 @@ namespace PaddleBaseline
                     {
                         auto* Body = Cast<UStaticMeshComponent>(Child);
                         if (!Body || Body->ComponentHasTag(TEXT("PaddleInk")) ||
-                            GetNameSafe(Body->GetStaticMesh()) != (Car.GetVisualLayout().bKestrel
-                                ? TEXT("SM_Kestrel") : TEXT("SM_ModernRally"))) continue;
+                            GetNameSafe(Body->GetStaticMesh()) != PaddleSkins::Equipped(Game.GetWorld()).Body) continue;
                         Repainted = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0));
                         break;
                     }

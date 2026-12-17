@@ -209,10 +209,16 @@ def import_mesh(name, size, material, lod_scale=None):
 
 
 mat = pbr_material()
-if "-Kestrel" in ue.SystemLibrary.get_command_line().split():
+flags = ue.SystemLibrary.get_command_line().split()
+if "-CarLineup" in flags:
+    import_mesh("SM_Vesper", (210.25, 105.77, 57.2), mat)
+    import_mesh("SM_Rampart", (202.57, 113.4, 58.55), mat)
+    import_mesh("SM_Manta", (208.82, 108.86, 58.99), mat)
+    import_mesh("SM_MantaWheel", (50, 18.5, 50), mat)
+elif "-Kestrel" in flags:
     line = line_material()
     window = line_material(True)
-    if "-MaterialsOnly" not in ue.SystemLibrary.get_command_line().split():
+    if "-MaterialsOnly" not in flags:
         import_mesh("SM_Kestrel", (218.47, 97.06, 60.8), line, 1.)
         import_mesh("SM_KestrelGlass", (149, 76, 20), window, .69)
         import_mesh("SM_KestrelWheel", (42, 16.44, 42), line, .25)

@@ -13,8 +13,14 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
 {
     static const FPaddleCarModel Roster[] = {
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
-            {69.56, 38.07, -114.5, 22., -39.4, true, 21.009, -8.5}},
-        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}}
+            {69.56, 38.07, -114.5, 22., -39.4, true, 21.009, -8.5, {102.68, -115.82, 48.53, 12.02}}},
+        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
+        {TEXT("Vesper"), TEXT("Vesper"), TEXT("SM_Vesper"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
+            {68.27, 43.5, -103.08, 24.3, -11.5, false, 25., 0., {106., -104.46, 52.89}}},
+        {TEXT("Rampart"), TEXT("Rampart"), TEXT("SM_Rampart"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
+            {63.77, 46.5, -98.58, 26.25, -11.5, false, 25., 0., {101.7, -100.87, 56.7}}},
+        {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_MantaWheel"), TEXT("SM_RallyOutlet"),
+            {67.27, 44.5, -102.08, 25.05, -11.5, false, 25., 0., {104.68, -104.14, 54.43}}}
     };
     return MakeArrayView(Roster);
 }
@@ -30,6 +36,8 @@ int32 PaddleSkins::ModelIndex(FName Id)
 int32 PaddleSkins::StartupModel(FName SavedId)
 {
     // Playtest overrides never write the Garage save.
+    FString Body;
+    if (FParse::Value(FCommandLine::Get(), TEXT("CarBody="), Body)) return ModelIndex(FName(*Body));
     if (FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))) return ModelIndex(TEXT("Kestrel"));
     if (FParse::Param(FCommandLine::Get(), TEXT("ModernRally"))) return ModelIndex(TEXT("ModernRally"));
     return ModelIndex(SavedId);

@@ -11,9 +11,18 @@ How to play
 Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
 A gamepad is recommended; keyboard and mouse also work.
 
+Choose Free Play to practise or Play 1v1 for a five-minute match against the bot.
+From Free Play on the main menu, press Up to reach Map. Use Left / Right to
+choose Standard, Raised Goals or Reshuffle, then pick your mode.
+
 Press Esc or Menu / Options to pause offline or open settings online.
+In Free Play, the pause menu shows the ball controls. Try 4
+(D-pad right) to launch the ball and 5 (B / Circle) to shoot at the nearest
+goal. Press R or View / Create to reset the car and ball.
+
 Choose Settings to remap the keyboard or controller and adjust audio.
-Select Play 1v1 from the main menu to play against the bot.
+Choose Settings > Video to switch courts or change the boost meter.
+Online requires a separately configured build.
 Settings are saved in %LOCALAPPDATA%\PaddleLeague\Saved.
 
 Please tell us

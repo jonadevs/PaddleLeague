@@ -155,14 +155,15 @@ The game page is <https://vibecoding67.itch.io/paddle-league>. It is restricted 
 
 Builds are uploaded with [butler](https://itch.io/docs/butler/), itch.io's command-line uploader. On the gaming PC it is installed at `%USERPROFILE%\butler\butler.exe` and already logged in. On a new machine, run `butler login` once and approve access in the browser.
 
-After packaging and the smoke test, push the Shipping folder and raise the version each time:
+After packaging and the smoke test, check that `ProjectVersion` in `Config/DefaultGame.ini` is newer than the live build. For an offline playtest, leave the online setup guide and client configuration out of the upload.
 
 ```powershell
-& "$env:USERPROFILE\butler\butler.exe" push Build\Windows\Shipping vibecoding67/paddle-league:windows --userversion 0.1.1
+$version = (Select-String '^ProjectVersion=(.+)$' Config\DefaultGame.ini).Matches[0].Groups[1].Value
+& "$env:USERPROFILE\butler\butler.exe" push Build\Windows\Shipping vibecoding67/paddle-league:windows --userversion $version --ignore 'ONLINE.txt' --ignore 'PaddleOnline.ini*'
 & "$env:USERPROFILE\butler\butler.exe" status vibecoding67/paddle-league
 ```
 
-The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Version 0.1.0 went up on 15 December 2026. The executable isn't code-signed, so Windows SmartScreen may warn players on first start (**More info → Run anyway**).
+The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
 
 ## Validate the project
 

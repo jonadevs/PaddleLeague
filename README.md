@@ -17,9 +17,15 @@ Press the same transform control to drive again. **R / View** resets the car and
 
 Walking stays on the flat pitch. At a bank, move along it or back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
 
+## Split Goals
+
+Press **Up** from Free Play, then **Left** once from Standard to select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
+
+Each end has two 10 m openings, each centred 13 m from the middle of the end wall. Either goal scores one point once the whole ball crosses the line. Drive up the 16 m divider or play a rebound off it. In Free Play, **Defend shot** targets the nearer opening on the selected end. Move the ball across the pitch to practice both sides.
+
 ## Reshuffle
 
-Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
+Press **Up** from Free Play, then **Left** twice from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
 
 Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
@@ -35,7 +41,7 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 
 ## Multiplayer map selection
 
-In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
 ### Reconnecting
 
@@ -121,6 +127,8 @@ Run `.\Tools\TestLan.ps1` for two hidden editor game processes on loopback or ad
 
 Run `.\Tools\TestLan.ps1 -RoundTripMs 100 -LossPercent 2` to add 50 ms outgoing latency and 2% packet loss on each peer. The guest jumps on the second kickoff. The log reports time from keypress to local upward velocity, time to see the host's jump update, and position error two seconds after the press. At 60 ms simulated round trip and above, the local jump must precede the host update. These measurements exclude display latency. Add `-JitterMs 15` to vary the delay on each peer by up to 15 ms in either direction. The test checks the network emulation settings on both processes. For a rendered online menu and private lobby test without Epic credentials, combine these options with `-PrivateLoopback -Render`.
 
+Run `PaddleLeague.Practice.SplitGoals` to check the four openings, the bank, rebounds, Free Play shots and an offline duel. For network checks use `.\Tools\TestLan.ps1 -SplitGoals -PrivateLoopback -Reconnect` or `.\Tools\TestLan.ps1 -SplitGoals -Doubles`. The doubles run needs five consecutive free ports.
+
 Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to have the host select Raised Goals, check both goal openings on each PC, score through a raised opening and verify the map after reconnecting. Use `-Reshuffle` in place of `-RaisedGoals` to verify matching obstacle collision and layout seeds before scoring, at the next kickoff and on rejoin. Omit `-PrivateLoopback` to test the LAN flow.
 
 ## Start pitch-side
@@ -131,7 +139,7 @@ Kestrel Line is the default car. Open **Garage** to compare Kestrel, Modern Rall
 
 **Bike** uses a narrower hitbox in Free Play and offline 1v1. Steer to bank into a turn, or hold Powerslide while steering to lean independently. The bot keeps a car. Network matches use Kestrel when Bike is equipped and preserve your choice for offline play.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all seven visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all seven visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 

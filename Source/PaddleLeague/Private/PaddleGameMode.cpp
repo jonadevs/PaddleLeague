@@ -249,15 +249,19 @@ void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
         AddEvent(Victim == Drivers[1].Get() ? TEXT("bot demolished") : TEXT("player demolished"));
 }
 
-bool APaddleGameMode::IsBallScored(const FVector& Location, double GoalBase)
+bool APaddleGameMode::IsBallScored(const FVector& Location, EPaddleMap Map)
 {
-    // Keep the standard scoring plane. On the raised map also require the centre inside the pocket.
+    // Keep the standard scoring plane. Check the actual opening on maps with displaced goals.
     if (FMath::Abs(Location.X) <= APaddleArena::GoalLine + APaddleBall::Radius) return false;
-    if (GoalBase == 0.) return true;
+    if (Map != EPaddleMap::RaisedGoals && Map != EPaddleMap::SplitGoals) return true;
+    const auto Goal = APaddleArena::GoalAt(Map, Location.Y);
+    if (Location.Z < Goal.Base) return false;
     constexpr double Radius = PaddleCourtGeometry::GoalShoulderRadius;
     constexpr double HalfHeight = APaddleArena::GoalHeight * .5;
-    const double Y = FMath::Max(0., FMath::Abs(Location.Y) - (APaddleArena::GoalHalfWidth - Radius));
-    const double Z = FMath::Max(0., FMath::Abs(Location.Z - GoalBase - HalfHeight) - (HalfHeight - Radius));
+    const double Y = FMath::Max(0., FMath::Abs(Location.Y - Goal.CenterY) - (Goal.HalfWidth - Radius));
+    // Only raised goals have rounded bottom corners. Ground posts run straight to the turf.
+    const double AboveMiddle = Location.Z - Goal.Base - HalfHeight;
+    const double Z = FMath::Max(0., (Goal.Base > 0. ? FMath::Abs(AboveMiddle) : AboveMiddle) - (HalfHeight - Radius));
     return Y * Y + Z * Z < Radius * Radius;
 }
 
@@ -396,7 +400,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     const bool bFloor = Location.Z <= APaddleBall::Radius + 2.0
         || (LastBallVz < -1.0 && VerticalSpeed >= 0.0 && Location.Z <= APaddleBall::Radius + 40.0);
     LastBallVz = VerticalSpeed;
-    if (IsBallScored(Location, Arena->GoalBase()))
+    if (IsBallScored(Location, Arena->GetMap()))
     {
         bBlueScored = Location.X > 0;
         if (bBlueScored) ++BlueGoals;
@@ -464,6 +468,7 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     EPaddleMap Map = EPaddleMap::Standard;
     if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
     if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
     Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
 
@@ -932,7 +937,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
-    if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GoalBase()))
+    if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap()))
     {
         ++GoalsScored;
         RegeneratePark();

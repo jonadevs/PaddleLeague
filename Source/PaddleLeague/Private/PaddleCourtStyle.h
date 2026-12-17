@@ -103,7 +103,7 @@ protected:
 
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
-    virtual void BuildGoal(double Side, const FLinearColor& Accent);
+    virtual void BuildGoal(double Side, const FPaddleGoal& Goal, const FLinearColor& Accent);
     // The cable lid across the playable ceiling.
     void BuildCableLid();
 

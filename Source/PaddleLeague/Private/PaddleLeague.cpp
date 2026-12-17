@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Four replicated cars and per-driver input acknowledgements require matching peers.
-        FNetworkVersion::SetGameNetworkProtocolVersion(5);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(5);
+        // Older peers cannot build or predict the Split Goals court selected by the host.
+        FNetworkVersion::SetGameNetworkProtocolVersion(6);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(6);
     }
 };
 

@@ -2,11 +2,10 @@
 
 namespace PaddleCourtGeometry
 {
-    TArray<FWallSegment> WallSegments()
+    TArray<FWallSegment> WallSegments(EPaddleMap Map)
     {
         constexpr double HalfLength = APaddleArena::HalfLength;
         constexpr double HalfWidth = APaddleArena::HalfWidth;
-        constexpr double GoalHalfWidth = APaddleArena::GoalHalfWidth;
 
         // Trace wall centre lines outside the playing area. Offset the diagonal
         // by the same perpendicular distance so the inner bevel has the specified leg.
@@ -30,7 +29,7 @@ namespace PaddleCourtGeometry
         for (int32 Index = 0; Index < Count; ++Index)
         {
             const FVector2D Previous = Boundary[(Index + Count - 1) % Count];
-            FWallSegment& Wall = Walls.AddDefaulted_GetRef();
+            FWallSegment Wall{};
             Wall.A = Boundary[Index];
             Wall.B = Boundary[(Index + 1) % Count];
             const FVector2D Next = Boundary[(Index + 2) % Count];
@@ -41,11 +40,29 @@ namespace PaddleCourtGeometry
             Wall.InsetB = (Wall.Inside + After) / (1.0 + FVector2D::DotProduct(Wall.Inside, After));
             Wall.bGoalLine = FMath::IsNearlyEqual(FMath::Abs(Wall.A.X), X)
                 && FMath::IsNearlyEqual(Wall.A.X, Wall.B.X) && Wall.A.Y * Wall.B.Y < 0.0;
-            if (Wall.bGoalLine)
+            if (!Wall.bGoalLine)
             {
-                Wall.PostA = FVector2D(Wall.A.X, FMath::Sign(Wall.A.Y) * (GoalHalfWidth + GoalPostWidth * 0.5));
-                Wall.PostB = FVector2D(Wall.B.X, FMath::Sign(Wall.B.Y) * (GoalHalfWidth + GoalPostWidth * 0.5));
+                Walls.Add(Wall);
+                continue;
             }
+
+            // Give each bay its own span. The divider has no corner at Y = 0.
+            const auto AddEnd = [&](FWallSegment Span)
+            {
+                Span.Goal = APaddleArena::GoalAt(Map, Span.A.Y + Span.B.Y);
+                const double Reach = FMath::Sign(Span.B.Y - Span.A.Y) * (Span.Goal.HalfWidth + GoalPostWidth * .5);
+                Span.PostA = FVector2D(Span.A.X, Span.Goal.CenterY - Reach);
+                Span.PostB = FVector2D(Span.B.X, Span.Goal.CenterY + Reach);
+                Walls.Add(Span);
+            };
+            if (Map == EPaddleMap::SplitGoals)
+            {
+                FWallSegment First = Wall;
+                First.B.Y = Wall.A.Y = 0.;
+                First.InsetB = Wall.InsetA = Wall.Inside;
+                AddEnd(First);
+            }
+            AddEnd(Wall);
         }
         return Walls;
     }
@@ -222,17 +239,30 @@ namespace PaddleCourtGeometry
         }
     }
 
-    PaddleVisuals::FMesh BankMesh(bool bRaised)
+    TArray<PaddleVisuals::FMesh> BankMeshes(EPaddleMap Map)
     {
-        PaddleVisuals::FMesh Banks;
-        for (const FWallSegment& Wall : WallSegments())
+        // Four extra post tapers put a single Split Goals mesh over 32k triangles.
+        // Keep each half in its own collision body, with the original resolution.
+        const auto Walls = WallSegments(Map);
+        TArray<PaddleVisuals::FMesh> Meshes;
+        Meshes.SetNum(Map == EPaddleMap::SplitGoals ? 2 : 1);
+        for (int32 I = 0; I < Walls.Num(); ++I)
         {
+            const FWallSegment& Wall = Walls[I];
+            auto& Banks = Meshes[I * Meshes.Num() / Walls.Num()];
             AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB, true);
-            if (Wall.bGoalLine && !bRaised)
+            if (Wall.bGoalLine && Wall.Goal.Base == 0.)
             {
                 const FVector2D Along = (Wall.B - Wall.A).GetSafeNormal();
-                AddRamp(Banks, Wall.A, Wall.PostA - Along * PostTaper, Wall.InsetA, Wall.Inside);
-                AddRamp(Banks, Wall.PostB + Along * PostTaper, Wall.B, Wall.Inside, Wall.InsetB);
+                // Span the whole divider once so a centre run never follows a mesh seam.
+                const FVector2D Start = Wall.PostA - Along * PostTaper;
+                const FVector2D End = Wall.PostB + Along * PostTaper;
+                if (Wall.A.Y == 0.)
+                    AddRamp(Banks, {Start.X, -Start.Y}, Start, Wall.Inside, Wall.Inside);
+                else
+                    AddRamp(Banks, Wall.A, Start, Wall.InsetA, Wall.Inside);
+                if (Wall.B.Y != 0.)
+                    AddRamp(Banks, End, Wall.B, Wall.Inside, Wall.InsetB);
                 AddPostBank(Banks, Wall.PostA, -Along, Wall.Inside);
                 AddPostBank(Banks, Wall.PostB, Along, Wall.Inside);
             }
@@ -241,14 +271,15 @@ namespace PaddleCourtGeometry
                 AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB);
             }
         }
-        return Banks;
+        return Meshes;
     }
 
-    PaddleVisuals::FMesh GoalFrame(double Side, double Base, TArray<FGoalSection>* Sections)
+    PaddleVisuals::FMesh GoalFrame(double Side, const FPaddleGoal& Goal, TArray<FGoalSection>* Sections)
     {
         // Sweep one cross section up one post, over the bar and down the other post.
         // Mirroring both court axes keeps the triangles facing play at either end.
-        constexpr double W = APaddleArena::GoalHalfWidth;
+        const double W = Goal.HalfWidth;
+        const double Base = Goal.Base;
         constexpr double H = APaddleArena::GoalHeight;
         constexpr double R = GoalShoulderRadius;
         constexpr double Lip = GoalLipRadius;
@@ -257,10 +288,10 @@ namespace PaddleCourtGeometry
         struct FStation
         {
             FVector2D Edge, Out;
-            FVector At(double End, double Depth, double Offset) const
+            FVector At(double End, double CenterY, double Depth, double Offset) const
             {
                 const FVector2D P = Edge + Out * Offset;
-                return FVector(End * (APaddleArena::HalfLength + Depth), End * P.X, P.Y);
+                return FVector(End * (APaddleArena::HalfLength + Depth), CenterY + End * P.X, P.Y);
             }
         };
         TArray<FStation> Arch;
@@ -302,17 +333,17 @@ namespace PaddleCourtGeometry
             auto* Light = Section ? &Section->Light : nullptr;
             const auto Band = [&](double D0, double W0, double D1, double W1, PaddleVisuals::FMesh* Material = nullptr)
             {
-                (Material ? *Material : Frame).AddFace(A.At(Side, D0, W0), B.At(Side, D0, W0),
-                    B.At(Side, D1, W1), A.At(Side, D1, W1));
+                (Material ? *Material : Frame).AddFace(A.At(Side, Goal.CenterY, D0, W0), B.At(Side, Goal.CenterY, D0, W0),
+                    B.At(Side, Goal.CenterY, D1, W1), A.At(Side, Goal.CenterY, D1, W1));
             };
             // Fill the shoulder out to the square opening in the wall. There is no separate box
             // under the round edge for a glancing shot or a wheel to catch on.
-            const auto Outer = [Side](const FStation& S)
+            const auto Outer = [Side, &Goal](const FStation& S)
             {
                 const double Extent = FMath::Max(FMath::Abs(S.Out.X), FMath::Abs(S.Out.Y));
-                return S.At(Side, 0., (R + GoalPostWidth) / Extent - R);
+                return S.At(Side, Goal.CenterY, 0., (R + GoalPostWidth) / Extent - R);
             };
-            Frame.AddFace(Outer(A), Outer(B), B.At(Side, -Lip, 54.), A.At(Side, -Lip, 54.));
+            Frame.AddFace(Outer(A), Outer(B), B.At(Side, Goal.CenterY, -Lip, 54.), A.At(Side, Goal.CenterY, -Lip, 54.));
             Band(-Lip, 54., -Lip, 44., Paint);
             Band(-Lip, 44., -Lip, 37.);
             Band(-Lip, 37., -Lip, 27., Light);
@@ -332,13 +363,13 @@ namespace PaddleCourtGeometry
         return Collision;
     }
 
-    PaddleVisuals::FMesh GoalCurves(double Side, double Base)
+    PaddleVisuals::FMesh GoalCurves(double Side, const FPaddleGoal& Goal)
     {
         // Use the same curvature as the outer banks, with reversed endpoints
         // in the mint goal to keep both playing faces inward.
         const double Back = Side * (APaddleArena::HalfLength + APaddleArena::GoalDepth);
         const double WallCenter = Back + Side * WallThickness * 0.5;
-        const FVector2D A(WallCenter, -Side * (APaddleArena::GoalHalfWidth + GoalPostWidth * 0.5));
+        const FVector2D A(WallCenter, -Side * (Goal.HalfWidth + GoalPostWidth * 0.5));
         const FVector2D B(WallCenter, -A.Y);
         const FVector2D Inward(-Side, 0);
         PaddleVisuals::FMesh Curves;
@@ -348,13 +379,13 @@ namespace PaddleCourtGeometry
         // existing floor-to-roof arc so cars still drive continuously around the back.
         for (const double Sign : {-1., 1.})
         {
-            const FVector Front(Back - Side * GoalBackCut, Sign * PocketHalfWidth, 0);
-            const FVector Rear(Back, Sign * (PocketHalfWidth - GoalBackCut), 0);
+            const FVector Front(Back - Side * GoalBackCut, Sign * Goal.HalfWidth, 0);
+            const FVector Rear(Back, Sign * (Goal.HalfWidth - GoalBackCut), 0);
             const FVector Up(0, 0, APaddleArena::GoalHeight);
             if (Sign == Side) Curves.AddFace(Front, Rear, Rear + Up, Front + Up);
             else Curves.AddFace(Rear, Front, Front + Up, Rear + Up);
         }
-        for (FVector& Vertex : Curves.Vertices) Vertex.Z += Base;
+        for (FVector& Vertex : Curves.Vertices) Vertex += FVector(0, Goal.CenterY, Goal.Base);
         return Curves;
     }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PaddleMap.h"
 
 // What the bot sees each physics step: the step state of its car and the ball.
 struct FPaddleBotView
@@ -11,6 +12,7 @@ struct FPaddleBotView
     FVector Right = FVector::RightVector;
     FVector Up = FVector::UpVector;
     bool bDriving = false;
+    EPaddleMap Map = EPaddleMap::Standard;
     TConstArrayView<FSphere> Obstacles;
     FVector BallCenter = FVector::ZeroVector;
     FVector BallVelocity = FVector::ZeroVector;

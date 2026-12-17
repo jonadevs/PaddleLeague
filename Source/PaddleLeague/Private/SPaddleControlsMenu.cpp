@@ -1162,7 +1162,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             Box(B, {316,46}, bSelected ? Ice : Surface, -.32f);
             Label(B + FVector2f(18,11), TEXT("MAP"), 13, bSelected ? Navy : Ice, -.12f);
             const auto Map = Player->GetSelectedMap();
-            Label(B + FVector2f(Map == EPaddleMap::RaisedGoals ? 117 : 139,9), PaddleMap::Name(Map), 17, Color, -.15f);
+            Label(B + FVector2f(Map == EPaddleMap::RaisedGoals ? 117 : Map == EPaddleMap::SplitGoals ? 129 : 139,9), PaddleMap::Name(Map), 17, Color, -.15f);
             for (float Sign : {-1.f,1.f})
             {
                 const float X = 185 + Sign * 109;

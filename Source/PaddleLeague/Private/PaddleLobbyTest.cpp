@@ -46,6 +46,7 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
         !Lobby.Players[0].bLoaded && !Lobby.Players[1].bLoaded && !Act(0, A::Ready));
     TestFalse(TEXT("Old map load cannot unlock ready"), Lobby.Apply(1, A::Loaded, Standard));
     TestTrue(TEXT("Host selects Reshuffle"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Reshuffle);
+    TestTrue(TEXT("Host selects Split Goals"), Act(0, A::Map) && Lobby.Map == EPaddleMap::SplitGoals);
     TestTrue(TEXT("Host can return to Standard"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Standard);
     Act(0, A::Map);
     Act(0, A::Loaded);

@@ -8,6 +8,7 @@ param(
     [switch]$Doubles,
     [switch]$PrivateLoopback,
     [switch]$RaisedGoals,
+    [switch]$SplitGoals,
     [switch]$Reshuffle,
     [switch]$Reconnect,
     [ValidateSet('Resume','Expire','Release')][string]$SeatAction = 'Resume',
@@ -23,13 +24,13 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Doubles) {
     if ($RaisedGoals -or $Reshuffle -or $GuestExit -or $SeatAction -ne 'Resume' -or $Jump -ne 'Single' -or $Port -gt 65531) {
-        throw 'Doubles tests the standard court, rematch and resume. Reserve the port and four following ports.'
+        throw 'Doubles tests Standard or Split Goals, rematch and resume. Reserve the port and four following ports.'
     }
     $Reconnect = $true
 }
 $sides = @('Blue','Orange')
 if ($Doubles) { $sides += @('Blue2','Orange2') }
-if ($RaisedGoals -and $Reshuffle) { throw 'Choose one map.' }
+if (($RaisedGoals -and $Reshuffle) -or ($SplitGoals -and ($RaisedGoals -or $Reshuffle))) { throw 'Choose one map.' }
 if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
 if (!$Reconnect -and $SeatAction -ne 'Resume') { throw 'Use -Reconnect to test the reserved seat.' }
 if ($DropJumpBurst -and $Jump -eq 'Single') { throw 'DropJumpBurst requires -Jump Double or -Jump Flip.' }
@@ -56,6 +57,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($Jump -eq 'Double') { $options += ' -TestDoubleJump' }
     if ($Jump -eq 'Flip') { $options += ' -TestRapidFlip' }
     if ($DropJumpBurst) { $options += ' -TestJumpBurst' }
+    if ($SplitGoals) { $options += ' -TestSplitGoals' }
     if ($RaisedGoals) { $options += ' -TestRaisedGoals' }
     if ($Reshuffle) { $options += ' -TestReshuffle' }
     if ($PrivateLoopback) {
@@ -133,6 +135,9 @@ try {
             if (!(Select-String -Quiet -SimpleMatch "LAN TEST rapid $move local 1 host 1" -Path $log)) {
                 throw "Missing guest $Jump check"
             }
+        }
+        if ($SplitGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Split Goals' -Path $log)) {
+            throw "Missing $side Split Goals check"
         }
         if ($RaisedGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Raised Goals' -Path $log)) {
             throw "Missing $side Raised Goals check"

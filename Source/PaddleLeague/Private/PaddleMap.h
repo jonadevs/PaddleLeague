@@ -6,7 +6,7 @@
 UENUM()
 enum class EPaddleMap : uint8
 {
-    Standard, RaisedGoals, Reshuffle, Count
+    Standard, RaisedGoals, Reshuffle, SplitGoals, Count
 };
 
 // Discrete values keep mouse, gamepad and network settings identical.
@@ -52,6 +52,7 @@ namespace PaddleMap
         {
         case EPaddleMap::RaisedGoals: return TEXT("Raised Goals");
         case EPaddleMap::Reshuffle: return TEXT("Reshuffle");
+        case EPaddleMap::SplitGoals: return TEXT("Split Goals");
         default: return TEXT("Standard");
         }
     }

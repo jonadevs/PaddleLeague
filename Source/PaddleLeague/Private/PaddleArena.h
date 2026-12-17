@@ -10,6 +10,14 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class APaddleCar;
 
+// Cross section at the goal line, in world coordinates (cm).
+struct FPaddleGoal
+{
+    double CenterY;
+    double HalfWidth;
+    double Base;
+};
+
 // The venue draws the permanent court. The arena also owns Reshuffle's temporary skate pieces,
 // whose visible triangles and collision must change together across venue swaps.
 UCLASS(NotPlaceable)
@@ -23,6 +31,8 @@ public:
     static constexpr double HalfLength = 5120.0;
     static constexpr double HalfWidth = 4096.0;
     static constexpr double GoalHalfWidth = 892.755;
+    static constexpr double SplitOffset = 1300.0;
+    static constexpr double SplitHalfWidth = 500.0;
     static constexpr double GoalHeight = 642.775;
     static constexpr double GoalDepth = 880.0;
     static constexpr double RoofHeight = 2048.0;
@@ -63,7 +73,12 @@ public:
     TConstArrayView<FSphere> GetBotObstacles() const { return BotObstacles; }
     const FPaddleParkSettings& GetParkSettings() const { return ParkSettings; }
     void RefreshObstacles(uint32 Seed, FPaddleCourtQuery& Query, const FPaddleParkSettings& Settings);
-    double GoalBase() const { return HasRaisedGoals() ? RaisedGoalBase : 0.0; }
+    static FPaddleGoal GoalAt(EPaddleMap Map, double Y)
+    {
+        if (Map == EPaddleMap::SplitGoals)
+            return {Y < 0 ? -SplitOffset : SplitOffset, SplitHalfWidth, 0.};
+        return {0., GoalHalfWidth, Map == EPaddleMap::RaisedGoals ? RaisedGoalBase : 0.};
+    }
     void ResetBoostPads();
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
     // mass is inside a pad's cylinder takes it; a car that touched the pad on the step before only needs its box
@@ -92,7 +107,7 @@ private:
     };
 
     void BuildCourt();
-    void BuildGoal(double Side);
+    void BuildGoal(double Side, const FPaddleGoal& Goal);
     // Collision of a wall (invisible). The visible boundary is drawn by the style.
     void AddWallCollision(const FVector2D& A, const FVector2D& B);
     UStaticMeshComponent* AddCollisionBox(const FVector& Center, const FVector& Size, const FRotator& Rotation = FRotator::ZeroRotator);

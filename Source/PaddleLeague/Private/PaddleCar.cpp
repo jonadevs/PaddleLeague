@@ -1150,6 +1150,7 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
     View.Right = Pose.GetUnitAxis(EAxis::Y);
     View.Up = Pose.GetUnitAxis(EAxis::Z);
     View.bDriving = bOnGround;
+    View.Map = Court.GetMap();
     View.Obstacles = Court.GetBotObstacles();
     if (const PaddlePhysics::FBody* BallBody = Ball.GetStepBody())
     {

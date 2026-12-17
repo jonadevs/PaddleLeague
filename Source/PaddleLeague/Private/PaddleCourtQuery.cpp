@@ -7,6 +7,7 @@
 
 void FPaddleCourtQuery::Gather(const APaddleArena& Court)
 {
+    Map = Court.GetMap();
     BotObstacles.Reset();
     BotObstacles.Append(Court.GetBotObstacles());
     Colliders.Reset();

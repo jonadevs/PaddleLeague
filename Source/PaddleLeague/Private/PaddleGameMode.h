@@ -101,7 +101,7 @@ public:
     void SetMatchSeed(int32 Seed) { MatchSeed = Seed; }
     static constexpr int32 DefaultMatchSeed = 7841;
     // The scoring rule, the five kickoff spots and the four respawn spots (actor transforms), for checks.
-    static bool IsBallScored(const FVector& Location, double GoalBase = 0.0);
+    static bool IsBallScored(const FVector& Location, EPaddleMap Map = EPaddleMap::Standard);
     static FTransform KickoffPlacement(int32 Index, bool bOrange);
     static FTransform RespawnPlacement(int32 Index, bool bOrange);
     static constexpr int32 KickoffCount = 5;

@@ -30,8 +30,9 @@ void APaddleLanState::RunSmokeTest()
     static const bool bRelease = FParse::Param(FCommandLine::Get(), TEXT("TestSeatRelease"));
     const bool bResume = !bExpire && !bRelease;
     static const bool bRaised = FParse::Param(FCommandLine::Get(), TEXT("TestRaisedGoals"));
+    static const bool bSplit = FParse::Param(FCommandLine::Get(), TEXT("TestSplitGoals"));
     static const bool bPark = FParse::Param(FCommandLine::Get(), TEXT("TestReshuffle"));
-    const auto ExpectedMap = bPark ? EPaddleMap::Reshuffle : bRaised ? EPaddleMap::RaisedGoals : EPaddleMap::Standard;
+    const auto ExpectedMap = bSplit ? EPaddleMap::SplitGoals : bPark ? EPaddleMap::Reshuffle : bRaised ? EPaddleMap::RaisedGoals : EPaddleMap::Standard;
     static bool bDropped = false;
     static uint32 FirstPark = 0;
     constexpr int32 ParkKickoff = -1;
@@ -107,13 +108,14 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong map or map permissions"));
         for (double Side : {-1., 1.})
         {
-            const auto WallAt = [&](double Z, double X)
+            const auto WallAt = [&](double Z, double X, double Y = 0.)
             {
                 FHitResult Hit;
-                return GetWorld()->LineTraceSingleByObjectType(Hit, {0,0,Z}, {Side*6200,0,Z},
+                return GetWorld()->LineTraceSingleByObjectType(Hit, {0,Y,Z}, {Side*6200,Y,Z},
                     FCollisionObjectQueryParams(ECC_WorldStatic)) && FMath::IsNearlyEqual(Hit.ImpactPoint.X, Side*X, 1.);
             };
-            if (!WallAt(320, bRaised ? 5120 : 6000) || !WallAt(1024, bRaised ? 6000 : 5120))
+            if (!WallAt(320, bRaised || bSplit ? 5120 : 6000) || !WallAt(1024, bRaised ? 6000 : 5120)
+                || (bSplit && (!WallAt(320, 6000, -1300) || !WallAt(320, 6000, 1300))))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong goal collision on side %.0f"), Side);
         }
         if (bPark) CheckPark();
@@ -276,9 +278,9 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 2 && Score.Clock < Duration - 1 && Score.Phase == EDuelPhase::Playing && Game)
     {
-        if (bRaised)
+        if (bRaised || bSplit)
         {
-            Ball->ResetTo(FVector(-4800, 0, APaddleArena::RoofHeight * .5));
+            Ball->ResetTo(FVector(-4800, bSplit ? -1300 : 0, bSplit ? 250. : APaddleArena::RoofHeight * .5));
             Ball->Launch(FVector(-1200, 0, 0));
         }
         else Ball->ResetTo(FVector(-5400, 0, 140));
@@ -494,7 +496,9 @@ void APaddleLanState::RunDoublesTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+    static const bool bSplit = FParse::Param(FCommandLine::Get(), TEXT("TestSplitGoals"));
     static uint8 DrivingSeats = 0;
+    static double RespawnObserved = 0.;
     const int32 Seat = LocalSeat();
     if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
     auto Key = [Player](FKey Button, EInputEvent Event)
@@ -504,6 +508,11 @@ void APaddleLanState::RunDoublesTest()
     };
     if (Score.Phase == EDuelPhase::Training && Player->InLobby())
     {
+        if (bSplit && Lobby.Map != EPaddleMap::SplitGoals)
+        {
+            if (Game && !Lobby.bResuming) Player->ChooseLobby(PaddleLobbyUI::Map);
+            return;
+        }
         if (Game && !Lobby.bDoubles)
         {
             DrivingSeats = 0;
@@ -532,6 +541,13 @@ void APaddleLanState::RunDoublesTest()
             return;
         }
         if (SmokeStep == 2 || SmokeStep == 7) return;
+        if (bSplit)
+        {
+            const auto* Arena = Game ? Game->GetArena() : ClientArena.Get();
+            if (!Arena || Arena->GetMap() != Lobby.Map)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong doubles map"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST map %s"), PaddleMap::Name(Lobby.Map));
+        }
         for (int32 I = 0; I < 4; ++I)
             if (Cars[I]->IsOrange() != (I < 2) || Cars[I]->IsBotDriver() || Lobby.Players[I].bOrange != (I < 2))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST bad doubles team for %d"), I);
@@ -579,7 +595,7 @@ void APaddleLanState::RunDoublesTest()
         SmokeStep = 4;
     }
     else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < 299.f)
-        Ball->ResetTo(FVector(-5400, 0, 140));
+        Ball->ResetTo(FVector(-5400, bSplit ? 1300 : 0, 140));
     else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Goal)
         Game->Clock = 0;
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1 && !Score.Blue)
@@ -617,6 +633,7 @@ void APaddleLanState::RunDoublesTest()
     }
     else if (SmokeStep == 12 && !Cars[1]->IsOut() && !Frame.Cars[1].Respawn && Cars[1]->GetActorLocation().X > 4000)
     {
+        RespawnObserved = FPlatformTime::Seconds();
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest pair demolition and respawn"));
         SmokeStep = 13;
     }
@@ -628,7 +645,10 @@ void APaddleLanState::RunDoublesTest()
             Game->OrangeGoals = 1;
             Game->Clock = 87.25;
         }
-        if (Seat == 1 && Score.Clock == 87.25f && Score.Blue == 2 && Score.Orange == 1)
+        // Give the other clients time to observe the respawn before the scripted
+        // disconnect removes this car and switches them back to the lobby.
+        if (Seat == 1 && Score.Clock == 87.25f && Score.Blue == 2 && Score.Orange == 1
+            && FPlatformTime::Seconds() - RespawnObserved >= .35)
         {
             SmokeStep = 9;
             UE_LOG(LogTemp, Display, TEXT("LAN TEST closing guest transport"));

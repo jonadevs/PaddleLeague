@@ -40,7 +40,10 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
         }
         else
         {
-            const FVector Shot = (FVector(-APaddleArena::HalfLength, 0, 0) - Intercept).GetSafeNormal2D();
+            // Close to the centre line, favour the shot already aligned with the car.
+            const double Lane = FMath::Abs(Intercept.Y) < 120. ? Intercept.Y - Position.Y : Intercept.Y;
+            const auto Goal = APaddleArena::GoalAt(View.Map, Lane);
+            const FVector Shot = (FVector(-APaddleArena::HalfLength, Goal.CenterY, 0) - Intercept).GetSafeNormal2D();
             // Set up farther behind the ball for long shots. Drive through it
             // once aligned, without steering back toward the approach point.
             const double Approach = FMath::SmoothStep(300., 1200., Distance);
@@ -49,6 +52,14 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             if (bDefending)
             {
                 // Meet an incoming shot on its path to the copper goal.
+                if (View.Map == EPaddleMap::SplitGoals && Motion.X > 400.)
+                {
+                    const double TimeToLine = (APaddleArena::HalfLength - Center.X) / Motion.X;
+                    const double CrossingY = Center.Y + Motion.Y * TimeToLine;
+                    const auto Threat = APaddleArena::GoalAt(View.Map, CrossingY);
+                    if (FMath::Abs(CrossingY - Threat.CenterY) < Threat.HalfWidth)
+                        Target.Y = FMath::Lerp(Intercept.Y, CrossingY, Approach * .5);
+                }
                 Target.X = FMath::Min(APaddleArena::HalfLength - 187, Intercept.X + 140.0 * Approach);
             }
             if (FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 360)

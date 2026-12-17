@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "PaddlePhysics.h"
+#include "PaddleMap.h"
 
 class APaddleArena;
 
@@ -21,6 +22,7 @@ public:
     };
 
     void Gather(const APaddleArena& Court);
+    EPaddleMap GetMap() const { return Map; }
     TConstArrayView<FSphere> GetBotObstacles() const { return BotObstacles; }
     bool IsEmpty() const { return Colliders.IsEmpty(); }
 
@@ -31,5 +33,6 @@ public:
 
 private:
     TArray<FPhysicsActorHandle> Colliders;
+    EPaddleMap Map = EPaddleMap::Standard;
     TArray<FSphere> BotObstacles;
 };

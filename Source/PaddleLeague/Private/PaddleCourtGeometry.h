@@ -16,7 +16,6 @@ namespace PaddleCourtGeometry
     // Cable patches: two bays of the old gallery wide, and tiers of about 8 m. The lid is cut like the beams above it.
     constexpr double PatchTier = 540.0;
     constexpr double LidHeight = APaddleArena::RoofHeight + 8.0;
-    constexpr double PocketHalfWidth = APaddleArena::GoalHalfWidth;
     // The opening is measured at the goal line. The rounded lip rolls out toward the pitch.
     constexpr double GoalPostWidth = 68.0;
     constexpr double PostTaper = 520.0;
@@ -45,11 +44,12 @@ namespace PaddleCourtGeometry
         FVector2D InsetB;
         // An end wall with a goal in it. The posts' outer faces are at PostA and PostB on the centre line.
         bool bGoalLine = false;
+        FPaddleGoal Goal{};
         FVector2D PostA;
         FVector2D PostB;
     };
-    // The eight walls counter clockwise from the right half of the near side, as the court has always built them.
-    TArray<FWallSegment> WallSegments();
+    // Counterclockwise, one segment per goal on the end walls.
+    TArray<FWallSegment> WallSegments(EPaddleMap Map);
 
     // Clip a segment to a convex region. Returns the parameter range that stays inside.
     bool ClipToRegion(const FVector2D& From, const FVector2D& To, TConstArrayView<FHalfPlane> Region, double& T0, double& T1);
@@ -68,16 +68,16 @@ namespace PaddleCourtGeometry
     void AddBankLine(PaddleVisuals::FMesh& Line, PaddleVisuals::FMesh& Ticks, const FVector2D& P, const FVector2D& Q,
         const FVector2D& InsetP, const FVector2D& InsetQ, bool bCeiling);
 
-    // Every floor and ceiling bank of the boundary as one mesh: the collision and its visible copy.
-    PaddleVisuals::FMesh BankMesh(bool bRaised);
+    // Collision and its visible copy share the same bank meshes.
+    TArray<PaddleVisuals::FMesh> BankMeshes(EPaddleMap Map);
     // Each upright, shoulder and the bar fades independently. Collision uses all the same faces in one mesh.
     struct FGoalSection
     {
         PaddleVisuals::FMesh Frame, Paint, Light, Return;
     };
-    PaddleVisuals::FMesh GoalFrame(double Side, double Base, TArray<FGoalSection>* Sections = nullptr);
+    PaddleVisuals::FMesh GoalFrame(double Side, const FPaddleGoal& Goal, TArray<FGoalSection>* Sections = nullptr);
     // The curves at the back of a goal (Side +1 for the copper end at +X), floor and roof, as one mesh.
-    PaddleVisuals::FMesh GoalCurves(double Side, double Base);
+    PaddleVisuals::FMesh GoalCurves(double Side, const FPaddleGoal& Goal);
 
     // Boost pads in a fixed order, mirrored in both halves. Pad indices match APaddleArena's.
     struct FPadSpot

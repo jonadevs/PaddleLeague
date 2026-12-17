@@ -168,8 +168,8 @@ void APaddleLanState::RunSmokeTest()
             if (Game)
             {
                 Player->FocusLobby(PaddleLobbyUI::Map);
-                Key(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
-                Key(EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+                Key(EKeys::Enter, IE_Pressed);
+                Key(EKeys::Enter, IE_Released);
             }
             return;
         }

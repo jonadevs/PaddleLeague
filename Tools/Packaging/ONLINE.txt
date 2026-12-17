@@ -1,4 +1,4 @@
-Paddle League | Multiplayer 0.7 | Private 1v1
+Paddle League | Private 1v1
 
 A player hosts the simulation. Epic Online Services handles device sign-in,
 the two-player lobby and relay traffic. The host must stay in the match.
@@ -16,21 +16,26 @@ One-time setup for the project owner
    with that policy and record its client ID and client secret.
    Use an environment available to both testers. If the sandbox restricts
    access, set up tester access before testing.
-4. In the extracted build open the PaddleLeague folder next to PaddleLeague.exe.
-   Copy PaddleOnline.ini.example to PaddleOnline.ini there. Replace all five
-   placeholders, including the angle brackets. Save as plain text.
-   Expected path after extraction is Development\PaddleLeague\PaddleOnline.ini.
-5. Give both testers the same configured build. Restart after editing.
-   The game reads this file when you first use Online. No rebuild is needed.
+4. Copy PaddleOnline.ini.example to
+   %LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini on your PC.
+   Create the folders if needed. Replace all five placeholders and restart.
+5. A bundled Friends client takes priority over an explicit PaddleLeague\PaddleOnline.ini
+   in the build (beside the .uproject in standalone editor games), then the
+   Windows profile. An invalid override stops setup. Remove stale overrides.
 
-This client credential is visible to anyone with the build. Never use a
-trusted server policy, an administrative credential or a personal password.
-Keep the configured folder private. Packaging creates a fresh unconfigured
-build. Keep your local configuration outside the build output as well.
+Private packaging
+-----------------
+Only use an untrusted game client with User required and minimal lobby
+permissions. Verify its policy in Epic first. Never bundle server credentials.
+In the local profile, add a separate [PrivatePlaytest] section and set
+FriendsClientId to the exact ClientId you approved. The ID check cannot
+verify the policy. Run .\Tools\PackageWindows.ps1 -Friends from the project.
+Share the resulting Friends ZIP privately. Its credentials can be extracted.
+Normal packages leave them out. Keep the profile outside source control.
 
 Play on two PCs
 ---------------
-1. Start PaddleLeague.exe on both PCs. Use matching 0.7 builds and different
+1. Start PaddleLeague.exe on both PCs. Use matching builds and different
    devices. Each player gets an EOS device identity for this Windows profile.
 2. The host selects Online > Host match. Wait for the lobby code.
    Press C to copy it. Share it privately with one friend. Anyone who has

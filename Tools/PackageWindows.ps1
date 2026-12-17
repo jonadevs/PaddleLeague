@@ -9,8 +9,8 @@
     Build\Windows\Shipping\PaddleLeague.exe. A previous build of the same configuration is
     replaced only after the new one has been archived and checked.
 
-    Run it from any folder with Windows PowerShell 5.1 or PowerShell 7. Close Unreal Editor
-    first, because the editor module is rebuilt for cooking.
+    Run it from any folder with Windows PowerShell 5.1 or PowerShell 7. Close any editor
+    using this checkout. Other worktrees can keep their editor sessions open.
 
 .EXAMPLE
     .\Tools\PackageWindows.ps1
@@ -19,6 +19,9 @@
 .EXAMPLE
     .\Tools\PackageWindows.ps1 -Configuration Development -Shortcut -Zip
     Packages a Development build, adds a desktop shortcut and writes a zip next to it.
+.EXAMPLE
+    .\Tools\PackageWindows.ps1 -Friends
+    Creates a private Shipping build and ZIP with the approved untrusted EOS game client.
 #>
 [CmdletBinding()]
 param(
@@ -39,11 +42,18 @@ param(
     # Also write <OutputDir>\PaddleLeague-<version>-Win64-<Configuration>.zip.
     [switch]$Zip,
 
+    # Explicitly include a recoverable, untrusted game client in a separate private ZIP.
+    [switch]$Friends,
+
     # Create or update a desktop shortcut to the packaged game.
     [switch]$Shortcut,
 
     # Keep Saved\StagedBuilds after archiving. By default it is removed to save disk space.
     [switch]$KeepStaging,
+
+    # Reserve two consecutive listener ports for material generation and cooking in a worktree.
+    [ValidateRange(1024,65534)]
+    [int]$ModelContextProtocolPort = 19998,
 
     # Refuse to start with less free space than this on the project or output drive.
     [int]$MinFreeGB = 15
@@ -56,9 +66,23 @@ $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'PaddleLeague.uproject'
 if (-not $OutputDir) { $OutputDir = Join-Path $root 'Build\Windows' }
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
-$final = Join-Path $OutputDir $Configuration
+$privateDir = Join-Path $root 'Content\PrivatePlaytest'
+$clientFile = Join-Path $privateDir 'PaddleFriends.cfg'
+if (Test-Path -LiteralPath $privateDir) {
+    throw "Reserved packaging folder already exists. Check for an interrupted private build at $privateDir."
+}
+$edition = $Configuration
+if ($Friends) {
+    if ($Configuration -ne 'Shipping') { throw 'Friends builds require Shipping.' }
+    $edition = 'Friends'
+    $Zip = $true
+    . (Join-Path $PSScriptRoot 'Packaging\Friends.ps1')
+    $profileFile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PaddleLeague\Online\PaddleOnline.ini'
+    $friendsSettings = Read-FriendsSettings $profileFile
+}
+$final = Join-Path $OutputDir $edition
 $runId = [guid]::NewGuid().ToString('N')
-$archive = Join-Path $OutputDir ".$Configuration-incoming-$runId"
+$archive = Join-Path $OutputDir ".$edition-incoming-$runId"
 $stageRoot = Join-Path $root 'Saved\StagedBuilds'
 $staging = Join-Path $stageRoot $runId
 $logDir = Join-Path $root 'Saved\Logs'
@@ -132,7 +156,7 @@ if (Test-Path -LiteralPath $versionFile) {
 
 # The editor module is rebuilt for the cook, which fails while an editor has it loaded.
 $editors = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine -like '*PaddleLeague.uproject*' })
+    Where-Object { $_.CommandLine -and $_.CommandLine.Replace('/','\').IndexOf($project, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 if ($editors.Count -gt 0) {
     Stop-Package "Unreal Editor is running with this project (process $($editors[0].ProcessId)). Close it and run the script again."
 }
@@ -174,10 +198,10 @@ if (!(Test-Path -LiteralPath (Join-Path $root 'Content\PaddleLeague\Coast\Headla
     Stop-Package 'Breakwater is missing the Headlands.png panorama.'
 }
 Write-Step 'Generating outdoor materials for cooked builds'
-& $build PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex
+& $build PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Could not build the material commandlet.' }
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'Content\PaddleLeague\Styles\Outdoor') | Out-Null
-& $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI
+& $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI "-ModelContextProtocolPort=$ModelContextProtocolPort"
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Outdoor material generation failed.' }
 foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf','M_AlpineGranite') {
     if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Styles\Outdoor\$material.uasset"))) {
@@ -192,7 +216,11 @@ $uatArgs = @(
     '-noP4',
     '-platform=Win64',
     "-clientconfig=$Configuration",
-    '-build', '-cook', '-stage', '-pak', '-iostore', '-compressed', '-prereqs',
+    "-AdditionalCookerOptions=-ModelContextProtocolPort=$($ModelContextProtocolPort + 1)",
+    # This checkout's editor was built above. Only compile its game target
+    # here, without attempting to hot reload another checkout's live editor.
+    '-build', '-skipbuildeditor', '-ubtargs=-NoHotReloadFromIDE',
+    '-cook', '-stage', '-pak', '-iostore', '-compressed', '-prereqs',
     '-nodebuginfo',
     '-archive', "-archivedirectory=$archive",
     "-stagingdirectory=$staging",
@@ -206,6 +234,13 @@ Write-Step 'Running RunUAT BuildCookRun (build, cook, stage, archive). A clean r
 $writer = New-Object IO.StreamWriter($log, $false, (New-Object Text.UTF8Encoding $false))
 $errors = New-Object Collections.Generic.List[string]
 try {
+    # Cook the game client into the main pak only for an explicitly private build.
+    $privateCreated = $false
+    if ($Friends) {
+        New-Item -ItemType Directory -Path $privateDir | Out-Null
+        $privateCreated = $true
+        [IO.File]::WriteAllText($clientFile, $friendsSettings)
+    }
     $writer.WriteLine("RunUAT: $runUat")
     $writer.WriteLine("Arguments: $($uatArgs -join ' ')")
     $writer.Flush()
@@ -225,6 +260,10 @@ try {
     $code = $LASTEXITCODE
 } finally {
     $writer.Dispose()
+    if ($privateCreated) {
+        if (Test-Path -LiteralPath $clientFile) { Remove-Item -LiteralPath $clientFile -Force }
+        if (!(Get-ChildItem -LiteralPath $privateDir -Force)) { Remove-Item -LiteralPath $privateDir }
+    }
 }
 
 if ($code -ne 0) {
@@ -255,9 +294,19 @@ if (Test-Path -LiteralPath $manifest) {
     Stop-Package 'Missing staged file list. Cannot verify DevProbe exclusion.'
 }
 
-# A template only. Keep real client settings out of source control and build artifacts.
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\ONLINE.txt') -Destination $incoming
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\PaddleOnline.ini.example') -Destination (Join-Path $incoming 'PaddleLeague')
+# Check both the cooked manifest and the loose files before publishing either edition.
+$bundled = @(Select-String -LiteralPath $manifest -Pattern 'PaddleFriends\.cfg\b')
+if ($bundled.Count -ne [int]$Friends.IsPresent -or
+    (Select-String -LiteralPath $manifest -Pattern 'PaddleOnline\.ini\b') -or
+    (Get-ChildItem -LiteralPath $incoming -File -Recurse | Where-Object { $_.Name -in 'PaddleOnline.ini','PaddleFriends.cfg' })) {
+    Stop-Package 'Unexpected Epic configuration in staged content.'
+}
+if ($Friends) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\FriendsTerms.txt') -Destination $incoming
+} else {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\ONLINE.txt') -Destination $incoming
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Packaging\PaddleOnline.ini.example') -Destination (Join-Path $incoming 'PaddleLeague')
+}
 # The LAN prototype uses Unreal's startup URL support in Development builds.
 if ($Configuration -eq 'Development') {
     foreach ($file in 'Host LAN.cmd','Join LAN.cmd','LAN.txt') {
@@ -265,12 +314,13 @@ if ($Configuration -eq 'Development') {
     }
 }
 $readme = Join-Path $PSScriptRoot 'Packaging\README.txt'
+if ($Friends) { $readme = Join-Path $PSScriptRoot 'Packaging\FriendsReadme.txt' }
 if (Test-Path -LiteralPath $readme) { Copy-Item -LiteralPath $readme -Destination (Join-Path $incoming 'README.txt') -Force }
 
 Assert-PackageFolder $OutputDir $archive
 if ($incoming -ne $archive) { Assert-PackageFolder $archive $incoming }
 Assert-PreviousBuild
-$previous = Join-Path $OutputDir ".$Configuration-previous-$runId"
+$previous = Join-Path $OutputDir ".$edition-previous-$runId"
 if (Test-Path -LiteralPath $final) { Move-Item -LiteralPath $final -Destination $previous }
 try {
     Move-Item -LiteralPath $incoming -Destination $final
@@ -301,14 +351,14 @@ if (-not $projectVersion) { $projectVersion = '0.0.0' }
 
 if ($Zip) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zipPath = Join-Path $OutputDir "PaddleLeague-$projectVersion-Win64-$Configuration.zip"
+    $zipPath = Join-Path $OutputDir "PaddleLeague-$projectVersion-Win64-$edition.zip"
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     [IO.Compression.ZipFile]::CreateFromDirectory($final, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
     Write-Step ('Zip: {0} ({1:N0} MB)' -f $zipPath, ((Get-Item -LiteralPath $zipPath).Length / 1MB))
 }
 
 if ($Shortcut) {
-    $name = if ($Configuration -eq 'Shipping') { 'Paddle League.lnk' } else { "Paddle League ($Configuration).lnk" }
+    $name = if ($edition -eq 'Shipping') { 'Paddle League.lnk' } else { "Paddle League ($edition).lnk" }
     $link = Join-Path ([Environment]::GetFolderPath('Desktop')) $name
     $shell = New-Object -ComObject WScript.Shell
     $item = $shell.CreateShortcut($link)

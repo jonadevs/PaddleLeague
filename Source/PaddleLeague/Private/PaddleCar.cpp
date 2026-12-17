@@ -1,4 +1,5 @@
 #include "PaddleCar.h"
+#include "PaddleJumpInput.h"
 #include "PaddleLan.h"
 #include "PaddleScript.h"
 
@@ -220,6 +221,7 @@ FPaddleControls APaddleCar::RemoteInput() const
     if (GetWorld()->GetTimeSeconds() - LastPacket < 0.25) return Controls;
     FPaddleControls Neutral;
     Neutral.JumpPresses = Controls.JumpPresses;
+    Neutral.JumpAxes = Controls.JumpAxes;
     Neutral.Sequence = Controls.Sequence;
     return Neutral;
 }
@@ -502,12 +504,6 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     {
         DriveBot(*Body, Pose, *Ball, Court, bKickoff, DeltaSeconds);
     }
-    // Input from before a reset can still arrive. Only a count above the last used one is a new press.
-    const bool bJumpPressed = StepControls.JumpPresses > JumpPressesUsed;
-    JumpPressesUsed = FMath::Max(JumpPressesUsed, StepControls.JumpPresses);
-    // A tap shorter than a step still holds the button for that step.
-    StepControls.bJumpHeld |= bJumpPressed;
-
     // The bodies the wheels can rest on besides the court: the ball and the other cars.
     TArray<const PaddlePhysics::FBody*, TInlineAllocator<4>> Dynamic;
     if (const PaddlePhysics::FBody* BallBody = Ball ? Ball->GetStepBody() : nullptr) Dynamic.Add(BallBody);
@@ -518,6 +514,12 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     }
     CastWheels(*Body, Court, Dynamic, DeltaSeconds);
     bOnGround = WheelContacts >= 3;
+    // Both guest simulations wait for wheel clearance before consuming a buffered second tap.
+    const bool bNetworkJump = StepControls.JumpAxes != 0;
+    const bool bJumpPressed = PaddleJumpInput::Consume(StepControls.JumpPresses, JumpPressesUsed,
+        bNetworkJump && bOnGround, bJumping && JumpTime < JumpMinTime + JumpResetPad);
+    // A tap shorter than a step still holds the button for that step.
+    StepControls.bJumpHeld |= bJumpPressed;
     const double ForwardSpeed = FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::X));
     UpdateWheels(*Body, ForwardSpeed, DeltaSeconds);
     if (WheelContacts < 3) UpdateAirTorque(*Body, WheelContacts == 0);
@@ -873,9 +875,11 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
         AirTimeSinceJump = bHasJumped && !bJumping ? AirTimeSinceJump + DeltaSeconds : 0.0;
         if (bJumpPressed && AirTimeSinceJump < DoubleJumpMaxDelay && !bHasDoubleJumped && !bHasFlipped && !bAutoFlipping)
         {
-            const double Pitch = StepControls.Pitch;
-            const double Yaw = StepControls.bFreeRoll ? 0.0 : StepControls.Steering;
-            const double Roll = StepControls.Roll;
+            const FVector Axes = StepControls.JumpAxes ? PaddleJumpInput::Unpack(StepControls.JumpAxes)
+                : FVector(StepControls.Pitch, StepControls.bFreeRoll ? 0.0 : StepControls.Steering, StepControls.Roll);
+            const double Pitch = Axes.X;
+            const double Yaw = Axes.Y;
+            const double Roll = Axes.Z;
             const FVector Up = Rotation.GetUpVector();
             PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * (RestMassHeight * 0.6), Up, 0.65});
             if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);

@@ -1113,7 +1113,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Main[1] = TEXT("Bike vs Car");
         Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
         Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
-        Label(O + FVector2f(3,-39), TEXT("BIKE TEST   /   HOLD POWERSLIDE TO LEAN"), 13, Ice, -.12f);
+        Label(O + FVector2f(0,375), TEXT("Hold Powerslide and steer to lean"), 15, Ice, -.10f);
     }
     static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};

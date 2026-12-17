@@ -197,13 +197,18 @@ $editor = Join-Path $engineDir 'Binaries\Win64\UnrealEditor-Cmd.exe'
 if (!(Test-Path -LiteralPath (Join-Path $root 'Content\PaddleLeague\Coast\Headlands.png'))) {
     Stop-Package 'Breakwater is missing the Headlands.png panorama.'
 }
+foreach ($venue in 'Cove','Glasshouse','PocketLeague') {
+    if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Venues\$venue.png"))) {
+        Stop-Package "Missing panorama for $venue."
+    }
+}
 Write-Step 'Generating outdoor materials for cooked builds'
 & $build PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Could not build the material commandlet.' }
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'Content\PaddleLeague\Styles\Outdoor') | Out-Null
 & $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI "-ModelContextProtocolPort=$ModelContextProtocolPort"
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Outdoor material generation failed.' }
-foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_BreakwaterTurf','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf','M_AlpineGranite',
+foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_VenueSky','M_BreakwaterTurf','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf','M_AlpineGranite',
     'M_StadiumBank','M_StadiumMetal','M_StadiumRubber','M_StadiumTimber','M_StadiumCloth',
     'M_StadiumMeadow','M_StadiumPaint','M_StadiumLens','T_StadiumGrain','T_StadiumSockets') {
     if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Styles\Outdoor\$material.uasset"))) {

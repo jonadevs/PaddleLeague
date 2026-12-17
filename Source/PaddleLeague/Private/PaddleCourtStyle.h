@@ -259,6 +259,16 @@ private:
     friend class FPaddleHomeTest;
 #endif
     void BuildBreakwater();
+    void BuildScenery();
+    bool IsScenic() const { return GetStyle() == EPaddleVisualStyle::Cove || IsIndoor(); }
+    bool IsIndoor() const { return GetStyle() == EPaddleVisualStyle::Glasshouse || GetStyle() == EPaddleVisualStyle::PocketLeague; }
+    const TCHAR* SkyAsset() const;
+    // Shared by the sky and floor shaders. Zero preserves the original turf.
+    float VenueFinish() const
+    {
+        return GetStyle() == EPaddleVisualStyle::Cove ? 1.f : GetStyle() == EPaddleVisualStyle::Glasshouse ? 2.f
+            : GetStyle() == EPaddleVisualStyle::PocketLeague ? 3.f : 0.f;
+    }
     void BuildStands();
     void UpdateWindsocks(double Time);
     void UpdateCrossFlags(double Time);
@@ -358,6 +368,41 @@ public:
     double ViewMargin(const FVector& Eye) const override;
 protected:
     bool LoadScenery() override;
+};
+
+// The new venues share the same clear apron and a painted horizon.
+UCLASS(Abstract, NotPlaceable)
+class APaddleScenicCourt : public APaddleOutdoorSample
+{
+    GENERATED_BODY()
+public:
+    double ViewMargin(const FVector& Eye) const override;
+protected:
+    bool LoadScenery() override;
+};
+
+UCLASS(NotPlaceable)
+class APaddleCove : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Cove; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleGlasshouse : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Glasshouse; }
+};
+
+UCLASS(NotPlaceable)
+class APaddlePocketLeague : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::PocketLeague; }
 };
 
 // Build the same material graphs for cooking that the editor uses in Free Play.

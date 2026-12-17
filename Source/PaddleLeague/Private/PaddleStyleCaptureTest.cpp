@@ -73,7 +73,7 @@ namespace PaddleBaseline
         return Actor;
     }
 
-    static TArray<FPose> Poses(const APaddleCar& Driver, bool bTiming, bool bProbe, bool bFit = false)
+    static TArray<FPose> Poses(const APaddleCar& Driver, EPaddleVisualStyle Venue, bool bTiming, bool bProbe, bool bFit = false)
     {
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
@@ -160,6 +160,16 @@ namespace PaddleBaseline
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
+            if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
+            {
+                const bool Glass = Venue == EPaddleVisualStyle::Glasshouse;
+                return {Kickoff,
+                    {TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}},
+                    {TEXT("Gallery"), Start, {0,0,R}, {-1860,-1500,410}, {2200,-6500,625}},
+                    {TEXT("Reverse"), Start, {0,0,R}, {1510,0,460}, {-8000,0,450}},
+                    {TEXT("Balcony"), Start, {0,0,R}, {-1500,1380,425}, {4100,6420,520}},
+                    {TEXT("Overview"), Start, {0,0,R}, Glass ? FVector(-310,5230,7770) : FVector(-920,11950,12800), {0,1180,245}}};
+            }
             if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
             {
                 return {Kickoff,
@@ -378,7 +388,7 @@ namespace PaddleBaseline
 
     public:
         FCapture(FAutomationTestBase& InTest, APaddleGameMode& Mode, APlayerController& PC, APaddleCar& Pawn, bool bFrames, AStaticMeshActor* InProbe)
-            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(Pawn, bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
+            : Test(InTest), Game(Mode), Player(PC), Car(Pawn), Probe(InProbe), bTiming(bFrames), Views(Poses(Pawn, Mode.GetStyle()->GetStyle(), bFrames, InProbe != nullptr, !bFrames && FParse::Param(FCommandLine::Get(), TEXT("StyleFit")))),
               Style(FString(PaddleStyle::GetName(Game.GetStyle()->GetStyle())).Replace(TEXT(" "), TEXT("")))
         {
             Game.ResetPractice(Car);
@@ -432,6 +442,12 @@ namespace PaddleBaseline
                     Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(true));
                 }
                 Entered = Now;
+                if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
+                {
+                    const bool Overview = FCString::Strcmp(Pose.Name,TEXT("Overview")) == 0;
+                    const bool Chase = FCString::Strcmp(Pose.Name,TEXT("Chase")) == 0;
+                    Camera->GetCameraComponent()->SetFieldOfView(Overview ? (Style == TEXT("Glasshouse") ? 113.f : 90.f) : Chase ? 103.f : 86.f);
+                }
                 Camera->SetActorLocationAndRotation(Pose.Eye, (Pose.Aim - Pose.Eye).Rotation());
                 Player.SetViewTarget(Camera);
                 SettleFrames = 0;

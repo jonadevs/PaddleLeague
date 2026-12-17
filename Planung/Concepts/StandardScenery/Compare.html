@@ -59,7 +59,7 @@ a{text-underline-offset:4px}
   <div class="actions">
     <button id="venue" aria-pressed="true">Full venue</button>
     <button id="chase" aria-pressed="false">Car view</button>
-    <button id="game" aria-pressed="false" hidden>In game</button>
+    <button id="game" aria-pressed="false">In game</button>
     <select id="compare" aria-label="Compare car view">
       <option value="">Compare car view</option>
       <option value="second">Previous version</option>
@@ -109,8 +109,7 @@ function show(i){
   const [name,setting,surface,original] = venues[i];
   const key = name.replaceAll(" ","");
   const mode = get("compare").value;
-  get("game").hidden = name !== "Breakwater";
-  if(get("game").hidden || mode) inGame = false;
+  if(mode) inGame = false;
   get("game").setAttribute("aria-pressed",inGame);
   get("venue").setAttribute("aria-pressed",wide);
   get("chase").setAttribute("aria-pressed",!wide);
@@ -126,7 +125,7 @@ function show(i){
     b.querySelector("img").src = "ThirdPass/" + venues[j][0].replaceAll(" ","") + (wide ? "-Venue.png" : "-Chase.png");
   });
   get("scene").src = get("full").href = inGame
-    ? "InGame/" + (wide ? "Coast" : "Headland") + ".png"
+    ? "InGame/" + (name === "Breakwater" ? (wide ? "Coast" : "Headland") : key + (wide ? "-Overview" : "-Chase")) + ".png"
     : buttons[i].querySelector("img").src;
   buttons.forEach((b,j) => b.setAttribute("aria-pressed",i === j));
 }

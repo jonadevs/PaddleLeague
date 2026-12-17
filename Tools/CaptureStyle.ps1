@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
-    [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater')]
+    [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater','Cove','Glasshouse','PocketLeague')]
     [string]$Style = 'Classic',
     [switch]$Kestrel,
     [switch]$CarReview,
@@ -43,6 +43,7 @@ if ($Mode -eq 'WallRun') {
     if ($Mode -eq 'Review') {
         $options += '-StyleReview'
         if ($Style -eq 'Breakwater') { $options += '-CoastReview' }
+        if ($Style -in 'Cove','Glasshouse','PocketLeague') { $options += '-VenueReview' }
     }
     if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
     # Car and ball fit previews: body, steering, boost, front wheel, roof carry and ground contact.

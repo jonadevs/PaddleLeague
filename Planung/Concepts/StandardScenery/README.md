@@ -2,7 +2,7 @@
 
 **Approved 16 December 2026** · [Open the gallery](Compare.html) · [Implementation notes](Breakwater.md) · [Art prompts](ThirdPass/Prompts.md)
 
-The approved designs use the third set of studies. **Breakwater is playable.** Cove, Glasshouse and Pocket League are approved for future work. The gallery opens on the full surroundings. Press **1–4** to switch places, **V** to move between the full venue and the view from the car, and **C** to compare the car view to the previous study. On Breakwater, select **In game** to see the same two views in Unreal. [Browse all five game screenshots](Breakwater.md#inside-unreal).
+The approved designs use the third set of studies. **All four venues are playable.** See the [Free Play and implementation notes](Venues.md) for Cove, Glasshouse and Pocket League. The gallery opens on the full surroundings. Press **1–4** to switch places, **V** to move between the full venue and the view from the car, and **C** to compare the car view to the previous study. Select **In game** on any venue to switch to Unreal captures. [Browse all five Breakwater screenshots](Breakwater.md#inside-unreal).
 
 Each location should feel like a place people already use. Give them a reason to watch from a terrace, a garden path or a hillside. Vary their height and spacing. Leave a quiet band above each goal so the ball stays easy to follow.
 

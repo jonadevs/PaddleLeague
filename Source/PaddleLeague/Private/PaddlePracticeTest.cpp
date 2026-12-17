@@ -6571,8 +6571,11 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
 
                 const EPaddleVisualStyle Initial = Game->GetStyle()->GetStyle();
                 TArray<EPaddleVisualStyle> Targets;
-                for (auto Style : {EPaddleVisualStyle::Classic, EPaddleVisualStyle::Stadium, EPaddleVisualStyle::AlpineDusk, EPaddleVisualStyle::Breakwater})
+                for (int32 Slot = 0; Slot < PaddleGraphics::StyleCount; ++Slot)
+                {
+                    const auto Style = static_cast<EPaddleVisualStyle>(Slot);
                     if (Style != Initial) Targets.Add(Style);
+                }
                 Targets.Add(Initial);
                 for (int32 Index = 0; Index < Targets.Num(); ++Index)
                 {
@@ -6699,19 +6702,27 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % PaddleGraphics::StyleCount);
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
         {
-            TestEqual(TEXT("Four flags or windsocks"), Outdoor->FlagPoles.Num(), 4);
-            Outdoor->UpdateFlags(0.);
-            auto* Red = Outdoor->Flags->GetProcMeshSection(0);
-            auto* White = Outdoor->Flags->GetProcMeshSection(1);
-            if (Red && White && !Red->ProcVertexBuffer.IsEmpty() && !White->ProcVertexBuffer.IsEmpty())
+            if (Outdoor->IsScenic())
             {
-                const FVector Hoist = Red->ProcVertexBuffer[0].Position;
-                const FVector Cross = White->ProcVertexBuffer[0].Position;
-                Outdoor->UpdateFlags(.4);
-                TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
-                TestTrue(TEXT("The white panel moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+                TestTrue(TEXT("Scenic court loaded its panorama and has no stadium flags"),
+                    Outdoor->CoastMap != nullptr && !Outdoor->Flags && Outdoor->FlagPoles.IsEmpty());
             }
-            else AddError(TEXT("Missing flag fabric or cross"));
+            else
+            {
+                TestEqual(TEXT("Four flags or windsocks"), Outdoor->FlagPoles.Num(), 4);
+                Outdoor->UpdateFlags(0.);
+                auto* Red = Outdoor->Flags->GetProcMeshSection(0);
+                auto* White = Outdoor->Flags->GetProcMeshSection(1);
+                if (Red && White && !Red->ProcVertexBuffer.IsEmpty() && !White->ProcVertexBuffer.IsEmpty())
+                {
+                    const FVector Hoist = Red->ProcVertexBuffer[0].Position;
+                    const FVector Cross = White->ProcVertexBuffer[0].Position;
+                    Outdoor->UpdateFlags(.4);
+                    TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
+                    TestTrue(TEXT("The white panel moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+                }
+                else AddError(TEXT("Missing flag fabric or cross"));
+            }
             if (Outdoor->Grass)
             {
                 const auto* Driver = Player->GetPawn<APaddleCar>();
@@ -6754,12 +6765,12 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Cloud speed follows environment detail"),
                     Outdoor->SkyInstance->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Drift")), Drift)
                     && Drift.R == Detail.Environment * .00048f);
-                if (Active == EPaddleVisualStyle::Breakwater)
+                if (Active == EPaddleVisualStyle::Breakwater || Outdoor->IsScenic())
                 {
-                    TestTrue(TEXT("Headland has spectators and no stadium lamps"), !Outdoor->Crowd.IsEmpty()
+                    TestTrue(TEXT("Venue has spectators and no stadium lamps"), !Outdoor->Crowd.IsEmpty()
                         && !Outdoor->LampHaze && Outdoor->Lamps.IsEmpty());
                     for (const auto& Group : Outdoor->Crowd)
-                        TestEqual(TEXT("Coastal crowd respects detail"), Group->IsVisible(), Detail.Environment > 0);
+                        TestEqual(TEXT("Venue crowd respects detail"), Group->IsVisible(), Detail.Environment > 0);
                 }
                 else
                 {
@@ -6775,10 +6786,10 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                         && Lamps.R == 1.f && Lamps.G == Detail.Environment * .085f);
                 }
                 Outdoor->UpdateBirds(10.);
-                TestEqual(TEXT("Only High shows birds"), Outdoor->Birds->IsVisible(), Detail.Environment == 2);
+                TestEqual(TEXT("Only High outdoors shows birds"), Outdoor->Birds->IsVisible(), !Outdoor->IsIndoor() && Detail.Environment == 2);
                 TestFalse(TEXT("Birds have no collision"), Outdoor->Birds->IsCollisionEnabled());
-                TestEqual(TEXT("Grass venues light both turf bands and any blades"),
-                    Outdoor->TurfMaterials.Num(), PaddleGraphics::HasGrass(Active) ? (Outdoor->Grass ? 3 : 2) : 0);
+                TestEqual(TEXT("Lit floors shade both bands and any blades"),
+                    Outdoor->TurfMaterials.Num(), Active == EPaddleVisualStyle::AlpineDusk ? 0 : (Outdoor->Grass ? 3 : 2));
                 for (UMaterialInstanceDynamic* Material : Outdoor->TurfMaterials)
                 {
                     FLinearColor Footprint;
@@ -6798,7 +6809,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                     CheckContact(TEXT("Orange"), Bot, APaddleCar::RideHeight);
                     CheckContact(TEXT("Orbit"), Game->GetBall(), APaddleBall::Radius);
                 }
-                if (Detail.Environment == 2)
+                if (!Outdoor->IsIndoor() && Detail.Environment == 2)
                 {
                     TestTrue(TEXT("Flock clears the court"), Outdoor->Birds->Bounds.GetBox().Min.Y > APaddleArena::HalfWidth);
                     Outdoor->UpdateBirds(70.);

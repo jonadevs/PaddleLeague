@@ -71,6 +71,9 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Act(0, A::Arena);
     TestTrue(TEXT("Host can select Breakwater without changing layout"), Act(0, A::Arena)
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Breakwater) && Lobby.Map == EPaddleMap::RaisedGoals);
+    for (auto Venue : {EPaddleVisualStyle::Cove, EPaddleVisualStyle::Glasshouse, EPaddleVisualStyle::PocketLeague})
+        TestTrue(TEXT("Venue changes keep the selected map"), Act(0, A::Arena)
+            && Lobby.Arena == static_cast<uint8>(Venue) && Lobby.Map == EPaddleMap::RaisedGoals);
     TestTrue(TEXT("Arena wraps to Stadium"), Act(0, A::Arena)
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Stadium));
     return true;

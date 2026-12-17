@@ -1,6 +1,6 @@
 # Paddle League concept review
 
-[Standard scenery](StandardScenery/README.md) covers the four approved venue studies and the playable Breakwater arena.
+[Standard scenery](StandardScenery/README.md) covers four playable venues, with concept art and game captures.
 
 15 December 2026 · [Visual plan](../VisualStyles.md)
 

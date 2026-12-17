@@ -241,10 +241,17 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     Preferences.VisualStyle = 2;
     Preferences.Clamp();
     TestTrue(TEXT("A three-court save retains its selection and adds Breakwater at Quality"),
-        Preferences.VisualStyle == 2 && Preferences.Graphics.Num() == 4
+        Preferences.VisualStyle == 2 && Preferences.Graphics.Num() == StyleCount
         && Preferences.Graphics[0] == MakeChoice(EPaddleGraphicsPreset::Balanced)
         && Preferences.Graphics[1] == MakeChoice(EPaddleGraphicsPreset::Performance)
         && Preferences.Graphics[3] == FPaddleGraphicsChoice());
+    Preferences.Graphics.SetNum(4);
+    Preferences.VisualStyle = 3;
+    Preferences.Clamp();
+    TestTrue(TEXT("Existing players retain Breakwater and get three new Quality defaults"),
+        Preferences.VisualStyle == 3 && Preferences.Graphics.Num() == StyleCount
+        && Preferences.Graphics[4] == FPaddleGraphicsChoice() && Preferences.Graphics[5] == FPaddleGraphicsChoice()
+        && Preferences.Graphics[6] == FPaddleGraphicsChoice());
     Preferences.Graphics.Init(MakeChoice(EPaddleGraphicsPreset::Balanced), StyleCount + 2);
     Preferences.Clamp();
     TestEqual(TEXT("Extra entries are trimmed"), Preferences.Graphics.Num(), StyleCount);
@@ -280,7 +287,9 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     // Saves store styles and presets as numbers. Renumbering would hand one style's settings to another.
     TestTrue(TEXT("Style numbers are fixed: Stadium 0, Classic 1, Alpine Dusk 2, Breakwater 3"),
         static_cast<int32>(Stadium) == 0 && static_cast<int32>(Classic) == 1 && static_cast<int32>(Alpine) == 2
-        && static_cast<int32>(EPaddleVisualStyle::Breakwater) == 3 && StyleCount == 4);
+        && static_cast<int32>(EPaddleVisualStyle::Breakwater) == 3
+        && static_cast<int32>(EPaddleVisualStyle::Cove) == 4 && static_cast<int32>(EPaddleVisualStyle::Glasshouse) == 5
+        && static_cast<int32>(EPaddleVisualStyle::PocketLeague) == 6 && StyleCount == 7);
     TestTrue(TEXT("Preset numbers are fixed: Performance 0, Balanced 1, Quality 2, Custom 3"),
         static_cast<int32>(EPaddleGraphicsPreset::Performance) == 0 && static_cast<int32>(EPaddleGraphicsPreset::Balanced) == 1
         && static_cast<int32>(EPaddleGraphicsPreset::Quality) == 2 && static_cast<int32>(EPaddleGraphicsPreset::Custom) == 3);

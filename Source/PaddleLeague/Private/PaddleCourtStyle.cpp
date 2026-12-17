@@ -72,6 +72,9 @@ const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)
     case EPaddleVisualStyle::Classic: return TEXT("Classic");
     case EPaddleVisualStyle::AlpineDusk: return TEXT("Alpine Dusk");
     case EPaddleVisualStyle::Breakwater: return TEXT("Breakwater");
+    case EPaddleVisualStyle::Cove: return TEXT("Cove");
+    case EPaddleVisualStyle::Glasshouse: return TEXT("Glasshouse");
+    case EPaddleVisualStyle::PocketLeague: return TEXT("Pocket League");
     default: return TEXT("Unknown");
     }
 }
@@ -83,6 +86,9 @@ bool PaddleStyle::Parse(const FString& Text, EPaddleVisualStyle& OutStyle)
     else if (Name.Equals(TEXT("Classic"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Classic;
     else if (Name.Equals(TEXT("AlpineDusk"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Alpine"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::AlpineDusk;
     else if (Name.Equals(TEXT("Breakwater"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Breakwater;
+    else if (Name.Equals(TEXT("Cove"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Cove;
+    else if (Name.Equals(TEXT("Glasshouse"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Glasshouse;
+    else if (Name.Equals(TEXT("PocketLeague"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::PocketLeague;
     else return false;
     return true;
 }
@@ -114,6 +120,9 @@ TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle St
     case EPaddleVisualStyle::Stadium: return APaddleStadiumSample::StaticClass();
     case EPaddleVisualStyle::AlpineDusk: return APaddleDuskSample::StaticClass();
     case EPaddleVisualStyle::Breakwater: return APaddleBreakwater::StaticClass();
+    case EPaddleVisualStyle::Cove: return APaddleCove::StaticClass();
+    case EPaddleVisualStyle::Glasshouse: return APaddleGlasshouse::StaticClass();
+    case EPaddleVisualStyle::PocketLeague: return APaddlePocketLeague::StaticClass();
     default: return nullptr;
     }
 }

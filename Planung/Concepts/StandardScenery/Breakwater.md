@@ -4,7 +4,7 @@
 
 ## Play
 
-Choose **Settings → Video → Visual style → Breakwater**. From Stadium, one step left wraps to Breakwater. Leave **Map** on **Standard** for the approved ground-level goals. You can also switch to Raised Goals. In a multiplayer lobby the host cycles **Arena**. Both players need a build that knows Breakwater.
+Choose **Settings → Video → Visual style → Breakwater**. From Stadium, move three steps right to Breakwater. Leave **Map** on **Standard** for the approved ground-level goals. You can also switch to Raised Goals. In a multiplayer lobby the host cycles **Arena**. Both players need a build that knows Breakwater.
 
 On Windows, [PlayBreakwater.cmd](../../../PlayBreakwater.cmd) opens the editor game in Free Play after a Development editor build. It uses its own profile in `Saved/BreakwaterPlaytest`. To start from another launcher, pass `-Training -PaddleStyle=Breakwater`. Stadium remains the default.
 

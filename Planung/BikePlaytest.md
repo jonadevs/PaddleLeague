@@ -1,6 +1,6 @@
 # Bike playtest
 
-Run [PlayBike.cmd](../PlayBike.cmd) from the bike worktree after building PaddleLeagueEditor Win64 Development. It starts Unreal in game mode and keeps this session's preferences under `Saved/BikePlaytest`. The launcher can also use a packaged Development build if the editor build is absent. A regular launch without `-BikePrototype` keeps the standard cars and network menus.
+Run [PlayBike.cmd](../PlayBike.cmd) from the project root after building PaddleLeagueEditor Win64 Development from the same revision. It starts Unreal in game mode and keeps this session's preferences under `Saved/BikePlaytest`. The launcher can also use a packaged Development build if the editor build is absent. A regular launch without `-BikePrototype` keeps the standard cars and network menus.
 
 ## First drive
 

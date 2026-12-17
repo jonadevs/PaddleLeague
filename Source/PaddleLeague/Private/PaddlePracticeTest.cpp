@@ -2057,6 +2057,76 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 (Ball->GetActorLocation() - View.Location).GetSafeNormal(), 1.e-5));
         }
         Paddle->Preferences = {};
+        const int32 Fps = FMath::RoundToInt(1. / World->GetDeltaSeconds());
+        const float Dt = 1.f / Fps;
+        const FVector Origin(0., 0., APaddleCar::RideHeight);
+        Car->ResetTo(FTransform(Origin));
+        Ball->ResetTo(FVector(0, 2000, APaddleBall::Radius));
+        Car->Launch(FVector(PaddlePhysics::MaxSpeed, 0, 0));
+        for (int32 Frame = 0; Frame < Fps; ++Frame) Car->CalcCamera(Dt, View);
+        AddInfo(FString::Printf(TEXT("Cross-field pullback %.2f cm"), Car->GetCameraPullbackCm()));
+        TestTrue(TEXT("Sideways travel widens FOV without stretching the boom"),
+            View.FOV > 114.9 && FMath::Abs(Car->GetCameraPullbackCm()) < 0.05);
+        Car->Launch(FVector(0.8, 0.6, 0.) * PaddlePhysics::MaxSpeed);
+        for (int32 Frame = 0; Frame < Fps; ++Frame) Car->CalcCamera(Dt, View);
+        const double Softness = 1. - Paddle->Preferences.BallCamStiffness * 0.01;
+        TestTrue(TEXT("Oblique travel stretches in proportion to closing speed"),
+            FMath::Abs(Car->GetCameraPullbackCm() - 114.7 * 0.6 * Softness) < 0.05);
+
+        // Move slowly across the edge of the overhead hold region at a new bearing.
+        Car->ResetTo(FTransform(Origin));
+        const FVector NearBall = Origin + FVector(0., 0., 150.);
+        const FVector Bearing = FRotator(0., 40., 0.).Vector();
+        Ball->ResetTo(NearBall + Bearing * 114.);
+        Car->CalcCamera(Dt, View);
+        const FVector Eye = View.Location;
+        Ball->ResetTo(NearBall + Bearing * 116.);
+        Car->CalcCamera(Dt, View);
+        const double Jump = FVector::Dist(Eye, View.Location);
+        AddInfo(FString::Printf(TEXT("Overhead exit moved %.2f cm in one frame"), Jump));
+        TestTrue(TEXT("Leaving overhead hold cannot snap the orbit"), Jump < 2500. * Dt);
+
+        Car->ToggleBallCamera();
+        // Isolate yaw by supplying poses in a single game tick, without advancing physics.
+        for (const int32 Stiffness : {0, 40, 100})
+        {
+            Paddle->Preferences.BallCamStiffness = Stiffness;
+            Car->ResetTo(FTransform(Origin));
+            Car->bOnGround = true;
+            Car->CalcCamera(Dt, View);
+            for (int32 Frame = 1; Frame <= Fps / 2; ++Frame)
+            {
+                Car->SetActorRotation(FRotator(0., 180. * Frame / Fps, 0.), ETeleportType::TeleportPhysics);
+                Car->CalcCamera(Dt, View);
+            }
+            const double EndYaw = View.Rotation.Yaw;
+            const double Radius = (View.Location - Origin).Size2D();
+            for (int32 Frame = 0; Frame < Fps / 4; ++Frame) Car->CalcCamera(Dt, View);
+            AddInfo(FString::Printf(TEXT("Quarter turn %d stiffness: yaw %.2f then %.2f after 250 ms, radius %.2f cm"),
+                Stiffness, EndYaw, View.Rotation.Yaw, Radius));
+            TestTrue(TEXT("Chase stays on its horizontal radius in a turn"), FMath::Abs(Radius - 270.) < 0.1);
+            TestTrue(TEXT("Chase follows a 90 degree turn without a long tail"),
+                EndYaw > 60. && EndYaw <= 90.01 && View.Rotation.Yaw > 83. && View.Rotation.Yaw <= 90.01);
+            if (Stiffness == 100) TestTrue(TEXT("Rigid chase locks to the nose"), FMath::Abs(EndYaw - 90.) < 0.01);
+            else TestTrue(TEXT("Softer chase still trails the nose"), EndYaw < 85.);
+
+            Car->ResetTo(FTransform(FVector(0, 0, 650)));
+            Car->Launch(FVector(900, 0, 0));
+            Car->CalcCamera(Dt, View);
+            double MaxSpin = 0.;
+            for (int32 Frame = 1; Frame <= Fps; ++Frame)
+            {
+                Car->SetActorRotation(FRotator(0., 360. * Frame / Fps, 0.), ETeleportType::TeleportPhysics);
+                Car->CalcCamera(Dt, View);
+                MaxSpin = FMath::Max(MaxSpin, FMath::Abs(View.Rotation.Yaw));
+            }
+            TestTrue(FString::Printf(TEXT("Aerial spin leaves chase facing travel (drift %.2f degrees)"), MaxSpin), MaxSpin < 0.1);
+            Car->Launch(FVector(0, 900, 0));
+            for (int32 Frame = 0; Frame < Fps; ++Frame) Car->CalcCamera(Dt, View);
+            TestTrue(TEXT("Chase follows a change of flight path"), View.Rotation.Yaw > 80. && View.Rotation.Yaw <= 90.);
+        }
+        Car->ToggleBallCamera();
+        Paddle->Preferences = {};
         Game->ResetPractice(*Car);
         return true;
     }));
@@ -6135,12 +6205,13 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
     const FVector Lane(-4667, 0, 0);
     const FVector Along(1, 0, 0);
 
-    // At full speed with the softest stiffness, the boom extends by one metre.
+    // Measure maximum stretch with the ball straight ahead, beyond the end of the run.
     Scenario(TEXT("Ground"), [=]
     {
         Paddle->Preferences = {};
         Paddle->Preferences.BallCamStiffness = 0;
         Place(Lane, 0.0, Along * FastSpeed);
+        Ball->ResetTo(FVector(1000, 0, APaddleBall::Radius + 1.0));
     },
     [=, this](double Age)
     {

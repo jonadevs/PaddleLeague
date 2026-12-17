@@ -1390,8 +1390,12 @@ FVector APaddleCar::ResolveChasePosition(const FVector& DesiredPosition, float D
     {
         CameraSide = 0.0;
     }
-    CameraOffset = bCameraInitialized && CameraSwitchRemaining <= 0.f
-        ? Slide(FMath::VInterpTo(CameraOffset, Offset, DeltaTime, 12.0)) : Offset;
+    // Ease only the extra displacement needed for obstacles. Filtering the whole offset
+    // cuts the corner on every turn, shortening the boom even on an empty field.
+    const FVector Correction = Offset - DesiredOffset;
+    const bool bCut = !bCameraInitialized || CameraSwitchRemaining > 0.f || DeltaTime <= 0.f;
+    ChaseCorrection = bCut ? Correction : FMath::Lerp(ChaseCorrection, Correction, 1. - FMath::Exp(-12. * DeltaTime));
+    CameraOffset = ChaseCorrection.IsNearlyZero() ? Offset : Slide(DesiredOffset + ChaseCorrection);
     return Origin + CameraOffset;
 }
 
@@ -1554,30 +1558,29 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FPaddleCameraSettings& Settings = Player ? static_cast<const FPaddleCameraSettings&>(Player->GetPreferences()) : Defaults;
     UpdateRespawnView(DeltaTime, Settings);
     const double Stiffness = Settings.BallCamStiffness * 0.01;
-    const double ChaseResponse = 1. / FMath::Max(0.01, 2. * (1. - Stiffness));
     const FTransform ViewPose = GetViewPose();
     const FVector Position = ViewPose.GetLocation();
     // A bank changes ball reach, not the camera horizon or wall-follow blend.
     const FVector ActorUp = bBike && bOnGround ? SupportNormal : ViewPose.GetUnitAxis(EAxis::Z);
     const FVector ActorForward = ViewPose.GetUnitAxis(EAxis::X);
-    if (bCameraInitialized)
-    {
-        // Contacts on banks and walls rock the chassis by a degree or two. The wall view sits on a long
-        // lever above the car, so follow the car's axes through a short filter rather than raw.
-        const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime * (bBallCamera ? 1. : ChaseResponse));
-        CameraUp = FMath::Lerp(CameraUp, ActorUp, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorUp);
-        CameraNose = FMath::Lerp(CameraNose, ActorForward, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorForward);
-    }
-    else
+    const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) ? PaddleLan::LocalBall(GetWorld()) : nullptr;
+    const bool bCutChase = !bCameraInitialized || bSwitchPending;
+    if (!bCameraInitialized)
     {
         CameraUp = ActorUp;
         CameraNose = ActorForward;
     }
+    else if (Ball || bOnGround || ChaseBank == 0.)
+    {
+        // Filter contact jitter only for the surface view. Keep the last wall axes
+        // during takeoff, so an air roll cannot steer the outgoing wall view.
+        const double Follow = 1.0 - FMath::Exp(-11.0 * DeltaTime);
+        CameraUp = FMath::Lerp(CameraUp, ActorUp, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorUp);
+        CameraNose = FMath::Lerp(CameraNose, ActorForward, Follow).GetSafeNormal(UE_SMALL_NUMBER, ActorForward);
+    }
     const FVector Nose = CameraNose;
-    const FVector FlatForward = Nose.SizeSquared2D() > 0.04 ? Nose.GetSafeNormal2D() : FVector::ZeroVector;
-    const APaddleBall* Ball = ((bBallCamera && !bRearView) || IsOut()) ? PaddleLan::LocalBall(GetWorld()) : nullptr;
-    FVector OrbitDirection = FlatForward.IsNearlyZero() || (bCameraInitialized && CameraUp.Z < 0.0)
-        ? CameraOrbit.Vector() : FlatForward;
+    const FVector FlatForward = ActorForward.SizeSquared2D() > 0.04 ? ActorForward.GetSafeNormal2D() : FVector::ZeroVector;
+    FVector OrbitDirection = FlatForward.IsNearlyZero() ? CameraOrbit.Vector() : FlatForward;
     const float SwitchSeconds = 0.042f * (20 - Settings.TransitionSpeed);
     const bool bSwitch = bSwitchPending;
     if (!bCameraInitialized || bRearView || IsOut())
@@ -1605,10 +1608,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     OutResult.FOV = Settings.FieldOfView + 5. * (SpeedRatio + FMath::SmoothStep(0., 1., SupersonicPull));
     const auto BoomDistance = [&](const FVector& Heading)
     {
-        // Reduce the boom when approaching the lens. Constrain travel on walls and near the ceiling.
-        // Direction determines the sign even at low speed. Only magnitude scales with speed.
-        const double Approach = -FVector::DotProduct(Velocity.GetSafeNormal(), Heading);
-        const double Travel = Speed * (1. - 2. * FMath::SmoothStep(0., 1., Approach));
+        // Only motion along the boom changes distance. Total speed still drives the FOV.
+        const double Travel = FMath::Clamp(FVector::DotProduct(Velocity, Heading) / PaddlePhysics::MaxSpeed, -1., 1.);
         const double Bank = bOnGround ? FMath::SmoothStep(0.35, 0.9, CameraUp.Z) : 1.;
         const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 360., APaddleArena::RoofHeight - 60., Position.Z);
         // Ease the whole target so leaving a wall cannot reapply the full stretch in one frame.
@@ -1631,12 +1632,15 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         {
             const double TargetYaw = Delta.Rotation().Yaw;
             const double CurrentYaw = BallCameraHeading.Rotation().Yaw;
-            double Yaw = TargetYaw;
-            if (!bCameraInitialized || bSwitch || Delta.Z > 200. || CameraSwitchRemaining > 0.f)
+            // Even a small change in bearing can mean a large step on the first frame
+            // outside the overhead hold radius. Bound the orbit, never the aim.
+            const double MaxTurn = 360. * DeltaTime;
+            double Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, MaxTurn);
+            if (!bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f)
             {
                 // A camera switch blends the whole view already.
                 HeadingSwing = -1.0;
-                if (bCameraInitialized && !bSwitch && Delta.Z > 200.) Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 720. * DeltaTime);
+                Yaw = TargetYaw;
             }
             else
             {
@@ -1656,7 +1660,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
                     double Whole = FRotator::NormalizeAxis(TargetYaw - SwingStartYaw);
                     if (Whole * SwingSign < -90.0) Whole += 360.0 * SwingSign;
                     const double Progress = FMath::SmoothStep(0.0, 1.0, HeadingSwing / SwingSeconds);
-                    Yaw = SwingStartYaw + Whole * Progress;
+                    Yaw = FMath::FixedTurn(CurrentYaw, SwingStartYaw + Whole * Progress, MaxTurn);
                     if (Progress >= 1.0) HeadingSwing = -1.0;
                 }
             }
@@ -1703,19 +1707,38 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     {
         ResetGlide();
         if (bRearView && !FlatForward.IsNearlyZero()) OrbitDirection = -FlatForward;
-        const FRotator TargetOrbit = OrbitDirection.Rotation();
-        CameraOrbit = bCameraInitialized && !bSwitch && CameraSwitchRemaining <= 0.f
-            ? FMath::RInterpTo(CameraOrbit, TargetOrbit, DeltaTime, 8. * ChaseResponse) : TargetOrbit;
+        // Orbit and aim share one heading. In the air the car can turn freely inside
+        // the frame: only transverse travel pulls the camera around the car.
+        if (bCutChase || (bOnGround && CameraSwitchRemaining > 0.f))
+        {
+            CameraOrbit = OrbitDirection.Rotation();
+        }
+        else if (bOnGround)
+        {
+            const double Lag = 0.16 * (1. - Stiffness);
+            const double Follow = Lag > 0. ? 1. - FMath::Exp(-DeltaTime / Lag) : 1.;
+            const double Turn = FRotator::NormalizeAxis(OrbitDirection.Rotation().Yaw - CameraOrbit.Yaw);
+            CameraOrbit.Yaw = FRotator::NormalizeAxis(CameraOrbit.Yaw + Follow * Turn);
+        }
+        else
+        {
+            const FVector Right = CameraOrbit.RotateVector(FVector::RightVector);
+            const double SideTravel = FVector::DotProduct(Right, Velocity) * DeltaTime * (bRearView ? -1. : 1.);
+            const double Turn = FMath::Atan2(SideTravel, Settings.CameraDistanceCm());
+            CameraOrbit.Yaw = FRotator::NormalizeAxis(CameraOrbit.Yaw + FMath::RadiansToDegrees(Turn));
+        }
         const FVector Forward = CameraOrbit.Vector();
         const double Distance = BoomDistance(Forward);
         Destination = Position - Forward * Distance + FVector::UpVector * Settings.CameraHeight;
         ChaseTarget = Destination + FRotator(Pitch, CameraOrbit.Yaw, 0.).Vector() * (Distance + 300.);
-        if (bOnGround)
+        // Fade out the last surface view on takeoff, independent of air roll.
+        const double Bank = bOnGround ? FMath::SmoothStep(0.0, 1.0, (0.95 - ActorUp.Z) / 0.85) : 0.;
+        ChaseBank = bCutChase ? Bank : FMath::FInterpConstantTo(ChaseBank, Bank, double(DeltaTime), 5.);
+        if (ChaseBank > 0.)
         {
-            const double Bank = FMath::SmoothStep(0.0, 1.0, (0.95 - CameraUp.Z) / 0.85);
             const FVector WallView = Position - Nose * ((bRearView ? -1.0 : 1.0) * Distance * 0.885) + CameraUp * (Settings.CameraHeight + 110.);
-            Destination = FMath::Lerp(Destination, WallView, Bank);
-            ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0) * CameraScale, Bank);
+            Destination = FMath::Lerp(Destination, WallView, ChaseBank);
+            ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bRearView ? -330.0 : 330.0) * CameraScale, ChaseBank);
         }
     }
 
@@ -1731,7 +1754,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         CameraOffset = Destination - Position;
         OutResult.Location = Destination;
     }
-    else OutResult.Location = ResolveChasePosition(Destination, bSwitch ? 1.f : DeltaTime * ChaseResponse);
+    else OutResult.Location = ResolveChasePosition(Destination, bSwitch ? 0.f : DeltaTime);
     OutResult.PostProcessBlendWeight = 1.0f;
     OutResult.PostProcessSettings.bOverride_AutoExposureBias = true;
     OutResult.PostProcessSettings.AutoExposureBias = -0.5f;
@@ -1739,10 +1762,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FRotator DesiredView = Aim.Rotation();
     if (Blend < 1.)
         CameraView = SwitchRotation + (DesiredView - SwitchRotation).GetNormalized() * Blend;
-    else if (Ball || bSwitch || !bCameraInitialized || CameraSwitchRemaining > 0.f)
-        CameraView = DesiredView;
     else
-        CameraView = FMath::RInterpTo(CameraView, DesiredView, DeltaTime, 15. * ChaseResponse);
+        CameraView = DesiredView;
     bCameraInitialized = true;
     CameraSwitchRemaining = Remaining;
     OutResult.Rotation = CameraView;

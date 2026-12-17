@@ -442,6 +442,8 @@ private:
     // Filtered car axes for the camera, so contact jitter on banks and walls doesn't shake the view.
     FVector CameraUp = FVector::UpVector;
     FVector CameraNose = FVector::ForwardVector;
+    double ChaseBank = 0.;
+    FVector ChaseCorrection = FVector::ZeroVector;
     double CameraSide = 0.0;
     // Ball cam glide: orbit angle and its rate, the held world side, and how much the car shows its underside.
     double GlideAngle = 0.0;

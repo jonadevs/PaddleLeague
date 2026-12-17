@@ -158,6 +158,22 @@ The tests use scripted inputs in our game. A direct comparison with reference fo
 
 One GitHub pull request claims RL's exact ball-cam rules from decompiled game code. Those numbers are unverified and come from decompiled proprietary code, so they are not used here. Tune against video of the game instead.
 
+### Camera motion checks, 18 December 2026
+
+[RocketSim](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02/src) simulates play. The separate [RocketSimVis viewer](https://github.com/ZealanL/RocketSimVis/blob/074a4368f31668ccd651087eebf6a1b459564ad7/src/main.py) calculates its own view. Neither establishes retail camera timing.
+
+We ran the same scripted poses in `PaddleLeague.Control.BallCamAndPickup` before and after the camera changes at 120 FPS, 270 cm distance and 0.40 stiffness. These are measurements of Paddle League only.
+
+| Test | Before | After |
+|---|---:|---:|
+| Camera yaw at the end of a 90° turn over 0.5 s | 31.84° | 73.55° |
+| Camera yaw 0.25 s later | 65.94° | 88.78° |
+| Horizontal camera distance at the end of the turn | 264.25 cm | 270 cm |
+| Extra distance at full speed perpendicular to the ball | 68.82 cm | 0 cm |
+| Eye movement in the frame that the ball crosses from 114 to 116 cm horizontal separation at a 40° bearing | 184.68 cm | 14.14 cm |
+
+Car cam now uses a single heading for position and aim on level ground. The time constant is 0.16 s times (1 − stiffness). In flight, sideways travel steers the view while the car can spin inside it. In both modes, signed speed along the horizontal camera heading controls distance and total speed controls FOV. Ball cam limits the automatic orbit to 360°/s while still aiming at the ball. The turn response and orbit limit are local tuning choices. Check powerslides, aerial recoveries and close passes in Free Play before tuning further.
+
 ## 3. Sound effects don't sound nice
 
 ### Why

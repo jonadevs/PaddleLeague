@@ -79,10 +79,21 @@ namespace PaddleBaseline
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
-        const FVector Wheel = Start + FVector(Driver.ShownWheelBaseHalf(), -Driver.ShownTrackHalf(),
-            APaddleCar::ShownWheelRadius - H);
+        const FVector Wheel = Start + FVector(Driver.ShownAxleX(1.), -Driver.ShownTrackHalf(),
+            Driver.ShownWheelRadius() - H);
         // Close-up offsets were composed in the same design coordinates as the car mesh.
         const auto Detail = [](double X, double Y, double Z) { return FVector(X,Y,Z)*APaddleCar::VisualScale; };
+        if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("CarReview")))
+        {
+            const FVector Aim = Start + Detail(-6, 0, -21);
+            const FVector Ball(0, 0, R);
+            return {{TEXT("Front"), Start, Ball, Aim + Detail(320, -218, 48), Aim},
+                {TEXT("Rear"), Start, Ball, Aim + Detail(-316, -218, 49), Aim},
+                {TEXT("Side"), Start, Ball, Aim + Detail(0, -420, 22), Aim},
+                {TEXT("AboveFront"), Start, Ball, Aim + Detail(350, -265, 260), Aim},
+                {TEXT("AboveRear"), Start, Ball, Aim + Detail(-350, -265, 260), Aim},
+                {TEXT("Orange"), Start, Ball, Aim + Detail(320, -218, 48), Aim}};
+        }
         if (bFit)
         {
             // Car and ball fit previews (Tools/FitChecks.md): the parked car from each side, a wheel at tyre height,
@@ -372,7 +383,7 @@ namespace PaddleBaseline
         {
             Game.ResetPractice(Car);
             Camera = Game.GetWorld()->SpawnActor<ACameraActor>();
-            Camera->GetCameraComponent()->SetFieldOfView(86);
+            Camera->GetCameraComponent()->SetFieldOfView(!bFrames && FParse::Param(FCommandLine::Get(), TEXT("CarReview")) ? 38 : 86);
             Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
             Camera->GetCameraComponent()->SetPostProcessBlendWeight(0.f);
             IFileManager::Get().MakeDirectory(*Folder, true);

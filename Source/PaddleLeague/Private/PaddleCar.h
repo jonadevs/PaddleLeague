@@ -74,12 +74,11 @@ public:
     static constexpr double VisualScale = HalfLength / DesignHalfLength;
     // Where skins put the wheels and exhausts, in design coordinates relative to the chassis.
     static constexpr double LengthScale = DesignHalfLength / 126.0;
-    static constexpr double WheelRadius = 25.0;
     // The same wheel spots in world cm relative to the chassis, for effects that live outside the skin.
-    double ShownWheelBaseHalf() const { return VisualLayout.WheelBaseHalf * VisualScale; }
+    double ShownAxleX(double Direction) const { return VisualLayout.AxleX(Direction) * VisualScale; }
     double ShownTrackHalf() const { return VisualLayout.TrackHalf * VisualScale; }
     const FPaddleCarLayout& GetVisualLayout() const { return VisualLayout; }
-    static constexpr double ShownWheelRadius = WheelRadius * VisualScale;
+    double ShownWheelRadius() const { return VisualLayout.TyreRadius * VisualScale; }
 
     // The physical wheels (reference Octane): front and rear, from the centre of mass, the right-hand wheel. Rays
     // start at the connection point and point down the car.

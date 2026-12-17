@@ -1,19 +1,25 @@
 # Match art in Blender and Unreal
 
-## Kestrel EV playtest
+## Kestrel Line playtest
 
-Use **Garage** from the main menu to equip a body for both teams on this device. Modern Rally is the default for new profiles. The roster in `PaddleSkins::Models()` pairs stable save identifiers with mesh names and wheel and exhaust positions.
+[PlayKestrel.cmd](../../PlayKestrel.cmd) enters Free Play with Kestrel. [PlayGarage.cmd](../../PlayGarage.cmd) opens the main menu and respects the last equipped car. Both use `Saved/KestrelPlaytest`. They prefer a local Windows Development package and otherwise launch the built UE 5.9 editor game. Repackage if you have an older package.
 
-Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. The `-Kestrel` flag overrides the saved body at startup. To use the saved selection, launch the game normally.
+New profiles and saves without a recognized body use Kestrel. **Garage → Equip** saves a stable identifier. Each player sees their choice on both teams. For a one-session override or a comparison run, launch with `-Kestrel` or `-ModernRally`. The orange and blue team parameters still come from `PaddleSkins::CarPaint`.
 
-The [Blender generator](Car/BuildKestrel.py) builds three meshes and assembles an editable geometry preview at `Saved/Art/Match/Kestrel.blend`. The match material reads the exported UV data in Unreal. After building PaddleLeagueEditor, run these from the project root with the editor closed.
+### Rebuilding from the Line scene
+
+Build PaddleLeagueEditor and close the editor in this checkout first. Supply the original 128-part Line scene. Git LFS may mark the existing Kestrel assets read-only. Check that they are writable in your dedicated worktree before reimporting. [The exporter](Car/BuildKestrel.py) only reads it. It writes FBX files into `Saved/Art/Match`. The output assets in `Content/PaddleLeague/Styles/Match` include all materials and LODs needed at runtime.
 
 ```powershell
-.\Tools\Art\BuildMatchAssets.ps1 -Kestrel
-.\Tools\CaptureStyle.ps1 -Mode Fit -Style Stadium -Kestrel
+.\Tools\Art\BuildMatchAssets.ps1 -Kestrel -Blend 'D:\Art\Kestrel-Line\Kestrel.blend' -ToolsPort 18791
+.\Tools\CaptureStyle.ps1 -CarReview -Style Stadium -Kestrel -ToolsPort 18793
 ```
 
-Repackage to include new assets in an existing Windows build. The body with outlets measures approximately 142.7 × 72.7 cm. Its front projects 5.8 cm beyond the collision box, the rear projects 16.3 cm beyond it, and the sides sit 7 cm inside it. The physical wheel rays and collision box are unchanged. Run the [fit tests](../FitChecks.md) with `-Kestrel -FitStrict` for the intended overhangs, roof, steering and outlet checks. Repeat without `-Kestrel` to verify Modern Rally.
+The first level uses 199,899 triangles for the assembled car. The next levels total 67,967, 16,990 and 10,403 triangles when all parts reach the corresponding screen thresholds. Wheels keep their third level at long distance for roundness. Each component selects its level independently.
+
+The exporter reduces the body, glazing, one wheel and one outlet separately. The game places the wheel on four hubs and mirrors the outlet on the left. UVs 2–5 carry linear surface data compatible with the court shaders. UV5.y carries coat weight. Real sky and arena lighting combine with a material-local horizon and soft strip reflection. Alpine Dusk retains its stylized paint override.
+
+The model is scaled uniformly to about 145 × 65 × 46 cm. The visual nose projects 8 cm past the collision box and the tail projects 17 cm past it. The flanks sit about 11 cm inside the box. The low roof is about 11 cm below the physical top, so a carried ball can show a gap. Wheel contact rays, hitbox and camera remain unchanged. The [fit checks](../FitChecks.md) measure the visual envelope separately and still check the physics box exactly.
 
 ## Modern Rally and Orbit
 

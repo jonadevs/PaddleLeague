@@ -39,8 +39,8 @@ namespace
                 auto* Hub = NewObject<USceneComponent>(ParkedCar);
                 ParkedCar->AddInstanceComponent(Hub);
                 Hub->SetupAttachment(Target.Root);
-                Hub->SetRelativeLocation(FVector(Axle * Layout.WheelBaseHalf, Side * Layout.TrackHalf,
-                    APaddleCar::WheelRadius - (bBike ? APaddleCar::BikeRideHeight / APaddleCar::VisualScale : APaddleCar::DesignRideHeight)));
+                Hub->SetRelativeLocation(FVector(Layout.AxleX(Axle), Side * Layout.TrackHalf,
+                    Layout.TyreRadius - (bBike ? APaddleCar::BikeRideHeight / APaddleCar::VisualScale : APaddleCar::DesignRideHeight)));
                 Hub->ComponentTags.Add(TEXT("WheelHub"));
                 Hub->RegisterComponent();
                 Target.Hubs.Add(Hub);

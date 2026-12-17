@@ -266,6 +266,7 @@ private:
     bool IsCoast() const { return GetStyle() == EPaddleVisualStyle::Breakwater; }
     void BuildGrandstand(double Side, double End);
     FVector2D TreadOffset = FVector2D::ZeroVector;
+    double FrontTreadX = 0.;
     TArray<FSoftObjectPath> RequiredAssets() const override;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UPrimitiveComponent>> Crowd;

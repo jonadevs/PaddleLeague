@@ -2,6 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$Kestrel,
+    [string]$Blend,
+    [ValidateRange(1024,65535)][int]$ToolsPort = 18791,
     [string]$Blender = "$env:ProgramFiles\Blender Foundation\Blender 5.3\blender.exe",
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine')
 )
@@ -11,10 +13,19 @@ $project = Join-Path $root 'PaddleLeague.uproject'
 $editor = Join-Path $Engine 'Binaries\Win64\UnrealEditor-Cmd.exe'
 $source = Join-Path $root 'Saved\Art\Match'
 $generator = if ($Kestrel) { 'BuildKestrel.py' } else { 'BuildMatchMeshes.py' }
-& $Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- $source
+if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
+    throw 'Select an unused -ToolsPort other than 8000.'
+}
+$scene = @()
+if ($Kestrel) {
+    if (!$Blend) { throw 'Supply the finished Kestrel Line model with -Blend.' }
+    $scene += (Resolve-Path -LiteralPath $Blend).Path
+}
+& $Blender --background --factory-startup --disable-autoexec @scene --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- $source
 if ($LASTEXITCODE -ne 0) { throw 'Blender export failed' }
 
-# Only creating the material graph needs shader compilation. Mesh-only reimports reuse the saved material.
+# Compile Line's graphs on first rendered use. The original shared material
+# still needs a renderer when bootstrapping from an empty Match folder.
 $render = if (Test-Path -LiteralPath "$root\Content\PaddleLeague\Styles\Match\M_MatchSurface.uasset") {
     '-NullRHI'
 } else {
@@ -23,7 +34,7 @@ $render = if (Test-Path -LiteralPath "$root\Content\PaddleLeague\Styles\Match\M_
 $logName = "MatchAssets-$PID.log"
 if ($Kestrel) { $render = @($render) + '-Kestrel' }
 $log = Join-Path $root "Saved\Logs\$logName"
-& $editor $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$PSScriptRoot\BuildMatchAssets.py" @render -NoSound -Unattended -nop4 -NoSplash "-Log=$logName"
+& $editor $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$PSScriptRoot\BuildMatchAssets.py" @render -NoSound -Unattended -nop4 -NoSplash "-abslog=$log" "-UserDir=$root\Saved\MatchImport" "-ModelContextProtocolPort=$ToolsPort"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $log) -or
     !(Select-String -LiteralPath $log -SimpleMatch 'LogPython: Match import passed' -Quiet)) {
     throw "Match asset import failed. See $log"

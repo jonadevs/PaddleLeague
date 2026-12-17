@@ -6,6 +6,8 @@ param(
     [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater')]
     [string]$Style = 'Classic',
     [switch]$Kestrel,
+    [switch]$CarReview,
+    [ValidateRange(1024,65535)][int]$ToolsPort = 18793,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
     # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
     # are saved in Saved/StyleRuns/<run> only, never in Saved/StyleFrames.csv.
@@ -58,6 +60,10 @@ if ($Mode -eq 'WallRun') {
     # Offscreen timing plus one ProfileGPU pass tree per view in the log, after that view's measured frames.
     if ($Mode -eq 'Profile') { $options += '-StyleProfile' }
 }
+if ($CarReview) {
+    if ($Mode -ne 'Screens') { throw 'Use -CarReview with Screens.' }
+    $options += '-CarReview'
+}
 if ($Kestrel) {
     if ($Mode -notin 'Screens','Fit','Review') { throw 'Use -Kestrel with Screens, Fit or Review.' }
     $options += '-Kestrel'
@@ -94,7 +100,15 @@ if ($DevelopmentDir) {
     $game = Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     $code = $game.ExitCode
 } else {
-    & $editor $project -game @arguments "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
+    if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
+        throw 'Select an unused -ToolsPort other than 8000.'
+    }
+    if ($CarReview) {
+        $profile = Join-Path $saved "CarReview-$PID"
+        $log = Join-Path $profile "Saved\Logs\$logName"
+        $arguments += "-UserDir=$profile"
+    }
+    & $editor $project -game "-ModelContextProtocolPort=$ToolsPort" @arguments "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
     $code = $LASTEXITCODE
 }
 $lines = Get-Content -LiteralPath $log

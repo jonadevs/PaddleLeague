@@ -326,7 +326,7 @@ void APaddleCar::Tick(float DeltaSeconds)
                 Velocity.Size(), bOnGround ? TEXT("Ground") : TEXT("Air"), WheelContacts));
     }
     const double ForwardSpeed = FVector::DotProduct(Velocity, GetActorForwardVector());
-    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / ShownWheelRadius));
+    WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / ShownWheelRadius()));
     SteerAngle = FMath::FInterpTo(SteerAngle, (bBot ? StepControls : Controls).Steering * 28.0, DeltaSeconds, 14.0);
     for (USceneComponent* Hub : WheelHubs)
     {
@@ -1726,7 +1726,7 @@ void APaddleCar::UpdateSpeedTrails()
         TArray<FTrailPoint>& Points = TrailPoints[Index];
         if (bRecord)
         {
-            const FVector Wheel = Pose.TransformPositionNoScale(FVector(-VisualLayout.WheelBaseHalf * VisualScale,
+            const FVector Wheel = Pose.TransformPositionNoScale(FVector(ShownAxleX(-1.),
                 (Index == 0 ? -1.0 : 1.0) * VisualLayout.TrackHalf * VisualScale, 4.0 - BodyRideHeight()));
             if (!bTrailRecording || Points.IsEmpty())
             {
@@ -1979,8 +1979,8 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Requested)
     for (int32 Index = 0; Index < WheelHubs.Num(); ++Index)
     {
         const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
-        WheelHubs[Index]->SetRelativeLocation(FVector(Axle * VisualLayout.WheelBaseHalf,
-            Side * VisualLayout.TrackHalf, WheelRadius - (bBike ? BikeRideHeight / VisualScale : DesignRideHeight)) * VisualScale);
+        WheelHubs[Index]->SetRelativeLocation(FVector(VisualLayout.AxleX(Axle),
+            Side * VisualLayout.TrackHalf, VisualLayout.TyreRadius - (bBike ? BikeRideHeight / VisualScale : DesignRideHeight)) * VisualScale);
         Target.Hubs.Add(WheelHubs[Index]);
     }
     if (Skin.Build) Skin.Build(Target);

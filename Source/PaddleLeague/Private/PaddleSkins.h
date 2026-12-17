@@ -50,6 +50,10 @@ struct FPaddleCarLayout
     double ExhaustOffset = 30.0;
     double ExhaustZ = -11.5;
     bool bKestrel = false;
+    double TyreRadius = 25.;
+    double AxleOffset = 0.;
+
+    double AxleX(double Direction) const { return AxleOffset + Direction * WheelBaseHalf; }
 };
 
 struct FPaddleCarModel

@@ -307,7 +307,7 @@ public:
     FString LobbyNotice;
     void SendLanControls(const struct FPaddleControls& Controls, float Delta);
     UFUNCTION(Server, Unreliable)
-    void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount);
+    void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount, uint32 JumpAxes);
 
     bool IsHome() const { return bHome; }
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
@@ -374,6 +374,7 @@ private:
     float InputElapsed = 0;
     uint16 InputSequence = 0;
     uint32 SentJumps = 0;
+    uint32 SentJumpAxes = 0;
 
     enum class EExit : uint8 { None, Training, Home, Quit };
     EExit PendingExit = EExit::None;

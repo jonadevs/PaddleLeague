@@ -2,6 +2,8 @@
 
 #include "PaddleMap.h"
 
+class UMaterialInterface;
+
 namespace PaddleReshuffle
 {
     enum class EShape : uint8 { Pillar, Block, Kicker, Table, Volcano };
@@ -14,6 +16,8 @@ namespace PaddleReshuffle
         double Height;
         double Scale;
     };
+
+    UMaterialInterface* GraniteMaterial();
 
     // Every mesh fits inside this footprint, including the flared bases.
     constexpr double Radius = 420.;

@@ -12,6 +12,8 @@
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
 #include "PaddleSkins.h"
+#include "PaddleReshuffle.h"
+#include "PaddleGranite.h"
 #include "PaddleVisuals.h"
 
 #include "Engine/Texture2D.h"
@@ -298,6 +300,19 @@ namespace
         return Graph.Finish();
     }
 
+    UMaterial* GraniteSurface()
+    {
+        FSampleGraph Graph(TEXT("M_AlpineGranite"));
+        Graph.Output(MP_BaseColor, PaddleReshuffle::GraniteShader,
+            {{TEXT("StoneXY"), Graph.UV(0)}, {TEXT("StoneZSeed"), Graph.UV(1)}, {TEXT("Blaze"), Graph.UV(2)}});
+        // The pale turf stripes sit 1 cm above the physics floor. Clear them
+        // at the shallow ramp lips without adding a step to the collision mesh.
+        Graph.Output(MP_WorldPositionOffset, TEXT("return float3(0.,0.,1.1*saturate(1.-StoneZSeed.x/16.));"),
+            {{TEXT("StoneZSeed"), Graph.UV(1)}});
+        Graph.Constant(MP_Roughness, .89f);
+        return Graph.Finish(false);
+    }
+
     UMaterial* HazeSurface()
     {
         FSampleGraph Graph(TEXT("M_LampHaze"));
@@ -313,6 +328,15 @@ namespace
             {TEXT("Lamps"), Graph.Parameter(TEXT("Lamps"))}});
         return Graph.Finish();
     }
+#endif
+}
+
+UMaterialInterface* PaddleReshuffle::GraniteMaterial()
+{
+#if WITH_EDITOR
+    return FApp::CanEverRender() ? PreviewSurface<GraniteSurface>() : nullptr;
+#else
+    return LoadObject<UMaterial>(nullptr, *OutdoorPath(TEXT("M_AlpineGranite")));
 #endif
 }
 
@@ -1065,7 +1089,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     TGuardValue<bool> Cooking(bCookingCourts,true);
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&HazeSurface,&GrassSurface,&TurfSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface})
     {
         UMaterial* Mat = Make();
         const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),

@@ -1,8 +1,22 @@
 # Playtest polish and controller support
 
-**16 December 2026 · Implemented in Windows Development 0.7.1 · Playtest pending**
+**16 December 2026 · Implemented in Windows Development 0.7.1 · Initial online playtest complete**
 
-The seven changes below are in the build. Checkboxes track acceptance, including hands-on checks. Use 0.7.1 on both machines because the host and guest simulate the same court. Testing with physical PlayStation controllers and input translation software remains open.
+The host reported a successful private internet match. The guest described good ball hits and one car glitch during a quick double jump or flip at about 50 ms ping. The precise sequence and cause are unconfirmed. Repeat quick jumps on both PCs with the updated input handling, then swap hosts.
+
+### 0.7.2 guest input checks
+
+The Windows editor passed 67 automation tests. Two standalone processes on the same PC ran the following private loopback tests at 50 ms simulated round trip. Each guest pressed jump twice about 65 ms apart. Both peers registered the requested move. The final column compares the guest position with the most recent host update two seconds after launch. It does not measure the largest correction during the move.
+
+| Map | Guest input and network conditions | Position difference |
+|---|---|---|
+| Standard | Forward flip | 3.1 cm |
+| Raised Goals | Neutral double jump, 6 ms jitter, later reconnect | 0.7 cm |
+| Reshuffle | Forward flip, all seven packets during the two presses dropped | 5.4 cm |
+
+These runs exercise the input and prediction path. A second internet playtest is still needed to check the guest's camera and car motion during the flip.
+
+The seven changes below are in the build. Checkboxes track acceptance, including hands-on checks. Use identical builds on both machines because the host and guest simulate the same court. Testing with physical PlayStation controllers and input translation software remains open.
 
 | Phase | Playtest item | Priority | Effort |
 |---|---|---|---|
@@ -21,7 +35,7 @@ The seven changes below are in the build. Checkboxes track acceptance, including
 - Standard banks taper over the last 520 cm. The new ray checks verify clearance at the former cap, the slope halfway along the taper and the original radius beyond it. A driving test crosses the former obstruction at all four posts at 2,000 cm/s and checks height, progress and orientation. Raised goals use a 128 cm corner radius for the frame and scoring bounds.
 - `PaddleLeague.Settings.KeyboardAndAudio` exercises rebinding, driving, jump press and hold, settings persistence and reset. `PaddleLeague.Practice.PlayStationInput` opens virtual PS4 and PS5 devices through the staged runtime, enters Settings with Options, stick and Cross, then disconnects each device.
 - All 62 tests passed in the rebuilt Windows package with controller input enabled. An earlier run of `PaddleLeague.Duel.RepeatableMatch` failed while LAN checks were running. It passed in isolation and in both subsequent full runs.
-- Rendered checks covered the menu, the standard bank profile and both layouts in all three court styles. Packaged two-process tests passed on Standard over LAN and Raised Goals over private loopback, including reconnect. Live relay play, hardware input, listening checks and subjective driving feel remain open.
+- Rendered checks covered the menu, the standard bank profile and both layouts in all three court styles. Packaged two-process tests passed on Standard over LAN and Raised Goals over private loopback, including reconnect. Hardware input, listening checks and the remaining hands-on scenarios are still open.
 
 ## Phase 1 · Menus
 

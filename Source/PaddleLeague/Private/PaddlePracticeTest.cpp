@@ -3913,11 +3913,30 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     if (FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
     {
         ParkCamera = World->SpawnActor<ACameraActor>();
-        ParkCamera->GetCameraComponent()->SetFieldOfView(103);
-        ParkCamera->SetActorLocationAndRotation(FVector(-4380,-1360,1850), FRotator(-19,16,0));
+        // Inspect both painted vertical faces and continuous grain on a curved
+        // riding surface at play scale, then pull back for the paired goal shots.
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, Frame = 0]() mutable
+        {
+            if (Frame == 0 || Frame == 24)
+            {
+                const auto Pieces = PaddleReshuffle::Generate(Seed, Player->GetParkSettings());
+                const auto& Piece = Pieces[Frame == 0 ? 0 : 2];
+                const FVector Center(Piece.Center, 0.);
+                const FVector View = Frame == 0 ? -Center.GetSafeNormal() :
+                    FRotator(0, Piece.Yaw + 42., 0).Vector();
+                const FVector Eye = Center - View * (Frame == 0 ? 1040. : 910.) + FVector(0,0,320);
+                const FVector Target = Center + FVector(0,0,Frame == 0 ? Piece.Height * .38 : 82.);
+                ParkCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
+                Player->SetViewTarget(ParkCamera);
+            }
+            if (Frame == 18 || Frame == 42)
+                FScreenshotRequest::RequestScreenshot(Frame == 18 ? TEXT("GranitePillar.png") : TEXT("GraniteRamp.png"), false, false);
+            return ++Frame >= 48;
+        }));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
         {
-            Player->SetViewTarget(ParkCamera);
+            ParkCamera->GetCameraComponent()->SetFieldOfView(103);
+            ParkCamera->SetActorLocationAndRotation(FVector(-4380,-1360,1850), FRotator(-19,16,0));
             return true;
         }));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .4));
@@ -3935,6 +3954,12 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Solid obstacle at generated height"), World->LineTraceSingleByObjectType(Hit,
                 FVector(Piece.Center,1000), FVector(Piece.Center,-10), FCollisionObjectQueryParams(ECC_WorldStatic))
                 && FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Height, 1.));
+            if (FApp::CanEverRender() && Hit.GetComponent())
+            {
+                const auto* Material = Hit.GetComponent()->GetMaterial(0);
+                TestTrue(TEXT("Regenerated rock uses granite"), Material &&
+                    Material->GetMaterial() == PaddleReshuffle::GraniteMaterial());
+            }
         }
     };
     for (int32 I = 0; I < 2; ++I)

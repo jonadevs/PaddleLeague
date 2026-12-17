@@ -2,6 +2,8 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
+**Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
+
 ## Reshuffle
 
 Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
@@ -44,17 +46,19 @@ Use the mouse or navigate with arrows or the D-pad and select with Enter or A. B
 
 Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. The guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted two-person lobby and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
 
-Follow [the setup guide](Tools/Packaging/ONLINE.txt) once for an Epic game client and deployment. Copy [the template](Tools/Packaging/PaddleOnline.ini.example) to `PaddleOnline.ini` beside `PaddleLeague.uproject` for standalone editor games, or to `Development\PaddleLeague\PaddleOnline.ini` after extracting the Windows ZIP. Use a distributable, untrusted game client only. The packaging script includes the template and guide. It does not copy your credentials. Restart both games after configuration. The online flow is for standalone Windows games, including `-game`, outside PIE.
+For local development, follow [the setup guide](Tools/Packaging/ONLINE.txt) once and save the restricted Epic game client in `%LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini`. This survives rebuilds and works across worktrees. Online play runs in standalone Windows games, including `-game`, outside PIE.
+
+Normal packages ship the template only. Run `.\Tools\PackageWindows.ps1 -Friends` to create a private playtest package with an explicitly approved client. Both players can host without editing any files. Treat the embedded game credentials as recoverable. Keep the package private and never use trusted server credentials.
 
 Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, code entry, team swap, court selection, ten-minute clock, unlimited boost and return to the lobby. This development-only test checks that the Epic SDK, net driver and connection classes load, then substitutes a loopback connection for the live service. It cannot verify authentication, lobby access or relay connectivity. For the live check, follow the two-PC steps in the guide on different networks.
 
 ### Two-PC playtest
 
-Use the same 0.7 build on both PCs. After the online setup, try this on separate internet connections.
+Use identical builds on both PCs. The guest sends the direction of the last jump with later input packets, so peers with the older input format cannot join. After the online setup, try this on separate internet connections.
 
 1. Choose Raised Goals and a three-minute match. Confirm that both players see the raised openings and can drive up the banks beneath them. Press **F3** on both PCs and let the ping readings settle after the court loads.
 2. Contest the first kickoff together. Then try a wall rebound and a side collision. Watch for a second ball bounce, a car jumping sideways or the camera jerking.
-3. Have the guest jump and boost while turning. Check that the input feels immediate and that the score, clock and respawns agree.
+3. Have the guest double-tap jump with a centred stick, then repeat with forward or diagonal input on the second tap. Release the stick immediately. Check for an extra impulse, cancelled flip or sudden rotation. Repeat while boosting and check that the score, clock and respawns agree.
 4. Return to the lobby, switch teams and play again. For a second test, close the room and have the other PC host.
 5. Interrupt the guest connection long enough to reach the retry screen. Restore connectivity while the host stays in the room. Check the lobby settings and ready up again. Then have the host leave through the menu and check the guest returns to the menu.
 6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
@@ -70,7 +74,9 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
-Use matching 0.7 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+
+To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
 
 ### Develop and test
 
@@ -155,14 +161,15 @@ The game page is <https://vibecoding67.itch.io/paddle-league>. It is restricted 
 
 Builds are uploaded with [butler](https://itch.io/docs/butler/), itch.io's command-line uploader. On the gaming PC it is installed at `%USERPROFILE%\butler\butler.exe` and already logged in. On a new machine, run `butler login` once and approve access in the browser.
 
-After packaging and the smoke test, push the Shipping folder and raise the version each time:
+After packaging and the smoke test, check that `ProjectVersion` in `Config/DefaultGame.ini` is newer than the live build. For an offline playtest, leave the online setup guide and client configuration out of the upload.
 
 ```powershell
-& "$env:USERPROFILE\butler\butler.exe" push Build\Windows\Shipping vibecoding67/paddle-league:windows --userversion 0.1.1
+$version = (Select-String '^ProjectVersion=(.+)$' Config\DefaultGame.ini).Matches[0].Groups[1].Value
+& "$env:USERPROFILE\butler\butler.exe" push Build\Windows\Shipping vibecoding67/paddle-league:windows --userversion $version --ignore 'ONLINE.txt' --ignore 'PaddleOnline.ini*'
 & "$env:USERPROFILE\butler\butler.exe" status vibecoding67/paddle-league
 ```
 
-The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Version 0.1.0 went up on 15 December 2026. The executable isn't code-signed, so Windows SmartScreen may warn players on first start (**More info → Run anyway**).
+The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
 
 ## Validate the project
 

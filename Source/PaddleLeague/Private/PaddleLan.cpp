@@ -1,4 +1,5 @@
 #include "PaddleLan.h"
+#include "PaddleJumpInput.h"
 #include "PaddleOnline.h"
 
 #include "Engine/World.h"
@@ -25,6 +26,7 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
+    ConsumedJumps = Car.JumpPressesUsed;
 }
 
 void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies, uint16 Input)
@@ -166,24 +168,40 @@ void APaddlePlayerController::ServerLanReady_Implementation()
 void APaddlePlayerController::SendLanControls(const FPaddleControls& Input, float Delta)
 {
     InputElapsed += Delta;
-    if (InputElapsed >= 1.f / 60 || SentJumps != Input.JumpPresses)
+    const bool bPress = SentJumps != Input.JumpPresses;
+    if (bPress) SentJumpAxes = PaddleJumpInput::Pack(Input.Pitch, Input.bFreeRoll ? 0. : Input.Steering, Input.Roll);
+    if (InputElapsed >= 1.f / 60 || bPress)
     {
         InputElapsed = FMath::Fmod(InputElapsed, 1.f / 60);
         SentJumps = Input.JumpPresses;
         auto Pack = [](double Axis) { return int8(FMath::RoundToInt(FMath::Clamp(Axis, -1., 1.) * 127)); };
         const uint8 Buttons = uint8(Input.bFreeRoll) | Input.bPowerslide << 1 | Input.bBoost << 2 | Input.bJumpHeld << 3;
-        ServerDrive(++InputSequence, Pack(Input.Throttle), Pack(Input.Steering), Pack(Input.Pitch), Pack(Input.Roll), Buttons, SentJumps);
+        ServerDrive(++InputSequence, Pack(Input.Throttle), Pack(Input.Steering), Pack(Input.Pitch), Pack(Input.Roll),
+            Buttons, SentJumps, SentJumpAxes);
     }
     // Local control runs every frame, including frames between outgoing packets.
-    if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>()) Lan->Predict(Input, InputSequence);
+    FPaddleControls Local = Input;
+    Local.JumpAxes = SentJumpAxes;
+    if (auto* Lan = GetWorld()->GetGameState<APaddleLanState>()) Lan->Predict(Local, InputSequence);
 }
 
 void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch,
-    int8 Roll, uint8 Buttons, uint32 JumpCount)
+    int8 Roll, uint8 Buttons, uint32 JumpCount, uint32 JumpAxes)
 {
     auto* Car = Cast<APaddleCar>(GetPawn());
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (!Car || !State || State->GuestCar != Car || IsLocalController() || int16(Sequence - InputSequence) <= 0) return;
+#if WITH_DEV_AUTOMATION_TESTS
+    // Drop everything from launch through release. Only the repeated counter
+    // and saved direction in a later neutral packet can recreate both presses.
+    static const bool bDropPair = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"))
+        && FParse::Param(FCommandLine::Get(), TEXT("TestJumpBurst"));
+    if (bDropPair && (JumpCount == 1 || (JumpCount == 2 && ((Buttons & 8) || Pitch))))
+    {
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST dropped jump packet %u"), JumpCount);
+        return;
+    }
+#endif
     InputSequence = Sequence;
     auto Axis = [](int8 Value) { return FMath::Max(-1., Value / 127.); };
     FPaddleControls Input;
@@ -197,6 +215,7 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
     Input.bJumpHeld = Buttons & 8;
     Input.Sequence = Sequence;
     Input.JumpPresses = JumpCount;
+    Input.JumpAxes = JumpAxes;
     Car->ReceiveControls(Input);
 }
 

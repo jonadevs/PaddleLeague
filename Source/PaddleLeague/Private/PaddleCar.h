@@ -31,6 +31,7 @@ struct FPaddleControls
     bool bBoost = false;
     bool bJumpHeld = false;
     uint32 JumpPresses = 0;
+    uint32 JumpAxes = 0; // Zero for ordinary local controls, packed for a network guest.
     uint16 Sequence = 0;
 };
 

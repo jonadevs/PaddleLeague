@@ -348,9 +348,36 @@ void APaddleLanState::RunSmokeTest()
     else if ((SmokeStep == 8 || SmokeStep == 9) && !Game)
     {
         const double Elapsed = (FPlatformTime::Seconds() - JumpStarted) * 1000.;
+        static const bool bFlip = FParse::Param(FCommandLine::Get(), TEXT("TestRapidFlip"));
+        static const bool bDouble = FParse::Param(FCommandLine::Get(), TEXT("TestDoubleJump"));
+        const bool bRapid = bFlip || bDouble;
         if (LocalJumpMs < 0 && GuestCar->GetVelocity().Z > 150) LocalJumpMs = Elapsed;
         if (ServerJumpMs < 0 && Frame.Guest.Body.Velocity.Z > 150) ServerJumpMs = Elapsed;
-        if (SmokeStep == 8 && Elapsed >= 100)
+        if (bRapid)
+        {
+            if (RapidStage == 0 && Elapsed >= 30)
+            {
+                Key(EKeys::E, IE_Released);
+                if (bFlip) Key(EKeys::W, IE_Pressed);
+                ++RapidStage;
+            }
+            else if (RapidStage == 1 && Elapsed >= 65)
+            {
+                Key(EKeys::E, IE_Pressed);
+                ++RapidStage;
+            }
+            else if (RapidStage == 2 && Elapsed >= 95)
+            {
+                Key(EKeys::E, IE_Released);
+                if (bFlip) Key(EKeys::W, IE_Released);
+                ++RapidStage;
+                ++SmokeStep;
+            }
+            auto Moved = [](const FVector& V) { return bFlip ? V.Size2D() > 350 : V.Z > 500; };
+            bSawLocalMove |= Moved(GuestCar->GetVelocity());
+            bSawServerMove |= Moved(Frame.Guest.Body.Velocity);
+        }
+        else if (SmokeStep == 8 && Elapsed >= 100)
         {
             Key(EKeys::E, IE_Released);
             ++SmokeStep;
@@ -361,7 +388,15 @@ void APaddleLanState::RunSmokeTest()
             LocalJumpMs, ServerJumpMs, Error);
         int32 Rtt = 0;
         FParse::Value(FCommandLine::Get(), TEXT("LanTestRtt="), Rtt);
-        if (LocalJumpMs < 0 || ServerJumpMs < 0 || (Rtt >= 60 && LocalJumpMs >= ServerJumpMs) || !(Error < 15))
+        if (bRapid)
+        {
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST rapid %s local %d host %d"), bFlip ? TEXT("flip") : TEXT("double jump"),
+                bSawLocalMove, bSawServerMove);
+            if (RapidStage != 3 || !bSawLocalMove || !bSawServerMove || Frame.Guest.ConsumedJumps != 2)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST rapid jump mismatch, host consumed %u"), Frame.Guest.ConsumedJumps);
+        }
+        const double Travel = bFlip ? Frame.Guest.Body.Velocity.Size() * Rtt * .001 : 0.;
+        if (LocalJumpMs < 0 || ServerJumpMs < 0 || (Rtt >= 60 && LocalJumpMs >= ServerJumpMs) || !(Error < 15 + Travel))
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest jump prediction or convergence failed"));
         ++SmokeStep;
     }

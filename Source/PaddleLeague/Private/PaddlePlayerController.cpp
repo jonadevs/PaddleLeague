@@ -850,6 +850,17 @@ FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
     return Label ? *Label : Key.GetDisplayName(false).ToString();
 }
 
+FString APaddlePlayerController::PlayBindingLabel(EPaddleControl Control) const
+{
+    if (UsesMenuGamepad()) return GetBindingLabel(GetBinding(Control));
+    for (int32 Slot : {2 * int32(Control), 2 * int32(Control) + 1})
+    {
+        if (KeyboardBindings.IsValidIndex(Slot) && KeyboardBindings[Slot].IsValid())
+            return GetBindingLabel(KeyboardBindings[Slot]);
+    }
+    return GetBindingLabel(EKeys::Invalid);
+}
+
 FVector2D APaddlePlayerController::GetCameraStick() const
 {
     // Use raw axes so the engine dead zone is not stacked with the player's. Ignore rebound directions.

@@ -265,7 +265,6 @@ void APaddleCar::Tick(float DeltaSeconds)
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
-    if (bLocal && Shift) Shift->Tick(DeltaSeconds, *Player);
     if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
@@ -309,6 +308,8 @@ void APaddleCar::Tick(float DeltaSeconds)
         Controls.bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
         if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
+    // Give SHIFT-01 the current bindings before consuming the vehicle controls.
+    if (bLocal && Shift) Shift->Tick(DeltaSeconds, *Player);
     if (Shift && (Shift->Active() || Shift->bBraking))
     {
         const uint32 Presses = Controls.JumpPresses;

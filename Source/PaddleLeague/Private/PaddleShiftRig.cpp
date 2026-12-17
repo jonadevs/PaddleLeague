@@ -159,9 +159,13 @@ void FPaddleShift::Pose()
     const double Wave = FMath::Sin(Stride * UE_TWO_PI);
     const double Settle = 5 * FMath::Sin(UE_PI*Ease(.76,1));
     const double Sway = 3 * Wave * Gait;
-    const double Z = 84 - Settle - (5 - 2*Wave*Wave)*Gait;
+    // Compress the suspension on landing. Tuck both legs and spread the arms
+    // through the jump, blending out again as the feet approach the ground.
+    const double Tuck = FMath::SmoothStep(0., 155., Height);
+    const double Compression = 13 * FMath::Sin(UE_PI * Landing);
+    const double Z = 84 - Settle - (5 - 2*Wave*Wave)*Gait - Compression - 6*Run;
     const double Breathe = FMath::Sin(IdleTime*2.7)*(1-Gait);
-    const FVector Hip(0,Sway,Z), Body = Hip + FVector(0,0,40+Breathe);
+    const FVector Hip(0,Sway,Z), Body = Hip + FVector(9*Run,0,40+Breathe);
     Joint(Hips,{0,0,24},0,Hip,0,Rise);
     Joint(Chest,{37,0,29},90,Body,0,Rise,{19,0,3});
     Joint(Glass,{13,0,48},48,Body+FVector(11,0,19),-17,Ease(.15,.81),{16,0,9});
@@ -172,22 +176,24 @@ void FPaddleShift::Pose()
     {
         const double S = I ? 1. : -1.;
         const auto& Side = Sides[I];
-        const FVector Shoulder = Body + FVector(0,S*37,11);
-        const double Swing = S * FMath::Cos(Stride * UE_TWO_PI) * Gait * 28;
+        const FVector Shoulder = Body + FVector(0,S*(37 + 4*Tuck),11);
+        const double Swing = S * FMath::Cos(Stride * UE_TWO_PI) * Gait * (28 + 20*Run) + (26 + S*32)*Tuck;
+        const double BendArm = Swing + 17 + 32*Run + 30*Tuck;
         const FVector Upper = FRotator(Swing-5,0,0).RotateVector({0,0,-29});
-        const FVector Lower = FRotator(Swing+17,0,0).RotateVector({0,0,-27});
+        const FVector Lower = FRotator(BendArm,0,0).RotateVector({0,0,-27});
         const FVector Elbow = Shoulder + Upper;
         Joint(Side.Shoulder,{39,S*35,38},0,Shoulder,0,Spread,{15,S*14,0});
         Joint(Side.Arm,{15,S*31,28},-90,Shoulder+Upper*.5,Swing-5,Ease(.08,.7),{11,S*21,4});
-        Joint(Side.Forearm,{-7,S*34,25},90,Elbow+Lower*.5,Swing+17,Reach,{0,S*22,12});
-        Joint(Side.Hand,{-14,S*32,25},90,Elbow+Lower*1.22,Swing+15,Ease(.34,.88),{2,S*22,6});
+        Joint(Side.Forearm,{-7,S*34,25},90,Elbow+Lower*.5,BendArm,Reach,{0,S*22,12});
+        Joint(Side.Hand,{-14,S*32,25},90,Elbow+Lower*1.22,BendArm-2,Ease(.34,.88),{2,S*22,6});
 
         // Plant each foot through the stance half, then lift it on the return.
         // Equal-length thigh and shin give a closed-form forward knee position.
         const double Phase = FMath::Fmod(Stride + I*.5,1.);
         const double Travel = Phase < .5 ? 31-124*Phase : 31*FMath::Cos(Phase*UE_TWO_PI);
         const double Lift = Phase < .5 ? 0 : -14*FMath::Sin(Phase*UE_TWO_PI);
-        const FVector Ankle(Travel*Gait,S*15,9+Lift*Gait);
+        const FVector Ankle(Travel*Gait*(1 + .26*Run) + S*14*Tuck,S*15,
+            9 + Lift*Gait*(1 + .8*Run) + (18 + S*6)*Tuck);
         const FVector Socket = Hip + FVector(0,S*15,0);
         const FVector Axis = Ankle-Socket;
         const FVector Bend = FVector(Axis.Z*-1,0,Axis.X).GetSafeNormal();

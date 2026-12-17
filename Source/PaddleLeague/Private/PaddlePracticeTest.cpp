@@ -6963,7 +6963,8 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
             if (World->IsPaused() || P->IsHome()) return false;
             const double Now = World->GetTimeSeconds();
             if (Last < 0) Last = Now;
-            const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,.66,.28,.32,.1};
+            const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,
+                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.28,.32,.1};
             if (Now - Last < Wait[Stage]) return false;
             Last = Now;
             auto Capture = [Shots](const TCHAR* Name)
@@ -7035,23 +7036,66 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 SendKey(*P,EKeys::Gamepad_LeftThumbstick,IE_Released);
                 SendKey(*P,EKeys::Gamepad_RightThumbstick,IE_Released);
                 TestTrue(TEXT("Holding both sticks transforms once"), Car->IsShiftActive());
+                Start = Car->GetActorLocation();
+                SendKey(*P,EKeys::D,IE_Pressed);
+                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                break;
+            case 15:
+                Capture(TEXT("ShiftSprint"));
+                TestTrue(TEXT("Sprint exceeds walking speed"), Car->GetActorLocation().Y > Start.Y+350);
+                Start = Car->GetActorLocation();
+                TapKey(*P,EKeys::E);
+                break;
+            case 16:
+                Capture(TEXT("ShiftJump"));
+                TestTrue(TEXT("Sprint jump carries momentum"), Car->GetActorLocation().Y > Start.Y+600
+                    && Car->GetActorLocation().Z > Start.Z+170);
+                SendKey(*P,EKeys::D,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                TapKey(*P,EKeys::T);
+                SendKey(*P,EKeys::E,IE_Pressed);
+                break;
+            case 17:
+                SendKey(*P,EKeys::E,IE_Released);
+                TestTrue(TEXT("No double jump or folding in flight"), Car->IsShiftActive()
+                    && FMath::IsNearlyEqual(Car->GetActorLocation().Z,Start.Z,.1));
+                Start = Car->GetActorLocation();
+                SendKey(*P,EKeys::A,IE_Pressed);
+                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Pressed);
+                break;
+            case 18:
+                TestTrue(TEXT("Controller sprint after landing"), Car->GetActorLocation().Y < Start.Y-175);
+                SendKey(*P,EKeys::Gamepad_FaceButton_Bottom,IE_Pressed);
+                break;
+            case 19:
+                SendKey(*P,EKeys::Gamepad_FaceButton_Bottom,IE_Released);
+                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Released);
+                SendKey(*P,EKeys::A,IE_Released);
+                TestTrue(TEXT("Controller jump"),Car->GetActorLocation().Z > Start.Z+120);
+                Game->ResetPractice(*Car);
+                break;
+            case 20:
+                TestTrue(TEXT("Midair reset restores grounded car"),Car->IsDriving() && !Car->IsShiftActive());
+                TapKey(*P,EKeys::T);
+                break;
+            case 21:
                 // Approach the side bank. The walker must stop on the pitch and
                 // the car must not unfold into the bank's curved surface.
                 Car->SetActorLocation({0,APaddleArena::HalfWidth-320,APaddleCar::RideHeight});
                 SendKey(*P,EKeys::D,IE_Pressed);
                 break;
-            case 15:
+            case 22:
                 SendKey(*P,EKeys::D,IE_Released);
                 TestTrue(TEXT("Walker stopped at the bank"), Car->GetActorLocation().Y < APaddleArena::HalfWidth-115);
                 TapKey(*P,EKeys::T);
                 TestTrue(TEXT("Blocked fold explains clearance"), Car->ShiftHint().Contains(TEXT("open space")));
                 Game->ResetPractice(*Car);
                 break;
-            case 16:
+            case 23:
                 TestTrue(TEXT("Reset from walking"), Car->IsDriving() && !Car->IsShiftActive());
                 Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
                 break;
-            case 17:
+            case 24:
                 TapKey(*P,EKeys::T);
                 TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
                 P->ShowHome();

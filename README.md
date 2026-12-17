@@ -8,9 +8,14 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 Choose **Garage → Test SHIFT-01** for an offline Free Play session on Standard. The test leaves your equipped body unchanged. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
-On open, flat ground, slow down and press **T** or click **both sticks together**. Walking uses the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation. Return to the main menu to leave the prototype.
+On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
 
-Walking stays on the flat pitch. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation and walking poses.
+- Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
+- Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
+
+Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation. Return to the main menu to leave the prototype.
+
+Walking stays on the flat pitch. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
 
 ## Reshuffle
 

@@ -267,6 +267,7 @@ public:
     FKey GetBinding(EPaddleControl Control) const;
     static FString GetControlLabel(EPaddleControl Control);
     static FString GetBindingLabel(const FKey& Key);
+    FString PlayBindingLabel(EPaddleControl Control) const;
 
     bool IsLan() const;
     bool IsPrivateMatch() const;

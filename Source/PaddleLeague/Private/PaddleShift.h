@@ -32,6 +32,7 @@ struct FPaddleShift
     FString Hint;
     double OrbitYaw = 0, Pitch = -13;
     double Stride = 0, Gait = 0, IdleTime = 0;
+    double Run = 0, Height = 0, VerticalSpeed = 0, Landing = 0;
     FVector Velocity = FVector::ZeroVector;
 
 private:

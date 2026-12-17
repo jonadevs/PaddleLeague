@@ -15,6 +15,9 @@ namespace
 {
     constexpr double ShiftDuration = 1.2;
     constexpr double WalkSpeed = 400;
+    constexpr double SprintSpeed = 1500;
+    constexpr double TakeoffSpeed = 720;
+    constexpr double Gravity = 1300; // 2 m apex in 0.55 s, below the Standard goal crossbar.
     constexpr double BoomLength = 285;
     constexpr float Radius = 43, HalfHeight = 91;
     constexpr double Ground = APaddleCar::RideHeight;
@@ -55,7 +58,12 @@ FString APaddleCar::ShiftHint() const
     if (Shift->bBraking) return TEXT("Braking...");
     switch (Shift->Form)
     {
-    case FPaddleShift::EForm::Walking: return TEXT("Drive    /    WASD or left stick to walk");
+    case FPaddleShift::EForm::Walking:
+        if (Shift->Height > 0) return TEXT("Land to drive");
+        if (const auto* Player = Cast<APaddlePlayerController>(GetController()))
+            return FString::Printf(TEXT("Drive    /    %s   Sprint    /    %s   Jump"),
+                *Player->PlayBindingLabel(EPaddleControl::Boost), *Player->PlayBindingLabel(EPaddleControl::Jump));
+        return TEXT("Drive");
     case FPaddleShift::EForm::Unfolding: return TEXT("Unfolding...");
     case FPaddleShift::EForm::Folding: return TEXT("Folding...");
     default: return TEXT("Transform");
@@ -94,6 +102,7 @@ void FPaddleShift::Request()
             return;
         }
     }
+    if (Height > 0) return;
     if (!HasRoom()) return Block(TEXT("Move into open space"));
     bBraking = false;
     Velocity = FVector::ZeroVector;
@@ -148,6 +157,7 @@ void FPaddleShift::Reset()
 {
     if (Active()) Release();
     Progress = Stride = Gait = HintTime = 0;
+    Run = Height = VerticalSpeed = Landing = 0;
     bBraking = false;
     Velocity = FVector::ZeroVector;
     Car.CourtAudio->Inputs->Servo.Store(0);
@@ -168,6 +178,8 @@ void FPaddleShift::Tick(float Delta, APaddlePlayerController& Player)
     const bool Up = Form == EForm::Unfolding;
     Progress = FMath::Clamp(Old + (Up ? Delta : -Delta) / ShiftDuration, 0., 1.);
     Gait = FMath::Max(0., Gait - Delta * 6.);
+    Run = FMath::Max(0., Run - Delta * 6.);
+    Landing = 0;
     auto& Audio = *Car.CourtAudio->Inputs;
     Audio.Servo.Store(.75 * FMath::Sin(UE_PI * Progress) * (.8 + .2 * FMath::Sin(Progress * 25)));
     for (double Catch : {.22, .52, .78})
@@ -194,8 +206,26 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
     if (Axis.Size() < .18) Axis = FVector::ZeroVector;
     Axis.X += Car.GetInputAxisValue(TEXT("Throttle"));
     Axis.Y += Car.GetInputAxisValue(TEXT("Steer"));
-    const FVector Want = FRotator(0,OrbitYaw,0).RotateVector(Axis.GetClampedToMaxSize(1)) * WalkSpeed;
-    Velocity = FMath::VInterpConstantTo(Velocity, Want, Delta, 2300.);
+    auto& Audio = *Car.CourtAudio->Inputs;
+    Landing = FMath::Max(0., Landing - Delta * 5.);
+    // The pawn consumes the press counter after this tick, including taps
+    // while airborne. Neither a hold nor a second tap queues another takeoff.
+    if (Height == 0 && Car.Controls.JumpPresses > Car.JumpPressesUsed)
+    {
+        VerticalSpeed = TakeoffSpeed;
+        Landing = 0;
+        Audio.Jump.Store(.85f);
+    }
+    const bool Airborne = Height > 0 || VerticalSpeed > 0;
+    const double Speed = Car.Controls.bBoost ? SprintSpeed : WalkSpeed;
+    const FVector Want = FRotator(0,OrbitYaw,0).RotateVector(Axis.GetClampedToMaxSize(1)) * Speed;
+    // Keep launch momentum when the stick is released. Allow modest air steering.
+    if (!Airborne || !Want.IsNearlyZero())
+    {
+        const bool Fast = Speed > WalkSpeed || Velocity.Size() > WalkSpeed;
+        const double Acceleration = Airborne ? 950. : (Fast ? 4900. : 2300.);
+        Velocity = FMath::VInterpConstantTo(Velocity, Want, Delta, Acceleration);
+    }
     if (!Velocity.IsNearlyZero())
     {
         const double Yaw = FMath::FixedTurn(Car.GetActorRotation().Yaw, Velocity.Rotation().Yaw, Delta * 580.);
@@ -209,7 +239,9 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
     const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius,HalfHeight-2);
     for (int32 Pass = 0; Pass < 2 && !Move.IsNearlyZero(); ++Pass)
     {
-        const FVector Center = Capsule->GetComponentLocation();
+        // Sweep at pitch height even during a jump. Otherwise we could cross
+        // a curved bank in midair and end up embedded in it on landing.
+        const FVector Center = Capsule->GetComponentLocation() - FVector::UpVector * Height;
         FHitResult Hit;
         if (!Car.GetWorld()->SweepSingleByObjectType(Hit,Center,Center+Move,FQuat::Identity,Court,Shape))
         {
@@ -217,28 +249,50 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
             break;
         }
         Car.AddActorWorldOffset(Move * FMath::Max(0., Hit.Time - .001));
-        Move = FVector::VectorPlaneProject(Move * (1.-Hit.Time), Hit.ImpactNormal.GetSafeNormal2D());
+        const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
+        Velocity = FVector::VectorPlaneProject(Velocity, Normal);
+        Move = FVector::VectorPlaneProject(Move * (1.-Hit.Time), Normal);
     }
+    if (Airborne)
+    {
+        Height = FMath::Max(0., Height + (VerticalSpeed - .5 * Gravity * Delta) * Delta);
+        VerticalSpeed -= Gravity * Delta;
+        FVector Position = Car.GetActorLocation();
+        Position.Z = Ground + Height;
+        Car.SetActorLocation(Position);
+        if (Height == 0)
+        {
+            VerticalSpeed = 0;
+            Landing = 1;
+            Audio.Clank.Store(.9f);
+        }
+        Gait = FMath::FInterpTo(Gait, 0., Delta, 10.);
+        return;
+    }
+
     const double Distance = FVector::Dist2D(Start,Car.GetActorLocation());
-    Gait = FMath::FInterpTo(Gait, FMath::Clamp(Distance / FMath::Max(.01, Delta * WalkSpeed),0.,1.), Delta, 16.);
+    const double ActualSpeed = Distance / FMath::Max(.0001f, Delta);
+    Run = FMath::FInterpTo(Run, FMath::SmoothStep(WalkSpeed, SprintSpeed, ActualSpeed), Delta, 14.);
+    Gait = FMath::FInterpTo(Gait, FMath::Clamp(ActualSpeed / WalkSpeed,0.,1.), Delta, 16.);
     const double Previous = Stride;
-    Stride = FMath::Fmod(Stride + Distance / 124., 1.);
-    if ((Previous < .5) != (Stride < .5)) Car.CourtAudio->Inputs->Clank.Store(.48f);
+    // A longer stride caps cadence while the powered legs are sprinting.
+    Stride = FMath::Fmod(Stride + Distance / FMath::Max(124., ActualSpeed / 3.5), 1.);
+    if ((Previous < .5) != (Stride < .5)) Audio.Clank.Store(.48f + .16f * Run);
 }
 
 void FPaddleShift::Camera(FMinimalViewInfo& View) const
 {
     const double Blend = FMath::SmoothStep(.0,.92,Progress);
-    const FVector Target = Car.GetActorLocation() + FVector(0,0,94-Ground);
+    const FVector Target = Car.GetActorLocation() + FVector(0,0,94-Ground-.18*Height);
     const FRotator Aim(Pitch,OrbitYaw,0);
     View.Rotation += (Aim - View.Rotation).GetNormalized() * Blend;
-    View.FOV = FMath::Lerp(double(View.FOV),88.,Blend);
+    View.FOV = FMath::Lerp(double(View.FOV),88.+6.*Run,Blend);
     // Orbit rather than travelling straight through the torso when the new
     // driving direction is opposite the walking camera.
     const FVector Boom = Target - View.Location;
     const FRotator From = Boom.Rotation();
     const FRotator Direction = From + (Aim-From).GetNormalized()*Blend;
-    const FVector Desired = Target - Direction.Vector()*FMath::Lerp(Boom.Size(),BoomLength,Blend);
+    const FVector Desired = Target - Direction.Vector()*FMath::Lerp(Boom.Size(),BoomLength+35.*Run,Blend);
     FHitResult Hit;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(ShiftCamera),false,&Car);
     View.Location = Car.GetWorld()->SweepSingleByChannel(Hit,Target,Desired,FQuat::Identity,ECC_Camera,

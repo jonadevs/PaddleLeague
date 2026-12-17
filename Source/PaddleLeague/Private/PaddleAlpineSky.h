@@ -176,12 +176,14 @@ namespace PaddleAlpineSky
                 };
                 const double Fine = Slope(1), Broad = Slope(8);
                 const double Light = std::clamp(.39 + .36*Broad + .19*Fine,0.,1.);
-                const double Ice = (H-.124)*20. + Noise(U,D*11,91)*.55
+                const double Ice = (H-.124)*20. + Noise(U,D*11,91)*.55 + .22*Noise(U,7,23)
                     - .48*std::abs(Fine) - .44*std::abs(Broad) + .25*Hash(X,J);
                 const Tint Rock = Blend({46,65,101}, {156,140,126}, Light);
-                const Tint Snow = Blend({127,166,209}, {255,241,208}, Light);
+                const Tint Snow = Blend({127,166,209}, {249,236,215}, Light);
                 Tint Color = Blend(Rock, Snow, Ice*3.);
-                Color = Blend(Color, {169,197,213}, (.196-H)*4.5);
+                // Haze softens the valley directly behind each goal.
+                const double Pass = std::clamp(1.-std::abs(Side)*5.5,0.,1.);
+                Color = Blend(Color, {155,186,207}, (.193-H)*4.3+.32*Pass);
                 Pixel Face = Color.Pack();
                 Face.A = 0;
                 for (int R=Last[X]; R<Y; ++R) Pixels[R*Width+X] = Face;

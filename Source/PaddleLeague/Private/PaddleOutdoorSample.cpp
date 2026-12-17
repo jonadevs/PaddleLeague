@@ -16,6 +16,7 @@
 
 #include "Engine/Texture2D.h"
 #include "PaddleAlpineSky.h"
+#include "PaddleStadiumMaterials.h"
 #include "Materials/Material.h"
 #if WITH_EDITOR
 #include "UObject/SavePackage.h"
@@ -168,14 +169,45 @@ namespace
 #endif
 }
 
+namespace
+{
+    const TCHAR* FinishName(PaddleStadium::EFinish Kind)
+    {
+        static constexpr const TCHAR* Names[] = { TEXT("M_StadiumBank"), TEXT("M_StadiumMetal"),
+            TEXT("M_StadiumRubber"), TEXT("M_StadiumTimber"), TEXT("M_StadiumCloth"),
+            TEXT("M_StadiumMeadow"), TEXT("M_StadiumPaint"), TEXT("M_StadiumLens") };
+        static_assert(UE_ARRAY_COUNT(Names)==int32(PaddleStadium::EFinish::Count));
+        return Names[int32(Kind)];
+    }
+}
+
+#if WITH_EDITOR
+#include "PaddleStadiumSurfaces.inl"
+#endif
+
+UMaterialInterface* PaddleStadium::Material(EFinish Finish)
+{
+    static TWeakObjectPtr<UMaterialInterface> Surfaces[int32(EFinish::Count)];
+    auto& Entry = Surfaces[int32(Finish)];
+    if (!Entry.IsValid())
+    {
+#if WITH_EDITOR
+        Entry = FinishSurface(Finish);
+#else
+        Entry = LoadObject<UMaterial>(nullptr,*OutdoorPath(FinishName(Finish)));
+#endif
+    }
+    return Entry.Get();
+}
+
 void APaddleOutdoorSample::BuildLighting()
 {
     const bool Dusk = IsDusk();
-    Palette.Turf = Dusk ? SampleColor(22,107,94) : SampleColor(63,115,55);
-    Palette.TurfLight = Dusk ? SampleColor(41,143,108) : SampleColor(86,137,63);
-    Palette.Bank = Dusk ? SampleColor(47,54,93) : SampleColor(70,80,83);
+    Palette.Turf = Dusk ? SampleColor(22,107,94) : SampleColor(59,115,62);
+    Palette.TurfLight = Dusk ? SampleColor(41,143,108) : SampleColor(74,129,66);
+    Palette.Bank = Dusk ? SampleColor(47,54,93) : SampleColor(63,77,87);
     Palette.Apron = Palette.Bank;
-    Palette.Post = Palette.Strand = Palette.LidRail = Dusk ? SampleColor(34,39,76) : SampleColor(74,83,86);
+    Palette.Post = Palette.Strand = Palette.LidRail = Dusk ? SampleColor(34,39,76) : SampleColor(61,74,81);
     Palette.Mint = SampleColor(54,151,255);
     Palette.Copper = SampleColor(255,123,30);
 
@@ -188,15 +220,15 @@ void APaddleOutdoorSample::BuildLighting()
     auto* Sun = NewObject<UDirectionalLightComponent>(this, TEXT("Sun"));
     Attach(Sun);
     Sun->SetForwardShadingPriority(1);
-    Sun->SetRelativeRotation(FRotator(-19,120,0));
-    Sun->SetLightColor(Dusk ? SampleColor(255,174,124) : SampleColor(255,216,163));
-    Sun->SetIntensity(Dusk ? 5.f : 7.1f);
+    Sun->SetRelativeRotation(FRotator(Dusk ? -19. : -25.,120,0));
+    Sun->SetLightColor(Dusk ? SampleColor(255,174,124) : SampleColor(255,224,182));
+    Sun->SetIntensity(Dusk ? 5.f : 6.35f);
     if (!Dusk)
     {
         // Keep the low sun aligned with the painted sky. Broaden highlights
         // on the car and soften the ends of the long late-afternoon shadows.
-        Sun->SetLightSourceAngle(1.35f);
-        Sun->SetLightSourceSoftAngle(2.5f);
+        Sun->SetLightSourceAngle(2.15f);
+        Sun->SetLightSourceSoftAngle(3.2f);
         Sun->SetShadowBias(.35f);
     }
     Sun->SetCastShadows(true);
@@ -204,7 +236,7 @@ void APaddleOutdoorSample::BuildLighting()
 
     auto* Fill = NewObject<USkyLightComponent>(this);
     Attach(Fill);
-    Fill->SetIntensity(Dusk ? 1.1f : 1.42f);
+    Fill->SetIntensity(Dusk ? 1.1f : 1.68f);
     Fill->SetLightColor(SampleColor(223,235,255));
     Fill->RegisterComponent();
 
@@ -212,9 +244,9 @@ void APaddleOutdoorSample::BuildLighting()
     auto* Bounce = NewObject<UDirectionalLightComponent>(this, TEXT("Bounce"));
     Attach(Bounce);
     Bounce->SetAtmosphereSunLight(false);
-    Bounce->SetRelativeRotation(Dusk ? FRotator(-27,-60,0) : FRotator(-20,-38,0));
+    Bounce->SetRelativeRotation(Dusk ? FRotator(-27,-60,0) : FRotator(-26,-38,0));
     Bounce->SetLightColor(SampleColor(202,225,255));
-    Bounce->SetIntensity(Dusk ? .82f : 1.65f);
+    Bounce->SetIntensity(Dusk ? .82f : 1.9f);
     Bounce->SetCastShadows(false);
     Bounce->SetSpecularScale(Dusk ? .15f : .06f);
     Bounce->RegisterComponent();
@@ -380,7 +412,7 @@ void APaddleOutdoorSample::UpdateBirds(double Time)
         const FVector Up = FVector::UpVector*Scale;
         const FVector Across = FVector(0,Side,0)*Scale;
         // A brief series of wingbeats followed by a longer banked glide.
-        const double Beat = FMath::Sin(T*14.+I*2.)*FMath::Max(0.,FMath::Sin(Phase));
+        const double Beat = FMath::Sin(T*(IsDusk() ? 14. : 11.+I*.65)+I*2.)*FMath::Max(0.,FMath::Sin(Phase));
         const double Bank = .38*FMath::Sin(Phase*.62);
         Panel(Center+Forward*46., Center-Forward*58.+Up*7., Center-Up*14.);
         for (double Wing : {-1.,1.})
@@ -426,12 +458,37 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
         {
             if (Seat%14==0 || Random.FRand()<.11f) continue;
             const FVector Center = StandPoint(Side,X+Seat*63,D,Z+81+Random.FRandRange(-6,6));
-            Fans[Random.RandRange(0,3)].AddBox(Center,FQuat::Identity,FVector(21,15,37)*StandScale);
-            Fans[4].AddBox(Center+FVector(0,0,49*StandScale),FQuat::Identity,FVector(13,12,14)*StandScale);
+            if (IsDusk())
+            {
+                Fans[Random.RandRange(0,3)].AddBox(Center,FQuat::Identity,FVector(21,15,37)*StandScale);
+                Fans[4].AddBox(Center+FVector(0,0,49*StandScale),FQuat::Identity,FVector(13,12,14)*StandScale);
+                continue;
+            }
+
+            // Tapered shoulders and low-poly heads share the existing five
+            // crowd batches. Stagger heights and lean to break up the rows.
+            auto& Jersey = Fans[Random.RandRange(0,3)];
+            const double Shoulder = Random.FRandRange(13.f,26.f);
+            const double Lean = Random.FRandRange(-6.f,6.f);
+            auto P = [&](int32 K, double Radius, double Height)
+            {
+                const double Angle = K*UE_TWO_PI/6.;
+                return Center + FVector(Radius*FMath::Cos(Angle)+Lean*(Height+36.)/90.,
+                    Radius*.78*FMath::Sin(Angle),Height)*StandScale;
+            };
+            for (int32 K=0; K<6; ++K)
+            {
+                Jersey.AddFace(P(K,17,-39),P(K+1,17,-39),P(K+1,23,Shoulder),P(K,23,Shoulder));
+                Jersey.AddFace(P(K,23,Shoulder),P(K+1,23,Shoulder),P(K+1,10,Shoulder+11),P(K,10,Shoulder+11));
+                Fans[4].AddFace(P(K,11,Shoulder+10),P(K+1,11,Shoulder+10),P(K+1,13,Shoulder+29),P(K,13,Shoulder+29));
+                Fans[4].AddTriangle(P(K,13,Shoulder+29),P(K+1,13,Shoulder+29),P(K,0,Shoulder+35));
+            }
         }
     }
     const FLinearColor Colors[] = {Palette.Copper,Palette.Mint,Palette.Chalk,SampleColor(108,99,132),SampleColor(209,154,112)};
-    for (int32 I=0; I<5; ++I) Crowd.Add(PaddleVisuals::AddMesh(*this,Fans[I],ColorMaterial,Colors[I]));
+    const FLinearColor Daylight[] = {SampleColor(179,107,63),SampleColor(61,110,159),SampleColor(182,185,173),
+        SampleColor(59,76,94),SampleColor(159,119,96)};
+    for (int32 I=0; I<5; ++I) Crowd.Add(PaddleVisuals::AddMesh(*this,Fans[I],ColorMaterial,IsDusk() ? Colors[I] : Daylight[I]));
     for (int32 Bay=-3; Bay<=3; ++Bay)
     {
         Box(Bay*820,960,598,30,30,1196,Frame);
@@ -459,22 +516,33 @@ void APaddleOutdoorSample::BuildGrandstand(double Side, double End)
         for (int32 Bay=-3; Bay<=3; ++Bay)
         {
             const double DX = Bay*820;
+            // Shadow gaps below the roof and individual recessed lamp cowls.
+            for (int32 Slat=0; Slat<5; ++Slat)
+            {
+                const double Depth = -260.+Slat*299.;
+                Beam(Wood,P(DX-401,Depth,1153),P(DX+401,Depth,1153),28,12);
+            }
+            Beam(Steel,P(DX-165,-395,1135),P(DX+165,-395,1135),13,29);
+            Beam(Steel,P(DX-167,-418,1162),P(DX+167,-418,1162),33,5);
+            for (double S : {-1.,1.})
+                Beam(Steel,P(DX+S*157,-418,1110),P(DX+S*157,-418,1163),24,6);
             Beam(Wood,P(DX,995,827),P(DX,203,1165),22,20);
             Beam(Wood,P(DX,-420,1160),P(DX,1180,1160),24,15);
             for (double S : {-1.,1.})
             {
                 const double Edge = DX+S*205;
                 Beam(Steel,P(Edge,-248,284),P(Edge,-248,393),5,5);
-                Beam(Wood,P(DX,-449,1213),P(DX+S*405,-449,1290),17,10);
+                Beam(Steel,P(DX,-463,1216),P(DX+S*392,-463,1286),4,5);
             }
         }
-        PaddleVisuals::AddMesh(*this,Wood,ColorMaterial,SampleColor(165,91,46));
-        PaddleVisuals::AddMesh(*this,Steel,ColorMaterial,SampleColor(155,171,174));
+        PaddleVisuals::AddMesh(*this,Wood,PaddleStadium::Material(PaddleStadium::EFinish::Timber),SampleColor(150,90,54));
+        PaddleVisuals::AddMesh(*this,Steel,PaddleStadium::Material(PaddleStadium::EFinish::Metal),SampleColor(157,171,174));
     }
 
     // The hoist is on the inside of the mast. Both colours use the same moving surface.
     const double Mast = IsDusk() ? 650. : 905.;
-    Box(2390,10,1185+Mast*.5,10,10,Mast,Frame);
+    auto* Pole = Box(2390,10,1185+Mast*.5,10,10,Mast,Frame);
+    if (!IsDusk()) PaddleVisuals::SetColor(*Pole,PaddleStadium::Material(PaddleStadium::EFinish::Metal),SampleColor(164,172,175));
     FlagPoles.Add(StandPoint(Side,X+End*2385,10,IsDusk() ? 1650 : 1810));
 }
 
@@ -488,16 +556,18 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
         Panel.Normals.Reset();
         Panel.Triangles.Reset();
     }
+    TArray<FVector2D> FabricUV[2];
     constexpr double Edges[] = {0, 70, 147, 213, 290, 360};
     for (const FVector& Pole : FlagPoles)
     {
-        const double Phase = Time * 3.8 + Pole.X * .0007 + Pole.Y * .0003;
+        const double Phase = Time * (IsDusk() ? 3.8 : 2.65) + Pole.X * .0007 + Pole.Y * .0003;
         const double Along = -FMath::Sign(Pole.X);
         const auto Point = [&](double X, double Z)
         {
             const double U = X / 360.;
             const double Wave = Phase - U * 7. + Z * .002;
-            const double Ripple = 31. * FMath::Sin(Wave) + 7. * FMath::Sin(2. * Wave - Time);
+            const double Ripple = IsDusk() ? 31.*FMath::Sin(Wave)+7.*FMath::Sin(2.*Wave-Time)
+                : 24.*FMath::Sin(Wave)+4.*FMath::Sin(2.*Wave-Time)+2.*FMath::Sin(3.*Wave+Z*.009);
             return Pole + FVector(Along * X * .97, U * Ripple,
                 Z - 180. + U * (8. * FMath::Sin(Wave + .8) - 17. * U))*StandScale*(IsDusk() ? 1. : 1.43);
         };
@@ -515,6 +585,11 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
                     auto& Panel = Cloth[bCross ? 1 : 0];
                     Panel.AddFace(A, B, C, D);
                     Panel.AddFace(D, C, B, A);
+                    if (!Flags && !IsDusk())
+                    {
+                        const FVector2D L(X0,Edges[Row]), R(X1,Edges[Row]), T(X1,Edges[Row+1]), Corner(X0,Edges[Row+1]);
+                        FabricUV[bCross ? 1 : 0].Append({L,R,T,Corner,Corner,T,R,L});
+                    }
                     A = D;
                     B = C;
                 }
@@ -523,9 +598,14 @@ void APaddleOutdoorSample::UpdateFlags(double Time)
     }
     if (!Flags)
     {
-        Flags = PaddleVisuals::AddMesh(*this, Cloth[0], ColorMaterial, SampleColor(221,33,38));
+        auto* Fabric = IsDusk() ? ColorMaterial.Get() : PaddleStadium::Material(PaddleStadium::EFinish::Cloth);
+        Flags = PaddleVisuals::AddMesh(*this, Cloth[0], Fabric, SampleColor(221,33,38));
         Cloth[1].WriteTo(*Flags, false, 1);
-        PaddleVisuals::SetColor(*Flags, ColorMaterial, FLinearColor::White, 1);
+        PaddleVisuals::SetColor(*Flags, Fabric, FLinearColor::White, 1);
+        if (!IsDusk())
+            for (int32 I=0; I<2; ++I)
+                Flags->UpdateMeshSection_LinearColor(I,Cloth[I].Vertices,Cloth[I].Normals,FabricUV[I],{},{});
+
     }
     else
     {
@@ -542,7 +622,7 @@ void APaddleOutdoorSample::RevealLamps(float Amount)
     for (int32 Index = 0; Index < Lamps.Num(); ++Index)
     {
         const float Intensity = FMath::Clamp(Amount * 1.65f - (Index / 5 % 7) * .1f, 0.f, 1.f);
-        Lamps[Index]->SetVectorParameterValue(TEXT("Color"), FLinearColor(7.f,3.8f,1.5f) * Intensity);
+        Lamps[Index]->SetVectorParameterValue(TEXT("Color"), FLinearColor(7.f,3.8f,1.5f) * (Intensity*(IsDusk() ? 1.f : .53f)));
     }
 }
 
@@ -615,27 +695,33 @@ static void LightTurf(FSampleGraph& Graph, UMaterialExpression* Albedo)
 static UMaterial* TurfSurface()
 {
     FSampleGraph Graph(TEXT("M_StadiumTurf"));
-    // Break up the flat stripe colour with fixed patches and short, fine fibres.
-    // Fade the grain once a pixel spans several centimetres to avoid distant shimmer.
+    // The same relief is present past the blade window and at flat grass
+    // quality. Broad colour variation crosses the mowing band boundaries.
+    auto* Detail = DetailSample(Graph,TEXT(R"(
+        float2 p = Pos.xy;
+        float4 patch = Texture2DSample(Grain,GrainSampler,p/3050.)-.5;
+        float4 tuft = Texture2DSample(Grain,GrainSampler,p/float2(690.,550.))-.5;
+        float4 cut = Texture2DSample(Grain,GrainSampler,p/float2(395.,167.))-.5;
+        float4 fine = Texture2DSample(Grain,GrainSampler,float2(p.x+p.y*.41,p.y-p.x*.21)/135.)-.5;
+        float stripe = frac((p.x+5120.)*3./5120.);
+        float lean = tanh(sin(stripe*6.283185)*9.);
+        float colour = 1.+patch.a*.31+tuft.a*.34+cut.a*.36+cut.b*.51+fine.b*.56;
+        return float4(colour,.78+.18*tuft.a+.12*patch.a,
+            cut.rg*.36+fine.rg*.31+float2(lean*.054,0));
+    )"));
     auto* Pigment = Graph.Expression(TEXT(R"(
         float2 p = SurfacePos.xy;
-        float variation = sin(dot(p,float2(.009,.013))) * sin(dot(p,float2(.016,-.004)));
-        float2 uv = p * float2(.56,1.3);
-        float2 cell = floor(uv);
-        float2 blend = smoothstep(0.,1.,frac(uv));
-        // Blend the four corner values to avoid a visible grid at tyre height.
-        float4 x = cell.x + float4(0.,1.,0.,1.);
-        float4 y = cell.y + float4(0.,0.,1.,1.);
-        float4 h = frac(x*.1031 + y*.0973);
-        h *= h + 33.33;
-        h = frac(h*(h+h));
-        float2 rows = lerp(h.xz,h.yw,blend.x);
-        float grain = lerp(rows.x,rows.y,blend.y) - .5;
-        float2 width = fwidth(uv);
-        float weight = 1. - smoothstep(.35,1.6,max(width.x,width.y));
-        return Stripe.rgb * (1. + .05*variation + .36*grain*weight);
-    )"), {{TEXT("Stripe"),Graph.Parameter(TEXT("Color"))}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()}});
+        float2 edge = abs(p);
+        float inset = min(min(5120.-edge.x,4096.-edge.y),(8064.-edge.x-edge.y)*.707107);
+        float wear = 1.-smoothstep(230.,485.,inset);
+        float socket = Texture2DSample(Sockets,SocketsSampler,p/12288.+.5).r;
+        float shadow = .45+.55*smoothstep(.43,.69,socket);
+        float3 tint = lerp(Stripe.rgb, Stripe.rgb*float3(1.19,.90,.77),wear);
+        return max(.25,D.x)*tint*shadow*lerp(float3(.82,.95,1.08),float3(1.12,1.04,.87),saturate((D.x-.75)*2.));
+    )"), {{TEXT("Stripe"),Graph.Parameter(TEXT("Color"))}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()},
+        {TEXT("D"),Detail},{TEXT("Sockets"),MapInput(Graph,true)}});
     LightTurf(Graph, Pigment);
+    Relief(Graph,Detail);
     return Graph.Finish(false);
 }
 
@@ -657,8 +743,9 @@ static UMaterial* GrassSurface()
         float2 worldRoot = localRoot + WindowCenter.xy;
         float2 p = abs(worldRoot);
         float edge = min(Pitch.x-p.x,min(Pitch.y-p.y,(Pitch.z-p.x-p.y)*.7071)) - Bank.x;
-        float stripe = fmod(floor((worldRoot.x+Pitch.x)*6./Pitch.x),2.);
         float coverage = saturate((WindowCenter.z/3200.-length(localRoot)/span)*10.) * saturate(edge/45.);
+        float socket = Texture2DSampleLevel(Sockets,SocketsSampler,worldRoot/12288.+.5,0.).r;
+        coverage *= smoothstep(.5,.60,socket);
         float mark = min(abs(length(p)-515.),abs(length(p)-565.));
         if (mark<14. || p.x<7. || RootNoise.x>Density.x) coverage=0.;
         // The gust crosses the field in world space. Only the tips move.
@@ -683,10 +770,10 @@ static UMaterial* GrassSurface()
             offset += side*sign(local.y)*clamp(tread.y*.15,-1.,1.)*pressure*6.;
             sink = max(sink,pressure);
         }
-        float dz = stripe - (1.-coverage)*9. - sink*4.3*BladeUV.y;
+        float dz = -(1.-coverage)*9. - sink*4.3*BladeUV.y;
         return float3(localRoot-RootXY + offset*BladeUV.y, dz);
     )"), {{TEXT("Density"),Graph.Parameter(TEXT("Density"))}, {TEXT("WindowCenter"),Graph.Parameter(TEXT("Patch"))}, {TEXT("RootXY"),Graph.UV(1)}, {TEXT("BladeUV"),Graph.UV(0)},
-        {TEXT("Clock"),Graph.Node<UMaterialExpressionTime>()}, {TEXT("RootNoise"),Graph.UV(2)},
+        {TEXT("Sockets"),MapInput(Graph,true)}, {TEXT("Clock"),Graph.Node<UMaterialExpressionTime>()}, {TEXT("RootNoise"),Graph.UV(2)},
         {TEXT("Pitch"),Graph.Parameter(TEXT("Pitch"))}, {TEXT("Bank"),Graph.Parameter(TEXT("Bank"))},
         {TEXT("BlueAxis"),Graph.Parameter(TEXT("BlueAxis"))}, {TEXT("OrangeAxis"),Graph.Parameter(TEXT("OrangeAxis"))},
         {TEXT("BluePos"),Graph.Parameter(TEXT("Blue"))}, {TEXT("OrangePos"),Graph.Parameter(TEXT("Orange"))},
@@ -867,7 +954,8 @@ void APaddleOutdoorSample::BuildVenue()
     // Match the distant painted foothills with a low, constant unlit colour.
     const FLinearColor ForestFloor = IsDusk() ? SampleColor(21,32,63) : SampleColor(26,52,47);
     auto* Ground = AddBox({0,0,-94},{38000,38000,60},ForestFloor);
-    if (GlowMaterial) PaddleVisuals::SetColor(*Ground, GlowMaterial, ForestFloor);
+    if (!IsDusk()) PaddleVisuals::SetColor(*Ground, PaddleStadium::Material(PaddleStadium::EFinish::Meadow), SampleColor(62,95,63));
+    else if (GlowMaterial) PaddleVisuals::SetColor(*Ground, GlowMaterial, ForestFloor);
     for (double Side : {-1.,1.})
     {
         for (double End : {-1.,1.}) BuildGrandstand(Side,End);
@@ -908,8 +996,8 @@ void APaddleOutdoorSample::BuildVenue()
     SetWheelLayout(PaddleSkins::Equipped(GetWorld()).Layout);
     for (UMaterialInstanceDynamic* Material : TurfMaterials)
     {
-        Material->SetVectorParameterValue(TEXT("Footprint"), FLinearColor(APaddleCar::HalfLength,
-            APaddleCar::HalfWidth, APaddleBall::Radius * .85));
+        Material->SetVectorParameterValue(TEXT("Footprint"), FLinearColor(float(APaddleCar::HalfLength),
+            float(APaddleCar::HalfWidth), float(APaddleBall::Radius * .85)));
     }
     if (!IsDusk())
     {
@@ -1007,6 +1095,10 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     }
     else
     {
+        for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
+            Paths.Emplace(OutdoorPath(FinishName(PaddleStadium::EFinish(I))));
+        Paths.Emplace(OutdoorPath(TEXT("T_StadiumGrain")));
+        Paths.Emplace(OutdoorPath(TEXT("T_StadiumSockets")));
         Paths.Emplace(OutdoorPath(TEXT("M_StadiumTurf")));
         Paths.Emplace(OutdoorPath(TEXT("M_CourtGrass")));
     }
@@ -1018,15 +1110,19 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
 {
 #if WITH_EDITOR
     TGuardValue<bool> Cooking(bCookingCourts,true);
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface,&TurfSurface})
+    auto SaveAsset = [](UObject* Asset)
     {
-        UMaterial* Mat = Make();
-        const FString File = FPackageName::LongPackageNameToFilename(Mat->GetOutermost()->GetName(),
+        const FString File = FPackageName::LongPackageNameToFilename(Asset->GetOutermost()->GetName(),
             FPackageName::GetAssetPackageExtension());
         FSavePackageArgs Save;
         Save.TopLevelFlags = RF_Public | RF_Standalone;
-        if (!UPackage::SavePackage(Mat->GetOutermost(),Mat,*File,Save)) return 1;
-    }
+        return UPackage::SavePackage(Asset->GetOutermost(),Asset,*File,Save);
+    };
+    if (!SaveAsset(StadiumMap(false)) || !SaveAsset(StadiumMap(true))) return 1;
+    for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
+        if (!SaveAsset(FinishSurface(PaddleStadium::EFinish(I)))) return 1;
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&HazeSurface,&GrassSurface,&TurfSurface})
+        if (!SaveAsset(Make())) return 1;
     return 0;
 #else
     return 1;

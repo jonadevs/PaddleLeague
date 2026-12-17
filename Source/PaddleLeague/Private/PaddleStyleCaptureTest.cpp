@@ -149,10 +149,20 @@ namespace PaddleBaseline
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("StyleReview")))
         {
-            // A shallow chase angle and a high corner view keep the skyline,
-            // village clearings and lift in frame alongside the playing field.
+            // Shallow chase and high corner views keep the skyline and tree
+            // line in frame alongside the playing field.
             Shots.Add({TEXT("Valley"), Start, {0, 0, R}, Start + FVector(-460,0,143), {0,0,8}});
+            Shots.Add({TEXT("Touchline"), {-1630,-765,H}, {0,0,R}, {-2090,-1060,143}, {2750,2020,-110}});
+            Shots.Add({TEXT("ReverseValley"), {1400,0,H}, {0,0,R}, {1860,0,143+H}, {0,0,8}});
             Shots.Add({TEXT("Corner"), Start, {0, 0, R}, {-3250,-3050,760}, {3600,2700,270}});
+            // Mirrored views keep the small socket, bank, flags and stand
+            // under the same lens in direct sun and in the roof shadow.
+            for (double Sign : {-1.,1.})
+            {
+                const FVector Pad(-2484.,Sign*3584.,0.);
+                Shots.Add({Sign>0 ? TEXT("NorthBank") : TEXT("SouthBank"), Start, {0,0,R},
+                    Pad+FVector(-295,-Sign*405,155),Pad+FVector(90,Sign*145,86)});
+            }
             Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
             Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});

@@ -99,6 +99,7 @@ protected:
     virtual void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color);
     virtual void BuildVenue() PURE_VIRTUAL(APaddleCourtStyle::BuildVenue, );
     virtual void BuildPads();
+    void RegisterPadIndicator(UProceduralMeshComponent* Indicator) { PadIndicators.Add(Indicator); }
 
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
@@ -319,17 +320,13 @@ class APaddleStadiumSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Stadium; }
-    void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
 
 protected:
     void BuildVenue() override;
-    void Tick(float DeltaSeconds) override;
+    void BuildPads() override;
 
 private:
     void BuildTreeLine(double InnerRadius) override;
-    void PositionLift(double Time);
-    UPROPERTY(Transient)
-    TArray<TObjectPtr<UProceduralMeshComponent>> Gondolas;
 };
 
 UCLASS(NotPlaceable)

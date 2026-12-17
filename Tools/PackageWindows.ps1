@@ -179,7 +179,7 @@ if ($LASTEXITCODE -ne 0) { Stop-Package 'Could not build the material commandlet
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'Content\PaddleLeague\Styles\Outdoor') | Out-Null
 & $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Outdoor material generation failed.' }
-foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf') {
+foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf','M_AlpineGranite') {
     if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Styles\Outdoor\$material.uasset"))) {
         Stop-Package "Outdoor material missing: $material"
     }

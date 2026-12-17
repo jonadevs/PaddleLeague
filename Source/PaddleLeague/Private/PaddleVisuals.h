@@ -14,6 +14,7 @@ namespace PaddleVisuals
         TArray<FVector> Vertices;
         TArray<int32> Triangles;
         TArray<FVector> Normals;
+        TArray<FVector2D> UV0, UV1, UV2;
 
         void AddTriangle(const FVector& A, const FVector& B, const FVector& C)
         {
@@ -62,7 +63,7 @@ namespace PaddleVisuals
             {
                 Clockwise.Swap(Index + 1, Index + 2);
             }
-            Component.CreateMeshSection_LinearColor(Section, Vertices, Clockwise, Normals, {}, {}, {}, bCollision);
+            Component.CreateMeshSection_LinearColor(Section, Vertices, Clockwise, Normals, UV0, UV1, UV2, {}, {}, {}, bCollision);
         }
     };
 

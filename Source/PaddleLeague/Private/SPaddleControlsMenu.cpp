@@ -875,7 +875,7 @@ namespace
         {
             if (Index == PreviousCar || Index == NextCar)
                 return Origin + FVector2f(Index == PreviousCar ? 0 : 338, 0);
-            return Origin + FVector2f(0, 157 + 68 * Index);
+            return Origin + FVector2f(0, 137 + 66 * Index);
         }
     };
 }
@@ -906,7 +906,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (Player->IsGarage())
     {
-        for (int32 I : {PreviousCar, NextCar, 0, 1})
+        for (int32 I : {PreviousCar, NextCar, 0, 1, 2})
         {
             const auto Point = Cursor - Layout.GarageButton(I);
             if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (I < 0 ? 52 : 316)) return I;
@@ -1074,19 +1074,20 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             Label(O + FVector2f(30,95), TEXT("EQUIPPED"), 13, Ice, 0);
         }
         else Label(O + FVector2f(0,95), TEXT("PREVIEW"), 13, Muted, 0);
-        for (int32 I = 0; I < 2; ++I)
+        for (int32 I = 0; I < Player->HomeRows(); ++I)
         {
             const FVector2f B = Layout.GarageButton(I);
             const auto Color = I == Active ? Navy : White;
             Box(B, {316,58}, I == Active ? Ice : Surface, -.32f);
-            Label(B + FVector2f(24,11), I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
+            Label(B + FVector2f(24,11), I == 2 ? TEXT("Test SHIFT-01") : I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
             const bool Sony = bPad && Player->UsesPlayStation();
             const TCHAR* Key = I == Active ? (Sony ? TEXT("Cross") : bPad ? TEXT("A") : TEXT("Enter"))
                 : I == 1 ? (Sony ? TEXT("Circle") : bPad ? TEXT("B") : TEXT("Esc")) : TEXT("");
             Label(B + FVector2f(bPad && !Sony ? 278 : 241,18), Key, 13, I == Active ? Navy : Ice, 0);
         }
         if (!Player->GetMenuFeedback().IsEmpty())
-            Label(O + FVector2f(0,298), *Player->GetMenuFeedback(), 14, White, 0);
+            Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);
+        else Label(O + FVector2f(0,334), TEXT("SHIFT-01   /   Free Play on Standard"), 13, Ice, 0);
         const FVector2f Hints(O.X, Layout.Size.Y - 82);
         Label(Hints, bPad ? TEXT("D-pad") : TEXT("Left / Right"), 14, Ice, 0);
         Label(Hints + FVector2f(bPad ? 70 : 111,0), TEXT("Browse"), 14, White, 0);

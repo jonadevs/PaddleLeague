@@ -481,6 +481,19 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(C-Vec(3,3),{6,6},Panel);
         Paint.Box(C-Vec(2,2),{4,4},White);
     }
+    if (Car->HasShift())
+    {
+        const Vec P(36, 34);
+        const bool Pad = Player->UsesMenuGamepad();
+        const FString Hint = Car->ShiftHint();
+        const float W = Paint.Width(Hint,14) + 211;
+        Paint.Box(P,{W,44},Panel,-.18f);
+        Paint.Box(P,{4,44},Ice,-.18f);
+        Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Ice);
+        Paint.Key(P+Vec(140,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
+        Paint.Label(P+Vec(195,22),Hint,14,White);
+        if (Car->IsShiftActive()) return Paint.Layer;
+    }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
     if (Game && !Player->IsInDuel())
     {

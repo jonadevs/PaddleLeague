@@ -1,4 +1,5 @@
 #include "PaddleCar.h"
+#include "PaddleShift.h"
 #include "PaddleLan.h"
 #include "PaddleScript.h"
 
@@ -252,7 +253,8 @@ void APaddleCar::Tick(float DeltaSeconds)
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
-    if (bLocal) UpdateCameraInput(DeltaSeconds, *Player);
+    if (bLocal && Shift) Shift->Tick(DeltaSeconds, *Player);
+    if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -295,6 +297,13 @@ void APaddleCar::Tick(float DeltaSeconds)
         Controls.bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
         if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
+    if (Shift && (Shift->Active() || Shift->bBraking))
+    {
+        const uint32 Presses = Controls.JumpPresses;
+        Controls = {};
+        Controls.JumpPresses = Presses;
+        JumpPressesUsed = Presses;
+    }
     if (bLocal && Mode) Mode->SubmitStepInput(Controls);
 
     const bool bResetPressed = bLocal && !Player->IsLan() && Gamepad(EPaddleControl::ResetPractice) > 0.5f;
@@ -314,6 +323,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         const double Yaw = Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
         Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
     }
+    if (Shift) Shift->Pose();
     UpdateBoostVisuals(DeltaSeconds, bBoosting);
     CourtAudio->Inputs->Throttle.Store(FMath::Abs(HasAuthority() ? Pedal : Controls.Throttle));
     CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, Velocity.Size() / PaddlePhysics::MaxSpeed));
@@ -1110,12 +1120,12 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
 PaddlePhysics::FBody* APaddleCar::GetStepBody() const
 {
     // Until a reset has reached the body, it still shows the old spot, so leave the car out of the step.
-    return Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
+    return !IsShiftActive() && Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
 }
 
 Chaos::FGeometryParticleHandle* APaddleCar::GetStepHandle() const
 {
-    return Pending.IsReady() ? PaddlePhysics::StepHandle(Chassis->BodyInstance) : nullptr;
+    return !IsShiftActive() && Pending.IsReady() ? PaddlePhysics::StepHandle(Chassis->BodyInstance) : nullptr;
 }
 
 void APaddleCar::ApplyPendingMove()
@@ -1144,6 +1154,7 @@ void APaddleCar::QueueJump()
 
 void APaddleCar::ResetTo(const FTransform& Start)
 {
+    if (Shift) Shift->Reset();
     if (IsOut() || bShowPending) SetActorHiddenInGame(false);
     bOut = false;
     RespawnSteps = 0;
@@ -1286,8 +1297,8 @@ FVector APaddleCar::ResolveChasePosition(const FVector& DesiredPosition, float D
     FVector Offset = Slide(DesiredOffset);
     const double Distance = Offset.Size();
     const double ClearDistance = FMath::Min(570.0 * CameraScale, (DesiredPosition - Origin).Size());
-    const double Shift = 870.0 * FMath::SmoothStep(0.0, 1.0, (ClearDistance - Distance) / 255.0);
-    if (Shift > 0.0)
+    const double SideShift = 870.0 * FMath::SmoothStep(0.0, 1.0, (ClearDistance - Distance) / 255.0);
+    if (SideShift > 0.0)
     {
         // Keep the same shoulder until there is room behind the car again.
         const FVector Side = CameraOrbit.RotateVector(FVector::RightVector);
@@ -1296,7 +1307,7 @@ FVector APaddleCar::ResolveChasePosition(const FVector& DesiredPosition, float D
             const double Lateral = FVector::DotProduct(Offset, Side);
             CameraSide = FMath::Abs(Lateral) > 15.0 ? FMath::Sign(Lateral) : 1.0;
         }
-        Offset = Slide(Offset + Side * (CameraSide * Shift));
+        Offset = Slide(Offset + Side * (CameraSide * SideShift));
     }
     else if (Distance > 610.0 * CameraScale && bOnGround)
     {
@@ -1657,6 +1668,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     CameraSwitchRemaining = Remaining;
     OutResult.Rotation = CameraView;
     ApplyCameraEffects(DeltaTime, Settings, OutResult);
+    if (IsShiftActive()) Shift->Camera(OutResult);
 }
 
 void APaddleCar::ClearSpeedTrails()
@@ -1936,7 +1948,12 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
             Side * VisualLayout.TrackHalf, WheelRadius - DesignRideHeight) * VisualScale);
         Target.Hubs.Add(WheelHubs[Index]);
     }
-    if (Skin.Build) Skin.Build(Target);
+    if (Shift)
+    {
+        VisualLayout = {};
+        Shift->Build(Target);
+    }
+    else if (Skin.Build) Skin.Build(Target);
     BoostPlumes.Append(Target.Plumes);
 
     // The pools keep their instances; only their colour follows the skin.

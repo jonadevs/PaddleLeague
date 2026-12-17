@@ -6697,6 +6697,144 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleShiftTest, "PaddleLeague.Practice.Shift01",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleShiftTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Car || !Game || Game->IsLan()) return false;
+    const bool Shots = FParse::Param(FCommandLine::Get(), TEXT("ShiftScreens"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("TransformCar")) && FParse::Param(FCommandLine::Get(), TEXT("Training")))
+        TestTrue(TEXT("Direct launch selects SHIFT-01"), Car->HasShift());
+    const int32 SavedModel = P->EquippedModel();
+    P->ShowHome();
+    P->ChooseHome(APaddlePlayerController::GarageRow);
+    TapKey(*P, EKeys::Up);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, P, Car, Game, SavedModel, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
+            Last = -1., Timeout = 0]() mutable
+        {
+            if (++Timeout > 4000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
+            if (Stage == 0)
+            {
+                if (Shots && ++Frame == 20) FScreenshotRequest::RequestScreenshot(TEXT("ShiftGarage.png"),true,false);
+                if (Shots && Frame < 24) return false;
+                TapKey(*P,EKeys::Enter);
+                TestTrue(TEXT("Garage starts SHIFT-01"), Car->HasShift());
+                ++Stage;
+                return false;
+            }
+            if (World->IsPaused() || P->IsHome()) return false;
+            const double Now = World->GetTimeSeconds();
+            if (Last < 0) Last = Now;
+            const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,.66,.28,.32,.1};
+            if (Now - Last < Wait[Stage]) return false;
+            Last = Now;
+            auto Capture = [Shots](const TCHAR* Name)
+            {
+                if (Shots) FScreenshotRequest::RequestScreenshot(FString(Name)+TEXT(".png"),true,false);
+            };
+            switch (Stage++)
+            {
+            case 1:
+                Capture(TEXT("ShiftCar"));
+                Start = Car->GetActorLocation();
+                TestTrue(TEXT("Starts grounded in Standard"), Car->IsDriving() && P->GetSelectedMap() == EPaddleMap::Standard);
+                break;
+            case 2:
+                TapKey(*P,EKeys::T);
+                TestTrue(TEXT("T enters transition"), Car->IsShiftActive());
+                break;
+            case 3:
+                Capture(TEXT("ShiftMid"));
+                TapKey(*P,EKeys::T);
+                break;
+            case 4:
+                Capture(TEXT("ShiftRobot"));
+                TestTrue(TEXT("Inputs during deployment ignored"), Car->IsShiftActive());
+                SendKey(*P,EKeys::W,IE_Pressed);
+                break;
+            case 5:
+                Capture(TEXT("ShiftWalk"));
+                TestTrue(TEXT("Forward walk"), Car->GetActorLocation().X > Start.X+80);
+                SendKey(*P,EKeys::W,IE_Released);
+                SendKey(*P,EKeys::S,IE_Pressed);
+                break;
+            case 6:
+                SendKey(*P,EKeys::S,IE_Released);
+                break;
+            case 7:
+                Capture(TEXT("ShiftFront"));
+                Start = Car->GetActorLocation();
+                TapKey(*P,EKeys::T);
+                break;
+            case 8:
+                TestTrue(TEXT("Folding takes time"), Car->IsShiftActive());
+                break;
+            case 9:
+                TestTrue(TEXT("Chassis reactivated in place"), !Car->IsShiftActive() && Car->IsDriving()
+                    && FVector::Dist(Start,Car->GetActorLocation()) < 8);
+                SendKey(*P,EKeys::W,IE_Pressed);
+                break;
+            case 10:
+                SendKey(*P,EKeys::W,IE_Released);
+                TestTrue(TEXT("Drives after folding"), FVector::Dist(Start,Car->GetActorLocation()) > 60);
+                TapKey(*P,EKeys::T);
+                TestFalse(TEXT("High speed rejected"), Car->IsShiftActive());
+                Game->ResetPractice(*Car);
+                break;
+            case 11:
+                TapKey(*P,EKeys::T);
+                break;
+            case 12:
+                TestTrue(TEXT("Second transformation"), Car->IsShiftActive());
+                TapKey(*P,EKeys::R);
+                break;
+            case 13:
+                TestTrue(TEXT("Reset during transition"), !Car->IsShiftActive() && Car->IsDriving());
+                SendKey(*P,EKeys::Gamepad_LeftThumbstick,IE_Pressed);
+                SendKey(*P,EKeys::Gamepad_RightThumbstick,IE_Pressed);
+                break;
+            case 14:
+                SendKey(*P,EKeys::Gamepad_LeftThumbstick,IE_Released);
+                SendKey(*P,EKeys::Gamepad_RightThumbstick,IE_Released);
+                TestTrue(TEXT("Holding both sticks transforms once"), Car->IsShiftActive());
+                // Approach the side bank. The walker must stop on the pitch and
+                // the car must not unfold into the bank's curved surface.
+                Car->SetActorLocation({0,APaddleArena::HalfWidth-320,APaddleCar::RideHeight});
+                SendKey(*P,EKeys::D,IE_Pressed);
+                break;
+            case 15:
+                SendKey(*P,EKeys::D,IE_Released);
+                TestTrue(TEXT("Walker stopped at the bank"), Car->GetActorLocation().Y < APaddleArena::HalfWidth-115);
+                TapKey(*P,EKeys::T);
+                TestTrue(TEXT("Blocked fold explains clearance"), Car->ShiftHint().Contains(TEXT("open space")));
+                Game->ResetPractice(*Car);
+                break;
+            case 16:
+                TestTrue(TEXT("Reset from walking"), Car->IsDriving() && !Car->IsShiftActive());
+                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                break;
+            case 17:
+                TapKey(*P,EKeys::T);
+                TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
+                P->ShowHome();
+                TestTrue(TEXT("Leaving restores equipped car"), !Car->HasShift() && P->EquippedModel() == SavedModel);
+                P->ChooseHome(0);
+                break;
+            default:
+                TestFalse(TEXT("Ordinary Free Play unaffected"), Car->HasShift());
+                return true;
+            }
+            return false;
+        }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGarageTest, "PaddleLeague.Menu.Garage",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

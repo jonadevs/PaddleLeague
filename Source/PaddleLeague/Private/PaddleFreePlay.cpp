@@ -118,7 +118,7 @@ namespace PaddleFreePlay
         auto* Game = World->GetAuthGameMode<APaddleGameMode>();
         auto* Car = Cast<APaddleCar>(Player.GetPawn());
         // A LAN lobby also uses the training phase while waiting for an opponent.
-        if (!Game || Game->IsLan() || Game->IsDuel() || World->IsPaused() || !Car || !IsValid(Game->GetBall()))
+        if (!Game || Game->IsLan() || Game->IsDuel() || World->IsPaused() || !Car || Car->IsShiftActive() || !IsValid(Game->GetBall()))
             return false;
         if (Key == EKeys::Gamepad_DPad_Down && Car->HasFreeLookOffset()) return false;
         Apply(Shortcut->Action, *Game->GetBall(), *Car, Game->GetArena()->GoalBase());

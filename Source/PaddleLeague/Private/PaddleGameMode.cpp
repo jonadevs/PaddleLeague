@@ -152,6 +152,10 @@ void APaddleGameMode::StartPlay()
         return;
     }
     const TCHAR* Args = FCommandLine::Get();
+    if (FParse::Param(Args, TEXT("Training")) && FParse::Param(Args, TEXT("TransformCar")))
+    {
+        if (auto* Car = GetPlayerCar()) Car->EnableShift(true);
+    }
     if (FParse::Param(Args, TEXT("Training")) || FParse::Param(Args, TEXT("StyleScreens"))
         || FParse::Param(Args, TEXT("StyleFrames")) || FCString::Stristr(Args, TEXT("Automation RunTests"))) return;
     if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
@@ -660,6 +664,7 @@ void APaddleGameMode::StartDuel()
 {
     APaddleCar* Car = GetPlayerCar();
     if (!Car || (IsDuel() && Phase != EDuelPhase::Finished)) return;
+    if (Car->HasShift()) Car->EnableShift(false);
     if (!IsValid(RivalCar))
     {
         if (bLan || !SpawnRival(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0))) return;

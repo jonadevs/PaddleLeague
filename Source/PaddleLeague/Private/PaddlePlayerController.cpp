@@ -1006,6 +1006,14 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
             return true;
         }
     }
+    if (Args.Event == IE_Pressed && Args.Key == EKeys::T)
+    {
+        if (auto* Car = Cast<APaddleCar>(GetPawn()); Car && Car->HasShift())
+        {
+            Car->RequestShift();
+            return true;
+        }
+    }
     if (Args.Event == IE_Pressed && PaddleFreePlay::HandlePress(*this, Args.Key)) return true;
 
     // A held menu confirmation can keep producing repeats after focus moves to gameplay.
@@ -1666,6 +1674,11 @@ void APaddlePlayerController::ShowHome()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
     Game->ReturnToTraining();
+    if (auto* Car = Cast<APaddleCar>(GetPawn()); Car && Car->HasShift())
+    {
+        Car->EnableShift(false);
+        if (BeforeShift != EPaddleMap::Standard) Game->CycleMap(int32(BeforeShift));
+    }
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();
     bHome = true;
     PendingExit = EExit::None;
@@ -1968,7 +1981,19 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
     if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
     HighlightHome(Choice);
-    if (bGarage) return CloseGarage(Choice == 0);
+    if (bGarage)
+    {
+        if (Choice != 2) return CloseGarage(Choice == 0);
+        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        auto* Car = Cast<APaddleCar>(GetPawn());
+        if (!Car || !Game || Game->IsLan() || Game->IsDuel()) return;
+        BeforeShift = GetSelectedMap();
+        if (BeforeShift != EPaddleMap::Standard && !Game->CycleMap(-int32(BeforeShift))) return;
+        CloseGarage(false);
+        Game->ResetPractice(*Car);
+        Car->EnableShift(true);
+        return LeaveHome(false);
+    }
     if (bOnlineMenu)
     {
         auto* Online = UPaddleOnline::Get(GetWorld());

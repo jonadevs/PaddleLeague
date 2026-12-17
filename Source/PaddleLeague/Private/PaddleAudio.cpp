@@ -65,7 +65,7 @@ namespace
         {
             // Ramp gain changes over a buffer to avoid clicks, including on mute.
             const float MasterTarget = Inputs->Master.Load();
-            const float EngineTarget = Inputs->Engine.Load();
+            const float EngineTarget = Inputs->OnFoot.Load() ? 0.f : Inputs->Engine.Load();
             const float EffectsTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
             if (Inputs->Menu.Load())
@@ -89,6 +89,9 @@ namespace
                 Ambient = AmbientTarget;
                 return Count;
             }
+            const float Servo = Inputs->Servo.Load();
+            const float Lock = Inputs->Clank.Exchange(0.f);
+            if (Lock > 0) { MetalAge = 0; MetalGain = Lock; }
             const float Speed = Inputs->Speed.Load();
             const float Pedal = Inputs->Throttle.Load();
             const float Thrust = Inputs->Boost.Load();
@@ -150,6 +153,21 @@ namespace
                 Sample *= Duck;
                 // What the hall echoes: the impacts and the goal, not the motor.
                 float Send = 0;
+                if (Servo > 0)
+                {
+                    MotorPhase += Dt * (185 + 360 * Servo);
+                    MotorPhase -= FMath::FloorToFloat(MotorPhase);
+                    Sample += Servo * (.035f * FMath::Sin(UE_TWO_PI * MotorPhase) + .038f * Jet);
+                }
+                if (MetalAge < .22f)
+                {
+                    const float Clack = MetalGain * (.32f * FMath::Exp(-55 * MetalAge) * Noise
+                        + .13f * FMath::Exp(-22 * MetalAge) * FMath::Sin(UE_TWO_PI * 128 * MetalAge)
+                        + .048f * FMath::Exp(-18 * MetalAge) * FMath::Sin(UE_TWO_PI * 1240 * MetalAge));
+                    Sample += Clack;
+                    Send += Clack;
+                    MetalAge += Dt;
+                }
                 if (HitAge < 0.5f)
                 {
                     // A rounded, rubbery thump: soft attack, a body tone that drops in pitch,
@@ -233,6 +251,7 @@ namespace
         }
 
     private:
+        float MetalAge = 1, MetalGain = 0, MotorPhase = 0;
         float Master = 1, Engine = 1, Effects = 1, Ambient = 1;
         TSharedRef<FPaddleSoundInputs> Inputs;
         const float Dt;

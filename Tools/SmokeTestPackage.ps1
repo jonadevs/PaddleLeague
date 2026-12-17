@@ -176,7 +176,7 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'
     }
-    # A fresh launch must show the FPS counter and Kestrel in the Garage.
+    # A fresh launch must show the FPS counter and Modern Rally in the Garage.
     Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Enter', 'wait:700',
         'shot:garage-kept', 'tap:Enter,Down', 'quit:menu')
 } finally {

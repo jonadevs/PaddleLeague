@@ -12,9 +12,9 @@
 TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
 {
     static const FPaddleCarModel Roster[] = {
-        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
-            {65., 45., -114.5, 28., -22., true}}
+            {69.56, 38.07, -114.5, 22., -39.4, true, 21.009, -8.5}},
+        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}}
     };
     return MakeArrayView(Roster);
 }
@@ -29,7 +29,10 @@ int32 PaddleSkins::ModelIndex(FName Id)
 
 int32 PaddleSkins::StartupModel(FName SavedId)
 {
-    return FParse::Param(FCommandLine::Get(), TEXT("Kestrel")) ? ModelIndex(TEXT("Kestrel")) : ModelIndex(SavedId);
+    // Playtest overrides never write the Garage save.
+    if (FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))) return ModelIndex(TEXT("Kestrel"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("ModernRally"))) return ModelIndex(TEXT("ModernRally"));
+    return ModelIndex(SavedId);
 }
 
 const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World)
@@ -76,6 +79,14 @@ namespace
         if (Body)
         {
             MatchPart(Car, Body, FTransform::Identity, Paint, Root, Assets);
+            if (Layout.bKestrel)
+            {
+                if (UStaticMesh* Glass = MatchMesh(TEXT("SM_KestrelGlass")))
+                {
+                    PaddleVisuals::AddDecoration(Car, Glass, FTransform::Identity, Glass->GetMaterial(0),
+                        Paint, Root)->SetCastShadow(false);
+                }
+            }
         }
         else
         {
@@ -89,7 +100,8 @@ namespace
             const double Yaw = Hub->GetRelativeLocation().Y < 0.0 ? 180.0 : 0.0;
             if (Wheel)
             {
-                MatchPart(Car, Wheel, FTransform(FRotator(0, Yaw, 0)), Paint, Hub, Assets);
+                const double Phase = Layout.bKestrel && Hub->GetRelativeLocation().X > 0. ? 6.3 : 0.;
+                MatchPart(Car, Wheel, FTransform(FRotator(Phase, Yaw, 0)), Paint, Hub, Assets);
             }
         }
 
@@ -100,7 +112,8 @@ namespace
         {
             if (Outlet)
             {
-                const FTransform Lip(FVector(ExhaustX, Side * ExhaustOffset, ExhaustZ));
+                const FVector Mirror(1., Layout.bKestrel ? Side : 1., 1.);
+                const FTransform Lip(FQuat::Identity, FVector(ExhaustX, Side * ExhaustOffset, ExhaustZ), Mirror);
                 MatchPart(Car, Outlet, Lip, Paint, Root, Assets)
                     ->ComponentTags.Add(TEXT("PaddleExhaust"));
             }

@@ -100,7 +100,7 @@ namespace PaddleFitFixtures
             }
             for (int32 Index = 0; Index < Target.Hubs.Num(); ++Index)
             {
-                const double Radius = Fault == EFault::WideWheel ? 27.0 : APaddleCar::WheelRadius;
+                const double Radius = Fault == EFault::WideWheel ? 27.0 : Layout.TyreRadius;
                 UProceduralMeshComponent* Wheel = PaddleVisuals::AddMesh(Car, Tyre(Radius, 8.5), Assets.Material, FLinearColor::Black,
                     PaddleVisuals::EMeshRole::Visual, Target.Hubs[Index]);
                 if (Fault == EFault::OvalWheel && Index == 3) Wheel->SetRelativeScale3D(FVector(1.0, 1.0, 0.9));

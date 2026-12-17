@@ -63,7 +63,119 @@ def pbr_material():
     return material
 
 
-def import_mesh(name, size, material):
+def line_material(glass=False):
+    name = "M_KestrelGlass" if glass else "M_KestrelLine"
+    path = f"{folder}/{name}"
+    if assets.does_asset_exist(path):
+        material = assets.load_asset(path)
+        graph.delete_all_material_expressions(material)
+    else:
+        material = tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew())
+    material.set_editor_property("two_sided", not glass)
+    if glass:
+        material.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
+        material.set_editor_property("translucency_lighting_mode",
+                                     ue.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    else:
+        material.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_CLEAR_COAT)
+
+    def node(cls, x, y, **params):
+        obj = graph.create_material_expression(material, cls, x, y)
+        obj.set_editor_properties(params)
+        return obj
+
+    def custom(y, code, scalar=False, **inputs):
+        pins = []
+        for key in inputs:
+            pin = ue.CustomInput()
+            pin.set_editor_property("input_name", key)
+            pins.append(pin)
+        kind = ue.CustomMaterialOutputType
+        expr = node(ue.MaterialExpressionCustom, -470, y, code=code, inputs=pins,
+                    output_type=kind.CMOT_FLOAT1 if scalar else kind.CMOT_FLOAT3)
+        for key, src in inputs.items():
+            if not graph.connect_material_expressions(src, "", expr, key):
+                raise RuntimeError(key)
+        return expr
+
+    def output(expr, prop):
+        if not graph.connect_material_property(expr, "", prop):
+            raise RuntimeError(prop)
+
+    prop = ue.MaterialProperty
+    reflection = node(ue.MaterialExpressionReflectionVectorWS, -1050, 730)
+    fresnel = node(ue.MaterialExpressionFresnel, -1050, 940, exponent=3., base_reflect_fraction=.04)
+    # A broad horizon and soft overhead strip supplement the court's actual
+    # reflections, including on presets without screen-space reflections.
+    cards = """
+float horizon = exp2(-95 * (R.z - .16) * (R.z - .16));
+float strip = abs(dot(R, normalize(float3(.16,.18,1)))) - .73;
+float sky = .19 + .37*saturate(R.z) + .93*horizon + 1.5*exp2(-420*strip*strip);
+"""
+    if glass:
+        output(node(ue.MaterialExpressionConstant3Vector, -450, -450,
+                    constant=ue.LinearColor(.009,.013,.019,1)), prop.MP_BASE_COLOR)
+        output(node(ue.MaterialExpressionConstant, -450, -230, r=.14), prop.MP_ROUGHNESS)
+        output(custom(40, "return .912 + .085 * Edge;", True, Edge=fresnel), prop.MP_OPACITY)
+        output(custom(360, cards + "return sky*(.013+.062*Edge)*float3(.92,.97,1);",
+                      R=reflection, Edge=fresnel), prop.MP_EMISSIVE_COLOR)
+    else:
+        uv, rg, br, me, team = [node(ue.MaterialExpressionTextureCoordinate, -1400, 155*k-700,
+                                     coordinate_index=k) for k in (0,2,3,4,5)]
+        tint = node(ue.MaterialExpressionVectorParameter, -1400, -950, parameter_name="Color",
+                    default_value=ue.LinearColor(.003,.034,.323,1))
+        base = custom(-680, """
+float2 p = UV * 560;
+float fade = saturate(1.0 - max(fwidth(p.x), fwidth(p.y)) * .38);
+float grain = frac(52.982 * frac(dot(floor(p), float2(.06711056,.00583715)))) - .5;
+float3 color = float3(RG,BR.x);
+float3 metal = lerp(color * float3(1.10,1.28,1.31), color * float3(1,.64,.21), saturate(Tint.r*1.6));
+float3 paint = (metal + Tint.rgb * float3(1.02,1.12,.56)) * Team.x * (1 + grain * fade * .29);
+return Team.x > .01 ? paint : color;
+""", UV=uv, RG=rg, BR=br, Team=team, Tint=tint)
+        output(base, prop.MP_BASE_COLOR)
+        output(custom(-290, "return Data.x;", True, Data=me), prop.MP_METALLIC)
+        output(custom(-115, "return Data.y;", True, Data=br), prop.MP_ROUGHNESS)
+        output(custom(60, "return Data.y;", True, Data=team), prop.MP_CUSTOM_DATA0)
+        output(node(ue.MaterialExpressionConstant, -435, 235, r=.105), prop.MP_CUSTOM_DATA1)
+        output(custom(420, cards + """
+float3 spec = Albedo * ME.x * .58 + (.033 + .17*Edge) * Coat.y;
+spec += .05 * ME.x * float3(.75,.91,1.2);
+return Albedo * ME.y + sky * spec * saturate(1.32 - 2*BR.y);
+""", R=reflection, Edge=fresnel, Albedo=base, ME=me, BR=br, Coat=team), prop.MP_EMISSIVE_COLOR)
+    if "-NullRHI" not in ue.SystemLibrary.get_command_line().split():
+        graph.recompile_material(material)
+    if not assets.save_loaded_asset(material, only_if_is_dirty=False):
+        raise RuntimeError(name)
+    return material
+
+
+def line_lods(mesh, size):
+    # The commandlet loads this editor module after subsystem initialization.
+    # These mesh operations are stateless and only touch the supplied asset.
+    editor = ue.get_default_object(ue.StaticMeshEditorSubsystem)
+    build = editor.get_lod_build_settings(mesh, 0)
+    build.set_editor_properties(dict(recompute_normals=False, recompute_tangents=False, generate_lightmap_u_vs=False))
+    editor.set_lod_build_settings(mesh, 0, build)
+    options = ue.StaticMeshReductionOptions()
+    settings = []
+    # Keep circular tyre profiles even on the smallest opponents.
+    levels = [(1., 1.), (.34, .54 * size), (.085, .20 * size)]
+    if mesh.get_name() != "SM_KestrelWheel":
+        levels.append((.035, .07 * size))
+    for fraction, screen in levels:
+        lod = ue.StaticMeshReductionSettings()
+        lod.set_editor_properties(dict(percent_triangles=fraction, screen_size=screen))
+        settings.append(lod)
+    options.set_editor_properties(dict(auto_compute_lod_screen_size=False, reduction_settings=settings))
+    editor.set_lods(mesh, options)
+    counts = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+    if len(counts) != len(levels) or not all(counts) or mesh.get_num_tex_coords(0) < 6:
+        raise RuntimeError(f"Check LODs and surface channels on {mesh.get_name()}")
+    ue.log(f"Match LOD {mesh.get_name()} {counts}")
+
+
+def import_mesh(name, size, material, lod_scale=None):
     source = project / "Saved" / "Art" / "Match" / (name + ".fbx")
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -90,15 +202,21 @@ def import_mesh(name, size, material):
     if any(abs(actual-target) > 2.0 for actual, target in zip(dims, size)):
         raise RuntimeError(f"Check scale, axes and data channels on {name}")
     mesh.set_material(0, material)
+    if lod_scale:
+        line_lods(mesh, lod_scale)
     if not assets.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(f"Cannot save {name}")
 
 
 mat = pbr_material()
 if "-Kestrel" in ue.SystemLibrary.get_command_line().split():
-    import_mesh("SM_Kestrel", (214, 109, 63), mat)
-    import_mesh("SM_KestrelWheel", (50, 18.5, 50), mat)
-    import_mesh("SM_KestrelOutlet", (3, 23, 7), mat)
+    line = line_material()
+    window = line_material(True)
+    if "-MaterialsOnly" not in ue.SystemLibrary.get_command_line().split():
+        import_mesh("SM_Kestrel", (218.47, 97.06, 60.8), line, 1.)
+        import_mesh("SM_KestrelGlass", (149, 76, 20), window, .69)
+        import_mesh("SM_KestrelWheel", (42, 16.44, 42), line, .25)
+        import_mesh("SM_KestrelOutlet", (6.28, 19.11, 4), line, .09)
 else:
     import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat)
     import_mesh("SM_RallyWheel", (50, 18.5, 50), mat)

@@ -139,7 +139,7 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     EPaddleBoostMeter BoostMeter = EPaddleBoostMeter::RisingSegments;
     UPROPERTY()
     bool bShowBallControls = false;
-    // Stable across changes to the Garage display order. None uses the original body.
+    // Stable across changes to the Garage display order. None uses the first body in the roster.
     UPROPERTY()
     FName CarModel;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics

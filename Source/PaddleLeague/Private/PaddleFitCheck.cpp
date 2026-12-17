@@ -356,8 +356,8 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         const USceneComponent* Hub = Hubs[Index];
         const FString Name = FString::Printf(TEXT("Wheel %s"), HubNames[Index]);
         const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
-        const FVector Expected = FVector(Axle * Layout.WheelBaseHalf, Side * Layout.TrackHalf,
-            APaddleCar::WheelRadius - APaddleCar::DesignRideHeight) * S;
+        const FVector Expected = FVector(Layout.AxleX(Axle), Side * Layout.TrackHalf,
+            Layout.TyreRadius - APaddleCar::DesignRideHeight) * S;
         const FVector Location = Hub->GetRelativeLocation();
         HubRest.Add(Location);
         Report.Add(Name + TEXT(" hub position"), Location.Equals(Expected, Tol.Pivot), Vec(Expected), Vec(Location));
@@ -408,8 +408,8 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
                 continue;
             }
             if (Lod == 0) Tyre = Shape;
-            Report.Add(Label + TEXT(" radius"), FMath::Abs(Shape.Radius - APaddleCar::WheelRadius) <= Tol.WheelRadius,
-                Cm(APaddleCar::WheelRadius), Cm(Shape.Radius));
+            Report.Add(Label + TEXT(" radius"), FMath::Abs(Shape.Radius - Layout.TyreRadius) <= Tol.WheelRadius,
+                Cm(Layout.TyreRadius), Cm(Shape.Radius));
             Report.Add(Label + TEXT(" roundness"), Shape.Roundness <= Tol.WheelRoundness,
                 FString::Printf(TEXT("outer radius spread <= %s"), *Cm(Tol.WheelRoundness)),
                 FString::Printf(TEXT("%s (outline radius %.2f..%.2f cm, %d outline points)"), *Cm(Shape.Roundness), Shape.Radius - Shape.Roundness, Shape.Radius, Shape.Sectors));
@@ -482,12 +482,12 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
         };
         // Kestrel deliberately overhangs the physical nose and tail, with narrower flanks.
         // Measure the approved visual envelope separately. The chassis check above stays exact.
-        const double Width = Layout.bKestrel ? 36.25 : Half.Y;
-        Contact(TEXT("front bumper"), Extent.Max.X, Layout.bKestrel ? 65.75 : Half.X);
-        Contact(TEXT("rear bumper"), Extent.Min.X, Layout.bKestrel ? -76.25 : -Half.X);
+        const double Width = Layout.bKestrel ? 32.31 : Half.Y;
+        Contact(TEXT("front bumper"), Extent.Max.X, Layout.bKestrel ? 68.36 : Half.X);
+        Contact(TEXT("rear bumper"), Extent.Min.X, Layout.bKestrel ? -77.11 : -Half.X);
         Contact(TEXT("right side"), Extent.Max.Y, Width);
         Contact(TEXT("left side"), Extent.Min.Y, -Width);
-        Contact(TEXT("roof"), Extent.Max.Z, Half.Z);
+        Contact(TEXT("roof"), Extent.Max.Z, Layout.bKestrel ? 8.0 : Half.Z);
         const double Middle = (Extent.Max.Y + Extent.Min.Y) * 0.5;
         Report.Add(TEXT("Body centred left to right"), FMath::Abs(Middle) <= Tol.WheelCentre, Cm(0), Cm(Middle));
 

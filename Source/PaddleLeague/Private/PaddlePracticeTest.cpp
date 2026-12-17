@@ -2592,9 +2592,9 @@ bool FPaddleChassisTest::RunTest(const FString& Parameters)
                 const double X = Pose.TransformVector(FVector(Extent.X, 0, 0)).Size();
                 const double Z = Pose.TransformVector(FVector(0, 0, Extent.Z)).Size();
                 TestTrue(TEXT("Tire is round and reaches the floor"),
-                    FMath::IsNearlyEqual(X, Z, 0.005) && FMath::IsNearlyEqual(X, APaddleCar::ShownWheelRadius, 0.005)
+                    FMath::IsNearlyEqual(X, Z, 0.005) && FMath::IsNearlyEqual(X, Car->ShownWheelRadius(), 0.005)
                     && FMath::IsNearlyEqual(Z, Pose.GetLocation().Z, 1.5));
-                if (!FMath::IsNearlyEqual(Z, Pose.GetLocation().Z, 1.5) || !FMath::IsNearlyEqual(X, APaddleCar::ShownWheelRadius, 0.005))
+                if (!FMath::IsNearlyEqual(Z, Pose.GetLocation().Z, 1.5) || !FMath::IsNearlyEqual(X, Car->ShownWheelRadius(), 0.005))
                 {
                     AddInfo(FString::Printf(TEXT("Tire radius %.3f x %.3f, hub height %.2f"), X, Z, Pose.GetLocation().Z));
                 }
@@ -6398,7 +6398,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 FLinearColor Tread;
                 TestTrue(TEXT("Grass contact follows the displayed wheel centres"),
                     Outdoor->Grass->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Bank")), Tread)
-                    && FMath::IsNearlyEqual(double(Tread.G), Driver->ShownWheelBaseHalf(), .001)
+                    && FMath::IsNearlyEqual(double(Tread.G), -Driver->ShownAxleX(-1.), .001)
                     && FMath::IsNearlyEqual(double(Tread.B), Driver->ShownTrackHalf(), .001));
                 const FTransform Flat(FVector(0,0,APaddleCar::RideHeight));
                 const FVector Skid(1250,900,0);
@@ -6412,7 +6412,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Both drivers throw clippings"), Outdoor->FlyingGrass.Num() == 6 && Outdoor->Clippings->IsVisible());
                 for (const auto& Piece : Outdoor->FlyingGrass)
                     TestTrue(TEXT("Clippings originate at the rear tyres"),
-                        FMath::IsNearlyEqual(Piece.Start.X, -Driver->ShownWheelBaseHalf(), .001)
+                        FMath::IsNearlyEqual(Piece.Start.X, Driver->ShownAxleX(-1.), .001)
                         && FMath::IsNearlyEqual(FMath::Abs(Piece.Start.Y), Driver->ShownTrackHalf(), .001));
                 Outdoor->UpdateClippings(.5);
                 TestTrue(TEXT("Clippings expire"), Outdoor->FlyingGrass.IsEmpty() && !Outdoor->Clippings->IsVisible());
@@ -6713,8 +6713,11 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
     P->BindingsSlot = TEXT("PaddleGarageTest-") + FGuid::NewGuid().ToString();
     P->ShowHome();
     for (int32 I = 0; I < APaddlePlayerController::GarageRow; ++I) TapKey(*P, EKeys::Down);
-    TestEqual(TEXT("Unknown body falls back to Rally"), PaddleSkins::ModelIndex(TEXT("Missing")), 0);
-    TestEqual(TEXT("Legacy save defaults to Rally"), PaddleSkins::ModelIndex(NAME_None), 0);
+    TestEqual(TEXT("Unknown body falls back to Kestrel"), PaddleSkins::ModelIndex(TEXT("Missing")), 0);
+    const auto DefaultId = PaddleSkins::Models()[PaddleSkins::ModelIndex(NAME_None)].Id;
+    TestEqual(TEXT("Legacy save defaults to Kestrel"), DefaultId, FName(TEXT("Kestrel")));
+    TestEqual(TEXT("Saved Rally choice remains valid"),
+        PaddleSkins::Models()[PaddleSkins::ModelIndex(TEXT("ModernRally"))].Id, FName(TEXT("ModernRally")));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, World, P, Car, Original, Slot, Start, bShots, Stage = 0, Frame = 0]() mutable
         {
@@ -6837,10 +6840,10 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             ++Hubs;
             const FVector Offset = Display->GetActorTransform().InverseTransformPositionNoScale(Part->GetComponentLocation());
             TestTrue(TEXT("Parked wheels match the visible axle and track"),
-                FMath::IsNearlyEqual(FMath::Abs(Offset.X), Car->ShownWheelBaseHalf(), .01)
+                FMath::IsNearlyEqual(Offset.X, Car->ShownAxleX(FMath::Sign(Offset.X)), .01)
                 && FMath::IsNearlyEqual(FMath::Abs(Offset.Y), Car->ShownTrackHalf(), .01));
             TestTrue(TEXT("Parked tyres rest on the turf"),
-                FMath::Abs(Part->GetComponentLocation().Z - APaddleCar::ShownWheelRadius) < 1.5);
+                FMath::Abs(Part->GetComponentLocation().Z - Car->ShownWheelRadius()) < 1.5);
         }
         TestEqual(TEXT("Four parked wheels"), Hubs, 4);
         if (const auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))

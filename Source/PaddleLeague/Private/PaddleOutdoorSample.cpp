@@ -629,15 +629,15 @@ static void LightTurf(FSampleGraph& Graph, UMaterialExpression* Albedo)
         float ball = saturate(1. - dot(delta,delta) / (Footprint.z * Footprint.z));
         float occlusion = .67 * ball * ball * saturate(1. - max(0.,BallPos.z) / Footprint.z);
         float3 cars[2] = { BluePos.rgb, OrangePos.rgb };
-        float2 axes[2] = { BlueAxis.xy, OrangeAxis.xy };
+        float3 axes[2] = { BlueAxis.rgb, OrangeAxis.rgb };
         [unroll] for (int i=0; i<2; ++i) {
             float2 d = SurfacePos.xy - cars[i].xy;
             if (dot(d,d) > 14400. || cars[i].z > 55.) continue;
-            float2 f = axes[i];
+            float2 f = axes[i].xy;
             float2 p = abs(float2(dot(d,f), dot(d,float2(-f.y,f.x))));
             float2 outside = max(0.,p - Footprint.xy * .66) / float2(45.,36.);
             float body = saturate(1. - dot(outside,outside));
-            float2 tread = (p - Bank.yz) / float2(24.,16.);
+            float2 tread = (p - float2(dot(d,f)>0. ? axes[i].z : Bank.y, Bank.z)) / float2(24.,16.);
             float tyre = saturate(1. - dot(tread,tread)) * saturate(1. - abs(cars[i].z)/16.);
             float shade = .54 * body * body * saturate(1. - max(0.,cars[i].z)/55.);
             occlusion = max(occlusion, shade + .39 * tyre * tyre);
@@ -716,7 +716,7 @@ static UMaterial* GrassSurface()
             float2 forward = axles[i].xy;
             float2 side = float2(-forward.y,forward.x);
             float2 local = float2(dot(d,forward),dot(d,side));
-            float2 tread = abs(local)-Bank.yz;
+            float2 tread = abs(local)-float2(local.x>0. ? axles[i].z : Bank.y, Bank.z);
             float pressure = saturate(1.-length(tread/float2(19.,11.)))*saturate(1.-abs(cars[i].z)/19.);
             offset += side*sign(local.y)*clamp(tread.y*.15,-1.,1.)*pressure*6.;
             sink = max(sink,pressure);
@@ -975,7 +975,7 @@ void APaddleOutdoorSample::SetGrassContact(FName Name, const AActor* Actor, doub
     for (UMaterialInstanceDynamic* Material : TurfMaterials)
     {
         Material->SetVectorParameterValue(Name, FLinearColor(P.X,P.Y,P.Z-Height));
-        if (!Axis.IsNone()) Material->SetVectorParameterValue(Axis, FLinearColor(Forward.X,Forward.Y,0));
+        if (!Axis.IsNone()) Material->SetVectorParameterValue(Axis, FLinearColor(Forward.X,Forward.Y,FrontTreadX));
     }
 }
 
@@ -991,7 +991,8 @@ void APaddleOutdoorSample::UpdateTurfContacts(const AActor* Driver)
 
 void APaddleOutdoorSample::SetWheelLayout(const FPaddleCarLayout& Layout)
 {
-    TreadOffset = FVector2D(Layout.WheelBaseHalf, Layout.TrackHalf) * APaddleCar::VisualScale;
+    FrontTreadX = Layout.AxleX(1.) * APaddleCar::VisualScale;
+    TreadOffset = FVector2D(-Layout.AxleX(-1.), Layout.TrackHalf) * APaddleCar::VisualScale;
     for (UMaterialInstanceDynamic* Material : TurfMaterials)
         Material->SetVectorParameterValue(TEXT("Bank"), FLinearColor(APaddleArena::BankRadius + 16., TreadOffset.X, TreadOffset.Y));
 }

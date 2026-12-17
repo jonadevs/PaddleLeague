@@ -477,6 +477,7 @@ void APaddleLanState::RunDoublesTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+    static uint8 DrivingSeats = 0;
     const int32 Seat = LocalSeat();
     if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
     auto Key = [Player](FKey Button, EInputEvent Event)
@@ -488,6 +489,7 @@ void APaddleLanState::RunDoublesTest()
     {
         if (Game && !Lobby.bDoubles)
         {
+            DrivingSeats = 0;
             Game->SetMatchSeed(16);
             Player->ChooseLobby(PaddleLobbyUI::Format);
             UE_LOG(LogTemp, Display, TEXT("LAN TEST doubles open"));
@@ -540,12 +542,21 @@ void APaddleLanState::RunDoublesTest()
         Key(EKeys::LeftShift, IE_Pressed);
         SmokeStep = 3;
     }
+    else if (SmokeStep == 3 && Score.Phase == EDuelPhase::Kickoff)
+    {
+        for (int32 I = 0; I < 4; ++I)
+        {
+            const auto& View = Frame.Cars[I];
+            if (View.Throttle > 0 && (View.Buttons & 4) && (I == 0 || View.Sequence) && View.Body.Velocity.Size() > 200.)
+                DrivingSeats |= 1 << I;
+        }
+    }
     else if (SmokeStep == 3 && Score.Phase == EDuelPhase::Playing && Score.Clock < 299.8f)
     {
         Key(EKeys::W, IE_Released);
         Key(EKeys::LeftShift, IE_Released);
         for (int32 I = 0; I < 4; ++I)
-            if (Frame.Cars[I].Boost >= 3300 || (I && !Frame.Cars[I].Sequence))
+            if (!(DrivingSeats & (1 << I)) || (Lobby.bUnlimited ? Frame.Cars[I].Boost != 10000 : Frame.Cars[I].Boost >= 3300))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST missing input for %d"), I);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST four cars drove"));
         SmokeStep = 4;

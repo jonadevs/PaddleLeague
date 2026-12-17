@@ -892,6 +892,10 @@ float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
 bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
 {
 #if WITH_DEV_AUTOMATION_TESTS
+    // The LAN harness injects keyboard events without a viewport. A connected
+    // gamepad can still send native input to a hidden game window.
+    static const bool bLanSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
+    if (bLanSmoke && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
     // Keep live viewport input out of offscreen captures. The wall replay
     // drives through SendKey, which supplies no viewport for scripted keys.
     static const bool bWallReplay = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));

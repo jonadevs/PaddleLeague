@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -356,8 +357,14 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
     if (!TestNotNull(TEXT("Car"), Car) || !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Style"), Game->GetStyle())) return false;
     const FString Style = PaddleStyle::GetName(Game->GetStyle()->GetStyle());
-    TestEqual(TEXT("Active skin follows the equipped car"), Car->GetVisualLayout().bKestrel,
-        PaddleSkins::Equipped(World).Layout.bKestrel);
+    const auto& Model = PaddleSkins::Equipped(World);
+    const TInlineComponentArray<UStaticMeshComponent*> Parts(Car);
+    TestTrue(FString::Printf(TEXT("Equipped body %s is present"), Model.Body),
+        Parts.ContainsByPredicate([&Model](const UStaticMeshComponent* Part)
+        {
+            return GetNameSafe(Part->GetStaticMesh()) == Model.Body;
+        }));
+    TestEqual(TEXT("Active layout follows the equipped car"), Car->GetVisualLayout().bKestrel, Model.Layout.bKestrel);
     FPaddleFitReport CarReport, BallReport;
     PaddleFit::CheckCar(*Car, CarReport);
     PaddleFit::CheckBall(*Ball, BallReport);

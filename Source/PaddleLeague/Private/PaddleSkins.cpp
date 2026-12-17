@@ -14,7 +14,10 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
     static const FPaddleCarModel Roster[] = {
         {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
-            {65., 45., -114.5, 28., -22., true}}
+            {65., 45., -114.5, 28., -22., true}},
+        {TEXT("Vesper"), TEXT("Vesper"), TEXT("SM_Vesper"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
+        {TEXT("Rampart"), TEXT("Rampart"), TEXT("SM_Rampart"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
+        {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_KestrelWheel"), TEXT("SM_RallyOutlet"), {}}
     };
     return MakeArrayView(Roster);
 }
@@ -29,6 +32,8 @@ int32 PaddleSkins::ModelIndex(FName Id)
 
 int32 PaddleSkins::StartupModel(FName SavedId)
 {
+    FString Body;
+    if (FParse::Value(FCommandLine::Get(), TEXT("CarBody="), Body)) return ModelIndex(FName(*Body));
     return FParse::Param(FCommandLine::Get(), TEXT("Kestrel")) ? ModelIndex(TEXT("Kestrel")) : ModelIndex(SavedId);
 }
 

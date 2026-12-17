@@ -6769,6 +6769,14 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                 TapKey(*P, EKeys::Left);
                 TestEqual(TEXT("Previous wraps"), P->PreviewModel(), (Start + Models.Num() - 1) % Models.Num());
                 TapKey(*P, EKeys::Right);
+                for (int32 Step = 1; Step <= Models.Num(); ++Step)
+                {
+                    TapKey(*P, EKeys::Right);
+                    const int32 Index = (Start + Step) % Models.Num();
+                    TestEqual(TEXT("Body ID resolves to its roster entry"), PaddleSkins::ModelIndex(Models[Index].Id), Index);
+                    TestTrue(FString::Printf(TEXT("Preview loads %s"), Models[Index].Label),
+                        P->PreviewModel() == Index && HasBody(P->ParkedCar, Models[Index].Body));
+                }
                 TapKey(*P, EKeys::Gamepad_DPad_Right);
                 TestTrue(TEXT("Preview changes only parked meshes"), HasBody(P->ParkedCar, Models[Next].Body)
                     && HasBody(Car, Models[Start].Body) && P->EquippedModel() == Start);

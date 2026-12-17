@@ -1,8 +1,18 @@
 # Match art in Blender and Unreal
 
-## Kestrel EV playtest
+## Garage bodies
 
 Use **Garage** from the main menu to equip a body for both teams on this device. Modern Rally is the default for new profiles. The roster in `PaddleSkins::Models()` pairs stable save identifiers with mesh names and wheel and exhaust positions.
+
+![Blender preview, blue front and orange rear views of Vesper, Rampart and Manta from top to bottom](Lineup.jpg)
+
+From top to bottom, **Vesper** has a striped fastback and rear window louvers, **Rampart** has a short cab and open bed, and **Manta** has a low nose and raised wing. All three use Modern Rally's visual wheel and exhaust positions. Manta uses Kestrel rims. They share the original 120.51 × 86.70 × 38.66 cm collision box, suspension and handling.
+
+To regenerate these three body meshes, build PaddleLeagueEditor and run `.\Tools\Art\BuildMatchAssets.ps1 -Lineup -ModelContextProtocolPort 58193` with an unused port in your worktree. [BuildLineup.py](Car/BuildLineup.py) exports only the bodies. The wheels, outlets and material already ship in the Match folder.
+
+For [strict fit checks](../FitChecks.md), add `-CarBody=Vesper`, `-CarBody=Rampart` or `-CarBody=Manta` to the editor game command. This startup override takes precedence over `-Kestrel` and the saved choice. Launch normally to use the Garage selection.
+
+## Kestrel EV playtest
 
 Double-click [PlayKestrel.cmd](../../PlayKestrel.cmd) to enter Free Play. The launcher prefers the local Windows Development package and falls back to the built UE 5.9 editor game. It stores preferences under `Saved/KestrelPlaytest`. The `-Kestrel` flag overrides the saved body at startup. To use the saved selection, launch the game normally.
 

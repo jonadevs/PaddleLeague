@@ -1,23 +1,23 @@
 Paddle League - Multiplayer / Windows Development
 
-Use the same extracted build on two PCs on the same trusted local network.
+Use the same extracted build on two or four PCs on the same trusted local network.
 No account, rented server or internet matchmaking is needed.
 
 1. One player opens Host LAN.cmd. Copy the IPv4 address for the active network.
-   Wait for the match lobby.
-2. The other player opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
+   In the match lobby, select Format to switch from 1v1 to 2v2.
+2. Each guest opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
    Edit your names or switch teams. The host selects Standard, Raised Goals
    or Reshuffle under Map and can also change the arena, time and boost.
-   On Reshuffle, both players get a new obstacle layout after every goal.
-   Both choose Ready up to start. Settings and side changes reset both votes.
+   On Reshuffle, all players get a new obstacle layout after every goal.
+   All choose Ready up to start. Settings and side changes reset all votes.
 3. Each player chooses Enter or A / Cross for a rematch or L / Y for the lobby.
-   Once both respond, you return to the lobby unless both chose a rematch.
+   Once all respond, you return to the lobby unless all chose a rematch.
    During play use Esc / Menu, then M / X and confirm to leave. Settings do not pause play.
    If the guest leaves the host waits for a new player. Closing the host ends the session.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.
 Press Esc or B to cancel. During play the host holds the seat for 60 seconds.
-Rejoin from the same LAN address. Both players ready up for a kickoff
+Rejoin from the same LAN address. All players ready up for a kickoff
 with the saved score, clock and rules. End match or expiry frees the seat
 and clears the score.
 Leaving through the menu as host ends the room.
@@ -26,10 +26,10 @@ During play press F3 to show or hide ping, jitter and incoming packet loss.
 Guests also see the time since the last host update and recent car and ball
 position corrections in centimetres.
 
-If joining fails, check both builds match and both PCs can communicate on the LAN.
+If joining fails, check all builds match and all PCs can communicate on the LAN.
 The host listens on UDP 7777. Use a private LAN only. Do not expose this build to the internet.
 Launch PaddleLeague.exe directly for the normal offline menu.
 
-The guest predicts both cars and the ball. The host decides the result.
-You may see corrections after collisions. Use identical builds on both PCs.
-For private internet 1v1 through Epic, see ONLINE.txt.
+The guest predicts all cars and the ball. The host decides the result.
+You may see corrections after collisions. Use identical builds on all PCs.
+For private internet matches through Epic, see ONLINE.txt.

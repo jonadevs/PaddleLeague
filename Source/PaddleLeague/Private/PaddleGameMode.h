@@ -56,8 +56,8 @@ public:
     void ResetPractice(APaddleCar& Car);
     void StartDuel();
     void ReturnToTraining();
-    APaddleCar* GetRivalCar() const { return RivalCar.Get(); }
-    APaddleCar* GetBot() const { return bLan ? nullptr : RivalCar.Get(); }
+    APaddleCar* GetRivalCar() const { return Drivers[1].Get(); }
+    APaddleCar* GetBot() const { return bLan ? nullptr : Drivers[1].Get(); }
     EDuelPhase GetPhase() const { return Phase; }
     bool IsDuel() const { return Phase != EDuelPhase::Training; }
     bool CanDrive() const { return (!bLan && !IsDuel()) || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
@@ -134,7 +134,7 @@ private:
     void RequestKickoff();
     void EndRegulation();
     // Inside the step: cars and ball to their kickoff spots, pads refilled.
-    void PlaceKickoff(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall);
+    void PlaceKickoff(APaddleBall& StepBall);
     // Every pad available again, shown at once.
     void ResetBoostPads();
     EDuelPhase Phase = EDuelPhase::Training;
@@ -158,12 +158,13 @@ private:
     int32 OrangeGoals = 0;
 
     UPROPERTY()
-    TObjectPtr<APaddleCar> RivalCar;
-    UPROPERTY()
-    TObjectPtr<APaddleCar> PlayerCar;
+    TObjectPtr<APaddleCar> Drivers[4];
     bool bLan = false;
-    TWeakObjectPtr<AController> GuestController;
-    FPaddleGuestSeat GuestSeat;
+    TWeakObjectPtr<AController> Controllers[4];
+    FPaddleGuestSeat GuestSeats[4];
+    int32 AvailableSeat(const FString& Address) const;
+    int32 SeatFor(const AController* Player) const;
+    struct FPaddleBodies MatchBodies() const;
     void ReleaseSeat(class APaddleLanState& State);
     void CheckReservation();
 

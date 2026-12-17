@@ -140,7 +140,8 @@ namespace
             Box(C+Vec(Sign*Half,-20),{1.5f,40},Rule,-.34f);
             const FString Points = FString::FromInt(Blue ? Score.Blue : Score.Orange);
             Label(C+Vec(Sign*(Half+Side*.26f),0),Points,Points.Len()>2 ? 24 : 32,White,.5f);
-            Label(C+Vec(Sign*(Half+Side-37),0),Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
+            Label(C+Vec(Sign*(Half+Side-37),0),Match.bDoubles ? (Local ? TEXT("US") : TEXT("THEM")) :
+                Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
                 15,Team,.5f);
         }
     }
@@ -166,27 +167,36 @@ namespace
             Tint = SavedTint;
         }
 
-        if (Match.TagName.IsEmpty()) return;
-        const float W = FMath::Max(52.f,Width(Match.TagName,12)+24);
-        const Vec Tag = Match.TagPosition * L.Size;
-        if (Tag.Y < 46 || Tag.Y > L.Size.Y-18) return;
-        const Vec P(FMath::Clamp(Tag.X-W*.5f,10.f,L.Size.X-W-10),Tag.Y-37);
-        if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < 225+W*.5f && P.Y < (ShowNotice ? 150 : 92)) return;
-        float Alpha = 1.f;
-        if (Match.BallRadius > 0)
+        TArray<FBox2f, TInlineAllocator<3>> Placed;
+        for (const auto& Driver : Match.Tags)
         {
-            const Vec Ball = Match.BallPosition * L.Size;
-            const Vec Nearest(FMath::Clamp(Ball.X,P.X-4,P.X+W+4),FMath::Clamp(Ball.Y,P.Y,P.Y+27));
-            Alpha = FMath::Clamp(((Nearest-Ball).Size()-Match.BallRadius*L.Size.X)/9.f,0.f,1.f);
-            if (Alpha <= 0) return;
+            const float W = FMath::Max(52.f,Width(Driver.Name,12)+24);
+            const Vec Tag = Driver.Position * L.Size;
+            if (Tag.Y < 46 || Tag.Y > L.Size.Y-18) continue;
+            Vec P(FMath::Clamp(Tag.X-W*.5f,10.f,L.Size.X-W-10),Tag.Y-37);
+            // Stack labels when cars line up in the camera.
+            while (Placed.ContainsByPredicate([&](const FBox2f& Other)
+                { return Other.Intersect(FBox2f(P-Vec(10,2), P+Vec(W+10,29))); }))
+                P.Y -= 32;
+            if (P.Y < 8) continue;
+            if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < 225+W*.5f && P.Y < (ShowNotice ? 150 : 92)) continue;
+            float Alpha = 1.f;
+            if (Match.BallRadius > 0)
+            {
+                const Vec Ball = Match.BallPosition * L.Size;
+                const Vec Nearest(FMath::Clamp(Ball.X,P.X-4,P.X+W+4),FMath::Clamp(Ball.Y,P.Y,P.Y+27));
+                Alpha = FMath::Clamp(((Nearest-Ball).Size()-Match.BallRadius*L.Size.X)/9.f,0.f,1.f);
+                if (Alpha <= 0) continue;
+            }
+            Placed.Emplace(P,P+Vec(W,27));
+            const auto Team = Driver.bOrange ? Orange : Ice;
+            const auto SavedTint = Tint;
+            Tint.A *= Alpha;
+            Box(P,{W,25},Panel,-.34f);
+            Box(P+Vec(-4,24),{W,2.5f},Team,-.34f);
+            Label(P+Vec(W*.5f,12),Driver.Name,12,Team,.5f);
+            Tint = SavedTint;
         }
-        const auto Team = Match.bOrange ? Ice : Orange;
-        const auto SavedTint = Tint;
-        Tint.A *= Alpha;
-        Box(P,{W,25},Panel,-.34f);
-        Box(P+Vec(-4,24),{W,2.5f},Team,-.34f);
-        Label(P+Vec(W*.5f,12),Match.TagName,12,Team,.5f);
-        Tint = SavedTint;
     }
 
     void FPainter::Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player)
@@ -226,20 +236,31 @@ namespace
         Action(Match.bOnline ? TEXT("Leave") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),false);
         Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),false,false);
         if (Match.bVotedLobby || Match.bVotedRematch)
-            Label(O+Vec(78,282),TEXT("Waiting for opponent"),16,Ice);
+            Label(O+Vec(78,282),TEXT("Waiting for votes"),16,Ice);
     }
 
     void FPainter::Network(const APaddleLanState& Lan, const APaddlePlayerController& Player)
     {
         const bool Host = Lan.HasAuthority();
-        const auto* Remote = Host && Lan.GuestCar ? Cast<APlayerController>(Lan.GuestCar->GetController()) : &Player;
+        // Show the slowest guest on the host. Clients see their own link.
+        int32 Index = Lan.LocalSeat();
+        if (Host)
+        {
+            Index = 1;
+            for (int32 I = 2; I < Lan.Lobby.Capacity(); ++I)
+                if (Lan.Cars[I] && Lan.Cars[I]->GetPlayerState() && (!Lan.Cars[Index] || !Lan.Cars[Index]->GetPlayerState() ||
+                    Lan.Cars[I]->GetPlayerState()->GetPingInMilliseconds() > Lan.Cars[Index]->GetPlayerState()->GetPingInMilliseconds()))
+                    Index = I;
+        }
+        auto* Car = Index >= 0 ? Lan.Cars[Index].Get() : nullptr;
+        const auto* Remote = Host && Car ? Cast<APlayerController>(Car->GetController()) : &Player;
         const auto* Link = Remote ? Remote->GetNetConnection() : nullptr;
-        const auto* State = Lan.GuestCar ? Lan.GuestCar->GetPlayerState() : nullptr;
+        const auto* State = Car ? Car->GetPlayerState() : nullptr;
         const Vec O(26,24);
         Box(O,{276,Host ? 96.f : 144.f},Panel);
         Box(O,{4,Host ? 96.f : 144.f},Ice);
         Label(O+Vec(17,19),TEXT("NETWORK"),13,White);
-        Label(O+Vec(260,19),Host ? TEXT("HOST") : TEXT("GUEST"),12,Ice,1);
+        Label(O+Vec(260,19),Host ? (Lan.Lobby.bDoubles ? TEXT("HIGHEST PING") : TEXT("HOST")) : TEXT("GUEST"),12,Ice,1);
         Box(O+Vec(16,36),{244,1},Rule);
         if (Link)
         {
@@ -476,7 +497,11 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     {
         if (Lan->bShowNetwork) Paint.Network(*Lan,*Player);
         const bool Host = Lan->HasAuthority();
-        const bool Stalled = Host ? Lan->GuestCar && Lan->GuestCar->RemoteStalled(Player->GetWorld()->GetTimeSeconds())
+        bool GuestStalled = false;
+        if (Host)
+            for (int32 I = 1; I < Lan->Lobby.Capacity(); ++I)
+                GuestStalled |= Lan->Cars[I] && Lan->Cars[I]->RemoteStalled(Player->GetWorld()->GetTimeSeconds());
+        const bool Stalled = Host ? GuestStalled
                                   : Lan->UpdateGapMs >= 250;
         if (!Finished && Stalled)
         {

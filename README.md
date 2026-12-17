@@ -1,6 +1,6 @@
 # Paddle League
 
-Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
+Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
@@ -16,19 +16,19 @@ Select Reshuffle to tune it on the home screen, in Free Play pause, or as the mu
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
 - **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
 
-Changing a slider during Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears both ready votes.
+Changing a slider during Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
-In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends both drivers the same layout seed and obstacle settings. Both players need the updated build.
+In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends all drivers the same layout seed and obstacle settings. All players need the updated build.
 
 ## Multiplayer map selection
 
-In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. **Arena** changes the venue independently. Both players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
 ### Reconnecting
 
 If an established connection drops, the guest returns to the menu and tries the same host up to three times. The waits are 2, 4 and 8 seconds, plus the time spent connecting. Press **Esc / B** to cancel. If the attempts fail, retry from the menu. The private code or LAN endpoint stays in memory only until you leave.
 
-When the host detects a drop during a live match, the lobby shows the paused score, clock and a 60-second seat reservation. Rejoin from the same Epic device identity or, on a trusted LAN, the same IP address. Both drivers must select **Ready up** again. The match resumes at a new kickoff with the previous score, remaining time or overtime, teams and rules. Positions and boost reset as at any kickoff. A disconnect ends a last-ball attempt at zero. A tied regulation game then goes into overtime.
+When the host detects a drop during a live match, the lobby shows the paused score, clock and a 60-second seat reservation. Rejoin from the same Epic device identity or, on a trusted LAN, the same IP address. All drivers must select **Ready up** again. The match resumes at a new kickoff with the previous score, remaining time or overtime, teams and rules. Positions and boost reset as at any kickoff. A disconnect ends a last-ball attempt at zero. A tied regulation game then goes into overtime.
 
 The host can select **End match** during the wait to discard the score and open the seat early. Expiry has the same effect. A normal guest departure frees the seat when the host receives the leave request. The session ends when the host leaves.
 
@@ -36,25 +36,31 @@ The host can select **End match** during the wait to discard the score and open 
 
 If updates stall, the guest sees **Waiting for host update** after 250 ms. The host sees **Waiting for guest input** after 500 ms without a control packet. These warnings clear automatically when data returns.
 
-Press **F3** during a match to toggle network diagnostics. Both players see ping, jitter and incoming packet loss. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
+Press **F3** during a match to toggle network diagnostics. All players see ping, jitter and incoming packet loss. In 2v2 the host sees the link with the highest ping. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
 
 The guest checks up to six physics steps on either side of a disputed impact to avoid applying a hit twice. Small corrections move the physics body immediately while the camera and visible model catch up over a few frames. Kickoffs, respawns and large corrections clear the visual offset.
 
 ### Match lobby
 
-LAN and private internet matches share a two-player lobby. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** exchanges the two colors without changing who hosts. The host chooses Stadium, Classic, Alpine Dusk or Breakwater, a 3, 5 or 10 minute clock, and standard or unlimited boost. Both players see readiness and guest round-trip time. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
+LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All four players need the same 0.9 build. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses Stadium, Classic, Alpine Dusk or Breakwater, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
 
-Use the mouse or navigate with arrows or the D-pad and select with Enter or A. Both drivers choose **Ready up** after the court loads. Either can unready before the second vote. Changing sides or rules resets both votes. At the result, each player chooses **L / Y** for the lobby or **Enter / A** for a rematch. Once both respond, a rematch starts only if both requested it. Otherwise both return to the lobby. Leaving as host ends the room.
+Use the mouse or navigate with arrows or the D-pad and select with Enter or A. All drivers choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. At the result, each player chooses **L / Y** for the lobby or **Enter / A** for a rematch. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
 
-### Private online 1v1
+### Private online 1v1 and 2v2
 
-Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. The guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted two-person lobby and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
+Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. Share the same code privately with one or three friends. Each guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted lobby for up to four people and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
 
 For local development, follow [the setup guide](Tools/Packaging/ONLINE.txt) once and save the restricted Epic game client in `%LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini`. This survives rebuilds and works across worktrees. Online play runs in standalone Windows games, including `-game`, outside PIE.
 
-Normal packages ship the template only. Run `.\Tools\PackageWindows.ps1 -Friends` to create a private playtest package with an explicitly approved client. Both players can host without editing any files. Treat the embedded game credentials as recoverable. Keep the package private and never use trusted server credentials.
+Normal packages ship the template only. Run `.\Tools\PackageWindows.ps1 -Friends` to create a private playtest package with an explicitly approved client. Any player can host without editing any files. Treat the embedded game credentials as recoverable. Keep the package private and never use trusted server credentials.
 
 Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, code entry, team swap, court selection, ten-minute clock, unlimited boost and return to the lobby. This development-only test checks that the Epic SDK, net driver and connection classes load, then substitutes a loopback connection for the live service. It cannot verify authentication, lobby access or relay connectivity. For the live check, follow the two-PC steps in the guide on different networks.
+
+### Four-PC playtest
+
+Use the same Friends ZIP on four different PCs. Select **Online → Host match → Format → 2v2**, then share the code. Have each guest enter a different name. Switch teams until the pairings are right and verify everyone sees the same four names, colours and ready states. Try simultaneous kickoffs, collisions between guests and a goal from each team. Check each driver sees three other nameplates in their team colours when in view. Test a unanimous rematch, then interrupt one guest's connection and rejoin without closing the room. Check the remaining guests keep their cars and the host can resume with the original score and clock.
+
+Run `.\Tools\TestLan.ps1 -Doubles -PrivateLoopback -RoundTripMs 50 -Port 19821` on an unused block of five ports to test the four game processes locally. The test covers a guest team swap, a kickoff, four rematch votes, a guest-to-guest demolition and respawn, and a returning guest. Add `-Render` for host screenshots. This exercises the game network code over loopback. Live Epic relay and separate device identities still need a four-PC playtest.
 
 ### Two-PC playtest
 
@@ -67,16 +73,16 @@ Use identical builds on both PCs. The guest sends the direction of the last jump
 5. After a goal, interrupt the guest connection long enough to reach the retry screen. Note the host's score and time when the seat reservation appears. Reconnect before expiry and verify both players see the same score, clock and names before and after readying up. Then have the host leave through the menu and check the guest returns to the menu.
 6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
 
-## LAN 1v1
+## LAN 1v1 and 2v2
 
-Use the **same Windows Development build** on two PCs on a trusted local network. Extract the entire folder on both PCs. The normal executable still starts the offline menu.
+Use the **same Windows Development build** on two or four PCs on a trusted local network. Extract the entire folder on each PC. The normal executable still starts the offline menu.
 
-1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Wait for the lobby.
-2. The guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after both drivers ready up. Both players use their own controls, camera and graphics settings.
-3. Play the selected duration, including last ball and sudden death. Both players press **Enter** or **A / Cross** at the result to play again.
+1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Select **Format** for 2v2 in the lobby.
+2. Each guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after all drivers ready up. Players use their own controls, camera and graphics settings.
+3. Play the selected duration, including last ball and sudden death. All players press **Enter** or **A / Cross** at the result to play again.
 4. **Esc / Menu** opens settings while play continues. Choose **Leave LAN match** or press **M / X** there and confirm. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
 
-Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
+All PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the other cars from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
 Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 

@@ -151,8 +151,7 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
         MenuCapture->HiddenActors.Add(PaddleLan::LocalBall(GetWorld()));
         if (Lan)
         {
-            MenuCapture->HiddenActors.Add(Lan->HostCar);
-            MenuCapture->HiddenActors.Add(Lan->GuestCar);
+            for (const auto& Driver : Lan->Cars) MenuCapture->HiddenActors.Add(Driver);
         }
         else if (Game)
         {

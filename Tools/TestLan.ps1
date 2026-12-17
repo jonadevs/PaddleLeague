@@ -4,6 +4,7 @@
 param(
     [string]$Game,
     [switch]$Render,
+    [switch]$Doubles,
     [switch]$PrivateLoopback,
     [switch]$RaisedGoals,
     [switch]$Reshuffle,
@@ -19,6 +20,14 @@ param(
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
+if ($Doubles) {
+    if ($RaisedGoals -or $Reshuffle -or $GuestExit -or $SeatAction -ne 'Resume' -or $Jump -ne 'Single' -or $Port -gt 65531) {
+        throw 'Doubles tests the standard court, rematch and resume. Reserve the port and four following ports.'
+    }
+    $Reconnect = $true
+}
+$sides = @('Blue','Orange')
+if ($Doubles) { $sides += @('Blue2','Orange2') }
 if ($RaisedGoals -and $Reshuffle) { throw 'Choose one map.' }
 if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
 if (!$Reconnect -and $SeatAction -ne 'Resume') { throw 'Use -Reconnect to test the reserved seat.' }
@@ -37,6 +46,7 @@ if (!$Game) {
 function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    if ($Doubles) { $options += ' -TestDoubles' }
     if ($Reconnect) { $options += ' -TestReconnect' }
     if ($SeatAction -eq 'Expire') { $options += ' -TestSeatExpiry' }
     if ($SeatAction -eq 'Release') { $options += ' -TestSeatRelease' }
@@ -57,11 +67,10 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($JitterMs) { $options += " -PktLagVariance=$JitterMs" }
     if ($LossPercent) { $options += " -PktLoss=$LossPercent" }
     if ($project) {
-        # Two editor processes cannot share the same local tools listener.
-        $toolsPort = if ($Side -eq 'Blue') { $Port + 1 } else { $Port + 2 }
+        $toolsPort = $Port + 1 + [array]::IndexOf($sides, $Side)
         $options += " -ModelContextProtocolPort=$toolsPort"
     }
-    if ($Render) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
+    if ($Render -and (!$Doubles -or $Side -eq 'Blue')) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
     $options += ' -abslog="' + "$run\$Side.log" + '" -UserDir="' + "$run\$Side" + '"'
     Start-Process -FilePath $Game -ArgumentList $options -PassThru -WindowStyle Hidden
 }
@@ -75,20 +84,30 @@ function Wait-LanEvent($Process, [string]$Side, [string]$Event) {
     }
     throw "Missing $Event in $log"
 }
-$blue = $orange = $null
+$players = @{}
 try {
-    $blue = Start-LanPlayer Blue '/Engine/Maps/Entry?listen'
-    if ($PrivateLoopback) { Wait-LanEvent $blue Blue 'Private match host connected' }
-    Wait-LanEvent $blue Blue 'LAN waiting for opponent'
-    $orange = Start-LanPlayer Orange "127.0.0.1:$Port"
-    if ($PrivateLoopback) { Wait-LanEvent $orange Orange 'Private match guest connected' }
-    Wait-LanEvent $orange Orange 'LAN TEST guest passed'
-    Wait-LanEvent $blue Blue 'LAN TEST host passed'
-    foreach ($process in @($orange, $blue)) {
-        if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'LAN process failed to exit cleanly' }
+    $players.Blue = Start-LanPlayer Blue '/Engine/Maps/Entry?listen'
+    if ($PrivateLoopback) { Wait-LanEvent $players.Blue Blue 'Private match host connected' }
+    Wait-LanEvent $players.Blue Blue 'LAN waiting for opponent'
+    if ($Doubles) { Wait-LanEvent $players.Blue Blue 'LAN TEST doubles open' }
+    foreach ($side in $sides[1..($sides.Count - 1)]) {
+        $players[$side] = Start-LanPlayer $side "127.0.0.1:$Port"
+        if ($PrivateLoopback) { Wait-LanEvent $players[$side] $side 'Private match guest connected' }
+        Wait-LanEvent $players[$side] $side 'LAN guest ready'
     }
-    foreach ($side in 'Blue','Orange') {
+    foreach ($side in $sides) {
+        $role = if ($side -eq 'Blue') { 'host' } else { 'guest' }
+        Wait-LanEvent $players[$side] $side "LAN TEST $role passed"
+        if (!$players[$side].WaitForExit(30000) -or $players[$side].ExitCode -ne 0) { throw "$side failed to exit cleanly" }
+    }
+    foreach ($side in $sides) {
         $log = "$run\$side.log"
+        if ($Doubles) {
+            $seat = [array]::IndexOf($sides, $side)
+            foreach ($event in "doubles ready seat $seat", 'four cars drove', 'doubles rematch vote', 'guest pair demolition and respawn') {
+                if (!(Select-String -Quiet -SimpleMatch "LAN TEST $event" $log)) { throw "Missing $event in $log" }
+            }
+        }
         if ($GuestExit -and $side -eq 'Blue' -and !(Select-String -Quiet -SimpleMatch 'LAN TEST voluntary exit released seat' $log)) {
             throw 'Missing deliberate guest departure check'
         }
@@ -145,19 +164,19 @@ try {
         if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
         if ($JitterMs -and !(Select-String -Quiet -SimpleMatch "PktLagVariance set to $JitterMs" -Path $log)) { throw "Jitter unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
-        if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanLobby.png -File)) {
+        if ($Render -and (!$Doubles -or $side -eq 'Blue') -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanLobby.png -File)) {
             throw "Missing $side lobby"
         }
-        if ($Render -and $PrivateLoopback -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter PrivateMenu.png -File)) {
+        if ($Render -and (!$Doubles -or $side -eq 'Blue') -and $PrivateLoopback -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter PrivateMenu.png -File)) {
             throw "Missing $side online menu"
         }
-        if ($Render -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
+        if ($Render -and (!$Doubles -or $side -eq 'Blue') -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
             throw "Missing $side kickoff view"
         }
         (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
     }
 } finally {
-    foreach ($p in @($orange, $blue)) {
+    foreach ($p in $players.Values) {
         if ($p -and !$p.HasExited) {
             if ($PSVersionTable.PSVersion.Major -ge 7) { $p.Kill($true) } else { $p.Kill() }
             $p.WaitForExit()

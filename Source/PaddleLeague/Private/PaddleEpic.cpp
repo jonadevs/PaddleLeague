@@ -188,7 +188,7 @@ namespace
                 EOS_Lobby_CreateLobbyOptions Options{};
                 Options.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
                 Options.LocalUserId = Local;
-                Options.MaxLobbyMembers = 2;
+                Options.MaxLobbyMembers = 4;
                 // Unlisted, no presence association. Share the ID only with the invited guest.
                 Options.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE;
                 Options.BucketId = "PaddlePrivate07";

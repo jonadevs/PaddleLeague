@@ -29,25 +29,32 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     ConsumedJumps = Car.JumpPressesUsed;
 }
 
-void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies, uint16 Input)
+void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies)
 {
     ++Step;
-    HeldSteps = Input == Sequence ? uint16(HeldSteps + 1) : 0;
-    Sequence = Input;
-    Host.Capture(*Bodies.Cars[0]);
-    Guest.Capture(*Bodies.Cars[1]);
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
+        if (Bodies.Cars[I]) Cars[I].Capture(*Bodies.Cars[I]);
     Ball.Capture(*Bodies.Ball->GetStepBody());
 }
 
-void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls& Driver, uint16 Sequence)
+void FPaddleCarView::CaptureInput(const FPaddleControls& Driver)
 {
-    Frame.Capture(Bodies, Sequence);
-    Frame.Steering = FMath::RoundToInt(Driver.Steering * 127.);
-    Frame.Throttle = FMath::RoundToInt(Driver.Throttle * 127.);
-    Frame.Pitch = FMath::RoundToInt(Driver.Pitch * 127.);
-    Frame.Roll = FMath::RoundToInt(Driver.Roll * 127.);
-    Frame.Buttons = uint8(Driver.bFreeRoll) | Driver.bPowerslide << 1 | Driver.bBoost << 2 | Driver.bJumpHeld << 3;
-    Frame.Jumps = Driver.JumpPresses;
+    HeldSteps = Driver.Sequence == Sequence ? uint16(HeldSteps + 1) : 0;
+    Sequence = Driver.Sequence;
+    Steering = FMath::RoundToInt(Driver.Steering * 127.);
+    Throttle = FMath::RoundToInt(Driver.Throttle * 127.);
+    Pitch = FMath::RoundToInt(Driver.Pitch * 127.);
+    Roll = FMath::RoundToInt(Driver.Roll * 127.);
+    Buttons = uint8(Driver.bFreeRoll) | Driver.bPowerslide << 1 | Driver.bBoost << 2 | Driver.bJumpHeld << 3;
+    Jumps = Driver.JumpPresses;
+    JumpAxes = Driver.JumpAxes;
+}
+
+void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls* Inputs)
+{
+    Frame.Capture(Bodies);
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
+        if (Bodies.Cars[I]) Frame.Cars[I].CaptureInput(Inputs[I]);
 }
 
 void FPaddleScore::Capture(const APaddleGameMode& Game)
@@ -73,8 +80,7 @@ APaddleLanState::APaddleLanState()
 void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(APaddleLanState, HostCar);
-    DOREPLIFETIME(APaddleLanState, GuestCar);
+    DOREPLIFETIME(APaddleLanState, Cars);
     DOREPLIFETIME(APaddleLanState, Ball);
     DOREPLIFETIME(APaddleLanState, Score);
     DOREPLIFETIME(APaddleLanState, Lobby);
@@ -85,20 +91,34 @@ void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(APaddleLanState, LastTouch);
 }
 
-void APaddleLanState::Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest)
+int32 APaddleLanState::SeatOf(const APawn* Pawn) const
 {
-    HostCar = Host;
-    GuestCar = Guest;
-    Ball = Game.GetBall();
+    if (Pawn)
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
+            if (Cars[I].Get() == Pawn) return I;
+    return INDEX_NONE;
+}
+
+int32 APaddleLanState::LocalSeat() const
+{
+    const auto* Local = GetWorld()->GetFirstPlayerController();
+    return Local ? SeatOf(Local->GetPawn()) : INDEX_NONE;
+}
+
+void APaddleLanState::Publish(APaddleGameMode& Game, const FPaddleBodies& Bodies)
+{
+    Ball = Bodies.Ball;
     Score.Capture(Game);
-    if (!Host || !Guest || !Ball) return;
-    if (Score.Phase == EDuelPhase::Training && Lobby.Players.Num() == 2)
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
     {
-        const auto* State = Guest->GetPlayerState();
-        // The first ping window includes map travel and synchronous court loading.
-        if (State && Guest->GetGameTimeSinceCreation() >= 5.f && State->GetPingInMilliseconds() > 0)
-            Lobby.Players[1].Ping = FMath::RoundToInt(State->GetPingInMilliseconds());
+        Cars[I] = Bodies.Cars[I];
+        if (!I || !Cars[I] || Score.Phase != EDuelPhase::Training || !Lobby.Occupied(I)) continue;
+        const auto* State = Cars[I]->GetPlayerState();
+        // Ignore the ping window that includes travel and synchronous loading.
+        if (State && Cars[I]->GetGameTimeSinceCreation() >= 5.f && State->GetPingInMilliseconds() > 0)
+            Lobby.Players[I].Ping = FMath::RoundToInt(State->GetPingInMilliseconds());
     }
+    if (!Ball || !Game.GetArena()) return;
     LastTouch = Ball->LastTouchTime < 0 ? 0 : Ball->bOrangeTouch ? 2 : 1;
     const APaddleArena& Arena = *Game.GetArena();
     check(Arena.NumBoostPads() <= 64);
@@ -117,14 +137,13 @@ void APaddleLanState::Tick(float DeltaSeconds)
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
     if (bSmoke) RunSmokeTest();
 #endif
-    if (HasAuthority() || !IsValid(HostCar) || !IsValid(GuestCar) || !IsValid(Ball)) return;
+    if (HasAuthority() || !IsValid(Cars[0]) || !IsValid(Ball)) return;
+    const int32 Local = LocalSeat();
+    if (Local <= 0 || !IsValid(Cars[Local]) || !Lobby.Occupied(Local)) return;
     if (!bReady)
     {
-        auto* Player = Cast<APaddlePlayerController>(GuestCar->GetController());
-        if (!Player || !Player->IsLocalController() || Player->GetPawn() != GuestCar ||
-            !HostCar->HasActorBegunPlay() || !GuestCar->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
-        if (!Lobby.Players.IsValidIndex(1)) return;
-        GuestCar->SetRival();
+        if (!Cars[0]->HasActorBegunPlay() || !Cars[Local]->HasActorBegunPlay() || !Ball->HasActorBegunPlay()) return;
+        Cars[Local]->SetRival();
         ClientArena = APaddleArena::Spawn(*GetWorld(), Lobby.Map, Lobby.LayoutSeed, Lobby.Park);
         if (!ClientArena) return;
         StartPrediction();
@@ -135,7 +154,7 @@ void APaddleLanState::Tick(float DeltaSeconds)
     Ball->bOrangeTouch = LastTouch == 2;
     for (int32 I = 0; I < ClientArena->NumBoostPads(); ++I)
         ClientArena->BoostPads[I].bAvailable = (AvailablePads & (uint64(1) << I)) != 0;
-    if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) GuestCar->PlayGoal();
+    if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) Cars[Local]->PlayGoal();
     LastPhase = Score.Phase;
     bReady = true;
 }
@@ -190,7 +209,7 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
 {
     auto* Car = Cast<APaddleCar>(GetPawn());
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
-    if (!Car || !State || State->GuestCar != Car || IsLocalController() || int16(Sequence - InputSequence) <= 0) return;
+    if (!Car || !State || State->SeatOf(Car) <= 0 || IsLocalController() || int16(Sequence - InputSequence) <= 0) return;
 #if WITH_DEV_AUTOMATION_TESTS
     // Drop everything from launch through release. Only the repeated counter
     // and saved direction in a later neutral packet can recreate both presses.
@@ -230,13 +249,12 @@ void APaddleLanState::UpdateLobby()
     if (!Local || !Local->IsLocalController()) return;
     const bool bOpen = Score.Phase == EDuelPhase::Training;
     Local->ShowLobby(bOpen);
-    if (!bOpen || !IsValid(HostCar) || (!HasAuthority() && !Prediction) ||
-        !Lobby.Players.IsValidIndex(HasAuthority() ? 0 : 1) ||
-        (Lobby.Players.Num() > 1 && !IsValid(GuestCar)) || AppliedRevision == Lobby.Revision) return;
-    APaddleCar* Guest = Lobby.Players.Num() > 1 ? GuestCar.Get() : nullptr;
-    const bool bOrange = Lobby.Players[0].bOrange;
-    HostCar->ConfigureMatch(bOrange, Lobby.bUnlimited);
-    if (Guest) Guest->ConfigureMatch(!bOrange, Lobby.bUnlimited);
+    if (!bOpen || (!HasAuthority() && !Prediction) || !Lobby.Occupied(LocalSeat()) ||
+        AppliedRevision == Lobby.Revision || !IsValid(Ball)) return;
+    for (int32 I = 0; I < Lobby.Capacity(); ++I)
+        if (Lobby.Occupied(I) && (!IsValid(Cars[I]) || !Cars[I]->HasActorBegunPlay())) return;
+    for (int32 I = 0; I < Lobby.Capacity(); ++I)
+        if (Lobby.Occupied(I)) Cars[I]->ConfigureMatch(Lobby.Players[I].bOrange, Lobby.bUnlimited);
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
     auto* Style = PaddleLan::LocalStyle(GetWorld());
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -249,7 +267,7 @@ void APaddleLanState::UpdateLobby()
         const bool bLoaded = Game ? Game->SetCourt(Lobby.Map, Lobby.LayoutSeed, Lobby.Park, Wanted, Detail)
             : APaddleArena::ApplyLayout(ClientArena, ClientCourt, Lobby.Map, Lobby.LayoutSeed, Lobby.Park, [&](APaddleArena* Next)
             {
-                return APaddleCourtStyle::Swap(Wanted, Detail, Next, ClientStyle, HostCar, Guest, Ball);
+                return APaddleCourtStyle::Swap(Wanted, Detail, Next, ClientStyle, Cars[0], Cars[1], Ball);
             });
         if (!bLoaded)
         {
@@ -265,9 +283,10 @@ void APaddleLanState::UpdateLobby()
             if (Game) Game->SetParkSettings(Lobby.Park);
             else ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt, Lobby.Park);
         }
-        Style->SkinCar(*HostCar, bOrange);
-        if (Guest) Style->SkinCar(*Guest, !bOrange);
     }
+    Style = PaddleLan::LocalStyle(GetWorld());
+    for (int32 I = bChangeCourt ? 2 : 0; I < Lobby.Capacity(); ++I)
+        if (Lobby.Occupied(I)) Style->SkinCar(*Cars[I], Lobby.Players[I].bOrange);
     if (!AppliedRevision || bChangeCourt) Local->ApplyGraphics();
     Local->LobbyNotice.Reset();
     AppliedRevision = Lobby.Revision;

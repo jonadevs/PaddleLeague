@@ -1,17 +1,30 @@
 #include "PaddleLobby.h"
 
+int32 FPaddleLobby::Count() const
+{
+    int32 Result = 0;
+    for (const auto& Player : Players) Result += !Player.Name.IsEmpty();
+    return Result;
+}
+
 void FPaddleLobby::Connect(int32 Seat)
 {
-    if (Seat != Players.Num() || Seat > 1) return;
-    auto& Player = Players.AddDefaulted_GetRef();
-    Player.Name = Seat ? TEXT("Player 2") : TEXT("Player 1");
-    Player.bOrange = Seat && !Players[0].bOrange;
+    if (Seat < 0 || Seat >= Capacity() || Occupied(Seat)) return;
+    if (Players.Num() <= Seat) Players.SetNum(Seat + 1);
+    auto& Player = Players[Seat];
+    int32 Balance = 0;
+    for (const auto& Other : Players)
+        if (!Other.Name.IsEmpty()) Balance += Other.bOrange ? -1 : 1;
+    Player.bOrange = Balance == 0 ? Players[0].bOrange : Balance > 0;
+    Player.Name = FString::Printf(TEXT("Player %d"), Seat + 1);
     ResetReady();
 }
 
-void FPaddleLobby::DisconnectGuest()
+void FPaddleLobby::DisconnectGuest(int32 Seat)
 {
-    if (Players.Num() > 1) Players.SetNum(1);
+    if (Seat <= 0 || !Occupied(Seat)) return;
+    Players[Seat] = {};
+    while (!Players.IsEmpty() && Players.Last().Name.IsEmpty()) Players.Pop();
     ResetReady();
 }
 
@@ -38,7 +51,7 @@ FString FPaddleLobby::CleanName(const FString& Text)
 
 bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text)
 {
-    if (!Players.IsValidIndex(Seat) || Seen != Revision) return false;
+    if (!Occupied(Seat) || Seen != Revision) return false;
     if (bResuming && Action != EPaddleLobbyAction::Loaded && Action != EPaddleLobbyAction::Ready &&
         Action != EPaddleLobbyAction::Unready && Action != EPaddleLobbyAction::Rename) return false;
     auto& Player = Players[Seat];
@@ -61,7 +74,22 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         return true;
     }
     case EPaddleLobbyAction::SwapTeams:
-        for (auto& Other : Players) Other.bOrange = !Other.bOrange;
+    {
+        // Swap with the next opponent, keeping both teams within capacity.
+        for (int32 Offset = 1; Offset < Capacity(); ++Offset)
+        {
+            const int32 Other = (Seat + Offset) % Capacity();
+            if (!Occupied(Other) || Players[Other].bOrange == Player.bOrange) continue;
+            Players[Other].bOrange = Player.bOrange;
+            break;
+        }
+        Player.bOrange = !Player.bOrange;
+        break;
+    }
+    case EPaddleLobbyAction::Format:
+        if (Seat != 0 || Players.Num() > 2) return false;
+        bDoubles = !bDoubles;
+        if (!bDoubles && Occupied(1)) Players[1].bOrange = !Players[0].bOrange;
         break;
     case EPaddleLobbyAction::Arena:
         if (Seat != 0) return false;
@@ -89,6 +117,12 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
 
 bool FPaddleLobby::CanStart() const
 {
-    return Players.Num() == 2 && Players[0].bOrange != Players[1].bOrange &&
-        Players[0].bLoaded && Players[1].bLoaded && Players[0].bReady && Players[1].bReady;
+    if (Players.Num() != Capacity()) return false;
+    int32 Orange = 0;
+    for (const auto& Player : Players)
+    {
+        if (Player.Name.IsEmpty() || !Player.bLoaded || !Player.bReady) return false;
+        Orange += Player.bOrange;
+    }
+    return Orange * 2 == Capacity();
 }

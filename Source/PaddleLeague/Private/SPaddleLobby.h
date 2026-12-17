@@ -7,7 +7,7 @@ class APaddlePlayerController;
 
 namespace PaddleLobbyUI
 {
-    enum ERow { Ready, Team, Name, Arena, Map, Duration, Boost, Copy, Leave, Count };
+    enum ERow { Ready, Team, Name, Arena, Map, Duration, Boost, Copy, Leave, Format, Count };
 }
 
 class SPaddleLobby final : public SLeafWidget

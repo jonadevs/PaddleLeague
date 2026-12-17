@@ -17,10 +17,16 @@ struct FPaddleMatchHUD
     bool bOrange = false;
     bool bVotedRematch = false;
     bool bVotedLobby = false;
-    FVector2f TagPosition = FVector2f::ZeroVector;
+    bool bDoubles = false;
+    struct FTag
+    {
+        FVector2f Position;
+        FString Name;
+        bool bOrange;
+    };
+    TArray<FTag, TInlineAllocator<3>> Tags;
     FVector2f BallPosition = FVector2f::ZeroVector;
     float BallRadius = 0;
-    FString TagName;
 
     enum class ENotice { None, Countdown, Go, Goal, Return, Out, Overtime, LastBall };
     ENotice Notice = ENotice::None;

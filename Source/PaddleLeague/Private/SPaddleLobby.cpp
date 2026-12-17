@@ -16,7 +16,7 @@ namespace
     constexpr FButton Buttons[] = {
         {52,445,270,62}, {337,445,238,62}, {590,445,184,62},
         {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
-        {817,44,103,44}, {789,445,131,62}
+        {817,44,103,44}, {789,445,131,62}, {337,42,126,56}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Count);
 
@@ -69,10 +69,12 @@ bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
 {
     if (Row < 0 || Row >= Count || !bLobbyOpen) return false;
     if (Row == Copy) return HasAuthority() && IsPrivateMatch();
-    if (const auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Lobby.bResuming)
+    const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (Row == Format) return HasAuthority() && State && !State->Lobby.bResuming && State->Lobby.Players.Num() <= 2;
+    if (State && State->Lobby.bResuming)
     {
-        if (Row == Team) return HasAuthority() && State->Lobby.Players.Num() == 1;
-        if (Row == Ready) return State->Lobby.Players.Num() == 2;
+        if (Row == Team) return HasAuthority() && State->Lobby.Count() < State->Lobby.Capacity();
+        if (Row == Ready) return State->Lobby.Count() == State->Lobby.Capacity();
         if (Row >= Arena && Row <= Boost) return false;
     }
     return Row < Arena || Row > Boost || HasAuthority();
@@ -90,7 +92,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     if (!State || !LobbyRowEnabled(Row)) return;
     if (Row == Leave) return LeaveNetworkMatch();
     FPaddleLobby& Lobby = State->Lobby;
-    const int32 Seat = HasAuthority() ? 0 : 1;
+    const int32 Seat = State->LocalSeat();
     if (!Lobby.Players.IsValidIndex(Seat)) return;
     LobbyChoice = Row;
     if (bEditingName)
@@ -109,6 +111,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
         Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
         break;
     case Team: Action = Lobby.bResuming ? A::Release : A::SwapTeams; break;
+    case Format: Action = A::Format; break;
     case Arena: Action = A::Arena; break;
     case Map: Action = A::Map; break;
     case Duration: Action = A::Duration; break;
@@ -200,7 +203,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     if (!State) return Layer;
     const auto& Lobby = State->Lobby;
     const bool bHost = Player->HasAuthority();
-    const int32 Local = bHost ? 0 : 1;
+    const int32 Local = State->LocalSeat();
     const bool bPrivate = Player->IsPrivateMatch();
     const FLayout L(G, Player->ShowParkSettings());
     const auto Geo = [&](float X, float Y, float W, float H, float Shear = 0.f)
@@ -226,8 +229,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,{.002f,.01f,.025f,.46f});
     Box(0,0,972,574+L.Extra,{.003f,.016f,.043f,.958f});
     Box(0,0,972,4,Ice);
-    Label(52,30,bPrivate ? TEXT("PRIVATE   /   1V1") : TEXT("LAN   /   1V1"),13,Ice);
-    Label(48,51,Lobby.bResuming ? TEXT("Match paused") : TEXT("Match lobby"),33,White,true);
+    Label(52,30,bPrivate ? TEXT("PRIVATE MATCH") : TEXT("LOCAL NETWORK"),13,Ice);
+    Label(48,51,Lobby.bResuming ? TEXT("Match paused") : TEXT("Match lobby"),27,White,true);
     if (bPrivate && bHost)
     {
         Label(482,32,TEXT("MATCH CODE"),11,Muted);
@@ -236,44 +239,49 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     else
     {
         Label(663,36,bHost ? TEXT("LOCAL NETWORK") : TEXT("CONNECTED"),13,Ice);
-        Label(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for both drivers"),14,White);
+        Label(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for drivers"),14,White);
     }
 
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const float X = 52 + 443*Side;
         const auto Tone = Side ? Copper : Ice;
-        const int32 Seat = Lobby.Players.IndexOfByPredicate([Side](const FPaddleSeat& P){ return int32(P.bOrange) == Side; });
         Box(X,124,425,135,Side ? FLinearColor(.12f,.048f,.031f) : Surface);
         Box(X,124,425,4,Tone);
-        Label(X+21,142,Side ? TEXT("ORANGE") : TEXT("BLUE"),13,Tone,true);
-        if (Seat == INDEX_NONE)
+        Label(X+21,136,Side ? TEXT("ORANGE") : TEXT("BLUE"),13,Tone,true);
+        int32 Row = 0;
+        for (int32 Seat = 0; Seat < Lobby.Capacity(); ++Seat)
         {
-            if (Lobby.bResuming)
-                Label(X+21,181,FString::Printf(TEXT("Seat reserved   %d s"),State->ReservedSeconds),20,Ice,true);
-            else Label(X+21,181,TEXT("Waiting for opponent"),20,Muted,true);
-            continue;
+            if (!Lobby.Occupied(Seat) || int32(Lobby.Players[Seat].bOrange) != Side) continue;
+            const auto& P = Lobby.Players[Seat];
+            const bool bEditing = Seat == Local && Player->bEditingName;
+            const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
+            const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
+            Label(X+21,Y,Title,Title.Len() > 12 ? 11 : 15,Seat == Local ? White : Tone,true);
+            Label(X+218,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
+            Label(X+268,Y+2,!P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
+            if (Seat > 0)
+                Label(X+354,Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted);
+            ++Row;
         }
-        const auto& P = Lobby.Players[Seat];
-        const bool bEditing = Seat == Local && Player->bEditingName;
-        const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
-        Label(X+21,169,Title,Title.Len() > 12 ? 16 : 21,White,true);
-        Label(X+303,143,Seat == 0 ? (bHost ? TEXT("YOU / HOST") : TEXT("HOST")) :
-            (bHost ? TEXT("GUEST") : TEXT("YOU")),11,Muted);
-        Label(X+21,220,!P.bLoaded ? TEXT("Loading court...") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),13,P.bReady ? Mint : Muted);
-        if (Seat == 1)
-            Label(X+315,220,P.Ping < 0 ? TEXT("Ping ...") : FString::Printf(TEXT("%d ms"),P.Ping),12,Muted);
+        for (; Row < Lobby.Capacity()/2; ++Row)
+        {
+            const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
+            const FString Waiting = bHost ? FString::Printf(TEXT("Seat reserved   %d s"),State->ReservedSeconds) : TEXT("Reconnecting...");
+            Label(X+21,Y,Lobby.bResuming ? Waiting : TEXT("Waiting for player"),15,Muted,true);
+        }
     }
     Label(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
     const bool bReady = Lobby.Players.IsValidIndex(Local) && Lobby.Players[Local].bReady;
-    const bool bWaiting = Lobby.bResuming && Lobby.Players.Num() == 1;
+    const bool bWaiting = Lobby.bResuming && Lobby.Count() < Lobby.Capacity();
     const FString Captions[] = {bReady ? TEXT("Unready") : bWaiting ? TEXT("Waiting...") : TEXT("Ready up"),
-        bWaiting ? TEXT("End match") : Lobby.bResuming ? TEXT("Teams locked") : TEXT("Switch teams"),
+        bWaiting && bHost ? TEXT("End match") : Lobby.bResuming ? TEXT("Teams locked") : TEXT("Switch teams"),
         Player->bEditingName ? TEXT("Save name") : TEXT("Edit name"),
         PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
         PaddleMap::Name(Lobby.Map),
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
-        Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave")};
+        Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
+        Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
     static_assert(UE_ARRAY_COUNT(Captions) == Count && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
     for (int32 I = 0; I < Count; ++I)
@@ -285,6 +293,13 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         const bool bOption = I >= Arena && I <= Boost;
         const float Tilt = bOption ? 0.f : -.22f;
         Box(B.X,B.Y,B.W,B.H,bFocus ? Ice : Surface,Tilt);
+        if (I == Format)
+        {
+            Label(B.X+15,B.Y+3,TEXT("FORMAT"),10,bFocus ? Navy : Muted);
+            Label(B.X+15,B.Y+19,Captions[I],19,bFocus ? Navy : White,true);
+            if (bEnabled) Label(B.X+94,B.Y+13,TEXT(">"),18,bFocus ? Navy : Ice);
+            continue;
+        }
         if (bOption)
         {
             Label(B.X+18,B.Y+9,Fields[I-Arena],11,bFocus ? Navy : Muted);
@@ -295,12 +310,12 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const int32 Seconds = State->Score.bOvertime ? FMath::FloorToInt(State->Score.Clock) : FMath::CeilToInt(State->Score.Clock);
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),
         State->Score.Blue,State->Score.Orange,State->Score.bOvertime ? TEXT("OT +") : TEXT(""),Seconds/60,Seconds%60,
-        bWaiting ? TEXT("Guest disconnected. End match opens the seat.") : TEXT("Both drivers ready up to resume at kickoff."));
+        bWaiting ? TEXT("Waiting for reconnect.") : TEXT("Ready up to resume at kickoff."));
     const FString Status = !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
         Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :
         Lobby.bResuming ? Resume :
-        Lobby.Players.Num() < 2 ? TEXT("Invite a second driver to start.") :
-        bReady ? TEXT("Waiting for your opponent to ready up.") : TEXT("Kickoff starts when both drivers are ready.");
+        Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d players    Invite friends to fill the open seats."),Lobby.Count(),Lobby.Capacity()) :
+        bReady ? TEXT("Waiting for other players to ready up.") : TEXT("Kickoff starts when everyone is ready.");
     Label(52,397+L.Extra,Status,14,bReady ? Mint : White);
     Label(52,529+L.Extra,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
         Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :

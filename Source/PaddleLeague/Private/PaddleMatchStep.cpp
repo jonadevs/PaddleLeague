@@ -6,8 +6,9 @@
 
 bool FPaddleBodies::Ready() const
 {
-    return IsValid(Cars[0]) && IsValid(Cars[1]) && IsValid(Ball)
-        && Cars[0]->GetStepBody() && Cars[1]->GetStepBody() && Ball->GetStepBody();
+    for (const auto* Car : Cars)
+        if (Car && (!IsValid(Car) || !Car->GetStepBody())) return false;
+    return Cars[0] && Cars[1] && IsValid(Ball) && Ball->GetStepBody();
 }
 
 void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff) const
@@ -24,8 +25,9 @@ const APaddleCar* FPaddleBodies::Contacts(Chaos::FCollisionContactModifier& Modi
 {
     const APaddleCar* Victim = nullptr;
     if (IsValid(Ball)) Ball->ModifyCarContacts(Modifier, Cars);
-    for (APaddleCar* Car : Cars)
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
     {
+        APaddleCar* Car = Cars[I];
         Chaos::FGeometryParticleHandle* Handle = Car && !Car->IsOut() ? Car->GetStepHandle() : nullptr;
         const PaddlePhysics::FBody* Body = Handle ? Car->GetStepBody() : nullptr;
         if (!Body) continue;
@@ -34,19 +36,18 @@ const APaddleCar* FPaddleBodies::Contacts(Chaos::FCollisionContactModifier& Modi
         {
             if (Pair.GetIsProbe() || Pair.GetNumContacts() <= 0) continue;
             const Chaos::FGeometryParticleHandle* Other = Pair.GetOtherParticle(Handle);
-            APaddleCar* Rival = nullptr;
-            for (APaddleCar* Candidate : Cars)
-            {
-                if (Candidate && Candidate != Car && Candidate->GetStepHandle() == Other) Rival = Candidate;
-            }
+            int32 RivalSeat = INDEX_NONE;
+            for (int32 J = 0; J < UE_ARRAY_COUNT(Cars); ++J)
+                if (Cars[J] && Cars[J]->GetStepHandle() == Other) RivalSeat = J;
             const int32 Deepest = Pair.GetDeepestContactIndex();
             Chaos::FVec3 Location0, Location1;
             Pair.GetWorldContactLocations(Deepest, Location0, Location1);
             const FVector Point = (FVector(Location0) + FVector(Location1)) * 0.5;
-            if (Rival)
+            if (RivalSeat != INDEX_NONE)
             {
-                // Each car pair once: from the player's side.
-                if (Car != Cars[0]) continue;
+                // Resolve all six possible pairs once, in stable seat order.
+                if (I >= RivalSeat) continue;
+                APaddleCar* Rival = Cars[RivalSeat];
                 Pair.ModifyRestitution(0.1);
                 Pair.ModifyStaticFriction(0.09);
                 Pair.ModifyDynamicFriction(0.09);

@@ -75,4 +75,46 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Stadium));
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDoublesTest, "PaddleLeague.Online.Doubles",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleDoublesTest::RunTest(const FString& Parameters)
+{
+    using A = EPaddleLobbyAction;
+    FPaddleLobby Lobby;
+    Lobby.Connect(0);
+    Lobby.Connect(1);
+    auto Act = [&](int32 I, A Action){ return Lobby.Apply(I, Action, Lobby.Revision); };
+    TestFalse(TEXT("Only host opens extras"), Act(1, A::Format));
+    TestTrue(TEXT("Host opens extras"), Act(0, A::Format) && Lobby.Capacity() == 4);
+    Lobby.Connect(2);
+    TestFalse(TEXT("No shrinking an occupied room"), Act(0, A::Format));
+    Lobby.Connect(3);
+    Lobby.Connect(4);
+    TestEqual(TEXT("Only four seats"), Lobby.Count(), 4);
+    for (int32 I = 0; I < 4; ++I)
+    {
+        TestTrue(TEXT("Automatic pairing"), Lobby.Players[I].bOrange == (I % 2 != 0));
+        TestFalse(TEXT("Missing ready vote"), Lobby.CanStart());
+        TestTrue(TEXT("Ready after load"), Act(I, A::Loaded) && Act(I, A::Ready));
+    }
+    TestTrue(TEXT("Full match"), Lobby.CanStart());
+    const uint32 Revision = Lobby.Revision;
+    TestTrue(TEXT("Last guest trades with host"), Act(3, A::SwapTeams) && Lobby.Players[0].bOrange &&
+        Lobby.Players[1].bOrange && !Lobby.Players[2].bOrange && !Lobby.Players[3].bOrange);
+    TestFalse(TEXT("No stale votes"), Lobby.CanStart() || Lobby.Apply(2, A::Loaded, Revision));
+    Lobby.DisconnectGuest(1);
+    TestTrue(TEXT("Vacancy keeps other seats"), !Lobby.Occupied(1) && Lobby.Count() == 3 &&
+        Lobby.Players[3].Name == TEXT("Player 4") && !Act(1, A::Loaded));
+    Lobby.Connect(1);
+    TestTrue(TEXT("Replacement balances teams"), Lobby.Players[1].bOrange);
+    Lobby.bResuming = true;
+    TestFalse(TEXT("No rule changes on resume"), Act(0, A::Format) || Act(3, A::SwapTeams));
+    Lobby.bResuming = false;
+    Lobby.DisconnectGuest(3);
+    Lobby.DisconnectGuest(2);
+    TestTrue(TEXT("Return to 1v1"), Act(0, A::Format) && Lobby.Capacity() == 2 &&
+        Lobby.Players[0].bOrange != Lobby.Players[1].bOrange);
+    return true;
+}
 #endif

@@ -5,7 +5,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleLan.generated.h"
 
-// All three bodies at the beginning of a single 120 Hz step. Velocity is in cm/s,
+// All active bodies at the beginning of a single 120 Hz step. Velocity is in cm/s,
 // spin in rad/s. Positions alone cannot reconcile a hit or a spinning car.
 USTRUCT()
 struct FPaddleRigidFrame
@@ -40,28 +40,10 @@ struct FPaddleCarView
     UPROPERTY()
     uint32 ConsumedJumps = 0;
 
-    void Capture(const APaddleCar& Car);
-};
-
-USTRUCT()
-struct FPaddlePhysicsFrame
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    uint32 Step = 0;
-    UPROPERTY()
-    uint32 Round = 0;
     UPROPERTY()
     uint16 Sequence = 0;
     UPROPERTY()
     uint16 HeldSteps = 0;
-    UPROPERTY()
-    FPaddleCarView Host;
-    UPROPERTY()
-    FPaddleCarView Guest;
-    UPROPERTY()
-    FPaddleRigidFrame Ball;
     UPROPERTY()
     int8 Throttle = 0;
     UPROPERTY()
@@ -75,7 +57,27 @@ struct FPaddlePhysicsFrame
     UPROPERTY()
     uint32 Jumps = 0;
 
-    void Capture(const struct FPaddleBodies& Bodies, uint16 Input);
+    UPROPERTY()
+    uint32 JumpAxes = 0;
+    void Capture(const APaddleCar& Car);
+    void CaptureInput(const FPaddleControls& Driver);
+};
+
+USTRUCT()
+struct FPaddlePhysicsFrame
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    uint32 Step = 0;
+    UPROPERTY()
+    uint32 Round = 0;
+    UPROPERTY()
+    FPaddleCarView Cars[4];
+    UPROPERTY()
+    FPaddleRigidFrame Ball;
+
+    void Capture(const struct FPaddleBodies& Bodies);
 };
 
 USTRUCT()
@@ -112,7 +114,7 @@ public:
     void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     void Tick(float DeltaSeconds) override;
     void EndPlay(const EEndPlayReason::Type Reason) override;
-    void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls& Driver, uint16 Sequence);
+    void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls* Inputs);
     void NextRound() { ++Frame.Round; }
     void Predict(const FPaddleControls& Controls, uint16 Sequence);
     void PresentPrediction(float DeltaSeconds);
@@ -122,12 +124,12 @@ public:
     int32 UpdateGapMs = 0;
     // Only the waiting host displays a countdown, before a guest is connected.
     int32 ReservedSeconds = 0;
-    void Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest);
+    void Publish(APaddleGameMode& Game, const FPaddleBodies& Bodies);
+    int32 SeatOf(const APawn* Pawn) const;
+    int32 LocalSeat() const;
 
     UPROPERTY(Replicated)
-    TObjectPtr<APaddleCar> HostCar;
-    UPROPERTY(Replicated)
-    TObjectPtr<APaddleCar> GuestCar;
+    TObjectPtr<APaddleCar> Cars[4];
     UPROPERTY(Replicated)
     TObjectPtr<APaddleBall> Ball;
     UPROPERTY(Replicated)
@@ -166,6 +168,7 @@ private:
     bool bSawLocalMove = false;
     bool bSawServerMove = false;
     void RunSmokeTest();
+    void RunDoublesTest();
 #endif
     uint32 AppliedRevision = 0;
     void UpdateLobby();

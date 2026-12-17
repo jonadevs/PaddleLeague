@@ -8,7 +8,7 @@
 UENUM()
 enum class EPaddleLobbyAction : uint8
 {
-    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release
+    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format
 };
 
 USTRUCT()
@@ -28,8 +28,8 @@ struct FPaddleSeat
     int32 Ping = -1;
 };
 
-// Players keep their seat when switching teams. The active 1v1 rules admit
-// exactly two seats. Neither the UI nor the RPC accepts a player-supplied slot.
+// The server assigns stable seats. A vacant slot has an empty name so that
+// disconnecting a guest never renumbers another player's car or votes.
 USTRUCT()
 struct FPaddleLobby
 {
@@ -55,8 +55,14 @@ struct FPaddleLobby
     UPROPERTY()
     bool bResuming = false;
 
+    UPROPERTY()
+    bool bDoubles = false;
+
+    int32 Capacity() const { return bDoubles ? 4 : 2; }
+    bool Occupied(int32 Seat) const { return Players.IsValidIndex(Seat) && !Players[Seat].Name.IsEmpty(); }
+    int32 Count() const;
     void Connect(int32 Seat);
-    void DisconnectGuest();
+    void DisconnectGuest(int32 Seat = 1);
     void ResetReady();
     bool Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text = {});
     bool CanStart() const;

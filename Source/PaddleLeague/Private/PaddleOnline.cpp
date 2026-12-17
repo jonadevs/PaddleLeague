@@ -273,7 +273,7 @@ bool UPaddleOnline::Tick(float Delta)
     if (IsClosing())
     {
         const auto* State = GetWorld() ? GetWorld()->GetGameState<APaddleLanState>() : nullptr;
-        if (Now >= CloseAt || !State || !IsValid(State->GuestCar))
+        if (Now >= CloseAt || !State || State->Lobby.Count() <= 1)
         {
             Leave();
             if (GetWorld()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
@@ -315,7 +315,7 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     if (FPaddleReconnect::IsMismatch(Error) || bUpgrade)
     {
         UE_LOG(LogTemp, Display, TEXT("Match version mismatch"));
-        return Fail(TEXT("Version mismatch. Use the same build on both PCs."));
+        return Fail(TEXT("Version mismatch. Use the same build on all PCs."));
     }
     // UE can follow the host's terminal failure message with ConnectionLost.
     // Forget the previous endpoint before the second notification arrives.
@@ -324,10 +324,10 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     if (Reason.Contains(TEXT("Seat reserved")))
         return Fail(TEXT("Seat reserved for the previous player. Try again in a minute."));
     // On a one-sided outage the host may still be timing out the old socket.
-    if (Recovery.Attempts && Reason.Contains(TEXT("duel is full")))
+    if (Recovery.Attempts && Reason.Contains(TEXT("Match is full")))
         return Fail(TEXT("Waiting for the previous connection to close."), true);
-    if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("duel is full")))
-        return Fail(Reason.Contains(TEXT("duel is full")) ? TEXT("Match full. Wait for a free slot.")
+    if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("Match is full")))
+        return Fail(Reason.Contains(TEXT("Match is full")) ? TEXT("Match full. Wait for a free slot.")
             : TEXT("The host refused this connection. Check the room."));
     const bool bTransient = Error == ENetworkFailure::ConnectionLost ||
         Error == ENetworkFailure::ConnectionTimeout || Error == ENetworkFailure::PendingConnectionFailure;

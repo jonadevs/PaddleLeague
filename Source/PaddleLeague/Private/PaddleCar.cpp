@@ -476,7 +476,8 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
         // Only the front bumper bumps or demolishes.
         const FVector Forward = FQuat(Self->R()).GetForwardVector();
         if ((Point - Center).Dot(Forward) <= BumpMinForward) continue;
-        if (Hitter.bSupersonic)
+        // Teammates can bump each other but only opponents can be demolished.
+        if (Hitter.bSupersonic && Hitter.IsOrange() != Other.IsOrange())
         {
             if (!bAllowDemo) return nullptr;
             Other.bDemolishPending = true;

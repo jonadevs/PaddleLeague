@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Resume state and the guest departure RPC require matching peers.
-        FNetworkVersion::SetGameNetworkProtocolVersion(4);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(4);
+        // Four replicated cars and per-driver input acknowledgements require matching peers.
+        FNetworkVersion::SetGameNetworkProtocolVersion(5);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(5);
     }
 };
 

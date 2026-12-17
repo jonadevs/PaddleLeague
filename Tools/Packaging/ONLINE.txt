@@ -1,7 +1,7 @@
-Paddle League | Private 1v1
+Paddle League | Private 1v1 and 2v2
 
 A player hosts the simulation. Epic Online Services handles device sign-in,
-the two-player lobby and relay traffic. The host must stay in the match.
+the private lobby and relay traffic. The host must stay in the match.
 LAN and offline games work without Epic setup.
 
 One-time setup for the project owner
@@ -14,7 +14,7 @@ One-time setup for the project owner
    for a player-hosted game. Allow EOS Connect (device ID and user creation),
    Lobbies (create, join, manage own lobby, leave) and P2P. Create a client
    with that policy and record its client ID and client secret.
-   Use an environment available to both testers. If the sandbox restricts
+   Use an environment available to all testers. If the sandbox restricts
    access, set up tester access before testing.
 4. Copy PaddleOnline.ini.example to
    %LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini on your PC.
@@ -33,28 +33,28 @@ verify the policy. Run .\Tools\PackageWindows.ps1 -Friends from the project.
 Share the resulting Friends ZIP privately. Its credentials can be extracted.
 Normal packages leave them out. Keep the profile outside source control.
 
-Play on two PCs
----------------
-1. Start PaddleLeague.exe on both PCs. Use matching builds and different
+Play on two or four PCs
+-----------------------
+1. Start PaddleLeague.exe on all PCs. Use matching builds and different
    devices. Each player gets an EOS device identity for this Windows profile.
-2. The host selects Online > Host match. Wait for the lobby code.
-   Press C to copy it. Share it privately with one friend. Anyone who has
-   this code can try to take the open slot.
-3. The guest selects Online, pastes with Ctrl+V or Paste, then chooses
+2. The host selects Online > Host match. Set Format to 1v1 or 2v2.
+   Press C to copy it. Share the same code privately with one or three
+   friends. Anyone with the code can try to join an open seat.
+3. Each guest selects Online, pastes with Ctrl+V or Paste, then chooses
    Join match. A typed code works with or without the dashes.
 4. Choose names and sides. The host selects Standard, Raised Goals
    or Reshuffle under Map and can also change the arena, clock and boost rules.
-   On Reshuffle, both players get a new obstacle layout after every goal.
-   Each player chooses Ready up. A change to the teams or rules clears both votes.
-5. Check that both players see the same scores. Each chooses L / Y for the
-   lobby or Enter / A for a rematch. Once both respond, a rematch starts
-   only with two rematch votes. Otherwise both return to the lobby. Use
+   On Reshuffle, all players get a new obstacle layout after every goal.
+   Each player chooses Ready up. A change to the teams or rules clears all votes.
+5. Check that all players see the same scores. Each chooses L / Y for the
+   lobby or Enter / A for a rematch. Once all respond, a rematch starts
+   only with unanimous votes. Otherwise all return to the lobby. Use
    Esc / Menu to leave. If the guest leaves, the host can wait for a rejoin.
    Leaving as host closes the lobby. A new match gets a new code.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.
 Press Esc or B to cancel. During play the host holds the seat for 60 seconds.
-Rejoin with the same device identity. Both players ready up for a kickoff
+Rejoin with the same device identity. All players ready up for a kickoff
 with the saved score, clock and rules. End match or expiry frees the seat
 and clears the score.
 Leaving through the menu as host ends the room.
@@ -63,8 +63,8 @@ During play press F3 to show or hide ping, jitter and incoming packet loss.
 Guests also see the time since the last host update and recent car and ball
 position corrections in centimetres.
 
-If a code fails, confirm that both builds use the same deployment, the room
-is still open and the guest slot is free. Try a new code. Allow outbound
+If a code fails, confirm that all builds use the same deployment, the room
+is still open and a guest slot is free. Try a new code. Allow outbound
 Epic traffic. Router port forwarding is unnecessary. The Host LAN and Join
 LAN launchers are separate and only intended for a trusted private network.
 

@@ -1817,18 +1817,22 @@ void APaddlePlayerController::LeaveNetworkMatch()
             return;
         }
     }
-    if (HasAuthority() && Lan && IsValid(Lan->GuestCar))
+    if (HasAuthority() && Lan && Lan->Lobby.Count() > 1)
     {
-        if (auto* Guest = Cast<APaddlePlayerController>(Lan->GuestCar->GetController()))
+        if (auto* Online = UPaddleOnline::Get(GetWorld()))
         {
-            if (auto* Online = UPaddleOnline::Get(GetWorld()))
+            if (Online->IsClosing()) return;
+            Online->WaitForGuestExit();
+            for (int32 I = 1; I < Lan->Lobby.Capacity(); ++I)
             {
-                if (Online->IsClosing()) return;
-                Online->WaitForGuestExit();
-                Guest->ClientEndConnection(true);
-                if (auto* Link = Guest->GetNetConnection()) Link->FlushNet();
-                return;
+                if (!IsValid(Lan->Cars[I])) continue;
+                if (auto* Guest = Cast<APaddlePlayerController>(Lan->Cars[I]->GetController()))
+                {
+                    Guest->ClientEndConnection(true);
+                    if (auto* Link = Guest->GetNetConnection()) Link->FlushNet();
+                }
             }
+            return;
         }
     }
     if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Leave();

@@ -11,7 +11,7 @@ namespace Chaos { class FCollisionContactModifier; }
 // wheel probes, contact materials, impulses and speed limits in the same order.
 struct FPaddleBodies
 {
-    APaddleCar* Cars[2];
+    APaddleCar* Cars[4];
     APaddleBall* Ball;
 
     bool Ready() const;

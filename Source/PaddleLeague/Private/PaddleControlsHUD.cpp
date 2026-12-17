@@ -27,7 +27,8 @@ void FPaddleMatchHUD::UpdateNotice(const APaddleCar* Car, const APaddleCar* Riva
         break;
     case EDuelPhase::Goal:
         Next = ENotice::Goal;
-        Message = Score.bBlueScored != bOrange ? TEXT("YOU SCORED!") :
+        Message = bDoubles ? (Score.bBlueScored ? TEXT("BLUE SCORED") : TEXT("ORANGE SCORED")) :
+            Score.bBlueScored != bOrange ? TEXT("YOU SCORED!") :
             bOnline ? TEXT("OPPONENT SCORED") : TEXT("BOT SCORED");
         break;
     case EDuelPhase::Playing:
@@ -98,38 +99,45 @@ void APaddleControlsHUD::DrawHUD()
     else Match.Score.Capture(*Game);
 
     const auto* Car = Cast<APaddleCar>(Player->GetPawn());
-    const bool Guest = Lan && Car && Car == Lan->GuestCar;
-    const uint8 Seat = Guest ? 2 : 1;
+    const int32 Local = Lan ? Lan->SeatOf(Car) : INDEX_NONE;
+    const uint8 Seat = Local == INDEX_NONE ? 0 : 1 << Local;
+    Match.bDoubles = Lan && Lan->Lobby.bDoubles;
     Match.bOnline = Lan != nullptr;
     Match.bOrange = Lan && Car && Car->IsOrange();
     Match.bVotedRematch = Lan && (Lan->RematchVotes & Seat);
     Match.bVotedLobby = Lan && (Lan->LobbyVotes & Seat);
-    const APaddleCar* Rival = Lan ? (Guest ? Lan->HostCar.Get() : Lan->GuestCar.Get()) : Game->GetBot();
-    Match.UpdateNotice(Car, Rival, GetWorld()->GetTimeSeconds());
-    Match.TagName.Reset();
-    if (Rival && !Rival->IsHidden() && Match.Score.Phase != EDuelPhase::Finished)
+    const APaddleCar* Rival = Lan ? nullptr : Game->GetBot();
+    Match.Tags.Reset();
+    for (int32 I = 0; I < (Lan ? Lan->Lobby.Capacity() : 1); ++I)
     {
-        const FVector Tag = Project(Rival->GetSkinRoot()->GetComponentLocation() + FVector(0, 0, 162));
+        const auto* Other = Lan ? Lan->Cars[I].Get() : Rival;
+        if (!IsValid(Other) || Other == Car) continue;
+        if (Other->IsOrange() != Match.bOrange && Other->IsOut()) Rival = Other;
+        if (Other->IsHidden() || Match.Score.Phase == EDuelPhase::Finished) continue;
+        const FVector Tag = Project(Other->GetSkinRoot()->GetComponentLocation() + FVector(0, 0, 162));
         if (Tag.Z > 0 && Tag.X >= 0 && Tag.X < Canvas->ClipX && Tag.Y >= 0 && Tag.Y < Canvas->ClipY)
         {
-            Match.TagPosition = FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY);
-            Match.TagName = Lan && Lan->Lobby.Players.Num() == 2 ? Lan->Lobby.Players[Guest ? 0 : 1].Name :
-                Lan ? TEXT("OPP") : TEXT("BOT");
-            // A distant car can line up exactly with the ball in chase view.
-            Match.BallRadius = 0;
-            if (const APaddleBall* Ball = Lan ? Lan->Ball.Get() : Game->GetBall())
+            const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
+            Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange()});
+        }
+    }
+    Match.UpdateNotice(Car, Rival, GetWorld()->GetTimeSeconds());
+    if (!Match.Tags.IsEmpty())
+    {
+        // A distant car can line up exactly with the ball in chase view.
+        Match.BallRadius = 0;
+        if (const APaddleBall* Ball = Lan ? Lan->Ball.Get() : Game->GetBall())
+        {
+            const FVector Center = Ball->GetSkinRoot()->GetComponentLocation();
+            const FVector Screen = Project(Center);
+            if (Screen.Z > 0)
             {
-                const FVector Center = Ball->GetSkinRoot()->GetComponentLocation();
-                const FVector Screen = Project(Center);
-                if (Screen.Z > 0)
-                {
-                    FVector Camera;
-                    FRotator Rotation;
-                    Player->GetPlayerViewPoint(Camera, Rotation);
-                    const FVector Edge = Project(Center + Rotation.RotateVector(FVector::RightVector) * APaddleBall::Radius);
-                    Match.BallPosition = FVector2f(Screen.X / Canvas->ClipX, Screen.Y / Canvas->ClipY);
-                    Match.BallRadius = FVector::Dist2D(Screen,Edge) / Canvas->ClipX;
-                }
+                FVector Camera;
+                FRotator Rotation;
+                Player->GetPlayerViewPoint(Camera, Rotation);
+                const FVector Edge = Project(Center + Rotation.RotateVector(FVector::RightVector) * APaddleBall::Radius);
+                Match.BallPosition = FVector2f(Screen.X / Canvas->ClipX, Screen.Y / Canvas->ClipY);
+                Match.BallRadius = FVector::Dist2D(Screen,Edge) / Canvas->ClipX;
             }
         }
     }

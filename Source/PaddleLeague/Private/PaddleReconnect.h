@@ -10,6 +10,7 @@ struct FPaddleGuestSeat
     static constexpr int32 GraceSeconds = 60;
     FString Peer;
     FString Name;
+    bool bOrange = false;
     double Until = 0;
 
     bool Waiting() const { return Until > 0; }

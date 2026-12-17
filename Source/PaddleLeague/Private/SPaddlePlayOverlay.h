@@ -37,7 +37,7 @@ struct FPaddleMatchHUD
     void UpdateNotice(const APaddleCar* Car, const APaddleCar* Rival, double Now);
 };
 
-// Shared drawing for the viewport and the Video tab's live meter preview.
+// Shared drawing for the viewport and the Video tab's live HUD previews.
 class SPaddlePlayOverlay : public SLeafWidget
 {
 public:
@@ -48,6 +48,7 @@ public:
 
     void Construct(const FArguments& Args);
     FPaddleMatchHUD Match;
+    void UpdateBallCam(bool bActive, double Now);
     FVector2D ComputeDesiredSize(float) const override { return FVector2D::ZeroVector; }
     int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
         int32, const FWidgetStyle&, bool) const override;
@@ -57,5 +58,7 @@ public:
 private:
     TWeakObjectPtr<APaddlePlayerController> Player;
     EPaddleOverlay Mode;
+    bool bBallCam = false;
+    double BallCamChangedAt = -1.;
     int32 Pressed = INDEX_NONE;
 };

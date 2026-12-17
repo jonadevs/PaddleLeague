@@ -105,6 +105,12 @@ enum class EPaddleBoostMeter : uint8
     SlimBar, ArcDial, RisingSegments, NumberOnly, Count
 };
 
+UENUM()
+enum class EPaddleBallCamIndicator : uint8
+{
+    SportBadge, FocusIcon, Off, Count
+};
+
 USTRUCT()
 struct FPaddlePreferences : public FPaddleCameraSettings
 {
@@ -137,6 +143,8 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     bool bShowFPS = false;
     UPROPERTY()
     EPaddleBoostMeter BoostMeter = EPaddleBoostMeter::RisingSegments;
+    UPROPERTY()
+    EPaddleBallCamIndicator BallCamIndicator = EPaddleBallCamIndicator::SportBadge;
     UPROPERTY()
     bool bShowBallControls = false;
     // Stable across changes to the Garage display order. None uses the first body in the roster.
@@ -194,7 +202,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 12;
+    static constexpr int32 VideoCount = 13;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -232,6 +240,7 @@ public:
         IdleFpsRow,
         ShowFpsRow,
         BoostMeterRow,
+        BallCamIndicatorRow,
         StyleRow,
         QualityRow,
         EnvironmentRow,
@@ -269,7 +278,8 @@ public:
     bool IsBoundToControl(const FKey& Key) const { return Key.IsGamepadKey() ? Bindings.Contains(Key) : KeyboardBindings.Contains(Key); }
     FKey GetBinding(EPaddleControl Control) const;
     static FString GetControlLabel(EPaddleControl Control);
-    static FString GetBindingLabel(const FKey& Key);
+    FString GetBindingLabel(const FKey& Key) const;
+    FKey GetPromptKey(EPaddleControl Control) const;
     FString PlayBindingLabel(EPaddleControl Control) const;
 
     bool IsLan() const;

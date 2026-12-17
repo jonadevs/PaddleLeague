@@ -233,6 +233,7 @@ namespace
             TEXT("Menu & background limit"),
             TEXT("Show FPS"),
             TEXT("Boost meter"),
+            TEXT("Ball cam indicator"),
             TEXT("Visual style"),
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
@@ -594,10 +595,7 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     {
         if (Player->IsCapturingBinding() && Player->GetSelectedRow() == Row)
             return FText::FromString(TEXT("Listening…"));
-        const FString Label = FPlayer::GetBindingLabel(Player->EditingKey(Row));
-        FString Xbox, Sony;
-        if (Label.Split(TEXT(" / "), &Xbox, &Sony)) return FText::FromString(Player->UsesPlayStation() ? Sony : Xbox);
-        return FText::FromString(Label);
+        return FText::FromString(Player->GetBindingLabel(Player->EditingKey(Row)));
     }
     const FPaddlePreferences& P = Player->GetPreferences();
     if (Row >= FPlayer::MasterRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.Volume[Row-FPlayer::MasterRow]));
@@ -645,6 +643,12 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
         if (FPS == FPaddlePreferences::MatchMonitor) return FText::FromString(TEXT("Match monitor"));
         if (FPS == 0) return FText::FromString(bGame ? TEXT("Uncapped") : TEXT("Off"));
         return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
+    }
+    if (Row == FPlayer::BallCamIndicatorRow)
+    {
+        static const TCHAR* Names[] = {TEXT("Sport badge"), TEXT("Focus icon"), TEXT("Off")};
+        static_assert(UE_ARRAY_COUNT(Names) == int32(EPaddleBallCamIndicator::Count));
+        return FText::FromString(Names[int32(P.BallCamIndicator)]);
     }
     if (Row == FPlayer::BoostMeterRow)
     {
@@ -705,7 +709,8 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
     Panel->AddSlot().Position(FVector2D(0,0)).Size(FVector2D(592,333))
     [
         SNew(SPaddlePlayOverlay).Player(Player).Mode(EPaddleOverlay::Preview)
-        .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetSelectedRow() == FPlayer::BoostMeterRow
+        .Visibility_Lambda([this]{ return Player.IsValid() && (Player->GetSelectedRow() == FPlayer::BoostMeterRow
+            || Player->GetSelectedRow() == FPlayer::BallCamIndicatorRow)
             ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
     ];
     // Show the selected channel at a glance, independently of master gain.

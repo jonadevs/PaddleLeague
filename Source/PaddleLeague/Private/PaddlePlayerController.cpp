@@ -349,6 +349,7 @@ void FPaddlePreferences::Clamp()
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
     if (BoostMeter >= EPaddleBoostMeter::Count) BoostMeter = EPaddleBoostMeter::RisingSegments;
+    if (BallCamIndicator >= EPaddleBallCamIndicator::Count) BallCamIndicator = EPaddleBallCamIndicator::SportBadge;
     DisplayMode = FMath::Clamp(DisplayMode, 0, DisplayModeCount - 1);
     if (!MakeArrayView(RenderScales).Contains(RenderScale)) RenderScale = FPaddlePreferences{}.RenderScale;
     // A resolution needs both sides. The controller checks it against the monitor's modes.
@@ -682,6 +683,7 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case GameFpsRow: return TEXT("Highest frame rate while playing. Render scale never changes it.");
     case VSyncRow: return TEXT("Waits for each screen refresh to avoid tearing. May add input delay.");
     case BoostMeterRow: return TEXT("Choose the boost meter for Free Play and all matches.");
+    case BallCamIndicatorRow: return TEXT("Show a badge or a focus icon in the lower left while ball cam is active.");
     case ShowFpsRow: return TEXT("Puts a frame counter in the upper right.");
     case IdleFpsRow: return TEXT("The lower limit applies in menus and while the window is inactive.");
     default: return {};
@@ -821,7 +823,15 @@ FString APaddlePlayerController::GetControlLabel(EPaddleControl Control)
     return GetDefinition(Control).Label;
 }
 
-FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
+FKey APaddlePlayerController::GetPromptKey(EPaddleControl Control) const
+{
+    if (UsesMenuGamepad()) return GetBinding(Control);
+    const int32 Slot = 2 * int32(Control);
+    if (KeyboardBindings.IsValidIndex(Slot) && KeyboardBindings[Slot].IsValid()) return KeyboardBindings[Slot];
+    return KeyboardBindings.IsValidIndex(Slot + 1) ? KeyboardBindings[Slot + 1] : EKeys::Invalid;
+}
+
+FString APaddlePlayerController::GetBindingLabel(const FKey& Key) const
 {
     if (Key == EKeys::Invalid)
     {
@@ -850,18 +860,15 @@ FString APaddlePlayerController::GetBindingLabel(const FKey& Key)
         {EKeys::Gamepad_FaceButton_Top, TEXT("Y / Triangle")}
     };
     const FString* Label = ShortNames.Find(Key);
-    return Label ? *Label : Key.GetDisplayName(false).ToString();
+    if (!Label) return Key.GetDisplayName(false).ToString();
+    FString Xbox, Sony;
+    if (Label->Split(TEXT(" / "), &Xbox, &Sony)) return UsesPlayStation() ? Sony : Xbox;
+    return *Label;
 }
 
 FString APaddlePlayerController::PlayBindingLabel(EPaddleControl Control) const
 {
-    if (UsesMenuGamepad()) return GetBindingLabel(GetBinding(Control));
-    for (int32 Slot : {2 * int32(Control), 2 * int32(Control) + 1})
-    {
-        if (KeyboardBindings.IsValidIndex(Slot) && KeyboardBindings[Slot].IsValid())
-            return GetBindingLabel(KeyboardBindings[Slot]);
-    }
-    return GetBindingLabel(EKeys::Invalid);
+    return GetBindingLabel(GetPromptKey(Control));
 }
 
 FVector2D APaddlePlayerController::GetCameraStick() const
@@ -1364,6 +1371,11 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         constexpr int32 Count = int32(EPaddleBoostMeter::Count);
         Preferences.BoostMeter = EPaddleBoostMeter((int32(Preferences.BoostMeter) + Direction + Count) % Count);
     }
+    if (Row == BallCamIndicatorRow)
+    {
+        constexpr int32 Count = int32(EPaddleBallCamIndicator::Count);
+        Preferences.BallCamIndicator = EPaddleBallCamIndicator((int32(Preferences.BallCamIndicator) + Direction + Count) % Count);
+    }
     if (Row == ShowFpsRow) Preferences.bShowFPS = !Preferences.bShowFPS;
     Preferences.Clamp();
     MenuFeedback.Reset();
@@ -1421,6 +1433,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.bVSync = Defaults.bVSync;
             Preferences.bShowFPS = Defaults.bShowFPS;
             Preferences.BoostMeter = Defaults.BoostMeter;
+            Preferences.BallCamIndicator = Defaults.BallCamIndicator;
             // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
             Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
         }

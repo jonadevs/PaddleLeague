@@ -115,6 +115,8 @@ namespace
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
         void Meter(EPaddleBoostMeter Type, int32 Value, bool bFast);
+        void FocusBall(Vec Center, float Radius, float Gap, bool bOutline);
+        void BallCam(const APaddlePlayerController& Player, bool bTracking, float Age);
         void Shortcuts(const APaddlePlayerController& Player, const APaddleCar* Car, bool bPause);
         void Pause(const APaddlePlayerController& Player, int32 Goals);
     };
@@ -362,6 +364,66 @@ namespace
             for (float Y : {0.f,11.f}) Stroke(Speed+Vec(0,Y),{{0,9},{9,0},{18,9}},{.21f,.96f,.72f},4);
     }
 
+    void FPainter::FocusBall(Vec Center, float Radius, float Gap, bool bOutline)
+    {
+        // The same paneled ball is used inside the badge and on its own over the pitch.
+        const Vec R(Radius, Radius);
+        Box(Center-R, R*2, Navy, 0, &Round);
+        Box(Center-R*.87f, R*1.74f, White, 0, &Round);
+        for (int32 I=0; I<5; ++I)
+        {
+            const float Angle = I*(2*UE_PI/5) - UE_PI*.5f;
+            const Vec Ray = Vec(FMath::Cos(Angle), FMath::Sin(Angle))*Radius;
+            Stroke(Center, {Ray*.25f, Ray*.93f}, Navy, Radius*.095f);
+            Stroke(Center, {Ray*.72f, Ray*.92f}, Navy, Radius*.32f);
+        }
+        Box(Center-R*.35f, R*.7f, Navy, 0, &Round);
+        for (float X : {-1.f,1.f})
+        for (float Y : {-1.f,1.f})
+        {
+            const Vec Corner = Center + Vec(X,Y)*(Radius + Gap);
+            const Vec A(-X*Radius*.62f,0), B(0,-Y*Radius*.62f);
+            if (bOutline) Stroke(Corner, {A,Vec::ZeroVector,B}, Navy, 6);
+            Stroke(Corner, {A,Vec::ZeroVector,B}, Ice, bOutline ? 3.5f : 2.f);
+        }
+    }
+
+    void FPainter::BallCam(const APaddlePlayerController& Player, bool bTracking, float Age)
+    {
+        const auto& Pref = Player.GetPreferences();
+        if (Pref.BallCamIndicator == EPaddleBallCamIndicator::Off || (!bTracking && Age >= .1f)) return;
+        const float Enter = bTracking ? FMath::Clamp(Age/.15f,0.f,1.f) : 1.f;
+        // Fade only this element. Other HUD elements share the same painter.
+        TGuardValue<FLinearColor> RestoreTint(Tint, Tint.CopyWithNewOpacity(Tint.A*(bTracking ? Enter : 1.f-Age/.1f)));
+        const Vec Anchor(34,L.Size.Y-28);
+        if (Pref.BallCamIndicator == EPaddleBallCamIndicator::FocusIcon)
+        {
+            FocusBall(Anchor+Vec(28,-28),20,7+6*(1-Enter),true);
+            return;
+        }
+
+        const Vec P = Anchor + Vec(7-16*FMath::Square(1-Enter),-70);
+        const FString Title = TEXT("BALL CAM");
+        Box(P,{Width(Title,17)+70,40},Panel,-.4f);
+        Box(P,{7,40},Ice,-.4f);
+        FocusBall(P+Vec(30,20),11,4,false);
+        Label(P+Vec(54,20),Title,17,White);
+
+        if (!bTracking || Age >= 2.f) return;
+        const FKey KeyId = Player.GetPromptKey(EPaddleControl::BallCam);
+        if (!KeyId.IsValid()) return;
+        Tint.A *= FMath::Min(1.f,(2.f-Age)/.2f);
+        const bool Pad = KeyId.IsGamepadKey();
+        const bool Hold = Pad ? Pref.bHoldPadBallCam : Pref.bHoldBallCam;
+        const FString Text = Player.GetBindingLabel(KeyId);
+        const bool RoundKey = Pad && Text.Len() == 1;
+        const float W = RoundKey ? 26.f : FMath::Max(30.f,Width(Text,13)+18);
+        const Vec Hint = P + Vec(0,59);
+        if (Hold) Label(Hint,TEXT("HOLD"),13,White,0,false,true);
+        Key(Hint+Vec((Hold ? 56.f : 0.f)+W*.5f,0),Text,W,RoundKey);
+        if (!Hold) Label(Hint+Vec(W+10,0),TEXT("TO TOGGLE"),13,White,0,false,true);
+    }
+
     void FPainter::Shortcuts(const APaddlePlayerController& Player, const APaddleCar* Car, bool bPause)
     {
         Vec P = bPause ? L.Origin+Vec(895,250) : Vec(41,36);
@@ -452,6 +514,13 @@ namespace
     }
 }
 
+void SPaddlePlayOverlay::UpdateBallCam(bool bActive, double Now)
+{
+    if (bBallCam == bActive) return;
+    bBallCam = bActive;
+    BallCamChangedAt = Now;
+}
+
 void SPaddlePlayOverlay::Construct(const FArguments& Args)
 {
     Player = Args._Player;
@@ -469,7 +538,9 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     FPainter Paint{G,Out,Layer,FLayout(G,Preview),Style.GetColorAndOpacityTint()};
     if (Preview)
     {
-        Paint.Meter(Pref.BoostMeter,65,false);
+        if (Player->GetSelectedRow() == APaddlePlayerController::BallCamIndicatorRow)
+            Paint.BallCam(*Player,true,1.f);
+        else Paint.Meter(Pref.BoostMeter,65,false);
         return Paint.Layer;
     }
     const auto* Car = Cast<APaddleCar>(Player->GetPawn());
@@ -535,6 +606,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         if (Car->IsShiftActive()) return Paint.Layer;
     }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
+    if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
+        Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Game && !Player->IsInDuel())
     {
         if (Pref.bShowBallControls) Paint.Shortcuts(*Player,Car,false);

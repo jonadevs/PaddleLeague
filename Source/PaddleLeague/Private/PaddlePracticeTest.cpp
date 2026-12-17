@@ -3782,6 +3782,10 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     P->BindingsSlot = TEXT("PaddleOverlayTest-") + FGuid::NewGuid().ToString();
     P->Preferences.bShowBallControls = false;
     P->Preferences.BoostMeter = EPaddleBoostMeter::RisingSegments;
+    using EIndicator = EPaddleBallCamIndicator;
+    P->Preferences.BallCamIndicator = EIndicator::Count;
+    P->Preferences.Clamp();
+    TestTrue(TEXT("Invalid ball cam style falls back to badge"), P->Preferences.BallCamIndicator == EIndicator::SportBadge);
     TapKey(*P,EKeys::Enter);
     TestFalse(TEXT("No duel shortcut during practice"),Game->IsDuel());
     TapKey(*P,EKeys::Gamepad_Special_Right);
@@ -3805,12 +3809,32 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("All four styles cycle"),P->Preferences.BoostMeter==Expected);
     }
     TapKey(*P,EKeys::Left);
+    TapKey(*P,EKeys::Down);
+    TestEqual(TEXT("Ball cam follows boost meter"), P->SelectedRow, FPlayer::BallCamIndicatorRow);
+    TapKey(*P,EKeys::Gamepad_DPad_Left);
+    TestTrue(TEXT("Indicator wraps to Off"), P->Preferences.BallCamIndicator == EIndicator::Off);
+    TapKey(*P,EKeys::Right);
+    TestTrue(TEXT("Indicator wraps to badge"), P->Preferences.BallCamIndicator == EIndicator::SportBadge);
+    const int32 BallSlot = 2 * int32(EPaddleControl::BallCam);
+    const TArray<FKey> SavedKeys = P->KeyboardBindings;
+    P->KeyboardBindings[BallSlot] = EKeys::Invalid;
+    P->KeyboardBindings[BallSlot+1] = EKeys::K;
+    TestEqual(TEXT("Badge falls back to alternate binding"), P->GetPromptKey(EPaddleControl::BallCam), EKeys::K);
+    P->KeyboardBindings[BallSlot] = EKeys::J;
+    TestEqual(TEXT("Badge follows rebound key"), P->GetPromptKey(EPaddleControl::BallCam), EKeys::J);
+    P->KeyboardBindings = SavedKeys;
+    TapKey(*P,EKeys::Gamepad_DPad_Right);
+    TestTrue(TEXT("Controller selects focus icon"), P->Preferences.BallCamIndicator == EIndicator::FocusIcon);
+    TestEqual(TEXT("Badge follows gamepad input"), P->GetPromptKey(EPaddleControl::BallCam), P->GetBinding(EPaddleControl::BallCam));
     P->Preferences.bShowBallControls = false;
     P->Preferences.BoostMeter = EPaddleBoostMeter::Count;
+    P->Preferences.BallCamIndicator = EIndicator::Off;
     P->LoadSettings();
     TestTrue(TEXT("Pin and meter persist"),P->Preferences.bShowBallControls && P->Preferences.BoostMeter==EPaddleBoostMeter::ArcDial);
+    TestTrue(TEXT("Focus icon persists"), P->Preferences.BallCamIndicator == EIndicator::FocusIcon);
     P->ActivateMenuRow(FPlayer::ControlCount);
-    TestTrue(TEXT("Video defaults reset only the meter"),P->Preferences.bShowBallControls && P->Preferences.BoostMeter==EPaddleBoostMeter::RisingSegments);
+    TestTrue(TEXT("Video defaults reset both HUD styles and keep the guide pinned"), P->Preferences.bShowBallControls
+        && P->Preferences.BoostMeter == EPaddleBoostMeter::RisingSegments && P->Preferences.BallCamIndicator == EIndicator::SportBadge);
     TapKey(*P,EKeys::Escape);
     TestTrue(TEXT("Back returns to paused practice"),World->IsPaused() && P->IsFreePlayPaused());
     TapKey(*P,EKeys::Gamepad_FaceButton_Right);
@@ -3823,10 +3847,13 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     P->ApplyVideo(false);
     if (FParse::Param(FCommandLine::Get(),TEXT("ControlScreens")))
     {
+        const auto* Car = CastChecked<APaddleCar>(P->GetPawn());
+        const bool bTracking = Car->IsBallCameraActive();
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0, Stage=0]() mutable
         {
             const TCHAR* Names[] = {TEXT("Slim"),TEXT("Dial"),TEXT("Segments"),TEXT("Number"),
-                TEXT("Guide"),TEXT("PausePad"),TEXT("PauseKeyboard"),TEXT("MeterPreview")};
+                TEXT("Guide"),TEXT("PausePad"),TEXT("PauseKeyboard"),TEXT("MeterPreview"),
+                TEXT("BallCamPreview"),TEXT("BallCamBadge"),TEXT("BallCamFocus"),TEXT("BallCamOff")};
             if (Frame==0)
             {
                 if (Stage < 4) P->Preferences.BoostMeter = EPaddleBoostMeter(Stage);
@@ -3858,13 +3885,31 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
                     P->SelectMenuRow(FPlayer::BoostMeterRow);
                     P->Preferences.BoostMeter = EPaddleBoostMeter::ArcDial;
                 }
+                if (Stage == 8)
+                {
+                    P->SelectMenuRow(FPlayer::BallCamIndicatorRow);
+                    P->Preferences.BallCamIndicator = EIndicator::SportBadge;
+                }
+                if (Stage == 9)
+                {
+                    TapKey(*P,EKeys::Escape);
+                    TapKey(*P,EKeys::Escape);
+                    P->Preferences.bHoldBallCam = false;
+                    P->Preferences.bShowBallControls = false;
+                    if (!bTracking) TapKey(*P,P->GetPromptKey(EPaddleControl::BallCam));
+                }
+                if (Stage == 10) P->Preferences.BallCamIndicator = EIndicator::FocusIcon;
+                if (Stage == 11) P->Preferences.BallCamIndicator = EIndicator::Off;
             }
-            if (++Frame == 42) FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"),true,false);
+            if (++Frame == 42)
+            {
+                if (Stage >= 9) TestTrue(TEXT("Capturing with ball cam active"),Car->IsBallCameraActive());
+                FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"),true,false);
+            }
             if (Frame < 48) return false;
             Frame = 0;
             if (++Stage < UE_ARRAY_COUNT(Names)) return false;
-            TapKey(*P,EKeys::Escape);
-            TapKey(*P,EKeys::Escape);
+            if (!bTracking) TapKey(*P,P->GetPromptKey(EPaddleControl::BallCam));
             P->Preferences = Original;
             P->SelectedRow = Row;
             P->MenuSection = Section;

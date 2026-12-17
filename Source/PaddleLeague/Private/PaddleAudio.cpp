@@ -1,256 +1,243 @@
 #include "PaddleAudio.h"
+#include "Audio.h"
+#include "Misc/FileHelper.h"
 
 namespace
 {
-    // A small Schroeder room: four damped feedback delays in parallel, then two allpass stages to thicken the tail.
-    // The delays are long enough for a large hall, and the tail falls by 60 dB in about 1.3 s.
-    class FCourtRoom
+    // Mono PCM stems. Decode once on the game thread before starting a synth.
+    // The audio callback only reads immutable samples and uses fixed voice storage.
+    struct FCourtClip
     {
-    public:
-        explicit FCourtRoom(float Rate)
+        TArray<float> Samples;
+
+        void Load(const TCHAR* Name)
         {
-            for (const float Ms : {50.1f, 56.3f, 61.7f, 68.9f}) Combs.Add({Lines(Rate, Ms)});
-            for (const float Ms : {6.0f, 1.9f}) Allpasses.Add({Lines(Rate, Ms)});
+            const FString Path = FPaths::ProjectDir() / TEXT("Audio") / (FString(Name) + TEXT(".wav"));
+            TArray<uint8> Bytes;
+            FWaveModInfo Info;
+            if (!FFileHelper::LoadFileToArray(Bytes, *Path) || !Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num())
+                || *Info.pFormatTag != FWaveModInfo::WAVE_INFO_FORMAT_PCM || *Info.pChannels != 1
+                || *Info.pBitsPerSample != 16 || *Info.pSamplesPerSec != 44100 || Info.SampleDataSize < 4)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Missing or invalid court recording %s"), *Path);
+                Samples.SetNumZeroed(2);
+                return;
+            }
+            Samples.SetNumUninitialized(Info.SampleDataSize / 2);
+            for (int32 I = 0; I < Samples.Num(); ++I)
+            {
+                int16 Sample;
+                FMemory::Memcpy(&Sample, Info.SampleDataStart + 2 * I, sizeof(Sample));
+                Samples[I] = Sample / 32768.f;
+            }
         }
 
-        float Process(float In)
+        float Read(double& Position, double Step) const
         {
-            float Out = 0;
-            for (FDelay& Comb : Combs)
-            {
-                const float Delayed = Comb.Line[Comb.Pos];
-                // Damp the highs on each pass, as soft surfaces and air do.
-                Comb.Low = Delayed + (Comb.Low - Delayed) * 0.3f;
-                Comb.Line[Comb.Pos] = In + Comb.Low * 0.74f;
-                Comb.Pos = (Comb.Pos + 1) % Comb.Line.Num();
-                Out += Delayed;
-            }
-            Out *= 0.25f;
-            for (FDelay& Pass : Allpasses)
-            {
-                const float Delayed = Pass.Line[Pass.Pos];
-                Pass.Line[Pass.Pos] = Out + Delayed * 0.6f;
-                Pass.Pos = (Pass.Pos + 1) % Pass.Line.Num();
-                Out = Delayed - Out;
-            }
-            return Out;
+            const int32 I = int32(Position);
+            const float X = FMath::Lerp(Samples[I], Samples[I + 1 == Samples.Num() ? 0 : I + 1], float(Position - I));
+            Position += Step;
+            return X;
         }
 
-    private:
-        struct FDelay
+        float Loop(double& Position, double Step) const
         {
-            TArray<float> Line;
-            int32 Pos = 0;
-            float Low = 0;
-        };
-        static TArray<float> Lines(float Rate, float Ms)
-        {
-            TArray<float> Line;
-            Line.SetNumZeroed(FMath::Max(1, FMath::RoundToInt(Rate * Ms * 0.001f)));
-            return Line;
+            const float X = Read(Position, Step);
+            if (Position >= Samples.Num()) Position = FMath::Fmod(Position, double(Samples.Num()));
+            return X;
         }
-        TArray<FDelay> Combs;
-        TArray<FDelay> Allpasses;
+    };
+
+    struct FCourtSounds
+    {
+        FCourtClip Engine, Idle, Boost, Ignition, Slide, Arena;
+        FCourtClip Touch, Shot, Bounce, Jump, Dodge, Landing, Pickup, Demolition, Goal, Confirm;
+
+        FCourtSounds()
+        {
+            Engine.Load(TEXT("Engine"));
+            Idle.Load(TEXT("Idle"));
+            Boost.Load(TEXT("Boost"));
+            Ignition.Load(TEXT("Ignition"));
+            Slide.Load(TEXT("Slide"));
+            Arena.Load(TEXT("Arena"));
+            Touch.Load(TEXT("Touch"));
+            Shot.Load(TEXT("Shot"));
+            Bounce.Load(TEXT("Bounce"));
+            Jump.Load(TEXT("Jump"));
+            Dodge.Load(TEXT("Dodge"));
+            Landing.Load(TEXT("Landing"));
+            Pickup.Load(TEXT("Pickup"));
+            Demolition.Load(TEXT("Demolition"));
+            Goal.Load(TEXT("Goal"));
+            Confirm.Load(TEXT("Confirm"));
+        }
+    };
+
+    const FCourtSounds& CourtSounds()
+    {
+        static const FCourtSounds Bank;
+        return Bank;
+    }
+
+    struct FVoice
+    {
+        const FCourtClip* Clip;
+        double Position, Step;
+        float Gain, Pan, Sweep;
     };
 
     class FCourtMixer final : public ISoundGenerator
     {
     public:
         FCourtMixer(TSharedRef<FPaddleSoundInputs> In, float Rate)
-            : Inputs(In), Dt(1.0f / Rate), Room(Rate) {}
+            : Inputs(In), Bank(CourtSounds()), Dt(1.f / Rate), Step(44100. / Rate) {}
 
-        int32 GetNumChannels() const override { return 1; }
+        int32 GetNumChannels() const override { return 2; }
 
         int32 OnGenerateAudio(float* Output, int32 Count) override
         {
-            // Ramp gain changes over a buffer to avoid clicks, including on mute.
+            const bool bMenu = Inputs->Menu.Load();
             const float MasterTarget = Inputs->Master.Load();
             const float EngineTarget = Inputs->Engine.Load();
-            const float EffectsTarget = Inputs->Effects.Load();
+            const float FxTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
-            if (Inputs->Menu.Load())
-            {
-                // A slow swell in the stands above a lower band of wind and the lamp hum.
-                for (int32 I = 0; I < Count; ++I)
-                {
-                    MenuTime += Dt;
-                    const float Noise = Random.FRand() * 2 - 1;
-                    Rumble += (Noise - Rumble) * FMath::Min(1.f, 950 * Dt);
-                    Air += (Noise - Air) * FMath::Min(1.f, 5800 * Dt);
-                    Jet += (Air - Jet) * FMath::Min(1.f, 4300 * Dt);
-                    const float Crowd = 0.042f + 0.013f * FMath::Sin(MenuTime * 0.74);
-                    const float Wind = 0.066f + 0.019f * FMath::Sin(MenuTime * 1.24);
-                    const float T = float(I + 1) / Count;
-                    Output[I] = FMath::Lerp(Master, MasterTarget, T) * FMath::Lerp(Ambient, AmbientTarget, T)
-                        * FMath::Min(1., MenuTime * 2.) * (Crowd * (Jet - Rumble)
-                        + Wind * Rumble + 0.002f * FMath::Sin(MenuTime * 100. * UE_TWO_PI));
-                }
-                Master = MasterTarget;
-                Ambient = AmbientTarget;
-                return Count;
-            }
-            const float Speed = Inputs->Speed.Load();
             const float Pedal = Inputs->Throttle.Load();
+            const float Speed = Inputs->Speed.Load();
             const float Thrust = Inputs->Boost.Load();
-            // Stagger the shift points to avoid hunting at a constant road speed.
-            if (Gear < 2 && Speed > (Gear == 0 ? 0.32f : 0.59f)) ++Gear;
-            if (Gear > 0 && Speed < (Gear == 1 ? 0.25f : 0.50f)) --Gear;
-            const float RoadRpm = Speed * (Gear == 0 ? 2.15f : Gear == 1 ? 1.34f : 0.89f);
-            const float Hit = Inputs->Strike.Exchange(0.0f);
-            if (Hit > 0)
+            const float Slip = Inputs->Slide.Load();
+            const float RoomTarget = bMenu ? (Inputs->Home.Load() ? .55f : 0.f) : .48f;
+            const float MotorTarget = Inputs->Out.Load() ? 0.f : 1.f;
+            if (bMenu)
             {
-                // No two hits sound quite the same: up to 5% pitch and 2 dB level either way.
-                Strength = Hit;
-                HitAge = 0;
-                HitPhase = SubPhase = 0;
-                HitPitch = 1 + Random.FRandRange(-0.05f, 0.05f);
-                HitGain = FMath::Pow(10.0f, Random.FRandRange(-2.0f, 2.0f) / 20);
+                if (Inputs->Confirm.Exchange(false)) Play(Bank.Confirm, .95f);
+                // Remain available for pause-menu clicks without mixing a second crowd during play.
+                if (RoomTarget == 0 && Room < .0001f && VoiceCount == 0)
+                {
+                    Room = 0;
+                    Master = MasterTarget;
+                    Effects = FxTarget;
+                    Ambient = AmbientTarget;
+                    FMemory::Memzero(Output, Count * sizeof(float));
+                    return Count;
+                }
             }
-            const float Knock = Inputs->Bounce.Exchange(0.0f);
-            if (Knock > 0)
+            else
             {
-                BounceStrength = Knock;
-                BounceAge = 0;
-                BouncePhase = 0;
-                BouncePitch = 1 + Random.FRandRange(-0.06f, 0.06f);
+                Events(Thrust);
+                // Stagger shifts so the engine won't hunt at a constant road speed.
+                if (Gear < 2 && Speed > (Gear == 0 ? .32f : .59f)) ++Gear;
+                if (Gear > 0 && Speed < (Gear == 1 ? .25f : .5f)) --Gear;
             }
-            const float Hop = Inputs->Jump.Exchange(0.0f);
-            if (Hop > 0) { JumpStrength = Hop; JumpAge = 0; JumpPhase = 0; }
-            if (Inputs->Goal.Exchange(false)) GoalAge = 0;
-            for (int32 I = 0; I < Count; ++I)
+            const float RoadRpm = Speed * (Gear == 0 ? 2.15f : Gear == 1 ? 1.34f : .89f);
+            for (int32 I = 0; I + 1 < Count; I += 2)
             {
-                Load += (Pedal - Load) * (Dt * (Pedal > Load ? 28 : 10));
-                Rpm += (RoadRpm + 0.18f * Load - Rpm) * (Dt * 13);
-                Boost += (Thrust - Boost) * (Dt * (Thrust > Boost ? 14 : 7));
-                const float Noise = Random.FRand() * 2 - 1;
-                Rumble += (Noise - Rumble) * (Dt * 700);
-                Phase += Dt * (20 + 71 * Rpm + 4 * Rumble);
-                if (Phase >= 1) Phase -= 1;
-                const float P = Phase * UE_TWO_PI;
-                // Two exhaust pulses per crank revolution, with stronger harmonics under load.
-                const float Exhaust = 0.38f * FMath::Sin(P) + FMath::Sin(2 * P)
-                    + 0.47f * FMath::Sin(4 * P + 0.35f) + 0.26f * FMath::Sin(3 * P)
-                    + Load * (0.31f * FMath::Sin(6 * P) + 0.16f * FMath::Sin(8 * P + 0.9f));
-                float Sample = (0.017f + 0.025f * Rpm + 0.052f * Load) * Exhaust;
-                Sample += Load * Rumble * (0.12f + 0.08f * FMath::Sin(2 * P));
-
-                // Round off the jet with two low-pass stages and a longer release.
-                Air += (Noise - Air) * FMath::Min(1.0f, 6200 * Dt);
-                Jet += (Air - Jet) * FMath::Min(1.0f, 3200 * Dt);
-                const float Mix = float(I + 1) / Count;
-                const float FxGain = FMath::Lerp(Effects, EffectsTarget, Mix);
-                const float Motor = Sample * FMath::Lerp(Engine, EngineTarget, Mix);
-                Sample = Boost * (0.32f * Jet + 0.14f * Rumble + 0.019f * FMath::Sin(P));
-
-                // Hits, bounces and the goal cut through: the motor dips under them and comes back over half a second.
-                float Duck = 1;
-                if (HitAge < 0.5f) Duck -= 0.4f * Strength * FMath::Exp(-7 * HitAge);
-                if (GoalAge < 1.2f) Duck -= 0.35f * FMath::Exp(-2 * GoalAge);
-                Duck = FMath::Lerp(1.f, FMath::Max(0.3f, Duck), FxGain);
-                Sample *= Duck;
-                // What the hall echoes: the impacts and the goal, not the motor.
-                float Send = 0;
-                if (HitAge < 0.5f)
+                const float T = float(I + 2) / Count;
+                const float Fx = FMath::Lerp(Effects, FxTarget, T);
+                const float Gain = FMath::Lerp(Master, MasterTarget, T);
+                const float Duck = 1 - Dip * Fx;
+                Dip -= Dip * Dt * 6;
+                Room += (RoomTarget - Room) * Dt * (RoomTarget > Room ? 3 : 16);
+                float Bed = Room * Bank.Arena.Loop(CrowdPos, Step) * FMath::Lerp(Ambient, AmbientTarget, T);
+                if (!bMenu)
                 {
-                    // A rounded, rubbery thump: soft attack, a body tone that drops in pitch,
-                    // a sub layer for weight and a filtered slap instead of a raw noise click.
-                    const float Attack = FMath::Min(HitAge / 0.004f, 1.0f);
-                    HitPhase += Dt * HitPitch * (64 + (80 + 70 * Strength) * FMath::Exp(-36 * HitAge));
-                    SubPhase += Dt * HitPitch * 47;
-                    HitPhase -= FMath::FloorToFloat(HitPhase);
-                    SubPhase -= FMath::FloorToFloat(SubPhase);
-                    const float Body = FMath::Sin(UE_TWO_PI * HitPhase);
-                    const float Ring = FMath::Sin(2 * UE_TWO_PI * HitPhase + 0.6f);
-                    const float Sub = FMath::Sin(UE_TWO_PI * SubPhase);
-                    Slap += (Noise - Slap) * FMath::Min(1.0f, UE_TWO_PI * HitPitch * (700 + 1900 * Strength) * Dt);
-                    const float Level = 0.62f * HitGain * FMath::Pow(Strength, 0.8f);
-                    float Thump = Level * Attack * (0.50f * Body * FMath::Exp(-12 * HitAge)
-                        + 0.13f * Ring * FMath::Exp(-22 * HitAge)
-                        + 0.30f * Sub * FMath::Exp(-8 * HitAge)
-                        + 0.55f * Slap * FMath::Exp(-48 * HitAge));
-                    // A hard hit adds a short bright crack over the thump: the high part of the noise, gone in 30 ms.
-                    CrackLow += (Noise - CrackLow) * FMath::Min(1.0f, UE_TWO_PI * 2500 * Dt);
-                    if (Strength > 0.55f)
-                    {
-                        Thump += HitGain * 0.5f * (Strength - 0.55f) / 0.45f * FMath::Min(HitAge / 0.0015f, 1.0f)
-                            * (Noise - CrackLow) * FMath::Exp(-110 * HitAge);
-                    }
-                    Sample += Thump;
-                    Send += Thump;
-                    HitAge += Dt;
+                    Load += (Pedal - Load) * Dt * (Pedal > Load ? 28 : 10);
+                    Rpm += (RoadRpm + .18f * Load - Rpm) * Dt * 13;
+                    Boost += (Thrust - Boost) * Dt * (Thrust > Boost ? 21 : 11);
+                    Slide += (Slip - Slide) * Dt * 15;
+                    Running += (MotorTarget - Running) * Dt * 16;
+                    const float Motor = Bank.Engine.Loop(MotorPos, Step * (.83 + .82 * Rpm))
+                        * (.18f + .23f * Rpm + .52f * Load) + .57f * Bank.Idle.Loop(IdlePos, Step * (1 + .21 * Rpm));
+                    Bed += Motor * Running * FMath::Lerp(Engine, EngineTarget, T);
+                    Bed += Fx * (Boost * Bank.Boost.Loop(BoostPos, Step) + Slide * Bank.Slide.Loop(SlidePos, Step));
                 }
-                if (BounceAge < 0.4f)
+                float Left = Bed * Duck, Right = Left;
+                for (int32 V = VoiceCount - 1; V >= 0; --V)
                 {
-                    // The ball on the floor or a wall: lower and duller than a car hit, with no sub layer.
-                    const float Attack = FMath::Min(BounceAge / 0.003f, 1.0f);
-                    BouncePhase += Dt * BouncePitch * (52 + 60 * BounceStrength * FMath::Exp(-30 * BounceAge));
-                    BouncePhase -= FMath::FloorToFloat(BouncePhase);
-                    BounceSlap += (Noise - BounceSlap) * FMath::Min(1.0f, UE_TWO_PI * BouncePitch * (400 + 1200 * BounceStrength) * Dt);
-                    const float Thud = 0.45f * FMath::Pow(BounceStrength, 0.8f) * Attack
-                        * (0.55f * FMath::Sin(UE_TWO_PI * BouncePhase) * FMath::Exp(-14 * BounceAge)
-                        + 0.45f * BounceSlap * FMath::Exp(-40 * BounceAge));
-                    Sample += Thud;
-                    Send += Thud;
-                    BounceAge += Dt;
+                    FVoice& Voice = Voices[V];
+                    const float Pan = Voice.Pan + Voice.Sweep * float(Voice.Position / Voice.Clip->Samples.Num());
+                    const float S = Fx * Voice.Gain * Voice.Clip->Read(Voice.Position, Voice.Step);
+                    Left += S * (1 - Pan);
+                    Right += S * (1 + Pan);
+                    if (Voice.Position >= Voice.Clip->Samples.Num()) Voices[V] = Voices[--VoiceCount];
                 }
-                if (JumpAge < 0.35f)
-                {
-                    // Pneumatic pop: a low punch under a rising band of air.
-                    const float Attack = FMath::Min(JumpAge / 0.006f, 1.0f);
-                    const float Cutoff = 380 + 2300 * FMath::Min(JumpAge / 0.11f, 1.0f);
-                    Whoosh += (Noise - Whoosh) * FMath::Min(1.0f, UE_TWO_PI * Cutoff * Dt);
-                    WhooshLow += (Whoosh - WhooshLow) * FMath::Min(1.0f, UE_TWO_PI * Cutoff * 0.3f * Dt);
-                    JumpPhase += Dt * (72 + 70 * FMath::Exp(-30 * JumpAge));
-                    JumpPhase -= FMath::FloorToFloat(JumpPhase);
-                    Sample += JumpStrength * Attack * (0.30f * FMath::Sin(UE_TWO_PI * JumpPhase) * FMath::Exp(-26 * JumpAge)
-                        + 0.85f * (Whoosh - WhooshLow) * FMath::Exp(-13 * JumpAge));
-                    JumpAge += Dt;
-                }
-                if (GoalAge < 1.2f)
-                {
-                    int32 Note = 0;
-                    for (float Hz : {392.0f, 493.88f, 587.33f, 783.99f})
-                    {
-                        const float T = GoalAge - Note++ * 0.092f;
-                        if (T > 0)
-                        {
-                            const float Tone = 0.15f * FMath::Min(T * 175, 1.0f) * FMath::Exp(-6 * T) * FMath::Sin(UE_TWO_PI * Hz * T);
-                            Sample += Tone;
-                            Send += Tone;
-                        }
-                    }
-                    GoalAge += Dt;
-                }
-                Sample = Motor * Duck + FxGain * (Sample + 0.3f * Room.Process(Send));
-                // Soft clip so loud overlaps round off instead of cracking.
-                const float X = FMath::Clamp(Sample, -3.0f, 3.0f);
-                Output[I] = FMath::Lerp(Master, MasterTarget, Mix) * X * (27 + X * X) / (27 + 9 * X * X);
+                Output[I] = Gain * Limit(Left);
+                Output[I + 1] = Gain * Limit(Right);
             }
             Master = MasterTarget;
             Engine = EngineTarget;
-            Effects = EffectsTarget;
+            Effects = FxTarget;
+            Ambient = AmbientTarget;
             return Count;
         }
-
     private:
-        float Master = 1, Engine = 1, Effects = 1, Ambient = 1;
+        static float Limit(float X)
+        {
+            X = FMath::Clamp(X, -3.f, 3.f);
+            return X * (27 + X * X) / (27 + 9 * X * X);
+        }
+
+        void Play(const FCourtClip& Clip, float Gain, float Pitch = 1, float Pan = 0, float Sweep = 0)
+        {
+            if (Gain > 0 && VoiceCount < UE_ARRAY_COUNT(Voices))
+                Voices[VoiceCount++] = {&Clip, 0, Step * Pitch, Gain, Pan, Sweep};
+        }
+
+        void Events(float Thrust)
+        {
+            if (Thrust > 0 && !bBoosting && Boost < .45f) Play(Bank.Ignition, .82f);
+            bBoosting = Thrust > 0;
+            const float Hit = Inputs->Strike.Exchange(0);
+            if (Hit > 0)
+            {
+                const float Power = FMath::SmoothStep(.25f, .8f, Hit);
+                const float Pitch = Random.FRandRange(.95f, 1.05f);
+                const float Gain = (.58f + .46f * Hit) * Random.FRandRange(.93f, 1.07f);
+                Play(Bank.Touch, Gain * (1 - Power), Pitch);
+                Play(Bank.Shot, Gain * Power, Pitch);
+                Dip = FMath::Max(Dip, .48f * Hit);
+            }
+            const float Bounce = Inputs->Bounce.Exchange(0);
+            if (Bounce > 0)
+            {
+                Play(Bank.Bounce, .69f * FMath::Sqrt(Bounce), Random.FRandRange(.93f, 1.07f));
+                Dip = FMath::Max(Dip, .22f * Bounce);
+            }
+            Play(Bank.Jump, Inputs->Jump.Exchange(0));
+            const float Dodge = Inputs->Dodge.Exchange(0);
+            if (Dodge != 0) Play(Bank.Dodge, .88f, 1, -.46f * Dodge, .92f * Dodge);
+            Play(Bank.Landing, Inputs->Landing.Exchange(0));
+            if (Inputs->Pickup.Exchange(false)) Play(Bank.Pickup, .9f);
+            if (Inputs->Demolition.Exchange(false))
+            {
+                Play(Bank.Demolition, .91f);
+                Dip = .5f;
+            }
+            if (Inputs->Goal.Exchange(false))
+            {
+                Play(Bank.Goal, .95f);
+                Dip = .65f;
+            }
+        }
+
         TSharedRef<FPaddleSoundInputs> Inputs;
+        const FCourtSounds& Bank;
         const float Dt;
-        double MenuTime = 0;
+        const double Step;
         FRandomStream Random{738};
-        FCourtRoom Room;
-        int32 Gear = 0;
-        float Phase = 0, Rpm = 0, Load = 0, Boost = 0, Air = 0, Jet = 0, Rumble = 0;
-        float HitAge = 1, Strength = 0, GoalAge = 2;
-        float HitPhase = 0, SubPhase = 0, Slap = 0, CrackLow = 0, HitPitch = 1, HitGain = 1;
-        float BounceAge = 1, BounceStrength = 0, BouncePhase = 0, BounceSlap = 0, BouncePitch = 1;
-        float JumpAge = 1, JumpStrength = 0, JumpPhase = 0, Whoosh = 0, WhooshLow = 0;
+        FVoice Voices[24];
+        int32 VoiceCount = 0, Gear = 0;
+        bool bBoosting = false;
+        double MotorPos = 0, IdlePos = 0, BoostPos = 0, SlidePos = 0, CrowdPos = 0;
+        float Master = 0, Engine = 0, Effects = 0, Ambient = 0;
+        float Rpm = 0, Load = 0, Boost = 0, Slide = 0, Running = 1, Room = 0, Dip = 0;
     };
 }
 
 bool UPaddleAudio::Init(int32& SampleRate)
 {
-    NumChannels = 1;
+    CourtSounds();
+    NumChannels = 2;
     return SampleRate > 0;
 }
 
@@ -259,98 +246,132 @@ ISoundGeneratorPtr UPaddleAudio::CreateSoundGenerator(const FSoundGeneratorInitP
     return MakeShared<FCourtMixer>(Inputs, Params.SampleRate);
 }
 
+
 #if WITH_DEV_AUTOMATION_TESTS
-#include "Audio.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
-#include "Misc/FileHelper.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleAudioTest, "PaddleLeague.Practice.CourtAudio",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FPaddleAudioTest::RunTest(const FString& Parameters)
 {
+    // Exercise the same recording loader, resampling, mixing and gain ramps as a live game.
     TSharedRef<FPaddleSoundInputs> Inputs = MakeShared<FPaddleSoundInputs>();
     FCourtMixer Mixer(Inputs, 48000);
-    auto Measure = [&]()
+    TestEqual(TEXT("Stereo output"), Mixer.GetNumChannels(), 2);
+    float Peak = 0;
+    auto Measure = [&](int32 Blocks = 1)
     {
         float Buffer[2048];
-        Mixer.OnGenerateAudio(Buffer, UE_ARRAY_COUNT(Buffer));
-        float Sum = 0;
-        for (const float Sample : Buffer) Sum += Sample * Sample;
-        return FMath::Sqrt(Sum / UE_ARRAY_COUNT(Buffer));
+        double Sum = 0;
+        for (int32 I = 0; I < Blocks; ++I)
+        {
+            Mixer.OnGenerateAudio(Buffer, UE_ARRAY_COUNT(Buffer));
+            for (float S : Buffer)
+            {
+                Sum += S * S;
+                Peak = FMath::Max(Peak, FMath::Abs(S));
+            }
+        }
+        return FMath::Sqrt(Sum / (Blocks * UE_ARRAY_COUNT(Buffer)));
     };
-    auto AverageLevel = [&]()
-    {
-        float Total = 0;
-        for (int32 I = 0; I < 8; ++I) Total += Measure();
-        return Total / 8;
-    };
-    const float Idle = AverageLevel();
+    Inputs->Ambience.Store(0);
+    Measure(2);
+    const double Idle = Measure(20);
     Inputs->Speed.Store(1);
-    for (int32 I = 0; I < 10; ++I) Measure();
-    const float Coast = AverageLevel();
+    Measure(20);
+    const double Coast = Measure(20);
     Inputs->Throttle.Store(1);
-    for (int32 I = 0; I < 10; ++I) Measure();
-    const float Engine = AverageLevel();
+    Measure(20);
+    const double Engine = Measure(20);
+    TestTrue(TEXT("Throttle adds load at the same speed"), Idle > 0 && Coast > Idle && Engine > Coast * 1.4);
     Inputs->Boost.Store(1);
-    for (int32 I = 0; I < 5; ++I) Measure();
-    const float Boost = AverageLevel();
+    const double Boost = Measure(20);
+    TestTrue(TEXT("Boost rises above the motor"), Boost > Engine * 1.08);
+    Inputs->Engine.Store(0);
+    TestTrue(TEXT("Sustained boost crosses the loop seam"), Measure(160) > .02);
     Inputs->Boost.Store(0);
     Inputs->Throttle.Store(0);
     Inputs->Speed.Store(0);
-    for (int32 I = 0; I < 15; ++I) Measure();
+    Measure(60);
+    Inputs->Slide.Store(1);
+    TestTrue(TEXT("Sliding tyres"), Measure(100) > .01);
+    Inputs->Slide.Store(0);
+    Measure(60);
+
+    auto CheckCue = [&](const TCHAR* Name)
+    {
+        const double Level = Measure(15);
+        TestTrue(Name, Level > .002);
+        Measure(230);
+        TestTrue(TEXT("Transient decayed"), Measure() < .00001);
+        return Level;
+    };
+    Inputs->Strike.Store(.25f);
+    const double Tap = CheckCue(TEXT("Soft touch"));
     Inputs->Strike.Store(1);
-    const float Strike = Measure();
-    for (int32 I = 0; I < 10; ++I) Measure();
+    const double Shot = CheckCue(TEXT("Power shot"));
+    Inputs->Strike.Store(1);
+    const double Again = CheckCue(TEXT("Repeated shot"));
+    TestTrue(TEXT("Shots have more weight and vary"), Shot > Tap && FMath::Abs(Shot - Again) > .00001);
+    Inputs->Bounce.Store(.6f);
+    CheckCue(TEXT("Wall bounce"));
     Inputs->Jump.Store(1);
-    const float Jump = Measure();
-    for (int32 I = 0; I < 10; ++I) Measure();
+    CheckCue(TEXT("Jump"));
+    Inputs->Dodge.Store(-1);
+    CheckCue(TEXT("Dodge"));
+    Inputs->Landing.Store(1);
+    CheckCue(TEXT("Landing"));
+    Inputs->Pickup.Store(true);
+    CheckCue(TEXT("Boost pickup"));
+    Inputs->Demolition.Store(true);
+    CheckCue(TEXT("Demolition"));
     Inputs->Goal.Store(true);
-    const float Goal = Measure();
-    for (int32 I = 0; I < 40; ++I) Measure();
-    Inputs->Bounce.Store(0.6f);
-    const float Bounce = Measure();
-    for (int32 I = 0; I < 40; ++I) Measure();
-    Inputs->Strike.Store(1);
-    const float Again = Measure();
-    AddInfo(FString::Printf(TEXT("Audio RMS idle %.3f drive %.3f boost %.3f strike %.3f again %.3f bounce %.3f jump %.3f goal %.3f"),
-        Idle, Engine, Boost, Strike, Again, Bounce, Jump, Goal));
-    TestTrue(TEXT("A bounce off the arena is audible"), Bounce > Idle * 2);
-    TestTrue(TEXT("Two equal hits don't sound identical"), FMath::Abs(Again - Strike) > Strike * 0.01f);
-    TestTrue(TEXT("Throttle adds engine load at the same speed"), Idle > 0 && Coast > Idle && Engine > Coast * 1.6f);
-    TestTrue(TEXT("Boost is audible over the motor"), Boost > Engine * 1.08f);
-    TestTrue(TEXT("Strike, jump and goal rise above idle"), Strike > Idle * 3 && Jump > Idle * 2 && Goal > Idle * 2);
-    for (int32 I = 0; I < 30; ++I) Measure();
-    TestTrue(TEXT("Transient sounds decay"), AverageLevel() < Idle * 1.2f);
-    Inputs->Menu.Store(true);
-    const float FadeIn = AverageLevel();
-    const float Crowd = AverageLevel();
-    TestTrue(TEXT("Ambience fades in below the idle engine"), FadeIn > 0 && Crowd > FadeIn && Crowd < Idle);
-    Inputs->Ambience.Store(0);
-    Measure();
-    TestEqual(TEXT("Ambience mutes independently"), Measure(), 0.f);
-    Inputs->Menu.Store(false);
-    Inputs->Engine.Store(0);
+    CheckCue(TEXT("Goal"));
+    Inputs->Ambience.Store(1);
     Inputs->Effects.Store(0);
+    Measure(40);
+    TestTrue(TEXT("In-game crowd"), Measure(20) > .001);
+    Inputs->Ambience.Store(0);
     Inputs->Strike.Store(1);
     Measure();
-    TestEqual(TEXT("Motor, effects and room tail mute"), Measure(), 0.f);
+    TestEqual(TEXT("Motor, crowd and effects muted"), Measure(), 0.);
+    Measure(50);
+    Inputs->Menu.Store(true);
+    Inputs->Home.Store(true);
+    Inputs->Ambience.Store(1);
+    Measure(40);
+    TestTrue(TEXT("Menu crowd"), Measure(20) > .001);
+    Inputs->Ambience.Store(0);
     Inputs->Effects.Store(1);
+    Measure();
+    TestEqual(TEXT("Ambience mutes independently"), Measure(), 0.);
+    Inputs->Confirm.Store(true);
+    CheckCue(TEXT("Menu confirmation"));
+    Inputs->Menu.Store(false);
+    Inputs->SetLevels({0,100,100,100});
     Inputs->Goal.Store(true);
-    TestTrue(TEXT("Effects work with motor muted"), Measure() > 0);
-    Inputs->Master.Store(0);
     Measure();
-    TestEqual(TEXT("Master mutes gameplay"), Measure(), 0.f);
+    TestEqual(TEXT("Master mutes gameplay"), Measure(), 0.);
+    Measure(240);
     Inputs->SetLevels({100,100,100,100});
-    Measure();
+    Inputs->Strike.Store(1);
+    Inputs->Boost.Store(1);
+    Inputs->Goal.Store(true);
+    Inputs->Demolition.Store(true);
+    TestTrue(TEXT("Simultaneous effects remain bounded"), Measure(250) > .01 && Peak <= 1);
+    Inputs->Boost.Store(0);
+    Measure(60);
+    AddInfo(FString::Printf(TEXT("RMS idle %.3f cruise %.3f loaded %.3f boost %.3f tap %.3f shot %.3f peak %.3f"),
+        Idle, Coast, Engine, Boost, Tap, Shot, Peak));
     if (FParse::Param(FCommandLine::Get(), TEXT("HitPreview")))
     {
         // Saved/Hits.wav: soft, medium and hard car hits, then soft and firm bounces, then a goal, over a slow cruise.
         TArray<int16> Samples;
         Inputs->Speed.Store(0.3f);
         Inputs->Throttle.Store(0.4f);
-        for (int32 Frame = 0; Frame < 330; ++Frame)
+        for (int32 Frame = 0; Frame < 555; ++Frame)
         {
             if (Frame == 20) Inputs->Strike.Store(0.25f);
             if (Frame == 70) Inputs->Strike.Store(0.6f);
@@ -358,14 +379,14 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
             if (Frame == 170) Inputs->Bounce.Store(0.3f);
             if (Frame == 205) Inputs->Bounce.Store(0.8f);
             if (Frame == 250) Inputs->Goal.Store(true);
-            float Block[800];
+            float Block[1600];
             Mixer.OnGenerateAudio(Block, UE_ARRAY_COUNT(Block));
             for (float S : Block) Samples.Add(static_cast<int16>(S * 32767));
         }
         Inputs->Speed.Store(0);
         Inputs->Throttle.Store(0);
         TArray<uint8> Wave;
-        SerializeWaveFile(Wave, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, 48000);
+        SerializeWaveFile(Wave, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 2, 48000);
         TestTrue(TEXT("Saved hit preview"), FFileHelper::SaveArrayToFile(Wave, *(FPaths::ProjectSavedDir() / TEXT("Hits.wav"))));
     }
     if (FParse::Param(FCommandLine::Get(), TEXT("MotorPreview")))
@@ -377,12 +398,12 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
             Inputs->Boost.Store(Frame >= 150 && Frame < 222 ? 1 : 0);
             Inputs->Speed.Store(FMath::Clamp((Frame - 30) / 180.f, 0.f, 1.f)
                 - FMath::Clamp((Frame - 252) / 90.f, 0.f, 1.f));
-            float Block[800];
+            float Block[1600];
             Mixer.OnGenerateAudio(Block, UE_ARRAY_COUNT(Block));
             for (float S : Block) Samples.Add(static_cast<int16>(S * 32767));
         }
         TArray<uint8> Wave;
-        SerializeWaveFile(Wave, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, 48000);
+        SerializeWaveFile(Wave, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 2, 48000);
         TestTrue(TEXT("Saved sound preview"), FFileHelper::SaveArrayToFile(Wave, *(FPaths::ProjectSavedDir() / TEXT("Motor.wav"))));
     }
     return true;

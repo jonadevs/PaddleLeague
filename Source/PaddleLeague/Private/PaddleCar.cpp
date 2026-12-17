@@ -231,6 +231,9 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         // A demolition from the physics step, which already moved the body out of play.
         bRemovePending = false;
+        if (const APlayerController* Local = GetWorld()->GetFirstPlayerController())
+            if (const auto* PlayerCar = Cast<APaddleCar>(Local->GetPawn()))
+                PlayerCar->CourtAudio->Inputs->Demolition.Store(true);
         SetActorHiddenInGame(true);
         ClearSpeedTrails();
     }
@@ -260,9 +263,11 @@ void APaddleCar::Tick(float DeltaSeconds)
         Controls.JumpPresses = Presses;
         if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
+    CourtAudio->Inputs->Out.Store(IsOut());
     if (IsOut() || (Mode && !Mode->CanDrive()))
     {
         if (bLocal && Mode) Mode->SubmitStepInput(Controls);
+        CourtAudio->Inputs->Slide.Store(0);
         CourtAudio->Inputs->Speed.Store(0);
         CourtAudio->Inputs->Throttle.Store(0);
         CourtAudio->Inputs->Boost.Store(0);
@@ -318,6 +323,8 @@ void APaddleCar::Tick(float DeltaSeconds)
     CourtAudio->Inputs->Throttle.Store(FMath::Abs(HasAuthority() ? Pedal : Controls.Throttle));
     CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, Velocity.Size() / PaddlePhysics::MaxSpeed));
     CourtAudio->Inputs->Boost.Store(bBoosting ? 1.0f : 0.0f);
+    const double Lateral = FMath::Abs(Velocity.Dot(GetActorRightVector()));
+    CourtAudio->Inputs->Slide.Store(bOnGround ? Handbrake * FMath::SmoothStep(60., 680., Lateral) : 0.);
 }
 
 namespace
@@ -462,7 +469,6 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
             if (!bAllowDemo) return nullptr;
             Other.bDemolishPending = true;
             Victim = &Other;
-            Hitter.PlayContact(3000);
         }
         else
         {
@@ -517,7 +523,13 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         if (OtherBody) Dynamic.Add(OtherBody);
     }
     CastWheels(*Body, Court, Dynamic, DeltaSeconds);
+    const bool bLanded = !bOnGround && WheelContacts >= 3 && AirTime > .12;
     bOnGround = WheelContacts >= 3;
+    if (bLanded && !bBot)
+    {
+        const double Closing = -FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::Z));
+        CourtAudio->Inputs->Landing.Store(.32 + .65 * FMath::SmoothStep(60., 950., Closing));
+    }
     const double ForwardSpeed = FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::X));
     UpdateWheels(*Body, ForwardSpeed, DeltaSeconds);
     if (WheelContacts < 3) UpdateAirTorque(*Body, WheelContacts == 0);
@@ -878,11 +890,11 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             const double Roll = StepControls.Roll;
             const FVector Up = Rotation.GetUpVector();
             PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * (RestMassHeight * 0.6), Up, 0.65});
-            if (!bBot) CourtAudio->Inputs->Jump.Store(0.7f);
             if (FMath::Abs(Pitch) + FMath::Abs(Yaw) + FMath::Abs(Roll) >= DodgeDeadZone)
             {
                 FlipTime = 0.0;
                 bHasFlipped = bFlipping = true;
+                if (!bBot) CourtAudio->Inputs->Dodge.Store(Yaw + Roll < 0 ? -1.f : 1.f);
                 const double Ratio = FMath::Abs(ForwardSpeed) / PaddlePhysics::MaxSpeed;
                 FVector2D Direction(-Pitch, Yaw + Roll);
                 Direction = FMath::Abs(Yaw + Roll) < 0.1 && FMath::Abs(Pitch) < 0.1 ? FVector2D::ZeroVector : Direction.GetSafeNormal();
@@ -906,6 +918,7 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             {
                 PaddlePhysics::AddVelocity(Body, Up * JumpImpulse);
                 bHasDoubleJumped = true;
+                if (!bBot) CourtAudio->Inputs->Jump.Store(.7f);
             }
         }
     }
@@ -1874,6 +1887,8 @@ bool APaddleCar::RefillBoost(double Amount)
 {
     const double AddedCharge = FMath::Clamp(Amount, 0.0, MaxBoost - BoostCharge);
     BoostCharge += AddedCharge;
+    ++PadPickups;
+    if (!bBot) CourtAudio->Inputs->Pickup.Store(true);
     return AddedCharge > 0.0;
 }
 

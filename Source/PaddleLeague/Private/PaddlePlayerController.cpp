@@ -629,8 +629,8 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     {
     case MasterRow: return TEXT("Adjust all game and menu audio.");
     case EngineRow: return TEXT("Adjust the sound of the motor.");
-    case EffectsRow: return TEXT("Boost, jumps, ball impacts and goals.");
-    case AmbienceRow: return TEXT("Crowd and wind in the main menu.");
+    case EffectsRow: return TEXT("Driving effects, impacts, goals and menu clicks.");
+    case AmbienceRow: return TEXT("Stadium crowd in menus and during play.");
     case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on the ball camera key.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
     case FieldOfViewRow: return TEXT("Wider angles show more of the court.");
@@ -1028,6 +1028,7 @@ void APaddlePlayerController::SwitchMode()
 void APaddlePlayerController::ChoosePause(int32 Choice)
 {
     if (!bFreePlayPause) return;
+    PlayMenuConfirm();
     if (Choice == 0) ToggleControlsMenu();
     else if (Choice == 1)
     {
@@ -1357,6 +1358,7 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
 
 void APaddlePlayerController::ActivateMenuRow(int32 Row)
 {
+    PlayMenuConfirm();
     SelectMenuRow(Row);
     bCapturingBinding = false;
     if (Row < ControlCount)
@@ -1695,6 +1697,14 @@ void APaddlePlayerController::ShowHome()
     HomeCamera->GetCameraComponent()->SetConstraintAspectRatio(false);
     UpdateOrbit(0);
     SetViewTarget(HomeCamera);
+    StartMenuAudio();
+    Ambience->Inputs->Home.Store(true);
+    SetMenuVisible(true);
+    RefreshFrameLimit();
+}
+
+void APaddlePlayerController::StartMenuAudio()
+{
     if (!Ambience)
     {
         Ambience = NewObject<UPaddleAudio>(this);
@@ -1704,9 +1714,13 @@ void APaddlePlayerController::ShowHome()
         Ambience->RegisterComponent();
     }
     Ambience->Inputs->SetLevels(Preferences.Volume);
-    Ambience->Start();
-    SetMenuVisible(true);
-    RefreshFrameLimit();
+    if (!Ambience->IsPlaying()) Ambience->Start();
+}
+
+void APaddlePlayerController::PlayMenuConfirm()
+{
+    StartMenuAudio();
+    Ambience->Inputs->Confirm.Store(true);
 }
 
 void APaddlePlayerController::OrbitBy(float Degrees)
@@ -1743,7 +1757,7 @@ void APaddlePlayerController::LeaveHome(bool bDuel)
 {
     bEnterDuel = bDuel;
     BlendRemaining = 0.4f;
-    Ambience->Stop();
+    Ambience->Inputs->Home.Store(false);
     if (auto* Outdoor = Cast<APaddleOutdoorSample>(GetWorld()->GetAuthGameMode<APaddleGameMode>()->GetStyle()))
         Outdoor->RevealLamps(1);
     SetMenuVisible(false);
@@ -1953,6 +1967,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
 {
     if (IsConfirmingLeave())
     {
+        PlayMenuConfirm();
         const EExit Destination = PendingExit;
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
@@ -1967,6 +1982,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         return;
     }
     if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
+    PlayMenuConfirm();
     HighlightHome(Choice);
     if (bGarage) return CloseGarage(Choice == 0);
     if (bOnlineMenu)

@@ -37,6 +37,9 @@ struct FPaddleCarView
     uint16 Respawn = 0;
     UPROPERTY()
     uint16 Boost = 0;
+    // A counter survives skipped snapshots, even with unlimited fuel.
+    UPROPERTY()
+    uint8 PadPickups = 0;
 
     void Capture(const APaddleCar& Car);
 };

@@ -240,7 +240,7 @@ Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs wit
 
 Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews. Controller inputs swap when already assigned. **Restore defaults** resets either both keyboard slots or the controller, depending on the selected input. Changes save automatically.
 
-Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects** or **Ambience**. Sound effects include boost, jumps, ball impacts and goals. Ambience controls the crowd and wind in the main menu. The four levels apply locally and default to 100%.
+Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects** or **Ambience**. Sound effects include boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions, goals and menu confirmation. Ambience controls the background crowd both at home and on the court. The cheer when scoring belongs to the goal effect. The four levels apply locally and default to 100%.
 
 In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
 
@@ -308,7 +308,7 @@ To repeat one run, use `.\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium
 7. Shoot into both goals and confirm that the counter increases and the car and ball reset after each goal.
 8. Jump and try pitch, yaw, and both types of air roll. Toggle ball camera while moving around the ball.
 9. Drive the ball up a side bank at moderate speed. Follow it up, jump off just as the car goes vertical and pitch forward to land.
-10. Listen for the engine changing pitch, boost hiss, the thump of a hit (harder hits add a crack, and no two sound quite alike), the duller knock of the ball bouncing off the floor and walls, the hall echo, and the goal sound. The engine dips briefly under big hits and the goal. Check that the rear view returns to the previous camera.
+10. Listen for shifts under throttle, a boost burst that settles into a sustained rush, a soft tap building into a heavier kick on harder shots, and a hollow wall bounce. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.
 
 After building the editor target, you can run the automated practice tests from the project folder. Use the same engine path as above.
 
@@ -359,4 +359,4 @@ Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` f
 
 Add `-Training` to skip the menu. Use `-PaddleStyle=Classic`, `-PaddleStyle=Stadium`, `-PaddleStyle=AlpineDusk` or `-PaddleStyle=Breakwater` to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the twelve style and preset combinations, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
 
-The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The sound generator is in `PaddleAudio.cpp`.
+The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The stereo mixer is in `PaddleAudio.cpp`. Its 44.1 kHz mono PCM recordings are staged from `Audio/`. See [recording credits and CC0 sources](Audio/Sources.txt).

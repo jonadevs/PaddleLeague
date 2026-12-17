@@ -9,6 +9,7 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleAudio.h"
 #include "PaddleMatchStep.h"
 
 namespace
@@ -211,6 +212,10 @@ private:
         Record();
         if (Server.Step != ReceivedStep)
         {
+            APaddleCar& Guest = *Bodies.Cars[1];
+            if (ReceivedStep && Guest.PadPickups != Server.Guest.PadPickups)
+                Guest.CourtAudio->Inputs->Pickup.Store(true);
+            Guest.PadPickups = Server.Guest.PadPickups;
             ReceivedStep = Server.Step;
             Reconcile(Server);
             StaleSteps = 0;

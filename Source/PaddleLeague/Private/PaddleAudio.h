@@ -23,7 +23,9 @@ struct FPaddleSoundInputs
     // The ball hitting the floor, a wall or the ceiling: 0..1, already faded with distance from the listener.
     TAtomic<float> Bounce{0};
     TAtomic<float> Jump{0};
-    TAtomic<bool> Menu{false};
+    TAtomic<float> Dodge{0}, Landing{0}, Slide{0};
+    TAtomic<bool> Out{false}, Pickup{false}, Demolition{false};
+    TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
 };
 

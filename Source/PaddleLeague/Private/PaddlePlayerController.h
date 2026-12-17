@@ -421,6 +421,8 @@ private:
 #endif
     UPROPERTY(Transient)
     TObjectPtr<class UPaddleAudio> Ambience;
+    void StartMenuAudio();
+    void PlayMenuConfirm();
     void BuildParkedCar();
     void UpdateOrbit(float Delta);
     void LeaveHome(bool bDuel);

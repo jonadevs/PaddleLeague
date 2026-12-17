@@ -25,6 +25,7 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
+    PadPickups = Car.PadPickups;
 }
 
 void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies, uint16 Input)

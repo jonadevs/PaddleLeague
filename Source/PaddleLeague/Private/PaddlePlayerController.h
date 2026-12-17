@@ -110,9 +110,9 @@ struct FPaddlePreferences : public FPaddleCameraSettings
 {
     GENERATED_BODY()
 
-    // Master, engine, effects, ambience. Missing from older saves.
+    // Master, engine, effects, ambience, crowd.
     UPROPERTY()
-    TArray<int32> Volume = {100, 100, 100, 100};
+    TArray<int32> Volume = {100, 100, 100, 100, 100};
 
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
@@ -238,6 +238,7 @@ public:
         EngineRow,
         EffectsRow,
         AmbienceRow,
+        CrowdRow,
         EndRow
     };
     static constexpr int32 FirstVideo = DisplayModeRow;
@@ -426,6 +427,8 @@ private:
 #endif
     UPROPERTY(Transient)
     TObjectPtr<class UPaddleAudio> Ambience;
+    void StartMenuAudio();
+    void PlayMenuConfirm();
     void BuildParkedCar();
     void UpdateOrbit(float Delta);
     void LeaveHome(bool bDuel);

@@ -1,0 +1,113 @@
+PADDLE LEAGUE / COURT RECORDINGS
+Source list   •   17 December 2026
+All listed Freesound pages mark these sounds as Creative Commons 0.
+CC0 1.0 Universal    https://creativecommons.org/publicdomain/zero/1.0/
+
+Edited from Freesound HQ MP3 previews. 44.1 kHz, 16-bit mono PCM. Cuts, fades, EQ, pitch and level adjustments, layering and loop crossfades. Engine and Idle share group 01. Boost and Ignition share group 02.
+
+01  Engine
+Sedan revs over a quiet Honda idle. Listen for a gear change around two seconds.
+Sedan engine loop by Dmitry_mansurev64
+https://freesound.org/people/Dmitry_mansurev64/sounds/748027/
+car_idle_ext_loop.wav by AndrewAlexander
+https://freesound.org/people/AndrewAlexander/sounds/369054/
+
+02  Boost
+Ignition.wav combines a pressure release with filtered noise. Boost.wav layers slowed aerosol spray, grains of sugar, tiny spray bursts and a low filtered noise bed.
+Aerosol Disinfectant by andresrojashere
+https://freesound.org/people/andresrojashere/sounds/560066/
+Aerosol spray.wav by C-V
+https://freesound.org/people/C-V/sounds/516815/
+Pouring sugar into coffee_02.WAV by Leandri140029
+https://freesound.org/people/Leandri140029/sounds/437567/
+Aerosol Can by prabhathilina
+https://freesound.org/people/prabhathilina/sounds/617277/
+
+03  Soft touch
+A damped boxing glove strike with a short wood contact and a glove catch.
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
+
+04  Power shot
+Close glove strikes, a wood impact and a glove catch, cut short to avoid a springy tail.
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
+
+05  Wall bounce
+A muted wooden knock with a short reflection and a lower glove strike.
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+
+06  Jump
+Air escaping a pressurised mug, layered with a short, low punch.
+Thermal Mug Button Valve by unfa
+https://freesound.org/people/unfa/sounds/174502/
+BasketballBounce.wav by Blankened
+https://freesound.org/people/Blankened/sounds/505628/
+
+07  Dodge
+A quick gust moving left to right. Try headphones.
+Whoosh Short by FartCTO
+https://freesound.org/people/FartCTO/sounds/789840/
+
+08  Landing
+A muted car door thud and the creak of real suspension.
+cardoorclose.wav by j1987
+https://freesound.org/people/j1987/sounds/123017/
+Car_Suspension_Creak.aif by nmscher
+https://freesound.org/people/nmscher/sounds/86234/
+
+09  Powerslide
+Tyre friction on grit with a quiet cornering squeal underneath.
+tire_rolling_1.wav by mhad
+https://freesound.org/people/mhad/sounds/390798/
+Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge
+https://freesound.org/people/audible-edge/sounds/71736/
+
+10  Boost pickup
+A short electronic reward, lowered in pitch to soften the top end.
+Spacey 1up/Power up by GameAudio
+https://freesound.org/people/GameAudio/sounds/220173/
+
+11  Demolition
+A metal crunch over a low, resonant impact.
+Car Crash by squareal
+https://freesound.org/people/squareal/sounds/237375/
+METLImpt_Metal Resonant Deep Thud_SDFY_Metal Resonant.wav by SoundDesignForYou
+https://freesound.org/people/SoundDesignForYou/sounds/697751/
+
+12  Goal
+Goal.wav contains the impact. Cheer.wav carries the separate crowd swell.
+METLImpt_Metal Resonant Deep Thud_SDFY_Metal Resonant.wav by SoundDesignForYou
+https://freesound.org/people/SoundDesignForYou/sounds/697751/
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
+Crowd Cheer 5 by Krizin
+https://freesound.org/people/Krizin/sounds/651646/
+
+13  Arena
+A distant stadium crowd kept quiet to leave room for play.
+Stadium Crowd by stomachache
+https://freesound.org/people/stomachache/sounds/274516/
+
+14  Menu confirm
+A soft electronic button tone for confirming a choice.
+ui-button-press by JeffPearson
+https://freesound.org/people/JeffPearson/sounds/849839/
+
+15  Wind
+Wind.wav is a generated loop of soft filtered noise, independent of the stadium and goal crowd recordings.

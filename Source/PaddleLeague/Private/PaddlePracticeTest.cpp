@@ -4388,14 +4388,26 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     P->SelectMenuSection(3);
     TapKey(*P, EKeys::Tab);
     TestEqual(TEXT("Audio follows video"), P->GetSelectedRow(), int32(FPlayer::MasterRow));
+    FPaddlePreferences Legacy;
+    Legacy.Volume = {70, 82, 34, 0};
+    Legacy.Clamp();
+    TestTrue(TEXT("Old mix keeps muted spectators"), Legacy.Volume == TArray<int32>({70, 82, 34, 0, 0}));
     P->SetVolume(FPlayer::MasterRow, 70);
     P->SetVolume(FPlayer::EffectsRow, 34);
+    P->SetVolume(FPlayer::AmbienceRow, 65);
+    TapKey(*P, EKeys::Down);
+    TestEqual(TEXT("Crowd is selectable"), P->GetSelectedRow(), int32(FPlayer::CrowdRow));
+    P->SetVolume(FPlayer::CrowdRow, 5);
+    TapKey(*P, EKeys::Left);
     P->LoadSettings();
     TestEqual(TEXT("Master persists"), P->Preferences.Volume[0], 70);
     TestEqual(TEXT("Effects persist"), P->Preferences.Volume[2], 34);
+    TestEqual(TEXT("Ambience persists separately"), P->Preferences.Volume[3], 65);
+    TestEqual(TEXT("Crowd mute persists"), P->Preferences.Volume[4], 0);
     TestEqual(TEXT("Keyboard persists"), P->EditingKey(0), EKeys::I);
     P->ActivateMenuRow(FPlayer::ControlCount);
     TestEqual(TEXT("Audio reset"), P->Preferences.Volume[2], 100);
+    TestEqual(TEXT("Crowd reset"), P->Preferences.Volume[4], 100);
     TestEqual(TEXT("Audio reset preserves keys"), P->EditingKey(0), EKeys::I);
     TapKey(*P, EKeys::Escape);
     TapKey(*P, EKeys::Escape);
@@ -6838,7 +6850,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 5: P->Preferences.CycleCameraPreset(1); break;
                 case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
                 case 7: P->SelectMenuRow(Player::StyleRow); break;
-                case 8: P->SelectMenuSection(4); break;
+                case 8: P->SelectMenuRow(Player::CrowdRow); break;
                 case 9:
                     P->SelectDevice(Player::EDevice::Keyboard);
                     P->SelectMenuSection(0);

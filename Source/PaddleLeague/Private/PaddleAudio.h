@@ -7,13 +7,14 @@
 // Shared by the game and audio threads. No actor references in the mixer.
 struct FPaddleSoundInputs
 {
-    TAtomic<float> Master{1}, Engine{1}, Effects{1}, Ambience{1};
+    TAtomic<float> Master{1}, Engine{1}, Effects{1}, Ambience{1}, Crowd{1};
     void SetLevels(const TArray<int32>& Levels)
     {
         Master.Store(Levels[0] * .01f);
         Engine.Store(Levels[1] * .01f);
         Effects.Store(Levels[2] * .01f);
         Ambience.Store(Levels[3] * .01f);
+        Crowd.Store(Levels[4] * .01f);
     }
 
     TAtomic<bool> OnFoot{false};
@@ -25,7 +26,9 @@ struct FPaddleSoundInputs
     // The ball hitting the floor, a wall or the ceiling: 0..1, already faded with distance from the listener.
     TAtomic<float> Bounce{0};
     TAtomic<float> Jump{0};
-    TAtomic<bool> Menu{false};
+    TAtomic<float> Dodge{0}, Landing{0}, Slide{0};
+    TAtomic<bool> Out{false}, Pickup{false}, Demolition{false};
+    TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
 };
 

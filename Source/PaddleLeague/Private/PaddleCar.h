@@ -317,6 +317,7 @@ private:
     TArray<FTransform> EmberTransforms;
     int32 NextEmber = 0;
     double EmberDelay = 0.0;
+    uint8 PadPickups = 0;
     double BoostCharge = StartingBoost;
     double BoostVisualStrength = 0.0;
     // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.

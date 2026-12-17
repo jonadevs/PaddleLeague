@@ -9,6 +9,9 @@ public class PaddleLeague : ModuleRules
         // unity builds paste files together in batches that shift whenever a file is added or edited, so the same
         // code built or failed depending on the batching. The module is small enough that this costs little.
         bUseUnity = false;
+        // The court mixer reads these PCM recordings through Unreal's virtual file system.
+        RuntimeDependencies.Add("$(ProjectDir)/Audio/*.wav", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Audio/Sources.txt", StagedFileType.UFS);
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
             // Use the engine's SDL3 headers and stage the Windows controller runtime.

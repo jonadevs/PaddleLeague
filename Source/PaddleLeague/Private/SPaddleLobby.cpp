@@ -90,6 +90,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
 {
     auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (!State || !LobbyRowEnabled(Row)) return;
+    PlayMenuConfirm();
     if (Row == Leave) return LeaveNetworkMatch();
     FPaddleLobby& Lobby = State->Lobby;
     const int32 Seat = State->LocalSeat();

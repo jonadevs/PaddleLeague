@@ -44,5 +44,12 @@ namespace PaddleVenue
         void Cove();
         void Glasshouse();
         void PocketLeague();
+        void Hall(bool SortingOffice);
+        void Soundcheck();
+        void BlueHour();
+        void Kiln();
+        void PaperValley();
+        void NightMail();
+        void Totality();
     };
 }

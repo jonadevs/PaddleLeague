@@ -159,9 +159,9 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     // Graphics quality, one entry per style in EPaddleVisualStyle order. Each style
     // keeps its own preset and overrides. Older saves have no entries and load as Quality for every style.
     UPROPERTY()
-    TArray<FPaddleGraphicsChoice> Graphics = {
-        FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice(),
-        FPaddleGraphicsChoice(), FPaddleGraphicsChoice(), FPaddleGraphicsChoice()};
+    TArray<FPaddleGraphicsChoice> Graphics;
+
+    FPaddlePreferences() { Graphics.SetNum(PaddleGraphics::StyleCount); }
     FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style);
     const FPaddleGraphicsChoice& GetGraphics(EPaddleVisualStyle Style) const;
     int32 FrameLimit(int32 RefreshHz, bool bMenu, bool bActive) const;

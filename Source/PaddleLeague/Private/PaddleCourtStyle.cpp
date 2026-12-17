@@ -74,6 +74,12 @@ const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)
     case EPaddleVisualStyle::Cove: return TEXT("Cove");
     case EPaddleVisualStyle::Glasshouse: return TEXT("Glasshouse");
     case EPaddleVisualStyle::PocketLeague: return TEXT("Pocket League");
+    case EPaddleVisualStyle::Soundcheck: return TEXT("Soundcheck");
+    case EPaddleVisualStyle::BlueHour: return TEXT("Blue Hour");
+    case EPaddleVisualStyle::Kiln: return TEXT("Kiln");
+    case EPaddleVisualStyle::PaperValley: return TEXT("Paper Valley");
+    case EPaddleVisualStyle::NightMail: return TEXT("Night Mail");
+    case EPaddleVisualStyle::Totality: return TEXT("Totality");
     default: return TEXT("Unknown");
     }
 }
@@ -81,15 +87,17 @@ const TCHAR* PaddleStyle::GetName(EPaddleVisualStyle Style)
 bool PaddleStyle::Parse(const FString& Text, EPaddleVisualStyle& OutStyle)
 {
     const FString Name = Text.TrimStartAndEnd().Replace(TEXT(" "), TEXT(""));
-    if (Name.Equals(TEXT("Stadium"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Stadium;
-    else if (Name.Equals(TEXT("Classic"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Classic;
-    else if (Name.Equals(TEXT("AlpineDusk"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Alpine"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::AlpineDusk;
-    else if (Name.Equals(TEXT("Breakwater"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Breakwater;
-    else if (Name.Equals(TEXT("Cove"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Cove;
-    else if (Name.Equals(TEXT("Glasshouse"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::Glasshouse;
-    else if (Name.Equals(TEXT("PocketLeague"), ESearchCase::IgnoreCase)) OutStyle = EPaddleVisualStyle::PocketLeague;
-    else return false;
-    return true;
+    const FString Key = Name.Equals(TEXT("Alpine"), ESearchCase::IgnoreCase) ? TEXT("AlpineDusk") : Name;
+    for (uint8 I = 0; I < uint8(EPaddleVisualStyle::Count); ++I)
+    {
+        const auto Style = static_cast<EPaddleVisualStyle>(I);
+        if (Key.Equals(FString(GetName(Style)).Replace(TEXT(" "), TEXT("")), ESearchCase::IgnoreCase))
+        {
+            OutStyle = Style;
+            return true;
+        }
+    }
+    return false;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -122,6 +130,12 @@ TSubclassOf<APaddleCourtStyle> APaddleCourtStyle::ClassFor(EPaddleVisualStyle St
     case EPaddleVisualStyle::Cove: return APaddleCove::StaticClass();
     case EPaddleVisualStyle::Glasshouse: return APaddleGlasshouse::StaticClass();
     case EPaddleVisualStyle::PocketLeague: return APaddlePocketLeague::StaticClass();
+    case EPaddleVisualStyle::Soundcheck: return APaddleSoundcheck::StaticClass();
+    case EPaddleVisualStyle::BlueHour: return APaddleBlueHour::StaticClass();
+    case EPaddleVisualStyle::Kiln: return APaddleKiln::StaticClass();
+    case EPaddleVisualStyle::PaperValley: return APaddlePaperValley::StaticClass();
+    case EPaddleVisualStyle::NightMail: return APaddleNightMail::StaticClass();
+    case EPaddleVisualStyle::Totality: return APaddleTotality::StaticClass();
     default: return nullptr;
     }
 }

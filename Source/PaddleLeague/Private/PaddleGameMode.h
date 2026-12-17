@@ -78,7 +78,7 @@ public:
     APaddleBall* GetBall() { return Ball.Get(); }
     const APaddleBall* GetBall() const { return Ball.Get(); }
 
-    // The style a session starts in, unless -PaddleStyle=<Stadium|Classic|AlpineDusk|Breakwater|Cove|Glasshouse|PocketLeague> asks for another.
+    // The style a session starts in, unless -PaddleStyle=<name> asks for another.
     static constexpr EPaddleVisualStyle DefaultVisualStyle = EPaddleVisualStyle::Stadium;
     // The active visual style (PaddleCourtStyle.h) and its sight fade, which the player controller drives.
     APaddleCourtStyle* GetStyle() const { return Style.Get(); }

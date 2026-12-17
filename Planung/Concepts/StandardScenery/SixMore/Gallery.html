@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Six new venues · Paddle League</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#edf2f7;--fog:#b1bfce;--line:#2c3542;--ice:#8be8f6;--ground:#0d1219}
+body{margin:0;background:var(--ground);color:var(--paper);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main,header,footer,.tools{width:min(94%,1660px);margin:auto}
+header,footer,.tools,.controls,.head,.title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{padding:21px 0;border-bottom:1px solid var(--line);font-size:14px}
+.brand{font:italic 950 19px/1 Arial,sans-serif;letter-spacing:-.7px}
+.brand:before{content:"";display:inline-block;width:17px;height:14px;transform:skewX(-22deg);margin-right:9px;background:linear-gradient(90deg,var(--ice) 45%,transparent 45% 58%,var(--ice) 58%)}
+a{color:inherit;text-underline-offset:4px;text-decoration:none}
+a:hover{text-decoration:underline;color:white}
+button{color:inherit;font:inherit;cursor:pointer;background:transparent;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ice);outline-offset:3px}
+aside{position:sticky;top:0;background:#0d1219f7;z-index:2;border-bottom:1px solid var(--line)}
+.tools{padding:16px 0}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2.1vw,36px);line-height:1.15;letter-spacing:-.04em}
+h2{font-size:clamp(21px,1.65vw,31px);letter-spacing:-.03em}
+small,.num{font:600 12px/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:.09em;color:var(--fog)}
+.num{color:var(--ice);margin-right:13px;font-size:14px}
+nav{display:flex;gap:2px;background:#1a222e;padding:4px;border-radius:8px}
+nav button,.controls button,.controls a{padding:8px 17px;border-radius:5px;font-weight:600;font-size:14px}
+nav button:hover,.controls button:hover,.controls a:hover{background:#324050;text-decoration:none}
+nav button[aria-pressed=true]{background:var(--paper);color:#15212b}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+article{min-width:0;padding:24px 0 29px;border-bottom:1px solid var(--line)}
+main[data-mode=pairs] article{grid-column:span 2}
+.head{margin-bottom:13px;justify-content:flex-start;gap:8px 20px;align-items:baseline}
+.head p{color:var(--fog);font-size:15px}
+.pics{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+main:not([data-mode=pairs]) .pics{grid-template-columns:1fr}
+main[data-mode=venue] .chase,main[data-mode=chase] .venue{display:none}
+.shot{display:block;width:100%;padding:0;text-align:left}
+.shot img{display:block;width:100%;height:auto;border-radius:6px;outline:1px solid #ffffff17;outline-offset:-1px}
+.shot span{display:flex;align-items:center;justify-content:space-between;padding-top:8px;color:var(--fog);font-size:13px}
+.shot span:after{content:"↗";font:18px/1 Arial}
+.shot:hover img{outline:2px solid var(--ice)}.shot:hover span{color:var(--ice)}
+footer{color:var(--fog);font-size:14px;padding:22px 0 32px}
+dialog{max-width:none;max-height:none;width:100vw;height:100dvh;background:#080b10;padding:14px;border:none;color:white}
+dialog[open]{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px}
+dialog::backdrop{background:#080b10}
+body:has(dialog[open]){overflow:hidden}
+#big{width:100%;height:0;flex:1;object-fit:contain;min-height:0}
+.controls{width:min(100%,1650px)}.controls button,.controls a{background:#202a38}
+.controls div{display:flex;gap:6px;flex-wrap:wrap}
+#name{font-size:19px}
+@media(max-width:930px){
+ .pics,main{grid-template-columns:1fr}main[data-mode=pairs] article{grid-column:auto}
+ .head{gap:4px}.head p{width:100%}.tools{gap:10px}
+}
+@media(max-width:650px){
+ header{padding:15px 0}.brand{font-size:15px}header a{font-size:12px}
+ .tools{padding:12px 0}.title{width:100%}
+ nav{width:100%}nav button{flex:1;padding:7px 3px;font-size:13px}
+ article{padding:16px 0 20px}.head p{font-size:14px}
+ .controls button,.controls a{padding:7px;font-size:13px}aside{position:static}#name{font-size:15px}dialog{padding:8px}
+}
+@media(max-height:500px){aside{position:static}.controls button,.controls a{padding:4px 10px}}
+</style>
+<header><div class="brand">PADDLE LEAGUE</div><a href="../Compare.html">← Previous venues</a></header>
+<aside><div class="tools">
+<div class="title"><h1>Six new venues</h1><small>Standard</small></div>
+<nav aria-label="Artwork">
+<button id="game" aria-pressed="true">In game</button>
+<button id="concept" aria-pressed="false">Concept art</button>
+</nav>
+<nav aria-label="Views">
+<button data-show="pairs" aria-pressed="true">Pairs</button>
+<button data-show="venue" aria-pressed="false">Full venue</button>
+<button data-show="chase" aria-pressed="false">Car view</button>
+</nav>
+</div></aside>
+<main data-mode="pairs">
+<article>
+<div class="head"><h2><span class="num">01</span>Soundcheck</h2><p>Friends take seats on road cases below a row of amber level meters. Across the court, the crew watches from the mixing booth.</p></div>
+<div class="pics">
+<a class="shot venue" href="Soundcheck-Venue.png"><img alt="Soundcheck · Full surroundings" width="1672" height="941" src="Soundcheck-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="Soundcheck-Chase.png"><img alt="Soundcheck · View from the car" width="1672" height="941" src="Soundcheck-Chase.png"><span>Car view</span></a>
+</div></article>
+<article>
+<div class="head"><h2><span class="num">02</span>Blue Hour</h2><p>A sleeping humpback drifts beyond the glass. Researchers and families watch from timber steps and a curved café balcony.</p></div>
+<div class="pics">
+<a class="shot venue" href="BlueHour-Venue.png"><img alt="Blue Hour · Full surroundings" width="1672" height="941" src="BlueHour-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="BlueHour-Chase.png"><img alt="Blue Hour · View from the car" width="1672" height="941" src="BlueHour-Chase.png"><span>Car view</span></a>
+</div></article>
+<article>
+<div class="head"><h2><span class="num">03</span>Kiln</h2><p>Neighbours gather between the kilns. Across the square, the workshop balcony looks out over the clay court and distant hills.</p></div>
+<div class="pics">
+<a class="shot venue" href="Kiln-Venue.png"><img alt="Kiln · Full surroundings" width="1672" height="941" src="Kiln-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="Kiln-Chase.png"><img alt="Kiln · View from the car" width="1672" height="941" src="Kiln-Chase.png"><span>Car view</span></a>
+</div></article>
+<article>
+<div class="head"><h2><span class="num">04</span>Paper Valley</h2><p>Painted paper fans perch on folded benches and a little bridge. A brass sun hangs from a rail above the torn-paper mountains.</p></div>
+<div class="pics">
+<a class="shot venue" href="PaperValley-Venue.png"><img alt="Paper Valley · Full surroundings" width="1672" height="941" src="PaperValley-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="PaperValley-Chase.png"><img alt="Paper Valley · View from the car" width="1672" height="941" src="PaperValley-Chase.png"><span>Car view</span></a>
+</div></article>
+<article>
+<div class="head"><h2><span class="num">05</span>Night Mail</h2><p>Postal workers watch from the loading dock and the sorting gallery. A red van waits outside in the snow.</p></div>
+<div class="pics">
+<a class="shot venue" href="NightMail-Venue.png"><img alt="Night Mail · Full surroundings" width="1672" height="941" src="NightMail-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="NightMail-Chase.png"><img alt="Night Mail · View from the car" width="1672" height="941" src="NightMail-Chase.png"><span>Car view</span></a>
+</div></article>
+<article>
+<div class="head"><h2><span class="num">06</span>Totality</h2><p>Fans sit on sandstone steps under the radio dishes and on the observatory roof. The last light on the mesas outlines the plum court.</p></div>
+<div class="pics">
+<a class="shot venue" href="Totality-Venue.png"><img alt="Totality · Full surroundings" width="1672" height="941" src="Totality-Venue.png"><span>Full venue</span></a>
+<a class="shot chase" href="Totality-Chase.png"><img alt="Totality · View from the car" width="1672" height="941" src="Totality-Chase.png"><span>Car view</span></a>
+</div></article>
+</main>
+<footer><span>Open an image to browse with the arrow keys. Press V to switch views and C to compare with the concept.</span>
+<a href="Prompts.md">Art prompts ↗</a></footer>
+<dialog aria-labelledby="name">
+<div class="controls"><b id="name"></b><div><a id="open" target="_blank" rel="noopener">Full size ↗</a><button id="compare">Concept art</button><button id="close" aria-label="Close preview">Close ×</button></div></div>
+<img id="big" alt="">
+<div class="controls"><button id="prev">← Previous</button><button id="other"></button><button id="next">Next →</button></div>
+</dialog>
+<script>
+const grid=document.querySelector("main"),options=[...document.querySelectorAll("nav button[data-show]")];
+const shots=[...document.querySelectorAll(".shot")],dialog=document.querySelector("dialog");
+const get=id=>document.getElementById(id);
+let index=0, inGame=true;
+function setSource(game){
+  inGame=game;
+  get("game").setAttribute("aria-pressed",game);
+  get("concept").setAttribute("aria-pressed",!game);
+  get("compare").textContent=game?"Concept art":"In game";
+  for(const a of shots){
+    const img=a.querySelector("img");
+    img.dataset.art ||= a.getAttribute("href");
+    const file=img.dataset.art;
+    const url=game?"../InGame/"+file.replace("-Venue.png","-Overview.png"):file;
+    a.href=url;
+    img.src=url;
+  }
+  if(dialog.open)show(index);
+}
+get("game").onclick=()=>setSource(true);
+get("concept").onclick=()=>setSource(false);
+get("compare").onclick=()=>setSource(!inGame);
+setSource(true);
+for(const b of options)b.onclick=()=>{
+  grid.dataset.mode=b.dataset.show;
+  options.forEach(x=>x.setAttribute("aria-pressed",x===b));
+  window.scrollTo(0,0);
+};
+function show(n){
+  index=(n+shots.length)%shots.length;
+  const a=shots[index];
+  get("big").src=get("open").href=a.href;
+  get("name").textContent=get("big").alt=a.querySelector("img").alt;
+  get("other").textContent=index%2?"Full venue":"Car view";
+  if(!dialog.open)dialog.showModal();
+}
+shots.forEach((a,i)=>a.onclick=e=>{
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();show(i);
+});
+get("prev").onclick=()=>show(index-2);
+get("next").onclick=()=>show(index+2);
+get("other").onclick=()=>show(index^1);
+get("close").onclick=()=>dialog.close();
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+  if(e.key.toLowerCase()==="c")setSource(!inGame);
+  if(/^[1-6]$/.test(e.key))show((Number(e.key)-1)*2+(dialog.open?index%2:Number(grid.dataset.mode==="chase")));
+  if(!dialog.open)return;
+  if(e.key==="ArrowLeft")show(index-2);
+  if(e.key==="ArrowRight")show(index+2);
+  if(e.key.toLowerCase()==="v")show(index^1);
+};
+</script>
+</html>

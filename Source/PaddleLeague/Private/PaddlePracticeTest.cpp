@@ -6958,7 +6958,8 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                         && Lamps.R == 1.f && Lamps.G == Detail.Environment * .085f);
                 }
                 Outdoor->UpdateBirds(10.);
-                TestEqual(TEXT("Only High outdoors shows birds"), Outdoor->Birds->IsVisible(), !Outdoor->IsIndoor() && Detail.Environment == 2);
+                const bool ShowBirds = !Outdoor->IsIndoor() && Active != EPaddleVisualStyle::Totality && Detail.Environment == 2;
+                TestEqual(TEXT("Flocks appear on High outdoors except during the eclipse"), Outdoor->Birds->IsVisible(), ShowBirds);
                 TestFalse(TEXT("Birds have no collision"), Outdoor->Birds->IsCollisionEnabled());
                 TestEqual(TEXT("Lit floors shade both bands and any blades"),
                     Outdoor->TurfMaterials.Num(), Active == EPaddleVisualStyle::AlpineDusk ? 0 : (Outdoor->Grass ? 3 : 2));
@@ -6981,7 +6982,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                     CheckContact(TEXT("Orange"), Bot, APaddleCar::RideHeight);
                     CheckContact(TEXT("Orbit"), Game->GetBall(), APaddleBall::Radius);
                 }
-                if (!Outdoor->IsIndoor() && Detail.Environment == 2)
+                if (ShowBirds)
                 {
                     TestTrue(TEXT("Flock clears the court"), Outdoor->Birds->Bounds.GetBox().Min.Y > APaddleArena::HalfWidth);
                     Outdoor->UpdateBirds(70.);

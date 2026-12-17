@@ -260,14 +260,19 @@ private:
 #endif
     void BuildBreakwater();
     void BuildScenery();
-    bool IsScenic() const { return GetStyle() == EPaddleVisualStyle::Cove || IsIndoor(); }
-    bool IsIndoor() const { return GetStyle() == EPaddleVisualStyle::Glasshouse || GetStyle() == EPaddleVisualStyle::PocketLeague; }
+    virtual bool IsScenic() const { return false; }
+    bool IsIndoor() const
+    {
+        using E = EPaddleVisualStyle;
+        return GetStyle() == E::Glasshouse || GetStyle() == E::PocketLeague || GetStyle() == E::Soundcheck
+            || GetStyle() == E::BlueHour || GetStyle() == E::PaperValley || GetStyle() == E::NightMail;
+    }
     const TCHAR* SkyAsset() const;
     // Shared by the sky and floor shaders. Zero preserves the original turf.
     float VenueFinish() const
     {
-        return GetStyle() == EPaddleVisualStyle::Cove ? 1.f : GetStyle() == EPaddleVisualStyle::Glasshouse ? 2.f
-            : GetStyle() == EPaddleVisualStyle::PocketLeague ? 3.f : 0.f;
+        // Stable save IDs map Cove through Totality to shader finishes 1 through 9.
+        return IsScenic() ? float(uint8(GetStyle()) - uint8(EPaddleVisualStyle::Cove) + 1) : 0.f;
     }
     void BuildStands();
     void UpdateWindsocks(double Time);
@@ -379,6 +384,7 @@ public:
     double ViewMargin(const FVector& Eye) const override;
 protected:
     bool LoadScenery() override;
+    bool IsScenic() const override { return true; }
 };
 
 UCLASS(NotPlaceable)
@@ -403,6 +409,54 @@ class APaddlePocketLeague : public APaddleScenicCourt
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::PocketLeague; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleSoundcheck : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Soundcheck; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleBlueHour : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::BlueHour; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleKiln : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Kiln; }
+};
+
+UCLASS(NotPlaceable)
+class APaddlePaperValley : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::PaperValley; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleNightMail : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::NightMail; }
+};
+
+UCLASS(NotPlaceable)
+class APaddleTotality : public APaddleScenicCourt
+{
+    GENERATED_BODY()
+public:
+    EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Totality; }
 };
 
 // Build the same material graphs for cooking that the editor uses in Free Play.

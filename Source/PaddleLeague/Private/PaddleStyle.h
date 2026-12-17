@@ -17,13 +17,19 @@ enum class EPaddleVisualStyle : uint8
     Cove,
     Glasshouse,
     PocketLeague,
+    Soundcheck,
+    BlueHour,
+    Kiln,
+    PaperValley,
+    NightMail,
+    Totality,
     Count
 };
 
 namespace PaddleStyle
 {
     const TCHAR* GetName(EPaddleVisualStyle Style);
-    // A style by name, case-insensitive: Stadium, Classic, AlpineDusk (or Alpine), Breakwater, Cove, Glasshouse, PocketLeague. False if unknown.
+    // Accept display names with or without spaces, ignoring case. Alpine is a legacy alias.
     bool Parse(const FString& Text, EPaddleVisualStyle& OutStyle);
 }
 

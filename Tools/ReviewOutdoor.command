@@ -19,7 +19,7 @@ if [[ ${1:-} == Checks || ${1:-} == Playtest ]]; then
     mkdir -p Saved/Logs
     tests=(PaddleLeague.Camera.Enclosure PaddleLeague.Camera.LocalFade PaddleLeague.Camera.WallView PaddleLeague.Style.Swap
            PaddleLeague.Settings.StyleSwitch PaddleLeague.Menu.Flow)
-    for style in Classic Stadium AlpineDusk Breakwater Cove Glasshouse PocketLeague; do
+    for style in Classic Stadium AlpineDusk Breakwater Cove Glasshouse PocketLeague Soundcheck BlueHour Kiln PaperValley NightMail Totality; do
         log="$project/Saved/Logs/Checks-$style.log"
         print "Checking $style cameras, enclosure, style swaps, settings and menu"
         "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \
@@ -40,20 +40,20 @@ fi
 
 if (( $# )); then
     case "$1" in
-        Classic|Stadium|AlpineDusk|Breakwater|Cove|Glasshouse|PocketLeague) style="$1" ;;
-        *) print -u2 'Expected Classic, Stadium, AlpineDusk, Breakwater, Cove, Glasshouse, PocketLeague, Home, Checks or Playtest'; exit 2 ;;
+        Classic|Stadium|AlpineDusk|Breakwater|Cove|Glasshouse|PocketLeague|Soundcheck|BlueHour|Kiln|PaperValley|NightMail|Totality) style="$1" ;;
+        *) print -u2 'Expected Classic, Stadium, AlpineDusk, Breakwater, Cove, Glasshouse, PocketLeague, Soundcheck, BlueHour, Kiln, PaperValley, NightMail, Totality, Home, Checks or Playtest'; exit 2 ;;
     esac
     shift
     exec "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -windowed -ResX=1440 -ResY=810 "$@"
 fi
 
 mkdir -p Saved/Logs
-for style in Classic Stadium AlpineDusk Breakwater Cove Glasshouse PocketLeague; do
+for style in Classic Stadium AlpineDusk Breakwater Cove Glasshouse PocketLeague Soundcheck BlueHour Kiln PaperValley NightMail Totality; do
     log="$project/Saved/Logs/Review-$style.log"
     print "Capturing $style"
     extra=()
     case "$style" in
-        Cove|Glasshouse|PocketLeague) extra=(-VenueReview) ;;
+        Cove|Glasshouse|PocketLeague|Soundcheck|BlueHour|Kiln|PaperValley|NightMail|Totality) extra=(-VenueReview) ;;
         Breakwater) extra=(-CoastReview) ;;
     esac
     "$editor" "$project/PaddleLeague.uproject" -game -Training "-PaddleStyle=$style" -NoGamepad -unattended -NoSound -nosplash \

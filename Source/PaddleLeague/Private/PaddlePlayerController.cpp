@@ -364,9 +364,6 @@ void FPaddlePreferences::Clamp()
     }
 }
 
-// FPaddlePreferences::Graphics starts with one Quality entry per style; add one there when a style is added.
-static_assert(PaddleGraphics::StyleCount == 7, "Update the default Graphics entries in FPaddlePreferences");
-
 FPaddleGraphicsChoice& FPaddlePreferences::GetGraphics(EPaddleVisualStyle Style)
 {
     // Callers pass a real style (SetGraphicsChoice refuses others), so the clamp only guards against a crash.

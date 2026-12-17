@@ -227,29 +227,35 @@ void APaddleOutdoorSample::BuildLighting()
 
     if (IsScenic())
     {
-        if (GetStyle() == EPaddleVisualStyle::Cove)
+        auto Finish = [&](FColor Turf, FColor Bank, FColor Apron, FColor Post, FColor Rail)
         {
-            Palette.Turf = SampleColor(86,125,108);
-            Palette.Bank = SampleColor(214,191,163);
-            Palette.Apron = SampleColor(181,152,125);
-            Palette.Post = SampleColor(62,85,91);
-            Palette.Rail = SampleColor(59,134,181);
-        }
-        else if (GetStyle() == EPaddleVisualStyle::Glasshouse)
+            Palette.Turf = FLinearColor::FromSRGBColor(Turf);
+            Palette.Bank = FLinearColor::FromSRGBColor(Bank);
+            Palette.Apron = FLinearColor::FromSRGBColor(Apron);
+            Palette.Post = FLinearColor::FromSRGBColor(Post);
+            Palette.Rail = FLinearColor::FromSRGBColor(Rail);
+        };
+        switch (GetStyle())
         {
-            Palette.Turf = SampleColor(181,112,72);
-            Palette.Bank = SampleColor(29,88,72);
-            Palette.Apron = SampleColor(104,124,91);
-            Palette.Post = SampleColor(55,94,81);
-            Palette.Rail = SampleColor(112,164,119);
-        }
-        else
-        {
-            Palette.Turf = SampleColor(104,118,63);
-            Palette.Bank = SampleColor(197,135,81);
-            Palette.Apron = SampleColor(113,64,43);
-            Palette.Post = SampleColor(88,63,54);
-            Palette.Rail = SampleColor(179,127,69);
+        case EPaddleVisualStyle::Cove:
+            Finish({86,125,108}, {214,191,163}, {181,152,125}, {62,85,91}, {59,134,181}); break;
+        case EPaddleVisualStyle::Glasshouse:
+            Finish({181,112,72}, {29,88,72}, {104,124,91}, {55,94,81}, {112,164,119}); break;
+        case EPaddleVisualStyle::PocketLeague:
+            Finish({104,118,63}, {197,135,81}, {113,64,43}, {88,63,54}, {179,127,69}); break;
+        case EPaddleVisualStyle::Soundcheck:
+            Finish({74,68,71}, {89,61,51}, {70,48,42}, {37,35,43}, {196,129,73}); break;
+        case EPaddleVisualStyle::BlueHour:
+            Finish({75,101,108}, {161,164,151}, {65,86,87}, {41,82,94}, {152,196,196}); break;
+        case EPaddleVisualStyle::Kiln:
+            Finish({148,84,66}, {222,178,134}, {193,142,107}, {93,64,69}, {199,127,82}); break;
+        case EPaddleVisualStyle::PaperValley:
+            Finish({87,128,121}, {231,211,167}, {174,157,93}, {118,92,67}, {201,156,83}); break;
+        case EPaddleVisualStyle::NightMail:
+            Finish({40,78,75}, {118,78,58}, {98,68,47}, {51,57,65}, {161,111,63}); break;
+        case EPaddleVisualStyle::Totality:
+            Finish({116,85,112}, {186,146,132}, {165,109,91}, {67,54,75}, {175,124,111}); break;
+        default: checkNoEntry();
         }
         Palette.LidRail = Palette.Post;
         Palette.Strand = SampleColor(122,131,128);
@@ -263,6 +269,10 @@ void APaddleOutdoorSample::BuildLighting()
         Part->SetupAttachment(GetRootComponent());
         Part->SetMobility(EComponentMobility::Movable);
     };
+    using E = EPaddleVisualStyle;
+    const bool Hall = GetStyle() == E::NightMail || GetStyle() == E::Soundcheck;
+    const bool Sea = GetStyle() == E::BlueHour;
+    const bool Eclipse = GetStyle() == E::Totality;
     auto* Sun = NewObject<UDirectionalLightComponent>(this, TEXT("Sun"));
     Attach(Sun);
     Sun->SetForwardShadingPriority(1);
@@ -285,13 +295,26 @@ void APaddleOutdoorSample::BuildLighting()
         Sun->SetIntensity(Desk ? 3.6f : IsIndoor() ? 5.5f : 6.4f);
         Sun->SetLightSourceAngle(Desk ? 9.f : 2.5f);
         Sun->SetSpecularScale(.28f);
+        if (Hall || Sea)
+        {
+            Sun->SetRelativeRotation(FRotator(-64,126,0));
+            Sun->SetLightColor(Sea ? SampleColor(224,238,255) : SampleColor(255,209,162));
+            Sun->SetIntensity(Sea ? 3.75f : 4.15f);
+            Sun->SetLightSourceAngle(8.f);
+        }
+        else if (Eclipse || GetStyle() == E::Kiln)
+        {
+            Sun->SetLightColor(SampleColor(255,171,143));
+            Sun->SetIntensity(Eclipse ? 4.65f : 5.3f);
+            if (Eclipse) Sun->SetRelativeRotation(FRotator(-27,-156,0));
+        }
     }
     Sun->SetCastShadows(true);
     Sun->RegisterComponent();
 
     auto* Fill = NewObject<USkyLightComponent>(this);
     Attach(Fill);
-    Fill->SetIntensity(GetStyle() == EPaddleVisualStyle::PocketLeague ? .75f : Dusk ? 1.1f : Stadium ? 1.68f : 1.42f);
+    Fill->SetIntensity(Hall || Sea || Eclipse || GetStyle() == E::PocketLeague ? .75f : Dusk ? 1.1f : Stadium ? 1.68f : 1.42f);
     Fill->SetLightColor(SampleColor(223,235,255));
     Fill->RegisterComponent();
 
@@ -304,6 +327,11 @@ void APaddleOutdoorSample::BuildLighting()
     Bounce->SetIntensity(GetStyle() == EPaddleVisualStyle::PocketLeague ? 1.22f : Dusk ? .82f : Stadium ? 1.9f : 1.65f);
     Bounce->SetCastShadows(false);
     Bounce->SetSpecularScale(Dusk ? .15f : .06f);
+    if (Sea || Hall || Eclipse)
+    {
+        Bounce->SetLightColor(Sea ? SampleColor(196,227,255) : SampleColor(177,192,255));
+        Bounce->SetIntensity(Hall ? 2.1f : Eclipse ? 2.35f : 1.6f);
+    }
     if (GetStyle() == EPaddleVisualStyle::PocketLeague)
         Bounce->SetRelativeRotation(FRotator(-27,144,0));
     Bounce->RegisterComponent();
@@ -323,7 +351,26 @@ void APaddleOutdoorSample::BuildLighting()
         Light->SetSpecularScale(.07f);
         Light->RegisterComponent();
     };
-    if (GetStyle() == EPaddleVisualStyle::PocketLeague)
+    if (Hall)
+    {
+        for (double D : {-1.,1.})
+        {
+            Accent({250*D,3870*D,2260},6920,9.f,SampleColor(255,192,119));
+            Accent({5470*D,-3230*D,2170},6680,7.8f,SampleColor(255,197,135));
+        }
+    }
+    else if (Sea || Eclipse || GetStyle() == E::Kiln)
+    {
+        if (Eclipse)
+        {
+            Accent({6900,-6600,2500},8110,6.8f,SampleColor(255,169,112));
+            Accent({-3480,-6450,2740},6000,6.f,SampleColor(255,186,121));
+            Accent({-4510,3800,1580},5690,3.8f,SampleColor(255,179,93));
+        }
+        Accent({5100,5100,1240},4100,5.f,SampleColor(255,187,94));
+        Accent({-1340,-5400,1210},4900,4.3f,SampleColor(255,179,93));
+    }
+    else if (GetStyle() == EPaddleVisualStyle::PocketLeague)
     {
         Accent({4380,-4720,2010},6300,6.8f,SampleColor(255,196,111));
         Accent({3130,3200,2540},8050,3.8f,SampleColor(255,207,152));
@@ -464,6 +511,43 @@ namespace
                 float2 uv = float2(u, clamp(.88-e*1.02,.002,.998));
                 float3 c = Texture2DSample(Horizon,HorizonSampler,uv).rgb;
                 return lerp(c,float3(.52,.75,.91),smoothstep(.57,1.08,e))*1.36;
+            }
+            if (Drift.y > 3.5)
+            {
+                // Both window walls look out across the same landscape. Keep the
+                // hero silhouette on just one side of the dome.
+                float a = SkyUV.x * 6.2831853;
+                float back = smoothstep(0.,.18,-cos(a));
+                float v = .785-e*1.14;
+                if (Drift.y < 4.5) v = .94-e*.87; // Soundcheck
+                else if (Drift.y < 5.5)
+                {
+                    v = .786-e*1.06;
+                    u = lerp(u,.5+.5*sin(a),.24);
+                    v += sin(u*23.+t*58.)*.0025*saturate(Drift.x*2300.);
+                    float3 sea = Texture2DSample(Horizon,HorizonSampler,clamp(float2(u,v),.002,.998)).rgb;
+                    // Hide the mirrored whale beyond the rear airlock.
+                    sea = lerp(sea,float3(.004,.116,.19),back*(1.-smoothstep(.49,.58,u))*smoothstep(.04,.24,v));
+                    return lerp(sea*1.16,float3(.12,.68,.81),smoothstep(.55,.86,e));
+                }
+                else if (Drift.y < 6.5) v = .762-e*1.24; // Kiln
+                else if (Drift.y < 7.5) v = .82-e*1.18; // Paper Valley
+                else if (Drift.y < 8.5) v = .805-e*1.16; // Night Mail
+                else v = .786-e*1.68;
+                float3 paint = Texture2DSample(Horizon,HorizonSampler,clamp(float2(u,v),.002,.998)).rgb;
+                float3 sky = Texture2DSample(Horizon,HorizonSampler,float2(.5,.006)).rgb;
+                paint = lerp(paint,sky,smoothstep(.07,.37,-v));
+                float3 ground = Texture2DSample(Horizon,HorizonSampler,float2(.5,.986)).rgb;
+                paint = lerp(paint,ground*.67,smoothstep(.95,1.12,v));
+                if (Drift.y < 8.5) return paint*1.33;
+                // The eclipse sits above the mesas, to the right of the orange goal.
+                float2 q = float2(atan2(sin(a-.493),cos(a-.493))*cos(.322),e-.322);
+                float r = length(q);
+                float ray = sin(17.*atan2(q.y,q.x)+r*16.);
+                float halo = exp(-max(0.,r-.049)*(43.+ray*8.));
+                float ring = 3.4*exp(-abs(r-.049)*450.);
+                float3 corona = float3(1.,.84,.77)*(halo*.86+ring);
+                return lerp(float3(.003,.004,.014),paint*1.15+corona,smoothstep(.045,.049,r));
             }
             // Pocket League. Falling drops refract the apartment lights.
             float2 uv = float2(u, .71-e*1.05);
@@ -607,7 +691,7 @@ void APaddleOutdoorSample::UpdateBirds(double Time)
     // Alternate distant touchlines. A short crossing every minute keeps the
     // flock out of the goal sightline. Simulation time stops in the pause menu.
     const double T = FMath::Fmod(Time, 60.);
-    if (IsIndoor() || GetDetail().Environment < 2 || T <= 0. || T >= 20.)
+    if (IsIndoor() || GetStyle() == EPaddleVisualStyle::Totality || GetDetail().Environment < 2 || T <= 0. || T >= 20.)
     {
         if (Birds && Birds->IsVisible()) Birds->SetVisibility(false);
         return;
@@ -955,6 +1039,32 @@ static UMaterial* CoastTurfSurface()
             float fiber = sin(p.y*1.8 + 4.*sin(p.x*.028+seed*9.) + sin(p.y*.35+p.x*.03));
             return Stripe.rgb * joint * (.91+.18*tone+.04*variation+.06*fiber*weight+.14*grain*weight);
         }
+        if (Finish.x > 3.5)
+        {
+            float fleck = grain*weight;
+            float mottle = sin(p.x*.026 + 1.8*sin(p.y*.012))*sin(p.y*.032+p.x*.018);
+            // Rubber, underwater light, terracotta, pressed paper, varnished spruce and slate.
+            if (Finish.x < 4.5) return Stripe.rgb * (1.+.065*mottle+.26*fleck);
+            if (Finish.x < 5.5)
+            {
+                float2 w = p*.016 + .67*sin(p.yx*.021) + .46*cos(p*.038+variation);
+                float bands = sin(w.x)+cos(w.y)+.65*sin(w.x-w.y);
+                float caustic = exp(-abs(bands)*4.) * (.56 + .44*sin(p.x*.008 + mottle)*cos(p.y*.012));
+                return Stripe.rgb * (.95+.08*variation+.05*mottle+.14*fleck)
+                    + float3(.048,.068,.071)*caustic;
+            }
+            if (Finish.x < 6.5) return Stripe.rgb*(1.+.065*variation+.05*mottle+.46*fleck);
+            if (Finish.x < 7.5) return Stripe.rgb*(1.+.034*variation+.33*fleck);
+            if (Finish.x < 8.5)
+            {
+                float plank = p.y/66.;
+                float seed = frac(sin(floor(plank)*73.4)*1561.);
+                float joint = smoothstep(.0,.04,.5-abs(frac(plank)-.5));
+                float wood = sin(p.y*.73+2.*sin(p.x*.012+seed)+mottle);
+                return Stripe.rgb*(.82+.14*seed+.12*joint+.04*wood*weight+.21*fleck);
+            }
+            return Stripe.rgb*(1.+.07*variation+.32*fleck+.036*mottle);
+        }
         if (Finish.x > 2.5)
         {
             // A warm pool of light on the felt beneath the desk lamp.
@@ -1203,7 +1313,7 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     if (GetDetail().Environment == 2)
     {
         const double Time = GetWorld()->GetTimeSeconds();
-        for (int32 I = 0; I < Crowd.Num() && GetStyle() != EPaddleVisualStyle::PocketLeague; ++I)
+        for (int32 I = 0; I < Crowd.Num() && GetStyle() != EPaddleVisualStyle::PocketLeague && GetStyle() != EPaddleVisualStyle::PaperValley; ++I)
             Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + (IsCoast() || IsScenic() ? 0 : I / 5))));
         UpdateFlags(Time);
         UpdateBirds(Time);

@@ -173,6 +173,12 @@ void APaddleOutdoorSample::BuildScenery()
     case EPaddleVisualStyle::Cove: Site.Cove(); break;
     case EPaddleVisualStyle::Glasshouse: Site.Glasshouse(); break;
     case EPaddleVisualStyle::PocketLeague: Site.PocketLeague(); break;
+    case EPaddleVisualStyle::Soundcheck: Site.Soundcheck(); break;
+    case EPaddleVisualStyle::BlueHour: Site.BlueHour(); break;
+    case EPaddleVisualStyle::Kiln: Site.Kiln(); break;
+    case EPaddleVisualStyle::PaperValley: Site.PaperValley(); break;
+    case EPaddleVisualStyle::NightMail: Site.NightMail(); break;
+    case EPaddleVisualStyle::Totality: Site.Totality(); break;
     default: checkNoEntry(); return;
     }
     for (const auto& Pair : Site.Parts)

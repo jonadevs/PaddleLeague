@@ -230,7 +230,7 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     FPaddlePreferences Preferences;
     TestEqual(TEXT("A new player has no chosen style"), Preferences.VisualStyle, FPaddlePreferences::NoStyleChosen);
     TestEqual(TEXT("One graphics choice per style"), Preferences.Graphics.Num(), StyleCount);
-    Preferences.VisualStyle = 9;
+    Preferences.VisualStyle = StyleCount;
     Preferences.Graphics = {MakeChoice(EPaddleGraphicsPreset::Performance)};
     Preferences.Clamp();
     TestEqual(TEXT("An unknown style is forgotten"), Preferences.VisualStyle, FPaddlePreferences::NoStyleChosen);
@@ -252,6 +252,14 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
         Preferences.VisualStyle == 3 && Preferences.Graphics.Num() == StyleCount
         && Preferences.Graphics[4] == FPaddleGraphicsChoice() && Preferences.Graphics[5] == FPaddleGraphicsChoice()
         && Preferences.Graphics[6] == FPaddleGraphicsChoice());
+    Preferences.Graphics.SetNum(7);
+    Preferences.Graphics[6] = MakeChoice(EPaddleGraphicsPreset::Performance);
+    Preferences.VisualStyle = 6;
+    Preferences.Clamp();
+    TestTrue(TEXT("A seven-style save keeps Pocket League and its preset"),
+        Preferences.VisualStyle == 6 && Preferences.Graphics[6] == MakeChoice(EPaddleGraphicsPreset::Performance));
+    for (int32 Slot = 7; Slot < StyleCount; ++Slot)
+        TestTrue(TEXT("New venues default to Quality"), Preferences.Graphics[Slot] == FPaddleGraphicsChoice());
     Preferences.Graphics.Init(MakeChoice(EPaddleGraphicsPreset::Balanced), StyleCount + 2);
     Preferences.Clamp();
     TestEqual(TEXT("Extra entries are trimmed"), Preferences.Graphics.Num(), StyleCount);
@@ -289,7 +297,13 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
         static_cast<int32>(Stadium) == 0 && static_cast<int32>(Classic) == 1 && static_cast<int32>(Alpine) == 2
         && static_cast<int32>(EPaddleVisualStyle::Breakwater) == 3
         && static_cast<int32>(EPaddleVisualStyle::Cove) == 4 && static_cast<int32>(EPaddleVisualStyle::Glasshouse) == 5
-        && static_cast<int32>(EPaddleVisualStyle::PocketLeague) == 6 && StyleCount == 7);
+        && static_cast<int32>(EPaddleVisualStyle::PocketLeague) == 6
+        && static_cast<int32>(EPaddleVisualStyle::Soundcheck) == 7
+        && static_cast<int32>(EPaddleVisualStyle::BlueHour) == 8
+        && static_cast<int32>(EPaddleVisualStyle::Kiln) == 9
+        && static_cast<int32>(EPaddleVisualStyle::PaperValley) == 10
+        && static_cast<int32>(EPaddleVisualStyle::NightMail) == 11
+        && static_cast<int32>(EPaddleVisualStyle::Totality) == 12 && StyleCount == 13);
     TestTrue(TEXT("Preset numbers are fixed: Performance 0, Balanced 1, Quality 2, Custom 3"),
         static_cast<int32>(EPaddleGraphicsPreset::Performance) == 0 && static_cast<int32>(EPaddleGraphicsPreset::Balanced) == 1
         && static_cast<int32>(EPaddleGraphicsPreset::Quality) == 2 && static_cast<int32>(EPaddleGraphicsPreset::Custom) == 3);
@@ -300,6 +314,10 @@ bool FPaddleGraphicsModelTest::RunTest(const FString& Parameters)
     {
         const EPaddleVisualStyle Active = static_cast<EPaddleVisualStyle>(ActiveIndex);
         const FString Name = PaddleStyle::GetName(Active);
+        EPaddleVisualStyle Parsed = EPaddleVisualStyle::Count;
+        TestTrue(Name + TEXT(": display and launch names resolve to the same style"),
+            PaddleStyle::Parse(Name, Parsed) && Parsed == Active
+            && PaddleStyle::Parse(Name.Replace(TEXT(" "), TEXT("")), Parsed) && Parsed == Active);
         const FStyleRoles Roles = PickRoles(Active);
         TestTrue(Name + TEXT(": active, other and third are the three different styles"), Roles.Other != Active
             && Roles.Third != Active && Roles.Other != Roles.Third);

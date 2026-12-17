@@ -63,7 +63,11 @@ The late-night workshop of someone who built an entire league by hand. A stack o
 - **After a goal** the counter clicks over and a train whistles. It pulls a carriage in the scorer's colour out of the tunnel. At the final whistle the train rolls past with the goals in order.
 - **First pass** make the lamp, book spines and pencil cup enormous before spending time on the rest. If those three objects sell the scale, the distant workshop can be a painted backdrop.
 
-## Six more to sketch
+## Six more venues
+
+[Compare all six venues and car views](SixMore/Gallery.html) · [Play the venues](SixMore/README.md)
+
+The settings are playable. The last column records ideas for future goal celebrations.
 
 | Venue | What you see at kickoff | What a goal does |
 | --- | --- | --- |

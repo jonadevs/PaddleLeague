@@ -197,7 +197,7 @@ $editor = Join-Path $engineDir 'Binaries\Win64\UnrealEditor-Cmd.exe'
 if (!(Test-Path -LiteralPath (Join-Path $root 'Content\PaddleLeague\Coast\Headlands.png'))) {
     Stop-Package 'Breakwater is missing the Headlands.png panorama.'
 }
-foreach ($venue in 'Cove','Glasshouse','PocketLeague') {
+foreach ($venue in 'Cove','Glasshouse','PocketLeague','Soundcheck','BlueHour','Kiln','PaperValley','NightMail','Totality') {
     if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Venues\$venue.png"))) {
         Stop-Package "Missing panorama for $venue."
     }

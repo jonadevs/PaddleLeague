@@ -168,13 +168,19 @@ namespace PaddleBaseline
         {
             if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
             {
-                const bool Glass = Venue == EPaddleVisualStyle::Glasshouse;
+                // Stay below the timber trusses and inside the glass vaults.
+                const bool Hall = Venue == EPaddleVisualStyle::Soundcheck || Venue == EPaddleVisualStyle::NightMail;
+                const bool Glass = Venue == EPaddleVisualStyle::Glasshouse || Venue == EPaddleVisualStyle::BlueHour;
+                const FVector Balcony = Hall ? FVector(0,5330,6030) : Glass ? FVector(-310,5230,7770) : FVector(-920,11950,12800);
+                const FVector Target = Venue == EPaddleVisualStyle::Totality ? FVector(0,-1950,1280)
+                    : Venue == EPaddleVisualStyle::Kiln || Venue == EPaddleVisualStyle::PaperValley ? FVector(0,-500,730)
+                    : FVector(0,1180,245);
                 return {Kickoff,
                     {TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}},
                     {TEXT("Gallery"), Start, {0,0,R}, {-1860,-1500,410}, {2200,-6500,625}},
                     {TEXT("Reverse"), Start, {0,0,R}, {1510,0,460}, {-8000,0,450}},
                     {TEXT("Balcony"), Start, {0,0,R}, {-1500,1380,425}, {4100,6420,520}},
-                    {TEXT("Overview"), Start, {0,0,R}, Glass ? FVector(-310,5230,7770) : FVector(-920,11950,12800), {0,1180,245}}};
+                    {TEXT("Overview"), Start, {0,0,R}, Balcony, Target}};
             }
             if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
             {
@@ -452,7 +458,7 @@ namespace PaddleBaseline
                 {
                     const bool Overview = FCString::Strcmp(Pose.Name,TEXT("Overview")) == 0;
                     const bool Chase = FCString::Strcmp(Pose.Name,TEXT("Chase")) == 0;
-                    Camera->GetCameraComponent()->SetFieldOfView(Overview ? (Style == TEXT("Glasshouse") ? 113.f : 90.f) : Chase ? 103.f : 86.f);
+                    Camera->GetCameraComponent()->SetFieldOfView(Overview ? (Pose.Eye.Z < 6400 ? 121.f : Pose.Eye.Z < 9000 ? 113.f : 90.f) : Chase ? 103.f : 86.f);
                 }
                 Camera->SetActorLocationAndRotation(Pose.Eye, (Pose.Aim - Pose.Eye).Rotation());
                 Player.SetViewTarget(Camera);

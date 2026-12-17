@@ -252,7 +252,10 @@ void APaddleBall::RebuildHeightMarker(double Spread)
     };
     Band(Ring, RingInner, RingOuter, 0.0, 2.0 * UE_PI, 56);
     const double Half = FMath::DegreesToRadians(Spread);
-    const double NotchAngle = FMath::DegreesToRadians(SpreadForHeight(CarryHeight()));
+    const APlayerController* Local = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    const auto* Driver = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr;
+    const double Carry = Driver ? Driver->BodyRideHeight() + Driver->BodyExtent().Z : CarryHeight();
+    const double NotchAngle = FMath::DegreesToRadians(SpreadForHeight(Carry));
     const double TickHalf = FMath::DegreesToRadians(NotchHalfWidth);
     for (const double Middle : {0.0, double(UE_PI)})
     {

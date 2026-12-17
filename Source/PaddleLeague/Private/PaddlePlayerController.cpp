@@ -931,6 +931,11 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
     }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && Args.Key == EKeys::F3)
     {
+        if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBike())
+        {
+            Driver->ToggleBikeOverlay();
+            return true;
+        }
         if (auto* State = GetWorld()->GetGameState<APaddleLanState>())
         {
             State->bShowNetwork = !State->bShowNetwork;
@@ -1673,7 +1678,8 @@ void APaddlePlayerController::ShowHome()
     HomeChoice = 0;
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
-    bOnlineMenu = Online && !Online->Feedback().IsEmpty();
+    const auto* Driver = GetPawn<APaddleCar>();
+    bOnlineMenu = !(Driver && Driver->IsBike()) && Online && !Online->Feedback().IsEmpty();
     bLanRecovery = bOnlineMenu && Online->IsLanRecovery();
     if (bOnlineMenu)
     {
@@ -1993,11 +1999,13 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
     {
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeOverlay();
         bOnlineMenu = true;
         HomeChoice = 0;
     }
     else if (Choice == GarageRow)
     {
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeAcceleration();
         bGarage = true;
         PreviewIndex = EquippedIndex;
         HomeChoice = 0;

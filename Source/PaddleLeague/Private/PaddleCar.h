@@ -50,6 +50,16 @@ public:
     // Centre of mass above flat ground at rest on the suspension, and the box centre there.
     static constexpr double RestMassHeight = 17.0;
     static constexpr double RideHeight = RestMassHeight + 20.755;
+    static constexpr double BikeRideHeight = RestMassHeight + 32.0;
+    static FVector BikeExtent() { return FVector(62.5, 24.0, 30.0); }
+    bool IsBike() const { return bBike; }
+    FVector BodyExtent() const { return bBike ? BikeExtent() : FVector(HalfLength, HalfWidth, RoofHeight); }
+    double BodyRideHeight() const { return bBike ? BikeRideHeight : RideHeight; }
+    bool ShowsBikeOverlay() const { return bBikeOverlay; }
+    bool HasBikeAccelerationBonus() const { return bBikeAcceleration; }
+    void ToggleBikeAcceleration() { bBikeAcceleration = !bBikeAcceleration; }
+    void ToggleBikeOverlay() { bBikeOverlay = !bBikeOverlay; }
+    double LeanDegrees() const { return FMath::RadiansToDegrees(BikeLean); }
     // A respawned car is dropped with its centre of mass this high (the reference's CAR_RESPAWN_Z).
     static constexpr double RespawnMassHeight = 36.0;
     static constexpr double MaxBoost = 100.0;
@@ -204,6 +214,16 @@ private:
     friend class FPaddleGuestPrediction;
     bool bOrange = false;
     bool bRival = false;
+    bool bBike = false;
+    bool bBikeOverlay = false;
+    bool bBikeAcceleration = false;
+    double BikeLean = 0.0;
+    double BikeTurn = 0.0;
+    FVector SupportNormal = FVector::UpVector;
+    FQuat WheelFrame(const FQuat& Rotation) const;
+    FVector ProbeConnection(int32 Index) const;
+    void UpdateBike(PaddlePhysics::FBody& Body, double Speed, double DeltaSeconds);
+    FTransform AdjustPlacement(const FTransform& Start) const;
     bool bUnlimitedBoost = false;
     double LastPacket = -1;
     FPaddleBot Driver;

@@ -12,6 +12,7 @@
 #include "PaddlePlayerController.h"
 #include "PaddleSkins.h"
 #include "PaddleOnline.h"
+#include "PaddleCar.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -1103,7 +1104,17 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bOnline = Player->IsOnlineMenu();
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
     const bool bBusy = bOnline && Online && Online->IsBusy();
+    const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
+    const bool bBike = Driver && Driver->IsBike();
     const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Quit")};
+    if (bBike)
+    {
+        Main[0] = TEXT("Bike Free Play");
+        Main[1] = TEXT("Bike vs Car");
+        Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
+        Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
+        Label(O + FVector2f(3,-39), TEXT("BIKE TEST   /   HOLD POWERSLIDE TO LEAN"), 13, Ice, -.12f);
+    }
     static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
     const TCHAR* Lan[] = {bBusy ? TEXT("Reconnecting") : TEXT("Retry LAN"), bBusy ? TEXT("Cancel") : TEXT("Back")};
@@ -1195,6 +1206,17 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
                 Stroke({{X+4,Y},{17,Y}}, 2);
                 Stroke({{X-4,Y},{X,Y-4},{X+4,Y},{X,Y+4},{X-4,Y}}, 2);
             }
+        }
+        if (bBike && I == 3)
+        {
+            Stroke({{-13,-10},{13,-10},{13,10},{-13,10},{-13,-10}}, 2);
+            Stroke({{-5,6},{5,-6}});
+            continue;
+        }
+        if (bBike && I == 4)
+        {
+            for (float X : {-12.f,0.f,12.f}) Stroke({{X-4,-9},{X+4,0},{X-4,9}});
+            continue;
         }
         if (I == 3)
         {

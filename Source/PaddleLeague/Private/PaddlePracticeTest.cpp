@@ -153,6 +153,180 @@ bool FPaddleWaitForWorldTime::Update()
     return World->GetTimeSeconds() >= TargetTime;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBikeTest, "PaddleLeague.Bike.Offline",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBikeTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+    auto* Bike = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Bike || !Ball) return false;
+    if (!FParse::Param(FCommandLine::Get(), TEXT("BikePrototype")))
+        return TestFalse(TEXT("Normal launch keeps the stock car"), Bike->IsBike());
+    if (!TestTrue(TEXT("Offline player uses the bike"), Bike->IsBike())) return false;
+
+    const auto StockSpeed = MakeShared<double>(0.0);
+    const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("BikeScreens"));
+    for (int32 Side : {-1, 1})
+    {
+        for (int32 Lean : {0, -Side, Side})
+        {
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+            {
+                Game->ResetPractice(*Bike);
+                Ball->ResetTo(FVector(-1110, Side * 125, APaddleGameMode::BallStart.Z));
+                SendKey(*Player, EKeys::W, IE_Pressed);
+                SendKey(*Player, EKeys::SpaceBar, IE_Pressed);
+                if (Lean) SendKey(*Player, Lean > 0 ? EKeys::D : EKeys::A, IE_Pressed);
+                return true;
+            }));
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .38));
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+            {
+                const FVector Mass = Bike->GetActorTransform().TransformPositionNoScale(
+                    APaddleCar::MassOffset() - FVector::UpVector * (Bike->BodyRideHeight() - APaddleCar::RideHeight));
+                AddInfo(FString::Printf(TEXT("Side %d input %d lean %.2f mass %s contacts %d"),
+                    Side, Lean, Bike->LeanDegrees(), *Mass.ToString(), Bike->GetWheelContacts()));
+                if (!Lean) *StockSpeed = Bike->GetVelocity().X;
+                TestTrue(TEXT("Manual lean holds the line"), FMath::Abs(Mass.Y) < 3 && Mass.X > -1360);
+                TestTrue(TEXT("Lean reaches the target"), FMath::Abs(Bike->LeanDegrees() - 35 * Lean) < 4);
+                TestTrue(TEXT("Banked bike stays grounded"), Bike->IsDriving());
+                if (bCapture && Side == 1 && Lean >= 0)
+                    FScreenshotRequest::RequestScreenshot(Lean ? TEXT("BikeLean.png") : TEXT("Bike.png"), true, false);
+                return true;
+            }));
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .52));
+            ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+            {
+                const FVector Position = Ball->GetActorLocation();
+                AddInfo(FString::Printf(TEXT("Ball after pass %s"), *Position.ToString()));
+                TestTrue(TEXT("Only a bank toward the ball makes contact"),
+                    (FMath::Abs(Position.Y - Side * 125) > 5.0) == (Side == Lean));
+                SendKey(*Player, EKeys::W, IE_Released);
+                SendKey(*Player, EKeys::SpaceBar, IE_Released);
+                if (Lean) SendKey(*Player, Lean > 0 ? EKeys::D : EKeys::A, IE_Released);
+                return true;
+            }));
+        }
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        Game->ResetPractice(*Bike);
+        SendKey(*Player, EKeys::W, IE_Pressed);
+        SendKey(*Player, EKeys::D, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .85));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        AddInfo(FString::Printf(TEXT("Turn %s lean %.2f"), *Bike->GetActorForwardVector().ToString(), Bike->LeanDegrees()));
+        TestTrue(TEXT("Steering banks and turns right"), Bike->LeanDegrees() > 20 && Bike->GetActorForwardVector().Y > .2);
+        SendKey(*Player, EKeys::W, IE_Released);
+        SendKey(*Player, EKeys::D, IE_Released);
+        Game->ResetPractice(*Bike);
+        TestTrue(TEXT("Reset clears lean"), FMath::IsNearlyZero(Bike->LeanDegrees()));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .35));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=] { TapKey(*Player, EKeys::E); return true; }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .28));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Bike jumps"), !Bike->IsDriving() && Bike->GetActorLocation().Z > 85);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.25));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Bike lands upright"), Bike->IsDriving() && Bike->GetActorUpVector().Z > .98);
+        Bike->ResetTo(FTransform(FRotator(0,90,0), FVector(600, APaddleArena::HalfWidth - 1800, APaddleCar::RideHeight)));
+        SendKey(*Player, EKeys::W, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
+    {
+        if (Start < 0) Start = World->GetTimeSeconds();
+        if (Bike->GetActorLocation().Z < 600 && World->GetTimeSeconds() - Start < 3.5) return false;
+        TestTrue(TEXT("Climbs the bank onto the wall"), Bike->GetActorUpVector().Y < -.9 && Bike->IsDriving());
+        SendKey(*Player, EKeys::W, IE_Released);
+        TapKey(*Player, EKeys::E);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .45));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Jumps clear of the wall"), APaddleArena::HalfWidth - Bike->GetActorLocation().Y > 140);
+        Game->StartDuel();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 3.2));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Bike vs car kickoff"), Game->IsDuel() && Bike->IsDriving() && Game->GetBot()
+            && !Game->GetBot()->IsBike() && Game->GetBot()->IsBotDriver());
+        if (bCapture) FScreenshotRequest::RequestScreenshot(TEXT("BikeDuel.png"), true, false);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        Game->ReturnToTraining();
+        auto* Local = CastChecked<APaddlePlayerController>(Player);
+        Local->ShowHome();
+        Local->ChooseHome(3);
+        Local->ChooseHome(APaddlePlayerController::GarageRow);
+        TestTrue(TEXT("Offline options replace Online and Garage"), !Local->IsOnlineMenu()
+            && Bike->ShowsBikeOverlay() && Bike->HasBikeAccelerationBonus());
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, Frames = 0]() mutable
+    {
+        if (!bCapture) return true;
+        // The home camera and Slate need a few frames to replace the duel view while paused.
+        if (++Frames == 40) FScreenshotRequest::RequestScreenshot(TEXT("BikeMenu.png"), true, false);
+        return Frames >= 45;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        auto* Local = CastChecked<APaddlePlayerController>(Player);
+        Local->ChooseHome(0);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .65));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Back in bike practice"), !Game->IsDuel() && Bike->IsDriving());
+        if (bCapture) FScreenshotRequest::RequestScreenshot(TEXT("BikeOverlay.png"), true, false);
+        SendKey(*Player, EKeys::W, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .38));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        const double BonusSpeed = Bike->GetVelocity().X;
+        AddInfo(FString::Printf(TEXT("Acceleration trial %.1f cm/s"), BonusSpeed));
+        TestTrue(TEXT("Bonus improves ground acceleration"), *StockSpeed > 300 && BonusSpeed > *StockSpeed * 1.03);
+        SendKey(*Player, EKeys::W, IE_Released);
+        Bike->ToggleBikeAcceleration();
+        Bike->ToggleBikeOverlay();
+        Game->ResetPractice(*Bike);
+        SendKey(*Player, EKeys::S, IE_Pressed);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .38));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Reverses upright"), Bike->GetVelocity().X < -300 && Bike->IsDriving());
+        SendKey(*Player, EKeys::S, IE_Released);
+        Game->ResetPractice(*Bike);
+        return true;
+    }));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHandlingTest, "PaddleLeague.Practice.AerialHandling",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

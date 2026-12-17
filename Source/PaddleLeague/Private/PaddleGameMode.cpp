@@ -11,6 +11,7 @@
 #include "Chaos/SimCallbackObject.h"
 #include "Misc/Crc.h"
 #include "Engine/World.h"
+#include "Engine/NetConnection.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "PBDRigidsSolver.h"
@@ -532,6 +533,8 @@ void APaddleGameMode::ResetBoostPads()
 void APaddleGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error)
 {
     Super::PreLogin(Options, Address, UniqueId, Error);
+    CheckReservation();
+    if (!GuestSeat.Allows(Address)) Error = TEXT("Seat reserved for reconnecting player");
     auto* Online = UPaddleOnline::Get(GetWorld());
     if (bLan && (UGameplayStatics::HasOption(OptionsString, TEXT("PrivateMatch")) || (Online && Online->IsPrivate()))
         && (!Online || !Online->Accepts(Address)))
@@ -550,6 +553,8 @@ void APaddleGameMode::RestartPlayer(AController* NewPlayer)
     if (!Car) return;
     if (bGuest)
     {
+        auto* Link = NewPlayer->GetNetConnection();
+        GuestSeat.Arrive(Link ? Link->LowLevelGetRemoteAddress() : FString());
         GuestController = NewPlayer;
         RivalCar = Car;
         Car->SetRival();
@@ -562,6 +567,11 @@ void APaddleGameMode::RestartPlayer(AController* NewPlayer)
         {
             if (!bGuest && Style) State->Lobby.Arena = static_cast<uint8>(Style->GetStyle());
             State->Lobby.Connect(bGuest ? 1 : 0);
+            if (bGuest && State->Lobby.bResuming)
+            {
+                State->ReservedSeconds = 0;
+                State->Lobby.Players[1].Name = GuestSeat.Name;
+            }
         }
     }
 }
@@ -577,12 +587,26 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         LanReady(Sender, false);
         return;
     }
-    if (IsDuel() || !State->Lobby.Apply(bGuest ? 1 : 0, Action, Revision, Text)) return;
+    if (IsDuel()) return;
+    if (Action == EPaddleLobbyAction::Release)
+    {
+        if (!bGuest && GuestSeat.Waiting() && Revision == State->Lobby.Revision) ReleaseSeat(*State);
+        return;
+    }
+    if (!State->Lobby.Apply(bGuest ? 1 : 0, Action, Revision, Text)) return;
     State->ForceNetUpdate();
     if (State->Lobby.CanStart() && IsValid(PlayerCar) && IsValid(RivalCar))
     {
         State->RematchVotes = State->LobbyVotes = 0;
-        StartDuel();
+        if (State->Lobby.bResuming)
+        {
+            State->Lobby.bResuming = false;
+            // A disconnect ends a last-ball attempt. Resolve a regulation tie
+            // before restarting so a kickoff cannot add time at zero.
+            if (!bOvertime && Clock <= 0.) EndRegulation();
+            else RequestKickoff();
+        }
+        else StartDuel();
         State->Score.Capture(*this);
         UE_LOG(LogPaddleGame, Display, TEXT("Both drivers ready, starting %d minute match"), State->Lobby.Minutes);
     }
@@ -620,25 +644,62 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
     State->Score.Capture(*this);
 }
 
+void APaddleGameMode::GuestLeaving(APlayerController* Sender)
+{
+    if (Sender && Sender == GuestController.Get()) GuestSeat = {};
+}
+
+void APaddleGameMode::ReleaseSeat(APaddleLanState& State)
+{
+    GuestSeat = {};
+    State.ReservedSeconds = 0;
+    State.Lobby.bResuming = false;
+    State.Lobby.ResetReady();
+    BlueGoals = OrangeGoals = 0;
+    bOvertime = false;
+    Clock = State.Lobby.Minutes * 60.;
+    State.Score.Capture(*this);
+    State.ForceNetUpdate();
+}
+
+void APaddleGameMode::CheckReservation()
+{
+    if (!GuestSeat.Waiting()) return;
+    if (auto* State = GetGameState<APaddleLanState>())
+    {
+        State->ReservedSeconds = GuestSeat.SecondsLeft(FPlatformTime::Seconds());
+        if (!State->ReservedSeconds) ReleaseSeat(*State);
+    }
+}
+
 void APaddleGameMode::Logout(AController* Exiting)
 {
     if (bLan && Exiting == GuestController.Get() && !GetWorld()->bIsTearingDown)
     {
         GuestController.Reset();
         RivalCar = nullptr;
+        // A winning goal in overtime or at zero is already final, even
+        // during the celebration. Never resume it as another regulation goal.
+        const bool bLive = IsDuel() && Phase != EDuelPhase::Finished &&
+            !((bOvertime || Clock <= 0.) && BlueGoals != OrangeGoals);
         Phase = EDuelPhase::Training;
         bKickoffPending = false;
-        BlueGoals = OrangeGoals = 0;
-        bOvertime = false;
+        PhaseSteps = 0;
         if (auto* State = GetGameState<APaddleLanState>())
         {
             State->RematchVotes = State->LobbyVotes = 0;
             // Logout can run before the next Publish. Never reskin the departing pawn.
             State->GuestCar = nullptr;
+            State->Lobby.bResuming = (bLive || State->Lobby.bResuming) && State->Lobby.Players.IsValidIndex(1) &&
+                GuestSeat.Hold(State->Lobby.Players[1].Name, FPlatformTime::Seconds());
             State->Lobby.DisconnectGuest();
-            Clock = State->Lobby.Minutes * 60.;
-            State->Score.Capture(*this);
-            State->ForceNetUpdate();
+            if (State->Lobby.bResuming)
+            {
+                State->ReservedSeconds = FPaddleGuestSeat::GraceSeconds;
+                State->Score.Capture(*this);
+                State->ForceNetUpdate();
+            }
+            else ReleaseSeat(*State);
         }
         if (IsValid(PlayerCar) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*PlayerCar);
         UE_LOG(LogPaddleGame, Display, TEXT("LAN opponent left, waiting for opponent"));
@@ -782,6 +843,7 @@ void APaddleGameMode::RegeneratePark()
 void APaddleGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    CheckReservation();
 
     // Rebuild on the game thread after the fixed step has moved all three bodies
     // off the old park and before the countdown can finish.

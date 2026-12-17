@@ -2,6 +2,35 @@
 
 #include "CoreMinimal.h"
 
+// Host only. Use Unreal's transport address without its ephemeral port. For
+// private games this is the EOS peer checked against the lobby in PreLogin.
+// On a trusted LAN it is the guest's IP. Never accept a name or URL option.
+struct FPaddleGuestSeat
+{
+    static constexpr int32 GraceSeconds = 60;
+    FString Peer;
+    FString Name;
+    double Until = 0;
+
+    bool Waiting() const { return Until > 0; }
+    int32 SecondsLeft(double Now) const { return FMath::CeilToInt32(FMath::Max(0., Until - Now)); }
+    bool Allows(const FString& Address) const { return !Waiting() || (!Peer.IsEmpty() && Peer == Address); }
+
+    void Arrive(const FString& Address)
+    {
+        Peer = Address;
+        Until = 0;
+    }
+
+    bool Hold(const FString& Driver, double Now)
+    {
+        if (Peer.IsEmpty()) return false;
+        Name = Driver;
+        Until = Now + GraceSeconds;
+        return true;
+    }
+};
+
 // The endpoint is learned only after a guest successfully loads a court.
 // Discard it on explicit leave. Never interpret a room code as a LAN address.
 struct FPaddleReconnect

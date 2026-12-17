@@ -290,8 +290,10 @@ public:
     void CycleHomeMap(int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    UFUNCTION(Server, Reliable)
+    void ServerGuestLeaving();
     UFUNCTION(Client, Reliable)
-    void ClientHostClosed();
+    void ClientEndConnection(bool bHostClosed);
     UFUNCTION(Server, Reliable)
     void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     void ShowLobby(bool bShow);

@@ -8,6 +8,8 @@ param(
     [switch]$RaisedGoals,
     [switch]$Reshuffle,
     [switch]$Reconnect,
+    [ValidateSet('Resume','Expire','Release')][string]$SeatAction = 'Resume',
+    [switch]$GuestExit,
     [ValidateSet('Single','Double','Flip')][string]$Jump = 'Single',
     [switch]$DropJumpBurst,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
@@ -18,6 +20,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($RaisedGoals -and $Reshuffle) { throw 'Choose one map.' }
+if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
+if (!$Reconnect -and $SeatAction -ne 'Resume') { throw 'Use -Reconnect to test the reserved seat.' }
 if ($DropJumpBurst -and $Jump -eq 'Single') { throw 'DropJumpBurst requires -Jump Double or -Jump Flip.' }
 if (2 * $JitterMs -gt $RoundTripMs) { throw 'Per-peer jitter cannot exceed half the round-trip delay.' }
 $root = Split-Path -Parent $PSScriptRoot
@@ -34,6 +38,9 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Reconnect) { $options += ' -TestReconnect' }
+    if ($SeatAction -eq 'Expire') { $options += ' -TestSeatExpiry' }
+    if ($SeatAction -eq 'Release') { $options += ' -TestSeatRelease' }
+    if ($GuestExit) { $options += ' -TestGuestExit' }
     if ($Jump -eq 'Double') { $options += ' -TestDoubleJump' }
     if ($Jump -eq 'Flip') { $options += ' -TestRapidFlip' }
     if ($DropJumpBurst) { $options += ' -TestJumpBurst' }
@@ -82,6 +89,9 @@ try {
     }
     foreach ($side in 'Blue','Orange') {
         $log = "$run\$side.log"
+        if ($GuestExit -and $side -eq 'Blue' -and !(Select-String -Quiet -SimpleMatch 'LAN TEST voluntary exit released seat' $log)) {
+            throw 'Missing deliberate guest departure check'
+        }
         if ($side -eq 'Blue' -and $DropJumpBurst) {
             foreach ($press in 1,2) {
                 if (!(Select-String -Quiet -SimpleMatch "LAN TEST dropped jump packet $press" -Path $log)) {
@@ -110,7 +120,8 @@ try {
         }
         $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
         if ($Reconnect) {
-            if (!(Select-String -Quiet -SimpleMatch 'LAN TEST fresh kickoff after rejoin' -Path $log)) { throw "Missing $side rejoin" }
+            $expected = if ($SeatAction -eq 'Resume') { 'resumed 2-1 with 87.25 seconds' } else { 'fresh kickoff' }
+            if (!(Select-String -Quiet -SimpleMatch "LAN TEST $expected after rejoin" -Path $log)) { throw "Missing $side rejoin" }
             if ($side -eq 'Orange') {
                 # Allow only the loss injected by this test, between the drop and the retry.
                 $drop = @(Select-String -SimpleMatch 'LAN TEST closing guest transport' -Path $log)

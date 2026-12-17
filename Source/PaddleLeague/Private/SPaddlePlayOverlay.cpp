@@ -472,8 +472,20 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Scoreboard(Match);
         if (!Finished) Paint.MatchDetails(Match);
     }
-    if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>(); Lan && Lan->bShowNetwork)
-        Paint.Network(*Lan,*Player);
+    if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
+    {
+        if (Lan->bShowNetwork) Paint.Network(*Lan,*Player);
+        const bool Host = Lan->HasAuthority();
+        const bool Stalled = Host ? Lan->GuestCar && Lan->GuestCar->RemoteStalled(Player->GetWorld()->GetTimeSeconds())
+                                  : Lan->UpdateGapMs >= 250;
+        if (!Finished && Stalled)
+        {
+            const Vec P(26,Lan->bShowNetwork ? 180 : 24);
+            Paint.Box(P,{276,34},Panel);
+            Paint.Box(P,{4,34},Orange);
+            Paint.Label(P+Vec(17,17),Host ? TEXT("Waiting for guest input") : TEXT("Waiting for host update"),14,Orange);
+        }
+    }
     if (!Car || Finished) return Paint.Layer;
     if (Pref.bCenterDot)
     {

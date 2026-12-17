@@ -5,6 +5,7 @@
 #include "PaddleCourtQuery.h"
 #include "PaddleStyle.h"
 #include "PaddleLobby.h"
+#include "PaddleReconnect.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
@@ -47,6 +48,7 @@ public:
     void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
     void Logout(AController* Exiting) override;
+    void GuestLeaving(APlayerController* Sender);
     void LanReady(APlayerController* Sender, bool bRematch = true);
     void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     bool IsLan() const { return bLan; }
@@ -161,6 +163,9 @@ private:
     TObjectPtr<APaddleCar> PlayerCar;
     bool bLan = false;
     TWeakObjectPtr<AController> GuestController;
+    FPaddleGuestSeat GuestSeat;
+    void ReleaseSeat(class APaddleLanState& State);
+    void CheckReservation();
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;

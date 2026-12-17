@@ -39,6 +39,8 @@ FString FPaddleLobby::CleanName(const FString& Text)
 bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text)
 {
     if (!Players.IsValidIndex(Seat) || Seen != Revision) return false;
+    if (bResuming && Action != EPaddleLobbyAction::Loaded && Action != EPaddleLobbyAction::Ready &&
+        Action != EPaddleLobbyAction::Unready && Action != EPaddleLobbyAction::Rename) return false;
     auto& Player = Players[Seat];
     switch (Action)
     {

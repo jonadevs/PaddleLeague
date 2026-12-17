@@ -12,7 +12,8 @@ void UPaddleOnline::RunMenuTest()
 {
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("PrivateLoopback")) &&
         FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
-    if (FParse::Param(FCommandLine::Get(), TEXT("TestReconnect")) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
+    static const bool bGuestExit = FParse::Param(FCommandLine::Get(), TEXT("TestGuestExit"));
+    if ((bGuestExit || FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"))) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
     {
         static bool bShot = false;
         if (Recovery.RetryAt && !bShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) &&
@@ -22,9 +23,11 @@ void UPaddleOnline::RunMenuTest()
             bShot = true;
         }
         static bool bHosted = false;
+        static bool bWasGuest = false;
+        if (GetWorld()->GetNetMode() == NM_Client) bWasGuest = true;
         if (GetWorld()->GetNetMode() == NM_ListenServer) bHosted = true;
         const auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
-        if (Player && Player->IsHome() && !IsBusy() && (bHosted || Message == TEXT("The host closed the match.")))
+        if (Player && Player->IsHome() && !IsBusy() && (bHosted || (bWasGuest && bGuestExit) || Message == TEXT("The host closed the match.")))
         {
             if (bTravel || Recovery.HasTarget()) UE_LOG(LogTemp, Error, TEXT("LAN TEST intentional leave kept retry state"));
             UE_LOG(LogTemp, Display, TEXT("LAN TEST %s passed"), bHosted ? TEXT("host") : TEXT("guest"));
@@ -66,6 +69,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOnlineRecoveryTest, "PaddleLeague.Online
 
 bool FPaddleOnlineRecoveryTest::RunTest(const FString& Parameters)
 {
+    FPaddleGuestSeat Seat;
+    TestFalse(TEXT("Unknown connection never holds the seat"), Seat.Hold(TEXT("Sam"), 100));
+    Seat.Arrive(TEXT("EOS:guest"));
+    TestTrue(TEXT("Reserve seat"), Seat.Hold(TEXT("Sam"), 100));
+    TestTrue(TEXT("Original guest admitted"), Seat.Allows(TEXT("EOS:guest")));
+    TestFalse(TEXT("Another device refused"), Seat.Allows(TEXT("EOS:other")));
+    TestFalse(TEXT("Matching display name insufficient"), Seat.Allows(TEXT("Sam")));
+    TestEqual(TEXT("Last second"), Seat.SecondsLeft(159.5), 1);
+    TestEqual(TEXT("Expires at deadline"), Seat.SecondsLeft(160), 0);
+    Seat.Arrive(TEXT("EOS:guest"));
+    TestFalse(TEXT("No timeout while readying"), Seat.Waiting());
+    TestEqual(TEXT("Name retained"), Seat.Name, FString(TEXT("Sam")));
+    Seat = {};
+    TestTrue(TEXT("Release allows replacement"), Seat.Allows(TEXT("EOS:other")));
+
     FPaddleReconnect Plan;
     TestFalse(TEXT("No retries before arrival"), Plan.Schedule(10));
     Plan.PrivateCode = TEXT("ABCD1234ABCD1234ABCD");

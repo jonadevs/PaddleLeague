@@ -27,8 +27,10 @@ arena, clock and boost. Both select Ready up after the rules are set.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
 The host runs the simulation. Leaving as host closes the room.
 
-If you lose contact, keep the host in the lobby and the seat open.
-The guest retries automatically. Ready up again for a fresh match.
+If you lose contact during play, the guest retries automatically. The host
+reserves the seat for 60 seconds. Rejoin from the same device and ready up
+again to resume at kickoff with the saved score and clock. End match or
+an expired reservation clears the score. Leaving as host closes the room.
 If joining fails, check both builds match and try a fresh code.
 If asked for PaddleOnline.ini, extract the full Friends ZIP again.
 

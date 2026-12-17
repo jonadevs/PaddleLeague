@@ -26,6 +26,13 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Guest cannot change boost"), Act(1, A::Boost));
     Act(0, A::Loaded);
     Act(1, A::Loaded);
+    Lobby.bResuming = true;
+    TestFalse(TEXT("Host cannot change score context"), Act(0, A::Duration) || Act(0, A::Map) ||
+        Act(0, A::Boost) || Act(0, A::Arena));
+    TestFalse(TEXT("Resume keeps sides"), Act(0, A::SwapTeams) || Act(1, A::SwapTeams));
+    TestTrue(TEXT("Both can ready on resume"), Act(0, A::Ready) && Act(1, A::Ready) && Lobby.CanStart());
+    Act(1, A::Unready);
+    Lobby.bResuming = false;
     Act(0, A::Ready);
     Act(0, A::Unready);
     Act(1, A::Ready);

@@ -302,7 +302,7 @@ bool UPaddleOnline::Tick(float Delta)
 
 void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Error, const FString& Reason)
 {
-    if ((World && World != GetWorld()) || !Driver || Recovery.RetryAt ||
+    if ((World && World != GetWorld()) || !Driver || Recovery.RetryAt || IsClosing() ||
         (Driver->NetDriverName != NAME_GameNetDriver && Driver->NetDriverName != NAME_PendingNetDriver)) return;
     // A client leaving or being refused must never take down the listen server.
     if ((bHost && !Deadline) || (World && World->GetNetMode() == NM_ListenServer && !Deadline)) return;
@@ -321,6 +321,11 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     // Forget the previous endpoint before the second notification arrives.
     if (Error == ENetworkFailure::FailureReceived && Recovery.HasTarget() && !Deadline)
         return HostClosed();
+    if (Reason.Contains(TEXT("Seat reserved")))
+        return Fail(TEXT("Seat reserved for the previous player. Try again in a minute."));
+    // On a one-sided outage the host may still be timing out the old socket.
+    if (Recovery.Attempts && Reason.Contains(TEXT("duel is full")))
+        return Fail(TEXT("Waiting for the previous connection to close."), true);
     if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("duel is full")))
         return Fail(Reason.Contains(TEXT("duel is full")) ? TEXT("Match full. Wait for a free slot.")
             : TEXT("The host refused this connection. Check the room."));

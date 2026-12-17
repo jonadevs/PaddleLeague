@@ -28,9 +28,13 @@ In the LAN or private online lobby, the host selects **Map** to cycle through **
 
 If an established connection drops, the guest returns to the menu and tries the same host up to three times. The waits are 2, 4 and 8 seconds, plus the time spent connecting. Press **Esc / B** to cancel. If the attempts fail, retry from the menu. The private code or LAN endpoint stays in memory only until you leave.
 
-The host keeps the room and match settings. The score and ready votes reset. After a successful rejoin, both players must ready up for a fresh match. The open seat is available to another guest. Leaving deliberately closes your connection without scheduling a retry. The session ends when the host leaves.
+When the host detects a drop during a live match, the lobby shows the paused score, clock and a 60-second seat reservation. Rejoin from the same Epic device identity or, on a trusted LAN, the same IP address. Both drivers must select **Ready up** again. The match resumes at a new kickoff with the previous score, remaining time or overtime, teams and rules. Positions and boost reset as at any kickoff. A disconnect ends a last-ball attempt at zero. A tied regulation game then goes into overtime.
+
+The host can select **End match** during the wait to discard the score and open the seat early. Expiry has the same effect. A normal guest departure frees the seat when the host receives the leave request. The session ends when the host leaves.
 
 ### Network display
+
+If updates stall, the guest sees **Waiting for host update** after 250 ms. The host sees **Waiting for guest input** after 500 ms without a control packet. These warnings clear automatically when data returns.
 
 Press **F3** during a match to toggle network diagnostics. Both players see ping, jitter and incoming packet loss. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
 
@@ -60,7 +64,7 @@ Use identical builds on both PCs. The guest sends the direction of the last jump
 2. Contest the first kickoff together. Then try a wall rebound and a side collision. Watch for a second ball bounce, a car jumping sideways or the camera jerking.
 3. Have the guest double-tap jump with a centred stick, then repeat with forward or diagonal input on the second tap. Release the stick immediately. Check for an extra impulse, cancelled flip or sudden rotation. Repeat while boosting and check that the score, clock and respawns agree.
 4. Return to the lobby, switch teams and play again. For a second test, close the room and have the other PC host.
-5. Interrupt the guest connection long enough to reach the retry screen. Restore connectivity while the host stays in the room. Check the lobby settings and ready up again. Then have the host leave through the menu and check the guest returns to the menu.
+5. After a goal, interrupt the guest connection long enough to reach the retry screen. Note the host's score and time when the seat reservation appears. Reconnect before expiry and verify both players see the same score, clock and names before and after readying up. Then have the host leave through the menu and check the guest returns to the menu.
 6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
 
 ## LAN 1v1
@@ -77,6 +81,8 @@ Both PCs run the car and ball physics at 120 Hz. The guest applies local control
 Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
 To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
+
+Use `-Reconnect` to interrupt a match at 2–1 with 87.25 seconds left. The host and guest check the saved score and clock, names, team assignments and rule locks before resuming. Add `-SeatAction Expire` to advance the reservation deadline or `-SeatAction Release` to use the host's End match button. Both cases must start a new match with the original settings. Run `-GuestExit` separately to test an intentional departure.
 
 ### Develop and test
 

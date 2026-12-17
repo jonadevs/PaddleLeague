@@ -120,6 +120,8 @@ public:
     double CarCorrectionCm = 0;
     double BallCorrectionCm = 0;
     int32 UpdateGapMs = 0;
+    // Only the waiting host displays a countdown, before a guest is connected.
+    int32 ReservedSeconds = 0;
     void Publish(APaddleGameMode& Game, APaddleCar* Host, APaddleCar* Guest);
 
     UPROPERTY(Replicated)

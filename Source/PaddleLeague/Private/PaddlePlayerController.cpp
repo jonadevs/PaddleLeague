@@ -1776,16 +1776,41 @@ bool APaddlePlayerController::IsPrivateMatch() const
     return Online && Online->IsPrivate();
 }
 
-void APaddlePlayerController::ClientHostClosed_Implementation()
+void APaddlePlayerController::ClientEndConnection_Implementation(bool bHostClosed)
 {
     if (HasAuthority()) return;
-    if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->HostClosed();
+    if (auto* Online = UPaddleOnline::Get(GetWorld()))
+    {
+        if (bHostClosed) return Online->HostClosed();
+        if (!Online->IsClosing()) return;
+        Online->Leave();
+        UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+    }
+}
+
+void APaddlePlayerController::ServerGuestLeaving_Implementation()
+{
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->GuestLeaving(this);
+    ClientEndConnection(false);
 }
 
 void APaddlePlayerController::LeaveNetworkMatch()
 {
     // Give the guest a clean exit before the host tears down the room.
     auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if (!HasAuthority() && Lan)
+    {
+        // Keep the connection alive until the host acknowledges the voluntary
+        // departure. Otherwise travel can discard the RPC in the lag queue.
+        if (auto* Online = UPaddleOnline::Get(GetWorld()))
+        {
+            if (Online->IsClosing()) return;
+            Online->WaitForGuestExit();
+            ServerGuestLeaving();
+            if (auto* Link = GetNetConnection()) Link->FlushNet();
+            return;
+        }
+    }
     if (HasAuthority() && Lan && IsValid(Lan->GuestCar))
     {
         if (auto* Guest = Cast<APaddlePlayerController>(Lan->GuestCar->GetController()))
@@ -1794,7 +1819,7 @@ void APaddlePlayerController::LeaveNetworkMatch()
             {
                 if (Online->IsClosing()) return;
                 Online->WaitForGuestExit();
-                Guest->ClientHostClosed();
+                Guest->ClientEndConnection(true);
                 if (auto* Link = Guest->GetNetConnection()) Link->FlushNet();
                 return;
             }
@@ -1852,6 +1877,8 @@ void APaddlePlayerController::RequestExit(EExit Destination)
 
 bool APaddlePlayerController::ShowParkSettings() const
 {
+    if (bLobbyOpen)
+        if (const auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Lobby.bResuming) return false;
     return !IsConfirmingLeave() && (bLobbyOpen || bFreePlayPause ||
         (bHome && !bControlsMenuOpen && HomeRows() == MapRow + 1)) && GetSelectedMap() == EPaddleMap::Reshuffle;
 }

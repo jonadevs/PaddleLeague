@@ -16,8 +16,10 @@ No account, rented server or internet matchmaking is needed.
    If the guest leaves the host waits for a new player. Closing the host ends the session.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.
-Press Esc or B to cancel. Keep the host in the lobby and the seat free.
-The rules stay the same. Both players ready up again with a fresh score.
+Press Esc or B to cancel. During play the host holds the seat for 60 seconds.
+Rejoin from the same LAN address. Both players ready up for a kickoff
+with the saved score, clock and rules. End match or expiry frees the seat
+and clears the score.
 Leaving through the menu as host ends the room.
 
 During play press F3 to show or hide ping, jitter and incoming packet loss.

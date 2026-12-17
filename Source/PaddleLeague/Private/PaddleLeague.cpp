@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Guest jump directions and pre-step press counters require matching peers.
-        FNetworkVersion::SetGameNetworkProtocolVersion(3);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(3);
+        // Resume state and the guest departure RPC require matching peers.
+        FNetworkVersion::SetGameNetworkProtocolVersion(4);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(4);
     }
 };
 

@@ -1151,7 +1151,10 @@ void APaddleOutdoorSample::UpdateTurfContacts(const AActor* Driver)
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     if (IsValid(Driver)) PositionGrass(Driver->GetActorLocation());
-    SetGrassContact(TEXT("Blue"), Driver, APaddleCar::RideHeight, TEXT("BlueAxis"));
+    // Fade the four tyre marks when SHIFT-01 is upright, retaining soft body shade.
+    const auto* Car = Cast<APaddleCar>(Driver);
+    const double Clearance = Car && Car->IsShiftActive() ? 20. : 0.;
+    SetGrassContact(TEXT("Blue"), Driver, APaddleCar::RideHeight - Clearance, TEXT("BlueAxis"));
     SetGrassContact(TEXT("Orange"), Game ? Game->GetRivalCar() : Lan ? Lan->Cars[0].Get() : nullptr, APaddleCar::RideHeight, TEXT("OrangeAxis"));
     SetGrassContact(TEXT("Orbit"), PaddleLan::LocalBall(GetWorld()), APaddleBall::Radius);
 }

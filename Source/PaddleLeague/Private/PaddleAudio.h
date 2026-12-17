@@ -16,6 +16,8 @@ struct FPaddleSoundInputs
         Ambience.Store(Levels[3] * .01f);
     }
 
+    TAtomic<bool> OnFoot{false};
+    TAtomic<float> Servo{0}, Clank{0};
     TAtomic<float> Speed{0};
     TAtomic<float> Throttle{0};
     TAtomic<float> Boost{0};

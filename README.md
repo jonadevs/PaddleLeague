@@ -4,6 +4,14 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
+## SHIFT-01 prototype
+
+Choose **Garage → Test SHIFT-01** for an offline Free Play session on Standard. The test leaves your equipped body unchanged. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
+
+On open, flat ground, slow down and press **T** or click **both sticks together**. Walking uses the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation. Return to the main menu to leave the prototype.
+
+Walking stays on the flat pitch. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation and walking poses.
+
 ## Reshuffle
 
 Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.

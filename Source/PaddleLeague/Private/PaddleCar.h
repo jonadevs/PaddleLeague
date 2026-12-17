@@ -8,6 +8,7 @@
 #include "PaddleCar.generated.h"
 
 namespace PaddleBaseline { class FCapture; }
+struct FPaddleShift;
 class APaddleBall;
 class FPaddleCourtQuery;
 class UBoxComponent;
@@ -99,6 +100,11 @@ public:
     static const FWheelSpec& WheelSpec(int32 Index);
 
     APaddleCar();
+    void EnableShift(bool bEnable);
+    bool HasShift() const { return Shift.IsValid(); }
+    bool IsShiftActive() const;
+    void RequestShift();
+    FString ShiftHint() const;
     // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
     // visual-only parts change, so this is safe at any time, also in a paused match.
     void ApplySkin(const FPaddleCarSkin& Skin);
@@ -454,6 +460,9 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Car")
     TObjectPtr<UBoxComponent> Chassis;
+
+    friend struct FPaddleShift;
+    TSharedPtr<FPaddleShift> Shift;
 
     // The skin's body parts hang here, at the chassis.
     FPaddleCarLayout VisualLayout;

@@ -1058,8 +1058,12 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Label(O + FVector2f(0,-46), TEXT("VEHICLE"), 14, Ice, -.14f);
         Label(O + FVector2f(311,-46), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Models.Num()), 14, White, 0);
         const FString Name(Models[Index].Label);
-        const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Name, Font(26,true)).X;
-        Label(O + FVector2f((390 - Width) * .5f, 8), *Name, 26, White, -.18f);
+        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+        // Leave padding between the name and both browse arrows.
+        const float NaturalWidth = Measure->Measure(Name, Font(26,true)).X;
+        const int32 NameSize = NaturalWidth > 270.f ? FMath::FloorToInt(26.f * 270.f / NaturalWidth) : 26;
+        const float Width = NameSize == 26 ? NaturalWidth : Measure->Measure(Name, Font(NameSize,true)).X;
+        Label(O + FVector2f((390 - Width) * .5f, 8 + (26 - NameSize) * .75f), *Name, NameSize, White, -.18f);
         for (int32 I : {PreviousCar, NextCar})
         {
             const FVector2f B = Layout.GarageButton(I);

@@ -22,6 +22,8 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
             {63.77, 46.5, -98.58, 26.25, -11.5, false, 25., 0., {101.7, -100.87, 56.7}}},
         {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_MantaWheel"), TEXT("SM_RallyOutlet"),
             {67.27, 44.5, -102.08, 25.05, -11.5, false, 25., 0., {104.68, -104.14, 54.43}}},
+        {TEXT("NVision74"), TEXT("Hyundai N Vision 74"), TEXT("SM_NVision74"), TEXT("SM_NVision74Wheel"), TEXT("SM_RallyOutlet"),
+            {65., 40., -109., 25., -22., false, 20., 0., {108., -112., 52.33, 14.5}}},
         {TEXT("Shift01"), TEXT("SHIFT-01"), nullptr, nullptr, nullptr,
             {38. / APaddleCar::VisualScale, 37. / APaddleCar::VisualScale, -89.5, 30., -11.5, false, 16.5 / APaddleCar::VisualScale}},
         {TEXT("Bike"), TEXT("Bike"), nullptr, nullptr, nullptr,

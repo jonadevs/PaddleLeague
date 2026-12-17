@@ -64,6 +64,7 @@ struct FPaddleCarModel
     const TCHAR* Wheel;
     const TCHAR* Outlet;
     FPaddleCarLayout Layout;
+    bool IsBike() const { return Id == TEXT("Bike"); }
 };
 
 struct FPaddleCarSkin
@@ -95,7 +96,7 @@ namespace PaddleSkins
     TConstArrayView<FPaddleCarModel> Models();
     int32 ModelIndex(FName Id);
     int32 StartupModel(FName SavedId);
-    const FPaddleCarModel& Equipped(const UWorld* World);
+    const FPaddleCarModel& Equipped(const UWorld* World, bool bAllowBike = true);
     FPaddleCarSkin Bike(const FPaddleSkinAssets& Assets);
     FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model);
     FPaddleBallSkin ClassicBall(const FPaddleSkinAssets& Assets);

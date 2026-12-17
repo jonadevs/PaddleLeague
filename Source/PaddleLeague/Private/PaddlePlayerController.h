@@ -359,6 +359,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleHomeTest;
     friend class FPaddleGarageTest;
+    friend class FPaddleBikeTest;
     friend class FPaddleMenuViewsTest;
     friend class FPaddleStyleSwitchTest;
     friend class FPaddleVideoTest;

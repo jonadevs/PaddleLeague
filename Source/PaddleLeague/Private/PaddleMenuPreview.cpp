@@ -15,7 +15,7 @@
 namespace
 {
     AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation,
-        const FPaddleCarModel& Model, bool bOrange, bool bBike)
+        const FPaddleCarModel& Model, bool bOrange)
     {
         // Only the display meshes and hubs. There is no second simulated pawn or driver.
         AActor* ParkedCar = Style->GetWorld()->SpawnActor<AActor>();
@@ -29,8 +29,7 @@ namespace
         // Both the body and hubs inherit the same design-to-world scale here.
         ParkedCar->SetActorScale3D(FVector(APaddleCar::VisualScale));
         ParkedCar->SetActorLocationAndRotation(Position, Rotation);
-        const FPaddleCarSkin Skin = bBike ? PaddleSkins::Bike(Style->MatchAssets())
-            : PaddleSkins::ClassicCar(bOrange, Style->MatchAssets(), Model);
+        const FPaddleCarSkin Skin = PaddleSkins::ClassicCar(bOrange, Style->MatchAssets(), Model);
         const auto& Layout = Skin.Layout;
         for (double Side : {-1., 1.})
         {
@@ -40,7 +39,7 @@ namespace
                 ParkedCar->AddInstanceComponent(Hub);
                 Hub->SetupAttachment(Target.Root);
                 Hub->SetRelativeLocation(FVector(Layout.AxleX(Axle), Side * Layout.TrackHalf,
-                    Layout.TyreRadius - (bBike ? APaddleCar::BikeRideHeight / APaddleCar::VisualScale : APaddleCar::DesignRideHeight)));
+                    Layout.TyreRadius - (Model.IsBike() ? APaddleCar::BikeRideHeight / APaddleCar::VisualScale : APaddleCar::DesignRideHeight)));
                 Hub->ComponentTags.Add(TEXT("WheelHub"));
                 Hub->RegisterComponent();
                 Target.Hubs.Add(Hub);
@@ -59,10 +58,9 @@ void APaddlePlayerController::BuildParkedCar()
     auto* Style = Cast<APaddleStyleClassic>(Game->GetStyle());
     if (!Style) return;
     const auto& Model = PaddleSkins::Models()[bGarage ? PreviewIndex : EquippedIndex];
-    const auto* Driver = GetPawn<APaddleCar>();
-    const bool bBike = Driver && Driver->IsBike();
+    const bool bBike = Model.IsBike();
     ParkedCar = DisplayCar(Style, FVector(-.36 * APaddleArena::HalfLength, -.59 * APaddleArena::HalfWidth,
-        (bBike ? APaddleCar::BikeRideHeight : APaddleCar::RideHeight) + 1), FRotator(0, -120, 0), Model, false, bBike);
+        (bBike ? APaddleCar::BikeRideHeight : APaddleCar::RideHeight) + 1), FRotator(0, -120, 0), Model, false);
     if (ParkedCar)
     {
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style))
@@ -99,7 +97,8 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     if (Court != PreviewCourt.Get() || !Court) ReleaseMenuPreview();
     if (!Court) return nullptr;
     const auto& Graphics = Preferences.GetGraphics(GetActiveVisualStyle());
-    const bool bBike = GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsBike();
+    const auto& Model = PaddleSkins::Equipped(GetWorld());
+    const bool bBike = Model.IsBike();
     const FVector Origin = APaddleGameMode::CarStart.GetLocation()
         + FVector::UpVector * (bBike ? APaddleCar::BikeRideHeight - APaddleCar::RideHeight : 0.);
     int32 Width, Height;
@@ -111,8 +110,8 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     const FRotator Aim(Preferences.CameraAngle, 0., 0.);
     if (!MenuCapture)
     {
-        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, PaddleSkins::Models()[EquippedIndex],
-            Lan && GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsOrange(), bBike);
+        AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Model,
+            Lan && GetPawn<APaddleCar>() && GetPawn<APaddleCar>()->IsOrange());
         if (!Display) return nullptr;
         PreviewCourt = Court;
         auto* Ball = NewObject<USceneComponent>(Display);

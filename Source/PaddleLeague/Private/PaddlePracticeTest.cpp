@@ -165,8 +165,35 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     auto* Ball = Game ? Game->GetBall() : nullptr;
     if (!Bike || !Ball) return false;
-    if (!FParse::Param(FCommandLine::Get(), TEXT("BikePrototype")))
-        return TestFalse(TEXT("Normal launch keeps the stock car"), Bike->IsBike());
+    const bool bPrototype = FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"));
+    auto* Controller = CastChecked<APaddlePlayerController>(Player);
+    const auto Original = Controller->Preferences;
+    const auto Slot = Controller->BindingsSlot;
+    const int32 Start = Controller->EquippedModel();
+    if (!bPrototype)
+    {
+        Controller->BindingsSlot = TEXT("BikeGarageTest-") + FGuid::NewGuid().ToString();
+        Controller->ShowHome();
+        Controller->ChooseHome(APaddlePlayerController::GarageRow);
+        const int32 BikeIndex = PaddleSkins::ModelIndex(TEXT("Bike"));
+        for (int32 I = 0; I < PaddleSkins::Models().Num() && Controller->PreviewModel() != BikeIndex; ++I)
+            TapKey(*Controller, EKeys::Left);
+        TestTrue(TEXT("Preview does not change the active vehicle"), Controller->IsGarage()
+            && Controller->PreviewModel() == BikeIndex && Controller->EquippedModel() == Start
+            && Bike->IsBike() == PaddleSkins::Models()[Start].IsBike());
+        TapKey(*Controller, EKeys::Enter);
+        TestTrue(TEXT("Garage equips the bike without prototype settings"),
+            Bike->IsBike() && !Bike->IsBikePrototype() && !Controller->IsGarage()
+            && CastChecked<UBoxComponent>(Bike->GetRootComponent())->GetUnscaledBoxExtent().Equals(APaddleCar::BikeExtent()));
+        if (Start != BikeIndex)
+        {
+            Controller->Preferences.CarModel = NAME_None;
+            Controller->LoadSettings();
+            TestEqual(TEXT("Garage saves the bike"), Controller->Preferences.CarModel, FName(TEXT("Bike")));
+        }
+        Controller->ChooseHome(0);
+        Controller->FinishEntry();
+    }
     if (!TestTrue(TEXT("Offline player uses the bike"), Bike->IsBike())) return false;
 
     const auto StockSpeed = MakeShared<double>(0.0);
@@ -272,6 +299,55 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    if (!bPrototype)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            Game->ReturnToTraining();
+            Controller->ShowHome();
+            Controller->ChooseHome(3);
+            TestTrue(TEXT("Online menu remains accessible"), Controller->IsOnlineMenu());
+            TapKey(*Controller, EKeys::Escape);
+            Controller->ChooseHome(APaddlePlayerController::GarageRow);
+            TestTrue(TEXT("Garage remains accessible with the bike equipped"), Controller->IsGarage()
+                && PaddleSkins::Models()[Controller->PreviewModel()].IsBike());
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([bCapture, Frame = 0]() mutable
+        {
+            if (!bCapture) return true;
+            if (++Frame == 60) FScreenshotRequest::RequestScreenshot(TEXT("GarageBike.png"), true, false);
+            return Frame >= 65;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TapKey(*Controller, EKeys::Right);
+            TapKey(*Controller, EKeys::Escape);
+            TestTrue(TEXT("Cancelled preview keeps the bike"), Bike->IsBike());
+            Controller->ChooseHome(APaddlePlayerController::GarageRow);
+            TapKey(*Controller, EKeys::Gamepad_DPad_Right);
+            TapKey(*Controller, EKeys::Gamepad_FaceButton_Bottom);
+            TestTrue(TEXT("Re-equipping a car restores the actual car hitbox"),
+                !Bike->IsBike() && !Controller->IsGarage() && !Bike->HasBikeAccelerationBonus()
+                && CastChecked<UBoxComponent>(Bike->GetRootComponent())->GetUnscaledBoxExtent().Equals(
+                    FVector(APaddleCar::HalfLength, APaddleCar::HalfWidth, APaddleCar::RoofHeight)));
+            UGameplayStatics::DeleteGameInSlot(Controller->BindingsSlot, 0);
+            Controller->BindingsSlot = Slot;
+            Controller->Preferences = Original;
+            Controller->ApplyCarModel(Start);
+            Controller->ChooseHome(0);
+            Controller->FinishEntry();
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .4));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TestTrue(TEXT("Restored vehicle settles at its ride height"), Bike->IsDriving()
+                && FMath::Abs(Bike->GetActorLocation().Z - Bike->BodyRideHeight()) < 2.);
+            return true;
+        }));
+        return true;
+    }
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         Game->ReturnToTraining();

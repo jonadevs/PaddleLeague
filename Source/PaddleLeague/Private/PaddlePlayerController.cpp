@@ -935,7 +935,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
     }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && Args.Key == EKeys::F3)
     {
-        if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBike())
+        if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBikePrototype())
         {
             Driver->ToggleBikeOverlay();
             return true;
@@ -1633,11 +1633,13 @@ void APaddlePlayerController::ApplyCarModel(int32 Index)
     auto* Court = PaddleLan::LocalStyle(GetWorld());
     if (!Court) return;
     if (auto* Outdoor = Cast<APaddleOutdoorSample>(Court))
-        Outdoor->SetWheelLayout(PaddleSkins::Models()[Index].Layout);
+        Outdoor->SetWheelLayout(PaddleSkins::Equipped(GetWorld()).Layout);
     for (TActorIterator<APaddleCar> It(GetWorld()); It; ++It)
     {
         APaddleCar* Driver = *It;
-        if (Driver->HasActorBegunPlay()) Court->SkinCar(*Driver, Driver->IsOrange());
+        if (!Driver->HasActorBegunPlay()) continue;
+        Driver->RefreshVehicle();
+        Court->SkinCar(*Driver, Driver->IsOrange());
     }
 }
 
@@ -1683,7 +1685,7 @@ void APaddlePlayerController::ShowHome()
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
     const auto* Driver = GetPawn<APaddleCar>();
-    bOnlineMenu = !(Driver && Driver->IsBike()) && Online && !Online->Feedback().IsEmpty();
+    bOnlineMenu = !(Driver && Driver->IsBikePrototype()) && Online && !Online->Feedback().IsEmpty();
     bLanRecovery = bOnlineMenu && Online->IsLanRecovery();
     if (bOnlineMenu)
     {
@@ -2034,13 +2036,13 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
     {
-        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeOverlay();
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeOverlay();
         bOnlineMenu = true;
         HomeChoice = 0;
     }
     else if (Choice == GarageRow)
     {
-        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeAcceleration();
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeAcceleration();
         bGarage = true;
         PreviewIndex = EquippedIndex;
         HomeChoice = 0;

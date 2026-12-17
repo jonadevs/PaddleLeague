@@ -54,6 +54,8 @@ public:
     static constexpr double BikeRideHeight = RestMassHeight + 32.0;
     static FVector BikeExtent() { return FVector(62.5, 24.0, 30.0); }
     bool IsBike() const { return bBike; }
+    bool IsBikePrototype() const;
+    void RefreshVehicle();
     FVector BodyExtent() const { return bBike ? BikeExtent() : FVector(HalfLength, HalfWidth, RoofHeight); }
     double BodyRideHeight() const { return bBike ? BikeRideHeight : RideHeight; }
     bool ShowsBikeOverlay() const { return bBikeOverlay; }

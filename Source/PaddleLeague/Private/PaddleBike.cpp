@@ -57,9 +57,8 @@ void APaddleCar::UpdateBike(PaddlePhysics::FBody& Body, double Speed, double Del
 
 FPaddleCarSkin PaddleSkins::Bike(const FPaddleSkinAssets& Assets)
 {
-    constexpr double Scale = APaddleCar::VisualScale;
     FPaddleCarSkin Skin;
-    Skin.Layout = {43.0 / Scale, 0, -62.0 / Scale, 0, 5.0 / Scale};
+    Skin.Layout = Models()[ModelIndex(TEXT("Bike"))].Layout;
     Skin.Embers = FLinearColor(0.15f, 1.55f, 2.8f);
     Skin.Trails = FLinearColor(0.05f, 2.6f, 2.0f);
     Skin.JumpBurst = FLinearColor(0.5f, 2.2f, 2.8f);

@@ -1050,7 +1050,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Box(O + FVector2f(0,-121), {94,5}, Ice, -.32f);
         Box(O + FVector2f(101,-121), {11,5}, Ice, -.32f);
         Box(O + FVector2f(119,-121), {5,5}, Ice, -.32f);
-        Label(O + FVector2f(0,-46), TEXT("CAR BODY"), 14, Ice, -.14f);
+        Label(O + FVector2f(0,-46), TEXT("VEHICLE"), 14, Ice, -.14f);
         Label(O + FVector2f(311,-46), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Models.Num()), 14, White, 0);
         const FString Name(Models[Index].Label);
         const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Name, Font(26,true)).X;
@@ -1105,7 +1105,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
-    const bool bBike = Driver && Driver->IsBike();
+    const bool bBike = Driver && Driver->IsBikePrototype();
     const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Quit")};
     if (bBike)
     {

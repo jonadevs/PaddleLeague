@@ -14,7 +14,9 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
     static const FPaddleCarModel Roster[] = {
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
             {69.56, 38.07, -114.5, 22., -39.4, true, 21.009, -8.5}},
-        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}}
+        {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
+        {TEXT("Bike"), TEXT("Bike"), nullptr, nullptr, nullptr,
+            {43.0 / APaddleCar::VisualScale, 0, -62.0 / APaddleCar::VisualScale, 0, 5.0 / APaddleCar::VisualScale}}
     };
     return MakeArrayView(Roster);
 }
@@ -30,16 +32,20 @@ int32 PaddleSkins::ModelIndex(FName Id)
 int32 PaddleSkins::StartupModel(FName SavedId)
 {
     // Playtest overrides never write the Garage save.
+    if (FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"))) return ModelIndex(TEXT("Bike"));
     if (FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))) return ModelIndex(TEXT("Kestrel"));
     if (FParse::Param(FCommandLine::Get(), TEXT("ModernRally"))) return ModelIndex(TEXT("ModernRally"));
     return ModelIndex(SavedId);
 }
 
-const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World)
+const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World, bool bAllowBike)
 {
-    // Both teams share the local choice. Never share mutable state between PIE worlds.
+    // The local body choice is cosmetic online. Network peers and the bot need a car hitbox and matching mesh.
     const auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
-    return Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
+    const auto& Choice = Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
+    if (Choice.IsBike() && (!bAllowBike || !World || World->GetNetMode() != NM_Standalone))
+        return Models()[ModelIndex(NAME_None)];
+    return Choice;
 }
 
 namespace
@@ -156,6 +162,7 @@ FLinearColor PaddleSkins::CarPaint(bool bOrange)
 
 FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model)
 {
+    if (Model.IsBike()) return Bike(Assets);
     FPaddleCarSkin Skin;
     Skin.Layout = Model.Layout;
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);

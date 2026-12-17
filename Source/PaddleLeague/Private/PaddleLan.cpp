@@ -130,6 +130,7 @@ void APaddleLanState::Publish(APaddleGameMode& Game, const FPaddleBodies& Bodies
 void APaddleLanState::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    NetworkStats.Tick(*this, DeltaSeconds);
     UpdateLobby();
     if (!HasAuthority() && ClientArena && Lobby.Map == EPaddleMap::Reshuffle)
         ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt, Lobby.Park);

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "PaddleGameMode.h"
+#include "PaddleNetworkStats.h"
 #include "PaddleLan.generated.h"
 
 // All active bodies at the beginning of a single 120 Hz step. Velocity is in cm/s,
@@ -119,6 +120,7 @@ public:
     void Predict(const FPaddleControls& Controls, uint16 Sequence);
     void PresentPrediction(float DeltaSeconds);
     bool bShowNetwork = false;
+    FPaddleNetworkStats NetworkStats;
     double CarCorrectionCm = 0;
     double BallCorrectionCm = 0;
     int32 UpdateGapMs = 0;
@@ -164,6 +166,7 @@ private:
     double JumpStarted = 0;
     double LocalJumpMs = -1;
     double ServerJumpMs = -1;
+    bool bCheckedLanding = false;
     int32 RapidStage = 0;
     bool bSawLocalMove = false;
     bool bSawServerMove = false;

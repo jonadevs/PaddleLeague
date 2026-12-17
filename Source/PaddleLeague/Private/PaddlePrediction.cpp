@@ -77,6 +77,7 @@ public:
     PaddleReconciliation::FVisualOffset Views[4], BallView;
     int32 Seat = INDEX_NONE;
     double CarPeak = 0, BallPeak = 0;
+    double RemoteDecay = .045;
     int32 GapSteps = 0;
 
 private:
@@ -91,6 +92,7 @@ private:
     static constexpr int32 Capacity = 64;
     FPaddlePhysicsFrame History[Capacity];
     int32 Count = 0;
+    PaddleReconciliation::FWorldClock WorldClock;
 
     FPaddlePhysicsFrame& Ago(int32 Age) { return History[(Steps - Age) % Capacity]; }
 
@@ -132,7 +134,7 @@ private:
         Car.BoostCharge = 0.01 * Truth.Boost;
     }
 
-    void Reconcile(const FPaddlePhysicsFrame& Truth)
+    void Reconcile(const FPaddlePhysicsFrame& Truth, FPaddleCorrections& Stats)
     {
         if (Round != Truth.Round || Count == 1 || StaleSteps >= Capacity)
         {
@@ -140,6 +142,8 @@ private:
             for (auto& View : Views) View = {};
             BallView = {};
             CarPeak = BallPeak = 0;
+            WorldClock = {};
+            RemoteDecay = .045;
             for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
                 if (Bodies.Cars[I]) Place(*Bodies.Cars[I], Truth.Cars[I]);
             Bodies.Ball->ResetInStep(Truth.Ball.Position);
@@ -151,12 +155,15 @@ private:
             return;
         }
         const int32 Age = Find(Truth.Cars[Seat]);
-        // Packet loss can make the server hold an old control longer. If its
-        // history has expired, converge from the current state instead.
-        const int32 Delay = Age == INDEX_NONE ? 0 : Age;
+        const int32 WorldAge = WorldClock.Observe(Steps, Truth.Step, Age, Count);
+        // Ease other cars over longer gaps without delaying local steering.
+        const double Interval = (StaleSteps + 1) * PaddlePhysics::StepSeconds;
+        RemoteDecay = FMath::Lerp(RemoteDecay, FMath::Clamp(Interval * 2., .045, .085), .2);
+        double LocalCm = 0, RemoteCm = 0, TurnDegrees = 0;
         constexpr double Dt = PaddlePhysics::StepSeconds;
         auto CorrectCar = [&](int32 Slot)
         {
+            const int32 Delay = Slot == Seat && Age != INDEX_NONE ? Age : WorldAge;
             auto& Car = *Bodies.Cars[Slot];
             const auto& Target = Truth.Cars[Slot];
             auto& View = Views[Slot];
@@ -180,7 +187,13 @@ private:
             const int32 Fuel = int32(Target.Boost) - Old.Boost;
             Car.BoostCharge = FMath::Clamp(Car.BoostCharge + 0.01 * Fuel, 0., APaddleCar::MaxBoost);
             const FVector Shift = Error.Offset(Index * Dt);
-            View.Correct(Shift, 24.);
+            View.Correct(Shift, Slot == Seat ? 24. : 32., Error.Rotation);
+            if (Slot == Seat)
+            {
+                LocalCm = Shift.Size();
+                TurnDegrees = FMath::RadiansToDegrees(Error.Rotation.AngularDistance(FQuat::Identity));
+            }
+            else RemoteCm = FMath::Max(RemoteCm, Shift.Size());
             CarPeak = FMath::Max(CarPeak, Shift.Size());
             Error.Apply(*Car.GetStepBody(), Index * Dt, PaddlePhysics::MaxSpeed, PaddlePhysics::CarMaxSpin);
             // Do not apply the same historical error again on the next acknowledgement.
@@ -194,18 +207,20 @@ private:
         };
         for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
             if (Bodies.Cars[I]) CorrectCar(I);
-        const int32 Index = PaddleReconciliation::AlignImpact(Truth.Ball, Delay, Count,
-            [&](int32 I) -> const FPaddleRigidFrame& { return Ago(I).Ball; });
+        const auto SampleBall = [&](int32 I) -> const FPaddleRigidFrame& { return Ago(I).Ball; };
+        const int32 Index = PaddleReconciliation::AlignImpact(Truth.Ball, WorldAge, Count, SampleBall);
+        const int32 Travel = PaddleReconciliation::BallTravelSteps(Index, SampleBall);
         const FCorrection Error(Truth.Ball, Ago(Index).Ball);
-        const FVector Shift = Error.Offset(Index * Dt);
+        const FVector Shift = Error.Offset(Travel * Dt);
+        Stats.Record(LocalCm, RemoteCm, Shift.Size(), TurnDegrees);
         BallView.Correct(Shift, 32.);
         BallPeak = FMath::Max(BallPeak, Shift.Size());
         auto& BallBody = *Bodies.Ball->GetStepBody();
         const FVector Before = BallBody.V();
-        Error.Apply(BallBody, Index * Dt, PaddlePhysics::BallLimit, PaddlePhysics::BallMaxSpin);
+        Error.Apply(BallBody, Travel * Dt, PaddlePhysics::BallLimit, PaddlePhysics::BallMaxSpin);
         // A reconciliation impulse isn't an additional bounce.
         Bodies.Ball->ExpectedVelocity += FVector(BallBody.V()) - Before;
-        for (int32 I = 0; I <= Index; ++I) Error.Rebase(Ago(I).Ball, (Index - I) * Dt);
+        for (int32 I = 0; I <= Index; ++I) Error.Rebase(Ago(I).Ball, FMath::Min(Travel, Index - I) * Dt);
     }
 
     void OnPreSimulate_Internal() override
@@ -234,7 +249,7 @@ private:
         if (Server.Step != ReceivedStep)
         {
             ReceivedStep = Server.Step;
-            Reconcile(Server);
+            Reconcile(Server, Lan->NetworkStats.Pending);
             StaleSteps = 0;
         }
         else ++StaleSteps;
@@ -307,16 +322,23 @@ void APaddleLanState::PresentPrediction(float DeltaSeconds)
 {
     if (!Prediction || !IsValid(Ball)) return;
     const bool bPlaying = Score.Phase == EDuelPhase::Kickoff || Score.Phase == EDuelPhase::Playing;
-    auto Present = [&](USceneComponent* Skin, PaddleReconciliation::FVisualOffset& View, bool bOutOfPlay)
+    auto Present = [&](USceneComponent* Skin, PaddleReconciliation::FVisualOffset& View, bool bOutOfPlay, double DecayTime)
     {
         if (!bPlaying || bOutOfPlay) View = {};
-        const FVector Shift = View.Advance(DeltaSeconds);
+        const FVector Shift = View.Advance(DeltaSeconds, DecayTime);
+        const auto& Parent = Skin->GetAttachParent()->GetComponentTransform();
         if (!Shift.IsZero() || !Skin->GetRelativeLocation().IsZero())
-            Skin->SetRelativeLocation(Skin->GetAttachParent()->GetComponentTransform().InverseTransformVector(Shift));
+            Skin->SetRelativeLocation(Parent.InverseTransformVector(Shift));
+        if (!View.Turn.IsIdentity() || !Skin->GetRelativeRotation().IsZero())
+        {
+            const FQuat Base = Parent.GetRotation();
+            Skin->SetRelativeRotation(Base.Inverse() * View.Turn * Base);
+        }
     };
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
-        if (IsValid(Cars[I])) Present(Cars[I]->GetSkinRoot(), Prediction->Views[I], Cars[I]->IsOut());
-    Present(Ball->GetSkinRoot(), Prediction->BallView, false);
+        if (IsValid(Cars[I])) Present(Cars[I]->GetSkinRoot(), Prediction->Views[I], Cars[I]->IsOut(),
+            I == Prediction->Seat ? .045 : Prediction->RemoteDecay);
+    Present(Ball->GetSkinRoot(), Prediction->BallView, false, .045);
     const double Decay = FMath::Exp(-2. * DeltaSeconds);
     CarCorrectionCm = bPlaying ? FMath::Max(CarCorrectionCm * Decay, Prediction->CarPeak) : 0.;
     BallCorrectionCm = bPlaying ? FMath::Max(BallCorrectionCm * Decay, Prediction->BallPeak) : 0.;
@@ -326,6 +348,7 @@ void APaddleLanState::PresentPrediction(float DeltaSeconds)
 
 void APaddleLanState::EndPlay(const EEndPlayReason::Type Reason)
 {
+    NetworkStats.Tick(*this, 0., true);
     if (Prediction)
     {
         if (auto* Scene = GetWorld()->GetPhysicsScene())

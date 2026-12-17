@@ -257,8 +257,8 @@ namespace
         const auto* Link = Remote ? Remote->GetNetConnection() : nullptr;
         const auto* State = Car ? Car->GetPlayerState() : nullptr;
         const Vec O(26,24);
-        Box(O,{276,Host ? 96.f : 144.f},Panel);
-        Box(O,{4,Host ? 96.f : 144.f},Ice);
+        Box(O,{276,Host ? 96.f : 192.f},Panel);
+        Box(O,{4,Host ? 96.f : 192.f},Ice);
         Label(O+Vec(17,19),TEXT("NETWORK"),13,White);
         Label(O+Vec(260,19),Host ? (Lan.Lobby.bDoubles ? TEXT("HIGHEST PING") : TEXT("HOST")) : TEXT("GUEST"),12,Ice,1);
         Box(O+Vec(16,36),{244,1},Rule);
@@ -273,6 +273,9 @@ namespace
         {
             Label(O+Vec(17,101),FString::Printf(TEXT("Last update  %d ms ago"),Lan.UpdateGapMs),12,Lan.UpdateGapMs>=250 ? Orange : White);
             Label(O+Vec(17,125),FString::Printf(TEXT("Car  %.1f cm    Ball  %.1f cm"),Lan.CarCorrectionCm,Lan.BallCorrectionCm),12,White);
+            const auto& Last = Lan.NetworkStats.Last;
+            Label(O+Vec(17,149),TEXT("Corrections / sec   (1 cm+)"),12,Ice);
+            Label(O+Vec(17,173),FString::Printf(TEXT("You %d    Others %d    Ball %d"),Last.Local,Last.Remote,Last.Ball),12,White);
         }
     }
 

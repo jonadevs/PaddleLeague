@@ -32,16 +32,10 @@ FriendsClientId to the exact ClientId you approved. The ID check cannot
 verify the policy. Run .\Tools\PackageWindows.ps1 -Friends from the project.
 Share the resulting Friends ZIP privately. Its credentials can be extracted.
 Normal packages leave them out. Keep the profile outside source control.
-   The game reads this file when you first use Online. No rebuild is needed.
-
-This client credential is visible to anyone with the build. Never use a
-trusted server policy, an administrative credential or a personal password.
-Keep the configured folder private. Packaging creates a fresh unconfigured
-build. Keep your local configuration outside the build output as well.
 
 Play on two PCs
 ---------------
-1. Start PaddleLeague.exe on both PCs. Use matching 0.7 builds and different
+1. Start PaddleLeague.exe on both PCs. Use matching builds and different
    devices. Each player gets an EOS device identity for this Windows profile.
 2. The host selects Online > Host match. Wait for the lobby code.
    Press C to copy it. Share it privately with one friend. Anyone who has

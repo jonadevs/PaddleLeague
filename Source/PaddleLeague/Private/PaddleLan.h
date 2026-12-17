@@ -37,6 +37,8 @@ struct FPaddleCarView
     uint16 Respawn = 0;
     UPROPERTY()
     uint16 Boost = 0;
+    UPROPERTY()
+    uint32 ConsumedJumps = 0;
 
     void Capture(const APaddleCar& Car);
 };
@@ -158,6 +160,9 @@ private:
     double JumpStarted = 0;
     double LocalJumpMs = -1;
     double ServerJumpMs = -1;
+    int32 RapidStage = 0;
+    bool bSawLocalMove = false;
+    bool bSawServerMove = false;
     void RunSmokeTest();
 #endif
     uint32 AppliedRevision = 0;

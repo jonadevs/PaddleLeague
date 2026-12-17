@@ -52,11 +52,11 @@ Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, 
 
 ### Two-PC playtest
 
-Use the same 0.7 build on both PCs. After the online setup, try this on separate internet connections.
+Use identical builds on both PCs. The guest sends the direction of the last jump with later input packets, so peers with the older input format cannot join. After the online setup, try this on separate internet connections.
 
 1. Choose Raised Goals and a three-minute match. Confirm that both players see the raised openings and can drive up the banks beneath them. Press **F3** on both PCs and let the ping readings settle after the court loads.
 2. Contest the first kickoff together. Then try a wall rebound and a side collision. Watch for a second ball bounce, a car jumping sideways or the camera jerking.
-3. Have the guest jump and boost while turning. Check that the input feels immediate and that the score, clock and respawns agree.
+3. Have the guest double-tap jump with a centred stick, then repeat with forward or diagonal input on the second tap. Release the stick immediately. Check for an extra impulse, cancelled flip or sudden rotation. Repeat while boosting and check that the score, clock and respawns agree.
 4. Return to the lobby, switch teams and play again. For a second test, close the room and have the other PC host.
 5. Interrupt the guest connection long enough to reach the retry screen. Restore connectivity while the host stays in the room. Check the lobby settings and ready up again. Then have the host leave through the menu and check the guest returns to the menu.
 6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
@@ -72,7 +72,9 @@ Use the **same Windows Development build** on two PCs on a trusted local network
 
 Both PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the opponent from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
-Use matching 0.7 builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+
+To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
 
 ### Develop and test
 

@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Older peers lack the replicated park controls and would build different collision.
-        FNetworkVersion::SetGameNetworkProtocolVersion(2);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(2);
+        // Guest jump directions and pre-step press counters require matching peers.
+        FNetworkVersion::SetGameNetworkProtocolVersion(3);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(3);
     }
 };
 

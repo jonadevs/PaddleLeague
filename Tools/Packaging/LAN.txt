@@ -1,4 +1,4 @@
-Paddle League - Multiplayer 0.7 / Windows Development
+Paddle League - Multiplayer / Windows Development
 
 Use the same extracted build on two PCs on the same trusted local network.
 No account, rented server or internet matchmaking is needed.
@@ -29,5 +29,5 @@ The host listens on UDP 7777. Use a private LAN only. Do not expose this build t
 Launch PaddleLeague.exe directly for the normal offline menu.
 
 The guest predicts both cars and the ball. The host decides the result.
-You may see corrections after collisions. Use 0.7 on both PCs.
+You may see corrections after collisions. Use identical builds on both PCs.
 For private internet 1v1 through Epic, see ONLINE.txt.

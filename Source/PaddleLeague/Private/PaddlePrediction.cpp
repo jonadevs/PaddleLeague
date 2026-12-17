@@ -164,8 +164,12 @@ private:
             // An acknowledgement can still point into the wreck interval for a
             // few frames after respawning. Don't reset newly applied controls.
             if (Old.Respawn) return;
-            const int32 Index = PaddleReconciliation::AlignImpact(Target.Body, Delay, Count,
+            const int32 Impact = PaddleReconciliation::AlignImpact(Target.Body, Delay, Count,
                 [&](int32 I) -> const FPaddleRigidFrame& { return (Ago(I).*Slot).Body; });
+            const int32 Index = Slot == &FPaddlePhysicsFrame::Guest
+                ? PaddleReconciliation::AlignGuestJump(Target.ConsumedJumps, Impact, Count,
+                    [&](int32 I) -> const FPaddleCarView& { return Ago(I).Guest; })
+                : Impact;
             const FCorrection Error(Target.Body, (Ago(Index).*Slot).Body);
             const int32 Fuel = int32(Target.Boost) - Old.Boost;
             Car.BoostCharge = FMath::Clamp(Car.BoostCharge + 0.01 * Fuel, 0., APaddleCar::MaxBoost);

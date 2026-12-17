@@ -4,6 +4,24 @@
 
 namespace PaddleReconciliation
 {
+    // Both poses are captured BEFORE consuming the step's input. A held packet
+    // can advance across an unacknowledged press, even for an ordinary jump
+    // whose vertical impulse is too small to be classified as an impact.
+    template <typename TSample>
+    int32 AlignGuestJump(uint32 Used, int32 Age, int32 Count, TSample Sample)
+    {
+        const uint32 Past = Sample(Age).ConsumedJumps;
+        if (Past == Used) return Age;
+        const int32 Direction = Past > Used ? 1 : -1;
+        for (int32 I = 1; I <= 6; ++I)
+        {
+            const int32 Index = Age + Direction * I;
+            if (Index < 0 || Index >= Count || Sample(Index).Respawn) break;
+            if (Sample(Index).ConsumedJumps == Used) return Index;
+        }
+        return Age;
+    }
+
     // An input acknowledgement can land just across a collision from the matching
     // guest sample. Only move to the other side of a sharp velocity change if the
     // pose is nearby and the candidate explains most of the velocity disagreement.

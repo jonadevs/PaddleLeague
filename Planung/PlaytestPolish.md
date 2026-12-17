@@ -1,8 +1,10 @@
 # Playtest polish and controller support
 
-**16 December 2026 · Implemented in Windows Development 0.7.1 · Playtest pending**
+**16 December 2026 · Implemented in Windows Development 0.7.1 · Initial online playtest complete**
 
-The seven changes below are in the build. Checkboxes track acceptance, including hands-on checks. Use 0.7.1 on both machines because the host and guest simulate the same court. Testing with physical PlayStation controllers and input translation software remains open.
+The host reported a successful private internet match. The guest described good ball hits and one car glitch during a quick double jump or flip at about 50 ms ping. The precise sequence and cause are unconfirmed. Repeat quick jumps on both PCs with the updated input handling, then swap hosts.
+
+The seven changes below are in the build. Checkboxes track acceptance, including hands-on checks. Use identical builds on both machines because the host and guest simulate the same court. Testing with physical PlayStation controllers and input translation software remains open.
 
 | Phase | Playtest item | Priority | Effort |
 |---|---|---|---|
@@ -21,7 +23,7 @@ The seven changes below are in the build. Checkboxes track acceptance, including
 - Standard banks taper over the last 520 cm. The new ray checks verify clearance at the former cap, the slope halfway along the taper and the original radius beyond it. A driving test crosses the former obstruction at all four posts at 2,000 cm/s and checks height, progress and orientation. Raised goals use a 128 cm corner radius for the frame and scoring bounds.
 - `PaddleLeague.Settings.KeyboardAndAudio` exercises rebinding, driving, jump press and hold, settings persistence and reset. `PaddleLeague.Practice.PlayStationInput` opens virtual PS4 and PS5 devices through the staged runtime, enters Settings with Options, stick and Cross, then disconnects each device.
 - All 62 tests passed in the rebuilt Windows package with controller input enabled. An earlier run of `PaddleLeague.Duel.RepeatableMatch` failed while LAN checks were running. It passed in isolation and in both subsequent full runs.
-- Rendered checks covered the menu, the standard bank profile and both layouts in all three court styles. Packaged two-process tests passed on Standard over LAN and Raised Goals over private loopback, including reconnect. Live relay play, hardware input, listening checks and subjective driving feel remain open.
+- Rendered checks covered the menu, the standard bank profile and both layouts in all three court styles. Packaged two-process tests passed on Standard over LAN and Raised Goals over private loopback, including reconnect. Hardware input, listening checks and the remaining hands-on scenarios are still open.
 
 ## Phase 1 · Menus
 

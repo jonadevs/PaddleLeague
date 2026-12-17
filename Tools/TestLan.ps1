@@ -8,6 +8,8 @@ param(
     [switch]$RaisedGoals,
     [switch]$Reshuffle,
     [switch]$Reconnect,
+    [ValidateSet('Single','Double','Flip')][string]$Jump = 'Single',
+    [switch]$DropJumpBurst,
     [ValidateRange(0,400)][int]$RoundTripMs = 0,
     [ValidateRange(0,200)][int]$JitterMs = 0,
     [ValidateRange(0,20)][int]$LossPercent = 0,
@@ -16,6 +18,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($RaisedGoals -and $Reshuffle) { throw 'Choose one map.' }
+if ($DropJumpBurst -and $Jump -eq 'Single') { throw 'DropJumpBurst requires -Jump Double or -Jump Flip.' }
 if (2 * $JitterMs -gt $RoundTripMs) { throw 'Per-peer jitter cannot exceed half the round-trip delay.' }
 $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
@@ -31,6 +34,9 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Reconnect) { $options += ' -TestReconnect' }
+    if ($Jump -eq 'Double') { $options += ' -TestDoubleJump' }
+    if ($Jump -eq 'Flip') { $options += ' -TestRapidFlip' }
+    if ($DropJumpBurst) { $options += ' -TestJumpBurst' }
     if ($RaisedGoals) { $options += ' -TestRaisedGoals' }
     if ($Reshuffle) { $options += ' -TestReshuffle' }
     if ($PrivateLoopback) {
@@ -76,6 +82,19 @@ try {
     }
     foreach ($side in 'Blue','Orange') {
         $log = "$run\$side.log"
+        if ($side -eq 'Blue' -and $DropJumpBurst) {
+            foreach ($press in 1,2) {
+                if (!(Select-String -Quiet -SimpleMatch "LAN TEST dropped jump packet $press" -Path $log)) {
+                    throw "Missing packet drop for press $press"
+                }
+            }
+        }
+        if ($side -eq 'Orange' -and $Jump -ne 'Single') {
+            $move = if ($Jump -eq 'Flip') { 'flip' } else { 'double jump' }
+            if (!(Select-String -Quiet -SimpleMatch "LAN TEST rapid $move local 1 host 1" -Path $log)) {
+                throw "Missing guest $Jump check"
+            }
+        }
         if ($RaisedGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Raised Goals' -Path $log)) {
             throw "Missing $side Raised Goals check"
         }

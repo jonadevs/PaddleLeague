@@ -4,6 +4,18 @@
 
 The host reported a successful private internet match. The guest described good ball hits and one car glitch during a quick double jump or flip at about 50 ms ping. The precise sequence and cause are unconfirmed. Repeat quick jumps on both PCs with the updated input handling, then swap hosts.
 
+### 0.7.2 guest input checks
+
+The Windows editor passed 67 automation tests. Two standalone processes on the same PC ran the following private loopback tests at 50 ms simulated round trip. Each guest pressed jump twice about 65 ms apart. Both peers registered the requested move. The final column compares the guest position with the most recent host update two seconds after launch. It does not measure the largest correction during the move.
+
+| Map | Guest input and network conditions | Position difference |
+|---|---|---|
+| Standard | Forward flip | 3.1 cm |
+| Raised Goals | Neutral double jump, 6 ms jitter, later reconnect | 0.7 cm |
+| Reshuffle | Forward flip, all seven packets during the two presses dropped | 5.4 cm |
+
+These runs exercise the input and prediction path. A second internet playtest is still needed to check the guest's camera and car motion during the flip.
+
 The seven changes below are in the build. Checkboxes track acceptance, including hands-on checks. Use identical builds on both machines because the host and guest simulate the same court. Testing with physical PlayStation controllers and input translation software remains open.
 
 | Phase | Playtest item | Priority | Effort |

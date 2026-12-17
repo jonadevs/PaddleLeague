@@ -9,8 +9,8 @@
     Build\Windows\Shipping\PaddleLeague.exe. A previous build of the same configuration is
     replaced only after the new one has been archived and checked.
 
-    Run it from any folder with Windows PowerShell 5.1 or PowerShell 7. Close Unreal Editor
-    first, because the editor module is rebuilt for cooking.
+    Run it from any folder with Windows PowerShell 5.1 or PowerShell 7. Close any editor
+    using this checkout. Other worktrees can keep their editor sessions open.
 
 .EXAMPLE
     .\Tools\PackageWindows.ps1
@@ -198,7 +198,7 @@ if (!(Test-Path -LiteralPath (Join-Path $root 'Content\PaddleLeague\Coast\Headla
     Stop-Package 'Breakwater is missing the Headlands.png panorama.'
 }
 Write-Step 'Generating outdoor materials for cooked builds'
-& $build PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex
+& $build PaddleLeagueEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Could not build the material commandlet.' }
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'Content\PaddleLeague\Styles\Outdoor') | Out-Null
 & $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI "-ModelContextProtocolPort=$ModelContextProtocolPort"
@@ -217,7 +217,10 @@ $uatArgs = @(
     '-platform=Win64',
     "-clientconfig=$Configuration",
     "-AdditionalCookerOptions=-ModelContextProtocolPort=$($ModelContextProtocolPort + 1)",
-    '-build', '-cook', '-stage', '-pak', '-iostore', '-compressed', '-prereqs',
+    # This checkout's editor was built above. Only compile its game target
+    # here, without attempting to hot reload another checkout's live editor.
+    '-build', '-skipbuildeditor', '-ubtargs=-NoHotReloadFromIDE',
+    '-cook', '-stage', '-pak', '-iostore', '-compressed', '-prereqs',
     '-nodebuginfo',
     '-archive', "-archivedirectory=$archive",
     "-stagingdirectory=$staging",

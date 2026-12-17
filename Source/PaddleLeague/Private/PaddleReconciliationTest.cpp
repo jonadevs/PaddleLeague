@@ -28,7 +28,8 @@ bool FPaddleRapidJumpTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Held input cannot cancel second jump"), AlignGuestJump(1, 2, 12, Sample), 4);
     TestEqual(TEXT("Flip impulse is not applied twice"), AlignGuestJump(2, 6, 12, Sample), 3);
     TestEqual(TEXT("Matching step stays unchanged"), AlignGuestJump(1, 6, 12, Sample), 6);
-    TestEqual(TEXT("Bounded history"), AlignGuestJump(0, 0, 12, Sample), 0);
+    TestEqual(TEXT("Delayed pair preserves launch across 75 ms"), AlignGuestJump(0, 0, 12, Sample), 9);
+    TestEqual(TEXT("Large counter mismatch is not a tap pair"), AlignGuestJump(5, 0, 12, Sample), 0);
     TestEqual(TEXT("Missing sample"), AlignGuestJump(0, 6, 9, Sample), 6);
     History[4].Respawn = 1;
     TestEqual(TEXT("No jump matching across respawn"), AlignGuestJump(2, 6, 12, Sample), 6);
@@ -58,6 +59,12 @@ bool FPaddleReconciliationTest::RunTest(const FString& Parameters)
     Miss.Velocity = FVector(0, 1200, 0);
     TestEqual(TEXT("Disputed direction uses host correction"), AlignImpact(Miss, 6, 10, Sample), 6);
     TestEqual(TEXT("Does not search expired samples"), AlignImpact(History[5], 3, 4, Sample), 3);
+    TestEqual(TEXT("No later impulse"), BallTravelSteps(4, Sample), 4);
+    TestEqual(TEXT("Travel ends at rebound"), BallTravelSteps(7, Sample), 2);
+    History[6].Velocity = FVector(0, 1600, 0);
+    TestEqual(TEXT("First of two hits bounds projection"), BallTravelSteps(7, Sample), 0);
+    History[2].Position = FVector(4500, 0, 0);
+    TestEqual(TEXT("Never extrapolate across a reset"), BallTravelSteps(4, Sample), 1);
 
     const FVector Impact(2400, 0, 0);
     TestTrue(TEXT("80 ms of impact prediction is bounded"),
@@ -89,6 +96,43 @@ bool FPaddleReconciliationTest::RunTest(const FString& Parameters)
     View.Correct(FVector(18, 0, 0), 24.);
     View.Correct(FVector(0, 2000, 0), 24.);
     TestTrue(TEXT("Teleport clears smoothing"), View.Residual.IsZero());
+    const FQuat SmallTurn(FVector::UpVector, .12);
+    View.Correct(FVector::ZeroVector, 24., SmallTurn);
+    TestTrue(TEXT("Skin cancels immediate rotation pop"), (View.Turn * SmallTurn).IsIdentity(.0001));
+    View.Correct(FVector::ZeroVector, 24., SmallTurn);
+    TestTrue(TEXT("Angular smoothing stays within ten degrees"), View.Turn.GetAngle() <= .175);
+    Slow = View;
+    for (int32 I = 0; I < 8; ++I) View.Advance(1. / 120.);
+    Slow.Advance(1. / 15.);
+    TestTrue(TEXT("Turn decay is frame independent"), View.Turn.Equals(Slow.Turn, .0001));
+    View.Correct(Reset, 24., SmallTurn);
+    TestTrue(TEXT("Teleport clears turn"), View.Turn.IsIdentity());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTimelineTest, "PaddleLeague.Online.Timeline",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleTimelineTest::RunTest(const FString& Parameters)
+{
+    using namespace PaddleReconciliation;
+    FWorldClock Clock;
+    TestEqual(TEXT("No initial acknowledgment"), Clock.Observe(70, 5, INDEX_NONE, 20), 0);
+    TestEqual(TEXT("First input anchors history"), Clock.Observe(72, 7, 9, 20), 9);
+    TestEqual(TEXT("Late snapshot uses older sample"), Clock.Observe(77, 9, 12, 20), 12);
+    TestEqual(TEXT("Burst catches up without a local ack"), Clock.Observe(78, 13, INDEX_NONE, 20), 9);
+    TestEqual(TEXT("One held input cannot retime the ball"), Clock.Observe(80, 15, 1, 20), 9);
+    TestEqual(TEXT("No negative age"), Clock.Observe(81, 35, INDEX_NONE, 20), 0);
+    TestEqual(TEXT("Never exceed available history"), Clock.Observe(121, 36, 20, 6), 5);
+    Clock = {};
+    Clock.Observe(MAX_uint32 - 1, MAX_uint32, 8, 24);
+    TestEqual(TEXT("Unsigned step rollover"), Clock.Observe(1, 2, INDEX_NONE, 24), 8);
+
+    FPaddleCorrections Stats;
+    Stats.Record(.5, 1., 0., 2.);
+    Stats.Record(25., 3., 1., 1.);
+    TestTrue(TEXT("Count corrections at one cm per update"), Stats.Updates == 2 && Stats.Local == 1 &&
+        Stats.Remote == 2 && Stats.Ball == 1 && Stats.LocalPeak == 25. && Stats.TurnPeak == 2.);
     return true;
 }
 #endif

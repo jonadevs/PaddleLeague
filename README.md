@@ -51,7 +51,17 @@ If updates stall, the guest sees **Waiting for host update** after 250 ms. The h
 
 Press **F3** during a match to toggle network diagnostics. All players see ping, jitter and incoming packet loss. In 2v2 the host sees the link with the highest ping. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
 
-The guest checks up to six physics steps on either side of a disputed impact to avoid applying a hit twice. Small corrections move the physics body immediately while the camera and visible model catch up over a few frames. Kickoffs, respawns and large corrections clear the visual offset.
+Guests also see the number of host updates in the last second that moved their car, any other car or the ball by at least 1 cm. A correction to two remote cars in the same update counts once. The host runs the authoritative simulation and has no prediction corrections.
+
+The local car follows acknowledged inputs. The ball and remote cars follow the host's fixed physics steps between acknowledgments. After a contested hit, the guest checks six nearby steps on each side and limits the projected travel of the correction at the next predicted impact. Rapid jumps use up to 24 steps (200 ms) of history to match the first and second presses. Only the rendered cars ease through small rotation corrections. Kickoffs, respawns and large position resets clear the visual offsets.
+
+### Playtest diagnostics
+
+After a match, disconnect or return to the lobby, look in `Saved/Network` under the game's saved data directory. On Windows Shipping builds open `%LOCALAPPDATA%\PaddleLeague\Saved\Network`. The game writes a separate local CSV for each match segment, even when F3 is hidden. Rejoining starts a new segment. For a playtest report, share the affected guest's CSV and the match clock when the problem occurred. The files omit player names, IP addresses, device IDs and room codes. Nothing is uploaded automatically. You can delete the CSVs when done.
+
+Each row covers about one second. The host records one row per guest link. Each guest records their own link, the longest observed update gap, the number of prediction updates and corrections, peak distances in cm and the largest local rotation correction in degrees. The last row may be shorter. The phase values 1 through 5 mean countdown, kickoff, play, goal and finished. Ping and loss are Unreal's link estimates. The early samples can include loading.
+
+Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free ports. It runs private loopback tests at 30, 50, 100 and 150 ms target round trip with jitter and packet loss. It alternates double jumps and flips and drops both input presses in two cases. Each run checks the per-player traces and saves a summary in `Saved/LanTest`. Scripted goal and demolition setups move bodies deliberately, so use the named kickoff and jump measurements in the guest log when comparing gameplay.
 
 ### Match lobby
 

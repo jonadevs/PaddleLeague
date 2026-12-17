@@ -4,6 +4,37 @@
 
 namespace PaddleReconciliation
 {
+    // The local car follows its exact input acknowledgment. The world follows
+    // the host's fixed-step timeline. A delayed or missing control packet must
+    // not drag all the other bodies backwards and forwards in history.
+    struct FWorldClock
+    {
+        double Age = 0;
+        uint32 LastLocal = 0, LastHost = 0;
+        bool bStarted = false;
+
+        int32 Observe(uint32 Local, uint32 Host, int32 InputAge, int32 Count)
+        {
+            if (!bStarted)
+            {
+                if (InputAge == INDEX_NONE) return 0;
+                Age = InputAge;
+                bStarted = true;
+            }
+            else
+            {
+                // Subtract unsigned clocks separately so each can wrap.
+                Age += double(Local - LastLocal) - double(Host - LastHost);
+                if (InputAge != INDEX_NONE)
+                    Age += FMath::Clamp((InputAge - Age) * .125, -.25, .25);
+            }
+            LastLocal = Local;
+            LastHost = Host;
+            Age = FMath::Clamp(Age, 0., double(Count - 1));
+            return FMath::RoundToInt(Age);
+        }
+    };
+
     // Both poses are captured BEFORE consuming the step's input. A held packet
     // can advance across an unacknowledged press, even for an ordinary jump
     // whose vertical impulse is too small to be classified as an impact.
@@ -13,7 +44,10 @@ namespace PaddleReconciliation
         const uint32 Past = Sample(Age).ConsumedJumps;
         if (Past == Used) return Age;
         const int32 Direction = Past > Used ? 1 : -1;
-        for (int32 I = 1; I <= 6; ++I)
+        // A dropped pair of taps can reach the host together well after the
+        // guest started flipping. Search up to 200 ms, only across that pair.
+        if (FMath::Max(Past, Used) - FMath::Min(Past, Used) > 2) return Age;
+        for (int32 I = 1; I <= 24; ++I)
         {
             const int32 Index = Age + Direction * I;
             if (Index < 0 || Index >= Count || Sample(Index).Respawn) break;
@@ -59,6 +93,23 @@ namespace PaddleReconciliation
         return Best;
     }
 
+    // Don't extrapolate a disputed ball impulse through a subsequent hit or
+    // rebound. Apply the velocity correction now, but stop projecting its travel
+    // at the next contact in the predicted history.
+    template <typename TSample>
+    int32 BallTravelSteps(int32 Age, TSample Sample)
+    {
+        for (int32 I = Age; I > 0; --I)
+        {
+            const auto& A = Sample(I);
+            const auto& B = Sample(I - 1);
+            if (FVector::DistSquared(A.Velocity, B.Velocity) > FMath::Square(300.) ||
+                FVector::DistSquared(A.Position, B.Position) > FMath::Square(80.))
+                return Age - I;
+        }
+        return Age;
+    }
+
     // The time of an impact within the unconfirmed interval is unknown. Applying
     // the whole impulse for the entire interval can move the ball several metres.
     // Keep velocity authoritative and let later snapshots close the position gap.
@@ -74,16 +125,28 @@ namespace PaddleReconciliation
     struct FVisualOffset
     {
         FVector Residual = FVector::ZeroVector;
+        FQuat Turn = FQuat::Identity;
 
-        void Correct(const FVector& Shift, double Limit)
+        void Correct(const FVector& Shift, double Limit, const FQuat& Rotation = FQuat::Identity)
         {
-            if (Shift.SizeSquared() > FMath::Square(100.)) Residual = FVector::ZeroVector;
-            else Residual = (Residual - Shift).GetClampedToMaxSize(Limit);
+            if (Shift.SizeSquared() > FMath::Square(100.))
+            {
+                *this = {};
+                return;
+            }
+            Residual = (Residual - Shift).GetClampedToMaxSize(Limit);
+            Turn = (Turn * Rotation.Inverse()).GetNormalized();
+            const double Angle = Turn.AngularDistance(FQuat::Identity);
+            constexpr double MaxTurn = UE_DOUBLE_PI / 18.;
+            if (Angle > MaxTurn) Turn = FQuat::Slerp(FQuat::Identity, Turn, MaxTurn / Angle);
         }
 
-        FVector Advance(double Seconds)
+        FVector Advance(double Seconds, double DecayTime = .045)
         {
-            Residual *= FMath::Exp(-Seconds / .045);
+            const double Fraction = FMath::Exp(-Seconds / DecayTime);
+            Residual *= Fraction;
+            Turn = FQuat::Slerp(FQuat::Identity, Turn, Fraction);
+            if (Turn.IsIdentity(.0001)) Turn = FQuat::Identity;
             if (Residual.SizeSquared() < .01) Residual = FVector::ZeroVector;
             return Residual;
         }

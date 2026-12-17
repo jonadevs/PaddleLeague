@@ -4,6 +4,7 @@
 param(
     [string]$Game,
     [switch]$Render,
+    [ref]$RunDirectory,
     [switch]$Doubles,
     [switch]$PrivateLoopback,
     [switch]$RaisedGoals,
@@ -37,6 +38,7 @@ $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
 $run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Port-$PID")
 New-Item -ItemType Directory -Force -Path $run | Out-Null
+if ($RunDirectory) { $RunDirectory.Value = $run }
 Write-Host "LAN test logs in $run"
 $project = ''
 if (!$Game) {
@@ -72,7 +74,15 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     }
     if ($Render -and (!$Doubles -or $Side -eq 'Blue')) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
     $options += ' -abslog="' + "$run\$Side.log" + '" -UserDir="' + "$run\$Side" + '"'
-    Start-Process -FilePath $Game -ArgumentList $options -PassThru -WindowStyle Hidden
+    # Already-built editor games do not need to queue a new SDK discovery
+    # behind another worktree's compiler for each player.
+    $priorSetup = $env:UE_SKIP_UBT_SDK_SETUP
+    try {
+        if ($project) { $env:UE_SKIP_UBT_SDK_SETUP = '1' }
+        Start-Process -FilePath $Game -ArgumentList $options -PassThru -WindowStyle Hidden
+    } finally {
+        $env:UE_SKIP_UBT_SDK_SETUP = $priorSetup
+    }
 }
 function Wait-LanEvent($Process, [string]$Side, [string]$Event) {
     $log = "$run\$Side.log"
@@ -172,6 +182,20 @@ try {
         }
         if ($Render -and (!$Doubles -or $side -eq 'Blue') -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanKickoff.png -File)) {
             throw "Missing $side kickoff view"
+        }
+        $role = if ($side -eq 'Blue') { 'host' } else { 'guest' }
+        $traces = @(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter "Match-*-$role-*.csv" -File)
+        if (!$traces.Count) { throw "Missing $side network trace" }
+        $samples = @($traces | ForEach-Object { Import-Csv -LiteralPath $_.FullName })
+        if (!$samples.Count -or ($samples | Where-Object { $_.role -ne $role -or [double]$_.ping_ms -lt 0 -or
+            [double]$_.loss_pct -lt 0 -or [double]$_.loss_pct -gt 100 -or
+            [int]$_.local_count -gt [int]$_.updates -or [int]$_.remote_count -gt [int]$_.updates -or
+            [int]$_.ball_count -gt [int]$_.updates })) { throw "Invalid network trace for $side" }
+        if ($role -eq 'guest' -and !($samples | Where-Object { [int]$_.updates -gt 0 })) {
+            throw "Missing host updates for $side"
+        }
+        if ($role -eq 'host' -and $Doubles -and @($samples.guest_seat | Sort-Object -Unique).Count -ne 3) {
+            throw 'Doubles trace missing a guest link'
         }
         (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
     }

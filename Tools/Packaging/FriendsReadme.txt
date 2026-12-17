@@ -30,6 +30,11 @@ votes. Teammates can bump each other. Only opponents can demolish your car.
 At the result, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
+For guests, F3 counts corrections of at least 1 cm in the last second.
+After a match or disconnect, open %LOCALAPPDATA%\PaddleLeague\Saved\Network
+to find the local network CSV. If a car or ball jumps unexpectedly, note
+the match clock and share the affected guest's CSV with the host.
+It contains no names or room codes. Nothing is uploaded automatically.
 The host runs the simulation. Leaving as host closes the room.
 
 If you lose contact during play, the guest retries automatically. The host

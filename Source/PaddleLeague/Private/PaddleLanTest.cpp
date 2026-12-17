@@ -425,6 +425,23 @@ void APaddleLanState::RunSmokeTest()
         }
         if (Elapsed < 2000) return;
         const double Error = FVector::Dist(Cars[1]->GetActorLocation(), Frame.Cars[1].Body.Position);
+        // A dropped input burst can leave the host still descending when the
+        // guest lands. Keep the two-second sample, then check settled distance
+        // after both simulations have had two seconds to perform the jump.
+        if (bDouble)
+        {
+            const double LocalZ = Cars[1]->GetVelocity().Z;
+            const double HostZ = Frame.Cars[1].Body.Velocity.Z;
+            if (!bCheckedLanding)
+            {
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST double at 2s error %.1f cm vertical speed local %.1f host %.1f cm/s"),
+                    Error, LocalZ, HostZ);
+                bCheckedLanding = true;
+            }
+            if (Elapsed < 2000. + FMath::Min(ServerJumpMs, 500.)) return;
+            if (FMath::Abs(LocalZ) > 150. || FMath::Abs(HostZ) > 150.)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST double jump failed to land"));
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST jump local %.1f ms host reply %.1f ms settled error %.1f cm"),
             LocalJumpMs, ServerJumpMs, Error);
         int32 Rtt = 0;

@@ -326,7 +326,9 @@ void FPaddleCameraSettings::MigrateCamera()
 
 void FPaddlePreferences::Clamp()
 {
-    if (Volume.Num() != 4) Volume = {100, 100, 100, 100};
+    // The old ambience control set the stadium crowd level. Preserve that choice, including mute.
+    if (Volume.Num() == 4) Volume.Add(int32(Volume[3]));
+    if (Volume.Num() != 5) Volume = {100, 100, 100, 100, 100};
     for (int32& Level : Volume) Level = FMath::Clamp(Level, 0, 100);
     FieldOfView = FMath::Clamp(FieldOfView, 60, 110);
     Distance = FMath::Clamp(Distance, 100, 400);
@@ -630,7 +632,8 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case MasterRow: return TEXT("Adjust all game and menu audio.");
     case EngineRow: return TEXT("Adjust the sound of the motor.");
     case EffectsRow: return TEXT("Driving effects, impacts, goals and menu clicks.");
-    case AmbienceRow: return TEXT("Stadium crowd in menus and during play.");
+    case AmbienceRow: return TEXT("Soft background wind in the arena.");
+    case CrowdRow: return TEXT("Spectators and goal cheers. Set to 0% to silence the crowd.");
     case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on the ball camera key.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
     case FieldOfViewRow: return TEXT("Wider angles show more of the court.");

@@ -50,7 +50,7 @@ namespace
 
     struct FCourtSounds
     {
-        FCourtClip Engine, Idle, Boost, Ignition, Slide, Arena;
+        FCourtClip Engine, Idle, Boost, Ignition, Slide, Arena, Wind, Cheer;
         FCourtClip Touch, Shot, Bounce, Jump, Dodge, Landing, Pickup, Demolition, Goal, Confirm;
 
         FCourtSounds()
@@ -61,6 +61,8 @@ namespace
             Ignition.Load(TEXT("Ignition"));
             Slide.Load(TEXT("Slide"));
             Arena.Load(TEXT("Arena"));
+            Wind.Load(TEXT("Wind"));
+            Cheer.Load(TEXT("Cheer"));
             Touch.Load(TEXT("Touch"));
             Shot.Load(TEXT("Shot"));
             Bounce.Load(TEXT("Bounce"));
@@ -102,6 +104,7 @@ namespace
             const float EngineTarget = Inputs->Engine.Load();
             const float FxTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
+            const float CrowdTarget = Inputs->Crowd.Load();
             const float Pedal = Inputs->Throttle.Load();
             const float Speed = Inputs->Speed.Load();
             const float Thrust = Inputs->Boost.Load();
@@ -118,6 +121,7 @@ namespace
                     Master = MasterTarget;
                     Effects = FxTarget;
                     Ambient = AmbientTarget;
+                    Crowd = CrowdTarget;
                     FMemory::Memzero(Output, Count * sizeof(float));
                     return Count;
                 }
@@ -138,7 +142,9 @@ namespace
                 const float Duck = 1 - Dip * Fx;
                 Dip -= Dip * Dt * 6;
                 Room += (RoomTarget - Room) * Dt * (RoomTarget > Room ? 3 : 16);
-                float Bed = Room * Bank.Arena.Loop(CrowdPos, Step) * FMath::Lerp(Ambient, AmbientTarget, T);
+                const float Fans = FMath::Lerp(Crowd, CrowdTarget, T);
+                const float Wind = FMath::Lerp(Ambient, AmbientTarget, T);
+                float Bed = Room * (Fans * Bank.Arena.Loop(CrowdPos, Step) + Wind * Bank.Wind.Loop(WindPos, Step));
                 if (!bMenu)
                 {
                     Load += (Pedal - Load) * Dt * (Pedal > Load ? 28 : 10);
@@ -148,15 +154,16 @@ namespace
                     Running += (MotorTarget - Running) * Dt * 16;
                     const float Motor = Bank.Engine.Loop(MotorPos, Step * (.83 + .82 * Rpm))
                         * (.18f + .23f * Rpm + .52f * Load) + .57f * Bank.Idle.Loop(IdlePos, Step * (1 + .21 * Rpm));
-                    Bed += Motor * Running * FMath::Lerp(Engine, EngineTarget, T);
-                    Bed += Fx * (Boost * Bank.Boost.Loop(BoostPos, Step) + Slide * Bank.Slide.Loop(SlidePos, Step));
+                    Bed += MotorGain * Motor * Running * FMath::Lerp(Engine, EngineTarget, T);
+                    Bed += Fx * (BoostGain * Boost * Bank.Boost.Loop(BoostPos, Step) + Slide * Bank.Slide.Loop(SlidePos, Step));
                 }
                 float Left = Bed * Duck, Right = Left;
                 for (int32 V = VoiceCount - 1; V >= 0; --V)
                 {
                     FVoice& Voice = Voices[V];
                     const float Pan = Voice.Pan + Voice.Sweep * float(Voice.Position / Voice.Clip->Samples.Num());
-                    const float S = Fx * Voice.Gain * Voice.Clip->Read(Voice.Position, Voice.Step);
+                    const float Bus = Voice.Clip == &Bank.Cheer ? Fans : Fx;
+                    const float S = Bus * Voice.Gain * Voice.Clip->Read(Voice.Position, Voice.Step);
                     Left += S * (1 - Pan);
                     Right += S * (1 + Pan);
                     if (Voice.Position >= Voice.Clip->Samples.Num()) Voices[V] = Voices[--VoiceCount];
@@ -168,9 +175,14 @@ namespace
             Engine = EngineTarget;
             Effects = FxTarget;
             Ambient = AmbientTarget;
+            Crowd = CrowdTarget;
             return Count;
         }
     private:
+        // Leave the user sliders at unity. Lower both stages of boost together.
+        static constexpr float MotorGain = .79f; // -2 dB
+        static constexpr float BoostGain = .75f; // -2.5 dB
+
         static float Limit(float X)
         {
             X = FMath::Clamp(X, -3.f, 3.f);
@@ -185,7 +197,7 @@ namespace
 
         void Events(float Thrust)
         {
-            if (Thrust > 0 && !bBoosting && Boost < .45f) Play(Bank.Ignition, .82f);
+            if (Thrust > 0 && !bBoosting && Boost < .45f) Play(Bank.Ignition, .82f * BoostGain);
             bBoosting = Thrust > 0;
             const float Hit = Inputs->Strike.Exchange(0);
             if (Hit > 0)
@@ -195,12 +207,12 @@ namespace
                 const float Gain = (.58f + .46f * Hit) * Random.FRandRange(.93f, 1.07f);
                 Play(Bank.Touch, Gain * (1 - Power), Pitch);
                 Play(Bank.Shot, Gain * Power, Pitch);
-                Dip = FMath::Max(Dip, .48f * Hit);
+                Dip = FMath::Max(Dip, .56f * Hit);
             }
             const float Bounce = Inputs->Bounce.Exchange(0);
             if (Bounce > 0)
             {
-                Play(Bank.Bounce, .69f * FMath::Sqrt(Bounce), Random.FRandRange(.93f, 1.07f));
+                Play(Bank.Bounce, .73f * FMath::Sqrt(Bounce), Random.FRandRange(.93f, 1.07f));
                 Dip = FMath::Max(Dip, .22f * Bounce);
             }
             Play(Bank.Jump, Inputs->Jump.Exchange(0));
@@ -216,6 +228,7 @@ namespace
             if (Inputs->Goal.Exchange(false))
             {
                 Play(Bank.Goal, .95f);
+                Play(Bank.Cheer, .95f);
                 Dip = .65f;
             }
         }
@@ -228,8 +241,8 @@ namespace
         FVoice Voices[24];
         int32 VoiceCount = 0, Gear = 0;
         bool bBoosting = false;
-        double MotorPos = 0, IdlePos = 0, BoostPos = 0, SlidePos = 0, CrowdPos = 0;
-        float Master = 0, Engine = 0, Effects = 0, Ambient = 0;
+        double MotorPos = 0, IdlePos = 0, BoostPos = 0, SlidePos = 0, CrowdPos = 0, WindPos = 0;
+        float Master = 0, Engine = 0, Effects = 0, Ambient = 0, Crowd = 0;
         float Rpm = 0, Load = 0, Boost = 0, Slide = 0, Running = 1, Room = 0, Dip = 0;
     };
 }
@@ -277,6 +290,7 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
         return FMath::Sqrt(Sum / (Blocks * UE_ARRAY_COUNT(Buffer)));
     };
     Inputs->Ambience.Store(0);
+    Inputs->Crowd.Store(0);
     Measure(2);
     const double Idle = Measure(20);
     Inputs->Speed.Store(1);
@@ -328,34 +342,46 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     Inputs->Demolition.Store(true);
     CheckCue(TEXT("Demolition"));
     Inputs->Goal.Store(true);
-    CheckCue(TEXT("Goal"));
-    Inputs->Ambience.Store(1);
+    TestTrue(TEXT("Goal impact survives crowd mute"), Measure(15) > .01);
+    Measure(70);
+    TestEqual(TEXT("No goal cheer with spectators muted"), Measure(20), 0.);
+    Measure(140);
     Inputs->Effects.Store(0);
+    Inputs->Crowd.Store(1);
     Measure(40);
-    TestTrue(TEXT("In-game crowd"), Measure(20) > .001);
+    const double CrowdOnly = Measure(20);
+    TestTrue(TEXT("In-game crowd independent of effects and wind"), CrowdOnly > .001);
+    Inputs->Goal.Store(true);
+    Measure(40);
+    TestTrue(TEXT("Cheer follows crowd with effects muted"), Measure(20) > CrowdOnly * 2);
+    Inputs->Crowd.Store(0);
+    Measure();
+    TestEqual(TEXT("Crowd mute stops an ongoing cheer"), Measure(20), 0.);
+    Inputs->Ambience.Store(1);
+    TestTrue(TEXT("Wind survives crowd mute"), Measure(20) > .0005);
     Inputs->Ambience.Store(0);
     Inputs->Strike.Store(1);
     Measure();
     TestEqual(TEXT("Motor, crowd and effects muted"), Measure(), 0.);
-    Measure(50);
+    Measure(180);
     Inputs->Menu.Store(true);
     Inputs->Home.Store(true);
-    Inputs->Ambience.Store(1);
+    Inputs->Crowd.Store(1);
     Measure(40);
     TestTrue(TEXT("Menu crowd"), Measure(20) > .001);
-    Inputs->Ambience.Store(0);
+    Inputs->Crowd.Store(0);
     Inputs->Effects.Store(1);
     Measure();
-    TestEqual(TEXT("Ambience mutes independently"), Measure(), 0.);
+    TestEqual(TEXT("Menu crowd mutes independently"), Measure(), 0.);
     Inputs->Confirm.Store(true);
     CheckCue(TEXT("Menu confirmation"));
     Inputs->Menu.Store(false);
-    Inputs->SetLevels({0,100,100,100});
+    Inputs->SetLevels({0,100,100,100,100});
     Inputs->Goal.Store(true);
     Measure();
     TestEqual(TEXT("Master mutes gameplay"), Measure(), 0.);
     Measure(240);
-    Inputs->SetLevels({100,100,100,100});
+    Inputs->SetLevels({100,100,100,100,100});
     Inputs->Strike.Store(1);
     Inputs->Boost.Store(1);
     Inputs->Goal.Store(true);

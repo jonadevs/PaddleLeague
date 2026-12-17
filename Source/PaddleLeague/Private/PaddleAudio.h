@@ -7,13 +7,14 @@
 // Shared by the game and audio threads. No actor references in the mixer.
 struct FPaddleSoundInputs
 {
-    TAtomic<float> Master{1}, Engine{1}, Effects{1}, Ambience{1};
+    TAtomic<float> Master{1}, Engine{1}, Effects{1}, Ambience{1}, Crowd{1};
     void SetLevels(const TArray<int32>& Levels)
     {
         Master.Store(Levels[0] * .01f);
         Engine.Store(Levels[1] * .01f);
         Effects.Store(Levels[2] * .01f);
         Ambience.Store(Levels[3] * .01f);
+        Crowd.Store(Levels[4] * .01f);
     }
 
     TAtomic<float> Speed{0};

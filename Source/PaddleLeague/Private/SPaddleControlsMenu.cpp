@@ -236,7 +236,7 @@ namespace
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
             TEXT("Grass"),
-            TEXT("Master"), TEXT("Engine"), TEXT("Sound effects"), TEXT("Ambience"),
+            TEXT("Master"), TEXT("Engine"), TEXT("Sound effects"), TEXT("Ambience"), TEXT("Crowd"),
         };
         static_assert(UE_ARRAY_COUNT(Labels) == FPlayer::EndRow - FPlayer::FirstPreference);
         return Labels[Row - FPlayer::FirstPreference];

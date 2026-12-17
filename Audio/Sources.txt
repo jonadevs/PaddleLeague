@@ -75,7 +75,7 @@ METLImpt_Metal Resonant Deep Thud_SDFY_Metal Resonant.wav by SoundDesignForYou
 https://freesound.org/people/SoundDesignForYou/sounds/697751/
 
 12  Goal
-The shot lands with a deeper hit, then the crowd swells.
+Goal.wav contains the impact. Cheer.wav carries the separate crowd swell.
 METLImpt_Metal Resonant Deep Thud_SDFY_Metal Resonant.wav by SoundDesignForYou
 https://freesound.org/people/SoundDesignForYou/sounds/697751/
 Soccer Ball Kick by bittermelonheart
@@ -94,3 +94,6 @@ https://freesound.org/people/stomachache/sounds/274516/
 A soft electronic button tone for confirming a choice.
 ui-button-press by JeffPearson
 https://freesound.org/people/JeffPearson/sounds/849839/
+
+15  Wind
+Wind.wav is a generated loop of soft filtered noise, independent of the stadium and goal crowd recordings.

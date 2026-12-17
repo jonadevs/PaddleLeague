@@ -308,7 +308,7 @@ To repeat one run, use `.\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium
 7. Shoot into both goals and confirm that the counter increases and the car and ball reset after each goal.
 8. Jump and try pitch, yaw, and both types of air roll. Toggle ball camera while moving around the ball.
 9. Drive the ball up a side bank at moderate speed. Follow it up, jump off just as the car goes vertical and pitch forward to land.
-10. Listen for shifts under throttle, a boost burst that settles into a sustained rush, a soft tap building into a heavier kick on harder shots, and a hollow wall bounce. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.
+10. Listen for shifts under throttle, a soft nozzle puff on boost taps, a fine continuous spray when held, a dry ball knock building into a heavier thump on hard shots, and a short wall rebound. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.
 
 After building the editor target, you can run the automated practice tests from the project folder. Use the same engine path as above.
 
@@ -345,7 +345,7 @@ Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-fr
 
 Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.StuckRecovery` drops the car on its sides, nose, tail, roof and on the side bank, and checks that throttle or reverse rights it within a second and that a jump turns it off the roof. The auto-roll lives in `APaddleCar::UpdateAutoRoll`. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
-Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second acceleration and boost sample to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
+Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second sample of acceleration, three boost taps and a sustained press to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
 
 Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 

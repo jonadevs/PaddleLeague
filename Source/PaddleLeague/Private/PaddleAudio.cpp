@@ -149,7 +149,8 @@ namespace
                 {
                     Load += (Pedal - Load) * Dt * (Pedal > Load ? 28 : 10);
                     Rpm += (RoadRpm + .18f * Load - Rpm) * Dt * 13;
-                    Boost += (Thrust - Boost) * Dt * (Thrust > Boost ? 21 : 11);
+                    // The nozzle opens first. Give the spray a short tail so taps stay separate.
+                    Boost += (Thrust - Boost) * Dt * (Thrust > Boost ? 29 : 28);
                     Slide += (Slip - Slide) * Dt * 15;
                     Running += (MotorTarget - Running) * Dt * 16;
                     const float Motor = Bank.Engine.Loop(MotorPos, Step * (.83 + .82 * Rpm))
@@ -197,7 +198,12 @@ namespace
 
         void Events(float Thrust)
         {
-            if (Thrust > 0 && !bBoosting && Boost < .45f) Play(Bank.Ignition, .82f * BoostGain);
+            // Even a quick re-press gets a puff, softened by any remaining pressure.
+            if (Thrust > 0 && !bBoosting)
+            {
+                const float Opening = .88f - .42f * Boost;
+                Play(Bank.Ignition, Opening * BoostGain, Random.FRandRange(.965f, 1.035f));
+            }
             bBoosting = Thrust > 0;
             const float Hit = Inputs->Strike.Exchange(0);
             if (Hit > 0)
@@ -304,11 +310,23 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     const double Boost = Measure(20);
     TestTrue(TEXT("Boost rises above the motor"), Boost > Engine * 1.08);
     Inputs->Engine.Store(0);
-    TestTrue(TEXT("Sustained boost crosses the loop seam"), Measure(160) > .02);
+    const double Spray = Measure(160);
+    TestTrue(TEXT("Sustained boost crosses the loop seam"), Spray > .02);
+    for (int32 TapIndex = 0; TapIndex < 3; ++TapIndex)
+    {
+        Inputs->Boost.Store(0);
+        Measure(TapIndex == 0 ? 10 : 2);
+        Inputs->Boost.Store(1);
+        const double Puff = Measure(2);
+        TestTrue(TEXT("Each tap has a distinct, controlled opening"), Puff > Spray * 1.08 && Puff < Spray * 2.6);
+        Measure(3);
+    }
     Inputs->Boost.Store(0);
     Inputs->Throttle.Store(0);
     Inputs->Speed.Store(0);
-    Measure(60);
+    Measure(7);
+    TestTrue(TEXT("Spray clears between taps"), Measure() < .001);
+    Measure(53);
     Inputs->Slide.Store(1);
     TestTrue(TEXT("Sliding tyres"), Measure(100) > .01);
     Inputs->Slide.Store(0);
@@ -418,10 +436,12 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     if (FParse::Param(FCommandLine::Get(), TEXT("MotorPreview")))
     {
         TArray<int16> Samples;
+        // Brief taps during the run-up followed by one continuous press.
         for (int32 Frame = 0; Frame < 360; ++Frame)
         {
             Inputs->Throttle.Store(Frame >= 30 && Frame < 252 ? 1 : 0);
-            Inputs->Boost.Store(Frame >= 150 && Frame < 222 ? 1 : 0);
+            const bool bTap = Frame >= 52 && Frame < 112 && (Frame - 52) % 20 < 7;
+            Inputs->Boost.Store(bTap || (Frame >= 150 && Frame < 222) ? 1 : 0);
             Inputs->Speed.Store(FMath::Clamp((Frame - 30) / 180.f, 0.f, 1.f)
                 - FMath::Clamp((Frame - 252) / 90.f, 0.f, 1.f));
             float Block[1600];

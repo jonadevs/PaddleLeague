@@ -13,28 +13,40 @@ car_idle_ext_loop.wav by AndrewAlexander
 https://freesound.org/people/AndrewAlexander/sounds/369054/
 
 02  Boost
-A short ignition sound opens into a lower, steady rush.
-Nitro Activation by strexet
-https://freesound.org/people/strexet/sounds/404333/
-Rocket Boost Engine Loop.wav by qubodup
-https://freesound.org/people/qubodup/sounds/146770/
+Ignition.wav combines a pressure release with filtered noise. Boost.wav layers slowed aerosol spray, grains of sugar, tiny spray bursts and a low filtered noise bed.
+Aerosol Disinfectant by andresrojashere
+https://freesound.org/people/andresrojashere/sounds/560066/
+Aerosol spray.wav by C-V
+https://freesound.org/people/C-V/sounds/516815/
+Pouring sugar into coffee_02.WAV by Leandri140029
+https://freesound.org/people/Leandri140029/sounds/437567/
+Aerosol Can by prabhathilina
+https://freesound.org/people/prabhathilina/sounds/617277/
 
 03  Soft touch
-One small basketball knock, pitched down for a rounded tap.
-Basketball 3 by zmobie
-https://freesound.org/people/zmobie/sounds/319785/
+A damped boxing glove strike with a short wood contact and a glove catch.
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
 
 04  Power shot
-A real football kick with a deeper bounce underneath for weight.
-Soccer Ball Kick by bittermelonheart
-https://freesound.org/people/bittermelonheart/sounds/555042/
-BasketballBounce.wav by Blankened
-https://freesound.org/people/Blankened/sounds/505628/
+Close glove strikes, a wood impact and a glove catch, cut short to avoid a springy tail.
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
 
 05  Wall bounce
-A football rebound in a sports hall, slowed to bring out the hollow ring.
-Reflection of a soccer ball.WAV by 14FPanskaBubik_Lukas
-https://freesound.org/people/14FPanskaBubik_Lukas/sounds/418554/
+A muted wooden knock with a short reflection and a lower glove strike.
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
 
 06  Jump
 Air escaping a pressurised mug, layered with a short, low punch.
@@ -78,10 +90,12 @@ https://freesound.org/people/SoundDesignForYou/sounds/697751/
 Goal.wav contains the impact. Cheer.wav carries the separate crowd swell.
 METLImpt_Metal Resonant Deep Thud_SDFY_Metal Resonant.wav by SoundDesignForYou
 https://freesound.org/people/SoundDesignForYou/sounds/697751/
-Soccer Ball Kick by bittermelonheart
-https://freesound.org/people/bittermelonheart/sounds/555042/
-BasketballBounce.wav by Blankened
-https://freesound.org/people/Blankened/sounds/505628/
+boxing glove punches close quick.flac by kyles
+https://freesound.org/people/kyles/sounds/637254/
+Hit Wood by Abacagi
+https://freesound.org/people/Abacagi/sounds/494476/
+Glove Catch 1 FF014.aif by martinimeniscus
+https://freesound.org/people/martinimeniscus/sounds/164499/
 Crowd Cheer 5 by Krizin
 https://freesound.org/people/Krizin/sounds/651646/
 

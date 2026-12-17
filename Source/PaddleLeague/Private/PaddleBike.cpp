@@ -57,9 +57,8 @@ void APaddleCar::UpdateBike(PaddlePhysics::FBody& Body, double Speed, double Del
 
 FPaddleCarSkin PaddleSkins::Bike(const FPaddleSkinAssets& Assets)
 {
-    constexpr double Scale = APaddleCar::VisualScale;
     FPaddleCarSkin Skin;
-    Skin.Layout = {43.0 / Scale, 0, -62.0 / Scale, 0, 5.0 / Scale};
+    Skin.Layout = Models()[ModelIndex(TEXT("Bike"))].Layout;
     Skin.Embers = FLinearColor(0.15f, 1.55f, 2.8f);
     Skin.Trails = FLinearColor(0.05f, 2.6f, 2.0f);
     Skin.JumpBurst = FLinearColor(0.5f, 2.2f, 2.8f);
@@ -76,7 +75,7 @@ FPaddleCarSkin PaddleSkins::Bike(const FPaddleSkinAssets& Assets)
         };
         // Layered fairings and a bright shoulder make the contact edge readable from chase view.
         auto* Root = Target.Root;
-        Part(Root, Assets.Cube, {0,0,-8}, {61,30,40}, Carbon);
+        Part(Root, Assets.Cube, {0,0,-8}, {61,30,40}, Carbon)->ComponentTags.Add(TEXT("Bike"));
         Part(Root, Assets.Cube, {-8,0,9}, {106,39,19}, Blue, FRotator(-4,0,0));
         Part(Root, Assets.Cube, {8,0,19}, {59,26,15}, Carbon, FRotator(-8,0,0));
         Part(Root, Assets.Cube, {45,0,0}, {33,31,17}, Blue, FRotator(-25,0,0));

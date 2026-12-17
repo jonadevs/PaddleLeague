@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleShift.h"
 #include "PaddlePlayerController.h"
 #include "Engine/World.h"
 #include "PaddleVisuals.h"
@@ -20,7 +21,11 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
         {TEXT("Rampart"), TEXT("Rampart"), TEXT("SM_Rampart"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
             {63.77, 46.5, -98.58, 26.25, -11.5, false, 25., 0., {101.7, -100.87, 56.7}}},
         {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_MantaWheel"), TEXT("SM_RallyOutlet"),
-            {67.27, 44.5, -102.08, 25.05, -11.5, false, 25., 0., {104.68, -104.14, 54.43}}}
+            {67.27, 44.5, -102.08, 25.05, -11.5, false, 25., 0., {104.68, -104.14, 54.43}}},
+        {TEXT("Shift01"), TEXT("SHIFT-01"), nullptr, nullptr, nullptr,
+            {38. / APaddleCar::VisualScale, 37. / APaddleCar::VisualScale, -89.5, 30., -11.5, false, 16.5 / APaddleCar::VisualScale}},
+        {TEXT("Bike"), TEXT("Bike"), nullptr, nullptr, nullptr,
+            {43.0 / APaddleCar::VisualScale, 0, -62.0 / APaddleCar::VisualScale, 0, 5.0 / APaddleCar::VisualScale}}
     };
     return MakeArrayView(Roster);
 }
@@ -38,16 +43,21 @@ int32 PaddleSkins::StartupModel(FName SavedId)
     // Playtest overrides never write the Garage save.
     FString Body;
     if (FParse::Value(FCommandLine::Get(), TEXT("CarBody="), Body)) return ModelIndex(FName(*Body));
+    if (FParse::Param(FCommandLine::Get(), TEXT("TransformCar"))) return ModelIndex(TEXT("Shift01"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"))) return ModelIndex(TEXT("Bike"));
     if (FParse::Param(FCommandLine::Get(), TEXT("Kestrel"))) return ModelIndex(TEXT("Kestrel"));
     if (FParse::Param(FCommandLine::Get(), TEXT("ModernRally"))) return ModelIndex(TEXT("ModernRally"));
     return ModelIndex(SavedId);
 }
 
-const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World)
+const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World, bool bAllowBike)
 {
-    // Both teams share the local choice. Never share mutable state between PIE worlds.
+    // The local body choice is cosmetic online. Network peers and the bot need a car hitbox and matching mesh.
     const auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
-    return Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
+    const auto& Choice = Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
+    if (Choice.IsBike() && (!bAllowBike || !World || World->GetNetMode() != NM_Standalone))
+        return Models()[ModelIndex(NAME_None)];
+    return Choice;
 }
 
 namespace
@@ -164,12 +174,24 @@ FLinearColor PaddleSkins::CarPaint(bool bOrange)
 
 FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model)
 {
+    if (Model.IsBike()) return Bike(Assets);
     FPaddleCarSkin Skin;
     Skin.Layout = Model.Layout;
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);
     Skin.Trails = bOrange ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
     Skin.JumpBurst = bOrange ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);
     Skin.BoostLight = FColor(68, 208, 255);
+    if (Model.IsShift())
+    {
+        Skin.bShift = true;
+        Skin.Build = [Assets, bOrange](FPaddleCarSkinTarget& Target)
+        {
+            FPaddleShiftRig Preview;
+            auto& Rig = Target.ShiftRig ? *Target.ShiftRig : Preview;
+            Rig.Build(Target, Assets, bOrange);
+        };
+        return Skin;
+    }
     Skin.Build = [Assets, bOrange, Model](FPaddleCarSkinTarget& Target) { BuildClassicCar(Target, Assets, bOrange, Model); };
     return Skin;
 }

@@ -359,7 +359,8 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     const FString Style = PaddleStyle::GetName(Game->GetStyle()->GetStyle());
     const auto& Model = PaddleSkins::Equipped(World);
     const TInlineComponentArray<UStaticMeshComponent*> Parts(Car);
-    TestTrue(FString::Printf(TEXT("Equipped body %s is present"), Model.Body),
+    TestTrue(FString::Printf(TEXT("Equipped body %s is present"), Model.Label),
+        !Model.Body ? !Car->GetComponentsByTag(USceneComponent::StaticClass(), Model.Id).IsEmpty() :
         Parts.ContainsByPredicate([&Model](const UStaticMeshComponent* Part)
         {
             return GetNameSafe(Part->GetStaticMesh()) == Model.Body;

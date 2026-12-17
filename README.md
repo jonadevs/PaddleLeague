@@ -4,18 +4,18 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-## SHIFT-01 prototype
+## SHIFT-01
 
-Choose **Garage → Test SHIFT-01** for an offline Free Play session on Standard. The test leaves your equipped body unchanged. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
+Choose **Garage → SHIFT-01 → Equip**, then start **Free Play** on **Standard** to transform. On other maps and in matches, SHIFT-01 stays in car form. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
 On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
 
 - Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
 - Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
-Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation. Return to the main menu to leave the prototype.
+Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation.
 
-Walking stays on the flat pitch. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
+Walking stays on the flat pitch. At a bank, move along it or back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
 
 ## Reshuffle
 
@@ -127,7 +127,9 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
-Kestrel Line is the default car. Open **Garage** to compare Kestrel, Modern Rally and the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg). Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Equip** to save it for future sessions, or **Back** to discard the preview. Both teams use the chosen body on your screen. Other players keep their own preference. All five cars share the same rectangular hitbox and handling.
+Kestrel Line is the default car. Open **Garage** to compare Kestrel, Modern Rally and the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), plus SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Equip** to save it for future sessions, or **Back** to discard the preview. The five original cars and SHIFT-01 in car form share handling and a rectangular hitbox. Both teams use your chosen car body on your screen. Other players keep their own preference.
+
+**Bike** uses a narrower hitbox in Free Play and offline 1v1. Steer to bank into a turn, or hold Powerslide while steering to lean independently. The bot keeps a car. Network matches use Kestrel when Bike is equipped and preserve your choice for offline play.
 
 Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, and **Reshuffle**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all four visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 

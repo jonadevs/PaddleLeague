@@ -7,41 +7,19 @@ class APaddlePlayerController;
 class UCapsuleComponent;
 class USceneComponent;
 struct FPaddleCarSkinTarget;
+struct FPaddleSkinAssets;
 struct FMinimalViewInfo;
 
-// Owned only by the local SHIFT-01 pawn. Components are owned by the actor.
-// The style may rebuild the visuals mid-stride without resetting gameplay.
-struct FPaddleShift
+// The Garage builds the folded pose on a display actor without gameplay or physics.
+struct FPaddleShiftRig
 {
-    explicit FPaddleShift(APaddleCar& Owner) : Car(Owner) {}
-    enum class EForm { Driving, Unfolding, Walking, Folding };
-    bool Active() const { return Form != EForm::Driving; }
-    void Request();
-    void Tick(float Delta, APaddlePlayerController& Player);
-    void Reset();
-    void Camera(FMinimalViewInfo& View) const;
-    void Build(FPaddleCarSkinTarget& Target);
-    void Pose();
-
-    APaddleCar& Car;
-    EForm Form = EForm::Driving;
-    bool bBraking = false;
-    bool bChord = false;
+    void Build(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets, bool bOrange);
+    void Pose(double WheelAngle = 0, double SteerAngle = 0);
     double Progress = 0;
-    double HintTime = 0;
-    FString Hint;
-    double OrbitYaw = 0, Pitch = -13;
     double Stride = 0, Gait = 0, IdleTime = 0;
-    double Run = 0, Height = 0, VerticalSpeed = 0, Landing = 0;
-    FVector Velocity = FVector::ZeroVector;
+    double Run = 0, Height = 0, Landing = 0;
 
 private:
-    void Walk(float Delta, APaddlePlayerController& Player);
-    bool HasRoom() const;
-    void Block(const TCHAR* Reason);
-    void TakeOver();
-    void Release();
-    UCapsuleComponent* Capsule = nullptr;
     struct FSide
     {
         USceneComponent *Shoulder, *Arm, *Forearm, *Hand, *Thigh, *Shin, *Foot;
@@ -56,4 +34,35 @@ private:
     };
     TArray<FLink> Links;
     USceneComponent *Hips = nullptr, *Chest = nullptr, *Glass = nullptr, *Roof = nullptr, *Head = nullptr;
+};
+
+// Components are owned by the actor.
+// The style may rebuild the visuals mid-stride without resetting gameplay.
+struct FPaddleShift : FPaddleShiftRig
+{
+    explicit FPaddleShift(APaddleCar& Owner) : Car(Owner) {}
+    enum class EForm { Driving, Unfolding, Walking, Folding };
+    bool Active() const { return Form != EForm::Driving; }
+    void Request();
+    void Tick(float Delta, APaddlePlayerController& Player);
+    void Reset();
+    void Camera(FMinimalViewInfo& View) const;
+
+    APaddleCar& Car;
+    EForm Form = EForm::Driving;
+    bool bBraking = false;
+    bool bChord = false;
+    double HintTime = 0;
+    FString Hint;
+    double OrbitYaw = 0, Pitch = -13;
+    double VerticalSpeed = 0;
+    FVector Velocity = FVector::ZeroVector;
+
+private:
+    void Walk(float Delta, APaddlePlayerController& Player);
+    bool HasRoom() const;
+    void Block(const TCHAR* Reason);
+    void TakeOver();
+    void Release();
+    UCapsuleComponent* Capsule = nullptr;
 };

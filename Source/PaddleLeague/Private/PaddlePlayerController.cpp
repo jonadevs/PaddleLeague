@@ -949,7 +949,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Args)
     }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && Args.Key == EKeys::F3)
     {
-        if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBike())
+        if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBikePrototype())
         {
             Driver->ToggleBikeOverlay();
             return true;
@@ -1657,11 +1657,13 @@ void APaddlePlayerController::ApplyCarModel(int32 Index)
     auto* Court = PaddleLan::LocalStyle(GetWorld());
     if (!Court) return;
     if (auto* Outdoor = Cast<APaddleOutdoorSample>(Court))
-        Outdoor->SetWheelLayout(PaddleSkins::Models()[Index].Layout);
+        Outdoor->SetWheelLayout(PaddleSkins::Equipped(GetWorld()).Layout);
     for (TActorIterator<APaddleCar> It(GetWorld()); It; ++It)
     {
         APaddleCar* Driver = *It;
-        if (Driver->HasActorBegunPlay()) Court->SkinCar(*Driver, Driver->IsOrange());
+        if (!Driver->HasActorBegunPlay()) continue;
+        Driver->RefreshVehicle();
+        Court->SkinCar(*Driver, Driver->IsOrange());
     }
 }
 
@@ -1699,11 +1701,6 @@ void APaddlePlayerController::ShowHome()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
     Game->ReturnToTraining();
-    if (auto* Car = Cast<APaddleCar>(GetPawn()); Car && Car->HasShift())
-    {
-        Car->EnableShift(false);
-        if (BeforeShift != EPaddleMap::Standard) Game->CycleMap(int32(BeforeShift));
-    }
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();
     bHome = true;
     PendingExit = EExit::None;
@@ -1712,7 +1709,7 @@ void APaddlePlayerController::ShowHome()
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
     const auto* Driver = GetPawn<APaddleCar>();
-    bOnlineMenu = !(Driver && Driver->IsBike()) && Online && !Online->Feedback().IsEmpty();
+    bOnlineMenu = !(Driver && Driver->IsBikePrototype()) && Online && !Online->Feedback().IsEmpty();
     bLanRecovery = bOnlineMenu && Online->IsLanRecovery();
     if (bOnlineMenu)
     {
@@ -2052,19 +2049,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     if (!bHome || BlendRemaining > 0 || bControlsMenuOpen) return;
     PlayMenuConfirm();
     HighlightHome(Choice);
-    if (bGarage)
-    {
-        if (Choice != 2) return CloseGarage(Choice == 0);
-        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-        auto* Car = Cast<APaddleCar>(GetPawn());
-        if (!Car || !Game || Game->IsLan() || Game->IsDuel()) return;
-        BeforeShift = GetSelectedMap();
-        if (BeforeShift != EPaddleMap::Standard && !Game->CycleMap(-int32(BeforeShift))) return;
-        CloseGarage(false);
-        Game->ResetPractice(*Car);
-        Car->EnableShift(true);
-        return LeaveHome(false);
-    }
+    if (bGarage) return CloseGarage(Choice == 0);
     if (bOnlineMenu)
     {
         auto* Online = UPaddleOnline::Get(GetWorld());
@@ -2089,13 +2074,13 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
     {
-        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeOverlay();
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeOverlay();
         bOnlineMenu = true;
         HomeChoice = 0;
     }
     else if (Choice == GarageRow)
     {
-        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBike()) return Driver->ToggleBikeAcceleration();
+        if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeAcceleration();
         bGarage = true;
         PreviewIndex = EquippedIndex;
         HomeChoice = 0;

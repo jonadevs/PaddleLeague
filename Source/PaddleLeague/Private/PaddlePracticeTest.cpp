@@ -165,8 +165,35 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     auto* Ball = Game ? Game->GetBall() : nullptr;
     if (!Bike || !Ball) return false;
-    if (!FParse::Param(FCommandLine::Get(), TEXT("BikePrototype")))
-        return TestFalse(TEXT("Normal launch keeps the stock car"), Bike->IsBike());
+    const bool bPrototype = FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"));
+    auto* Controller = CastChecked<APaddlePlayerController>(Player);
+    const auto Original = Controller->Preferences;
+    const auto Slot = Controller->BindingsSlot;
+    const int32 Start = Controller->EquippedModel();
+    if (!bPrototype)
+    {
+        Controller->BindingsSlot = TEXT("BikeGarageTest-") + FGuid::NewGuid().ToString();
+        Controller->ShowHome();
+        Controller->ChooseHome(APaddlePlayerController::GarageRow);
+        const int32 BikeIndex = PaddleSkins::ModelIndex(TEXT("Bike"));
+        for (int32 I = 0; I < PaddleSkins::Models().Num() && Controller->PreviewModel() != BikeIndex; ++I)
+            TapKey(*Controller, EKeys::Left);
+        TestTrue(TEXT("Preview does not change the active vehicle"), Controller->IsGarage()
+            && Controller->PreviewModel() == BikeIndex && Controller->EquippedModel() == Start
+            && Bike->IsBike() == PaddleSkins::Models()[Start].IsBike());
+        TapKey(*Controller, EKeys::Enter);
+        TestTrue(TEXT("Garage equips the bike without prototype settings"),
+            Bike->IsBike() && !Bike->IsBikePrototype() && !Controller->IsGarage()
+            && CastChecked<UBoxComponent>(Bike->GetRootComponent())->GetUnscaledBoxExtent().Equals(APaddleCar::BikeExtent()));
+        if (Start != BikeIndex)
+        {
+            Controller->Preferences.CarModel = NAME_None;
+            Controller->LoadSettings();
+            TestEqual(TEXT("Garage saves the bike"), Controller->Preferences.CarModel, FName(TEXT("Bike")));
+        }
+        Controller->ChooseHome(0);
+        Controller->FinishEntry();
+    }
     if (!TestTrue(TEXT("Offline player uses the bike"), Bike->IsBike())) return false;
 
     const auto StockSpeed = MakeShared<double>(0.0);
@@ -272,6 +299,55 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2));
+    if (!bPrototype)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            Game->ReturnToTraining();
+            Controller->ShowHome();
+            Controller->ChooseHome(3);
+            TestTrue(TEXT("Online menu remains accessible"), Controller->IsOnlineMenu());
+            TapKey(*Controller, EKeys::Escape);
+            Controller->ChooseHome(APaddlePlayerController::GarageRow);
+            TestTrue(TEXT("Garage remains accessible with the bike equipped"), Controller->IsGarage()
+                && PaddleSkins::Models()[Controller->PreviewModel()].IsBike());
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([bCapture, Frame = 0]() mutable
+        {
+            if (!bCapture) return true;
+            if (++Frame == 60) FScreenshotRequest::RequestScreenshot(TEXT("GarageBike.png"), true, false);
+            return Frame >= 65;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TapKey(*Controller, EKeys::Right);
+            TapKey(*Controller, EKeys::Escape);
+            TestTrue(TEXT("Cancelled preview keeps the bike"), Bike->IsBike());
+            Controller->ChooseHome(APaddlePlayerController::GarageRow);
+            TapKey(*Controller, EKeys::Gamepad_DPad_Right);
+            TapKey(*Controller, EKeys::Gamepad_FaceButton_Bottom);
+            TestTrue(TEXT("Re-equipping a car restores the actual car hitbox"),
+                !Bike->IsBike() && !Controller->IsGarage() && !Bike->HasBikeAccelerationBonus()
+                && CastChecked<UBoxComponent>(Bike->GetRootComponent())->GetUnscaledBoxExtent().Equals(
+                    FVector(APaddleCar::HalfLength, APaddleCar::HalfWidth, APaddleCar::RoofHeight)));
+            UGameplayStatics::DeleteGameInSlot(Controller->BindingsSlot, 0);
+            Controller->BindingsSlot = Slot;
+            Controller->Preferences = Original;
+            Controller->ApplyCarModel(Start);
+            Controller->ChooseHome(0);
+            Controller->FinishEntry();
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .4));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TestTrue(TEXT("Restored vehicle settles at its ride height"), Bike->IsDriving()
+                && FMath::Abs(Bike->GetActorLocation().Z - Bike->BodyRideHeight()) < 2.);
+            return true;
+        }));
+        return true;
+    }
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         Game->ReturnToTraining();
@@ -6955,11 +7031,18 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
     if (FParse::Param(FCommandLine::Get(), TEXT("TransformCar")) && FParse::Param(FCommandLine::Get(), TEXT("Training")))
         TestTrue(TEXT("Direct launch selects SHIFT-01"), Car->HasShift());
     const int32 SavedModel = P->EquippedModel();
+    const auto Original = P->Preferences;
+    const auto Slot = P->BindingsSlot;
+    P->BindingsSlot = TEXT("ShiftGarageTest-") + FGuid::NewGuid().ToString();
     P->ShowHome();
     P->ChooseHome(APaddlePlayerController::GarageRow);
-    TapKey(*P, EKeys::Up);
+    TestEqual(TEXT("Only Equip and Back in Garage"), P->HomeRows(), 2);
+    const int32 ShiftIndex = PaddleSkins::ModelIndex(TEXT("Shift01"));
+    for (int32 I = 0; I < PaddleSkins::Models().Num() && P->PreviewModel() != ShiftIndex; ++I)
+        TapKey(*P, EKeys::Left);
+    TestEqual(TEXT("Preview keeps equipped vehicle"), P->EquippedModel(), SavedModel);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, World, P, Car, Game, SavedModel, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
+        [this, World, P, Car, Game, SavedModel, Original, Slot, ShiftIndex, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
             Last = -1., Timeout = 0]() mutable
         {
             if (++Timeout > 4000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
@@ -6968,7 +7051,14 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 if (Shots && ++Frame == 20) FScreenshotRequest::RequestScreenshot(TEXT("ShiftGarage.png"),true,false);
                 if (Shots && Frame < 24) return false;
                 TapKey(*P,EKeys::Enter);
-                TestTrue(TEXT("Garage starts SHIFT-01"), Car->HasShift());
+                TestTrue(TEXT("Equip stays at home"), P->IsHome() && !P->IsGarage() && Car->HasShift());
+                if (SavedModel != ShiftIndex)
+                {
+                    P->Preferences.CarModel = NAME_None;
+                    P->LoadSettings();
+                    TestEqual(TEXT("Garage saves SHIFT-01"), P->Preferences.CarModel, FName(TEXT("Shift01")));
+                }
+                P->ChooseHome(0);
                 ++Stage;
                 return false;
             }
@@ -6976,7 +7066,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
             const double Now = World->GetTimeSeconds();
             if (Last < 0) Last = Now;
             const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,
-                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.28,.32,.1};
+                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.4,.5,.25,1.25,.48,.48,1.45,.28,.32,.1};
             if (Now - Last < Wait[Stage]) return false;
             Last = Now;
             auto Capture = [Shots](const TCHAR* Name)
@@ -7101,21 +7191,71 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Walker stopped at the bank"), Car->GetActorLocation().Y < APaddleArena::HalfWidth-115);
                 TapKey(*P,EKeys::T);
                 TestTrue(TEXT("Blocked fold explains clearance"), Car->ShiftHint().Contains(TEXT("open space")));
-                Game->ResetPractice(*Car);
+                Start = Car->GetActorLocation();
+                SendKey(*P,EKeys::W,IE_Pressed);
+                SendKey(*P,EKeys::D,IE_Pressed);
                 break;
             case 23:
-                TestTrue(TEXT("Reset from walking"), Car->IsDriving() && !Car->IsShiftActive());
-                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                TestTrue(TEXT("Can slide along the bank"), Car->GetActorLocation().X > Start.X+60);
+                SendKey(*P,EKeys::W,IE_Released);
+                SendKey(*P,EKeys::D,IE_Released);
+                SendKey(*P,EKeys::A,IE_Pressed);
                 break;
             case 24:
+                TestTrue(TEXT("Can walk away from the bank"), Car->GetActorLocation().Y < Start.Y-100);
+                SendKey(*P,EKeys::A,IE_Released);
+                SendKey(*P,EKeys::D,IE_Pressed);
+                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                break;
+            case 25:
+                TapKey(*P,EKeys::E);
+                break;
+            case 26:
+                SendKey(*P,EKeys::D,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                Start = Car->GetActorLocation();
+                TestTrue(TEXT("Sprint jump lands at bank"), FMath::IsNearlyEqual(Start.Z,APaddleCar::RideHeight,.1)
+                    && Start.Y > APaddleArena::HalfWidth-300 && Start.Y < APaddleArena::HalfWidth-115);
+                SendKey(*P,EKeys::A,IE_Pressed);
+                break;
+            case 27:
+                SendKey(*P,EKeys::A,IE_Released);
+                TestTrue(TEXT("Can retreat after landing"), Car->GetActorLocation().Y < Start.Y-100);
+                // Also exercise a shallow initial overlap at the same bank.
+                Car->SetActorLocation(Start + FVector(0,5,0));
+                SendKey(*P,EKeys::A,IE_Pressed);
+                break;
+            case 28:
+                SendKey(*P,EKeys::A,IE_Released);
+                TestTrue(TEXT("Can retreat from a shallow overlap"), Car->GetActorLocation().Y < Start.Y-100);
+                TapKey(*P,EKeys::T);
+                break;
+            case 29:
+                TestTrue(TEXT("Can drive again without resetting"), Car->IsDriving() && !Car->IsShiftActive());
+                Game->ResetPractice(*Car);
+                break;
+            case 30:
+                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                break;
+            case 31:
                 TapKey(*P,EKeys::T);
                 TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
                 P->ShowHome();
-                TestTrue(TEXT("Leaving restores equipped car"), !Car->HasShift() && P->EquippedModel() == SavedModel);
+                TestTrue(TEXT("Returning home retains SHIFT-01"), Car->HasShift() && P->EquippedModel() == ShiftIndex);
+                TestTrue(TEXT("Raised Goals keeps SHIFT-01 in car form"), Game->CycleMap(1) && !Car->HasShift());
+                TestTrue(TEXT("Standard restores transforming"), Game->CycleMap(-1) && Car->HasShift());
+                Game->StartDuel();
+                TestFalse(TEXT("Duel keeps SHIFT-01 in car form"), Car->HasShift());
+                Game->ReturnToTraining();
+                TestTrue(TEXT("Walking available again in Free Play"), Car->HasShift());
+                UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+                P->BindingsSlot = Slot;
+                P->Preferences = Original;
+                P->ApplyCarModel(SavedModel);
                 P->ChooseHome(0);
                 break;
             default:
-                TestFalse(TEXT("Ordinary Free Play unaffected"), Car->HasShift());
+                TestEqual(TEXT("Original vehicle restored"), Car->HasShift(), SavedModel == ShiftIndex);
                 return true;
             }
             return false;
@@ -7149,12 +7289,13 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
         {
             const auto Models = PaddleSkins::Models();
             const int32 Next = (Start + 1) % Models.Num();
-            const auto HasBody = [](AActor* Actor, const TCHAR* Name)
+            const auto HasBody = [](AActor* Actor, const FPaddleCarModel& Model)
             {
                 if (!IsValid(Actor)) return false;
+                if (!Model.Body) return !Actor->GetComponentsByTag(USceneComponent::StaticClass(), Model.Id).IsEmpty();
                 TInlineComponentArray<UStaticMeshComponent*> Parts(Actor);
                 for (const auto* Part : Parts)
-                    if (GetNameSafe(Part->GetStaticMesh()) == Name) return true;
+                    if (GetNameSafe(Part->GetStaticMesh()) == Model.Body) return true;
                 return false;
             };
             const int32 Wait = bShots ? 65 : 3;
@@ -7204,16 +7345,16 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                     const int32 Index = (Start + Step) % Models.Num();
                     TestEqual(TEXT("Body ID resolves to its roster entry"), PaddleSkins::ModelIndex(Models[Index].Id), Index);
                     TestTrue(FString::Printf(TEXT("Preview loads %s"), Models[Index].Label),
-                        P->PreviewModel() == Index && HasBody(P->ParkedCar, Models[Index].Body));
+                        P->PreviewModel() == Index && HasBody(P->ParkedCar, Models[Index]));
                 }
                 TapKey(*P, EKeys::Gamepad_DPad_Right);
-                TestTrue(TEXT("Preview changes only parked meshes"), HasBody(P->ParkedCar, Models[Next].Body)
-                    && HasBody(Car, Models[Start].Body) && P->EquippedModel() == Start);
+                TestTrue(TEXT("Preview changes only parked meshes"), HasBody(P->ParkedCar, Models[Next])
+                    && HasBody(Car, Models[Start]) && P->EquippedModel() == Start);
                 return false;
             case 2:
                 TapKey(*P, EKeys::Gamepad_FaceButton_Right);
                 TestTrue(TEXT("Cancel restores the preview without saving"), !P->IsGarage()
-                    && P->GetHomeChoice() == APaddlePlayerController::GarageRow && HasBody(P->ParkedCar, Models[Start].Body)
+                    && P->GetHomeChoice() == APaddlePlayerController::GarageRow && HasBody(P->ParkedCar, Models[Start])
                     && !UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
                 TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
                 SendAxis(*P, EKeys::Gamepad_LeftX, 1);
@@ -7221,8 +7362,8 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                 SendAxis(*P, EKeys::Gamepad_LeftX, 0);
                 TestEqual(TEXT("One choice per stick deflection"), P->PreviewModel(), Next);
                 TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
-                TestTrue(TEXT("Equipped body reaches gameplay"), !P->IsGarage() && HasBody(Car, Models[Next].Body)
-                    && !HasBody(Car, Models[Start].Body) && P->EquippedModel() == Next);
+                TestTrue(TEXT("Equipped body reaches gameplay"), !P->IsGarage() && HasBody(Car, Models[Next])
+                    && !HasBody(Car, Models[Start]) && P->EquippedModel() == Next);
                 P->Preferences.CarModel = NAME_None;
                 P->LoadSettings();
                 TestEqual(TEXT("Saved body identifier survives reload"), P->Preferences.CarModel, Models[Next].Id);

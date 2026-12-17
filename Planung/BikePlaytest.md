@@ -1,6 +1,6 @@
 # Bike playtest
 
-Run [PlayBike.cmd](../PlayBike.cmd) from the project root after building PaddleLeagueEditor Win64 Development from the same revision. It starts Unreal in game mode and keeps this session's preferences under `Saved/BikePlaytest`. The launcher can also use a packaged Development build if the editor build is absent. A regular launch without `-BikePrototype` keeps the standard cars and network menus.
+Run [PlayBike.cmd](../PlayBike.cmd) from the project root after building PaddleLeagueEditor Win64 Development from the same revision. It starts Unreal in game mode and keeps this session's preferences under `Saved/BikePlaytest`. The launcher can also use a packaged Development build if the editor build is absent. In a regular launch, select **Garage → Bike → Equip** to ride with the usual menus. Network matches use Kestrel.
 
 ## First drive
 
@@ -19,4 +19,4 @@ Run [PlayBike.cmd](../PlayBike.cmd) from the project root after building PaddleL
 
 ## Repeating the checks
 
-Use `-game -Training -BikePrototype -UseFixedTimeStep -FPS=120` with `-ExecCmds="Automation RunTests PaddleLeague.Bike"` and `-TestExit="Automation Test Queue Empty"`. Add `-NullRHI` for physics only or `-BikeScreens -RenderOffscreen` for screenshots. With the prototype flag omitted, the bike test checks the ordinary car launch. Run the existing reference, practice and duel filters with that flag omitted too.
+Use `-game -Training -BikePrototype -UseFixedTimeStep -FPS=120` with `-ExecCmds="Automation RunTests PaddleLeague.Bike"` and `-TestExit="Automation Test Queue Empty"`. Add `-NullRHI` for physics only or `-BikeScreens -RenderOffscreen` for screenshots. With the prototype flag omitted, the bike test equips the bike through the Garage and checks that switching back restores the car hitbox. Run the existing reference, practice and duel filters with that flag omitted too.

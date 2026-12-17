@@ -7,7 +7,6 @@
 #include "PaddleArena.h"
 #include "PaddleAudio.h"
 #include "PaddleCar.h"
-#include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 
@@ -23,22 +22,12 @@ namespace
     constexpr double Ground = APaddleCar::RideHeight;
 }
 
-void APaddleCar::EnableShift(bool bEnable)
+bool APaddleCar::HasShift() const
 {
-    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (!Game || !Game->GetStyle() || bEnable == HasShift()) return;
-    if (bEnable)
-    {
-        if (bBike || bBot || bRival || Game->IsLan() || Game->IsDuel() || !Game->GetArena()
-            || Game->GetArena()->GetMap() != EPaddleMap::Standard) return;
-        Shift = MakeShared<FPaddleShift>(*this);
-    }
-    else
-    {
-        Shift->Reset();
-        Shift.Reset();
-    }
-    Game->GetStyle()->SkinCar(*this, bOrange);
+    if (!Shift || bBike || bBot || bRival) return false;
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && !Game->IsLan() && !Game->IsDuel() && Game->GetArena()
+        && Game->GetArena()->GetMap() == EPaddleMap::Standard;
 }
 
 bool APaddleCar::IsShiftActive() const
@@ -48,7 +37,7 @@ bool APaddleCar::IsShiftActive() const
 
 void APaddleCar::RequestShift()
 {
-    if (Shift && !GetWorld()->IsPaused()) Shift->Request();
+    if (HasShift() && !GetWorld()->IsPaused()) Shift->Request();
 }
 
 FString APaddleCar::ShiftHint() const
@@ -237,7 +226,7 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
     FVector Move = Velocity * Delta;
     const FCollisionObjectQueryParams Court(ECC_WorldStatic);
     const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius,HalfHeight-2);
-    for (int32 Pass = 0; Pass < 2 && !Move.IsNearlyZero(); ++Pass)
+    for (int32 Pass = 0; Pass < 4 && !Move.IsNearlyZero(); ++Pass)
     {
         // Sweep at pitch height even during a jump. Otherwise we could cross
         // a curved bank in midair and end up embedded in it on landing.
@@ -248,10 +237,25 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
             Car.AddActorWorldOffset(Move);
             break;
         }
-        Car.AddActorWorldOffset(Move * FMath::Max(0., Hit.Time - .001));
-        const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
+        // Sweeps starting a fraction inside a ramp report a zero-time hit even
+        // when walking away. Resolve it horizontally, keeping the jump arc intact.
+        const FVector Normal = Hit.Normal.GetSafeNormal2D();
+        if (Normal.IsNearlyZero()) break;
+        constexpr double Gap = 1.; // cm, independent of speed and frame rate
+        const double Into = -Move.Dot(Normal);
+        if (Hit.bStartPenetrating || Into <= 0.)
+        {
+            // Bound corrections on nearly horizontal triangles. Retry the original
+            // movement so a separating or tangential input is never projected away.
+            const double Depth = Hit.PenetrationDepth / Hit.Normal.Size2D();
+            Car.AddActorWorldOffset(Normal * (FMath::Min(Depth, 8.) + Gap));
+            continue;
+        }
+        const double Travel = FMath::Max(0., Hit.Time - Gap / Into);
+        Car.AddActorWorldOffset(Move * Travel);
+        // Only discard the inward component. Keep the whole tangential step.
         Velocity = FVector::VectorPlaneProject(Velocity, Normal);
-        Move = FVector::VectorPlaneProject(Move * (1.-Hit.Time), Normal);
+        Move = FVector::VectorPlaneProject(Move * (1.-Travel), Normal);
     }
     if (Airborne)
     {

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AActor;
+struct FPaddleShiftRig;
 class UMaterialInterface;
 class USceneComponent;
 class UStaticMesh;
@@ -32,6 +33,7 @@ struct FPaddleSkinAssets
 struct FPaddleCarSkinTarget
 {
     AActor* Car = nullptr;
+    FPaddleShiftRig* ShiftRig = nullptr;
     // At the chassis, unscaled. Body parts go here.
     USceneComponent* Root = nullptr;
     // Left rear, left front, right rear, right front, at the wheel centres. They spin and steer; tyres go here.
@@ -74,6 +76,8 @@ struct FPaddleCarModel
     const TCHAR* Wheel;
     const TCHAR* Outlet;
     FPaddleCarLayout Layout;
+    bool IsShift() const { return Id == TEXT("Shift01"); }
+    bool IsBike() const { return Id == TEXT("Bike"); }
 };
 
 struct FPaddleCarSkin
@@ -84,6 +88,7 @@ struct FPaddleCarSkin
     FLinearColor Trails;
     FLinearColor JumpBurst;
     FColor BoostLight;
+    bool bShift = false;
     TFunction<void(FPaddleCarSkinTarget&)> Build;
 };
 
@@ -105,7 +110,7 @@ namespace PaddleSkins
     TConstArrayView<FPaddleCarModel> Models();
     int32 ModelIndex(FName Id);
     int32 StartupModel(FName SavedId);
-    const FPaddleCarModel& Equipped(const UWorld* World);
+    const FPaddleCarModel& Equipped(const UWorld* World, bool bAllowBike = true);
     FPaddleCarSkin Bike(const FPaddleSkinAssets& Assets);
     FPaddleCarSkin ClassicCar(bool bOrange, const FPaddleSkinAssets& Assets, const FPaddleCarModel& Model);
     FPaddleBallSkin ClassicBall(const FPaddleSkinAssets& Assets);

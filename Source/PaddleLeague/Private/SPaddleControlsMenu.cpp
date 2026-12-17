@@ -907,7 +907,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (Player->IsGarage())
     {
-        for (int32 I : {PreviousCar, NextCar, 0, 1, 2})
+        for (int32 I : {PreviousCar, NextCar, 0, 1})
         {
             const auto Point = Cursor - Layout.GarageButton(I);
             if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (I < 0 ? 52 : 316)) return I;
@@ -1050,7 +1050,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Box(O + FVector2f(0,-121), {94,5}, Ice, -.32f);
         Box(O + FVector2f(101,-121), {11,5}, Ice, -.32f);
         Box(O + FVector2f(119,-121), {5,5}, Ice, -.32f);
-        Label(O + FVector2f(0,-46), TEXT("CAR BODY"), 14, Ice, -.14f);
+        Label(O + FVector2f(0,-46), TEXT("VEHICLE"), 14, Ice, -.14f);
         Label(O + FVector2f(311,-46), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Models.Num()), 14, White, 0);
         const FString Name(Models[Index].Label);
         const float Width = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Name, Font(26,true)).X;
@@ -1080,7 +1080,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             const FVector2f B = Layout.GarageButton(I);
             const auto Color = I == Active ? Navy : White;
             Box(B, {316,58}, I == Active ? Ice : Surface, -.32f);
-            Label(B + FVector2f(24,11), I == 2 ? TEXT("Test SHIFT-01") : I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
+            Label(B + FVector2f(24,11), I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
             const bool Sony = bPad && Player->UsesPlayStation();
             const TCHAR* Key = I == Active ? (Sony ? TEXT("Cross") : bPad ? TEXT("A") : TEXT("Enter"))
                 : I == 1 ? (Sony ? TEXT("Circle") : bPad ? TEXT("B") : TEXT("Esc")) : TEXT("");
@@ -1088,7 +1088,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         }
         if (!Player->GetMenuFeedback().IsEmpty())
             Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);
-        else Label(O + FVector2f(0,334), TEXT("SHIFT-01   /   Free Play on Standard"), 13, Ice, 0);
+        else if (Models[Index].IsShift())
+            Label(O + FVector2f(0,277), TEXT("Transform in Standard Free Play"), 13, Ice, 0);
+        else if (Models[Index].IsBike())
+            Label(O + FVector2f(0,277), TEXT("Offline only   /   Kestrel online"), 13, Ice, 0);
         const FVector2f Hints(O.X, Layout.Size.Y - 82);
         Label(Hints, bPad ? TEXT("D-pad") : TEXT("Left / Right"), 14, Ice, 0);
         Label(Hints + FVector2f(bPad ? 70 : 111,0), TEXT("Browse"), 14, White, 0);
@@ -1106,7 +1109,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
-    const bool bBike = Driver && Driver->IsBike();
+    const bool bBike = Driver && Driver->IsBikePrototype();
     const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Quit")};
     if (bBike)
     {

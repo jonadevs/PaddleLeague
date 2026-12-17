@@ -417,7 +417,8 @@ namespace PaddleBaseline
                     Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
                     OriginalDetail.Reset();
                 }
-                if (FCString::Strcmp(Pose.Name, TEXT("Orange")) == 0)
+                // Only imported bodies have a single paint mesh to recolor for this shot.
+                if (FCString::Strcmp(Pose.Name, TEXT("Orange")) == 0 && PaddleSkins::Equipped(Game.GetWorld()).Body)
                 {
                     for (USceneComponent* Child : Car.GetSkinRoot()->GetAttachChildren())
                     {

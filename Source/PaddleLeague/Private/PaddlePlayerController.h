@@ -278,7 +278,7 @@ public:
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
     static constexpr int32 MapRow = 6;
-    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery ? 2 : bGarage || bOnlineMenu ? 3 : MapRow + 1; }
+    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery || bGarage ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
@@ -361,6 +361,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleHomeTest;
     friend class FPaddleGarageTest;
+    friend class FPaddleShiftTest;
+    friend class FPaddleBikeTest;
     friend class FPaddleMenuViewsTest;
     friend class FPaddleStyleSwitchTest;
     friend class FPaddleVideoTest;
@@ -388,7 +390,6 @@ private:
     void LobbyInput(FKey Key);
     bool bHome = false;
     bool bGarage = false;
-    EPaddleMap BeforeShift = EPaddleMap::Standard;
     int32 EquippedIndex = 0;
     int32 PreviewIndex = 0;
     float GarageZoom = 0;

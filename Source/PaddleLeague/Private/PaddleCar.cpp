@@ -124,19 +124,39 @@ APaddleCar::APaddleCar()
     JumpBurst->SetVisibility(false);
 }
 
+bool APaddleCar::IsBikePrototype() const
+{
+    // Only the explicit development launcher substitutes test controls for the main menu.
+    static const bool bPrototype = FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"));
+    return bBike && bPrototype;
+}
+
+void APaddleCar::RefreshVehicle()
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    const bool bUseBike = !bRival && !bBot && Game && !Game->IsLan() && PaddleSkins::Equipped(GetWorld()).IsBike();
+    if (bBike == bUseBike) return;
+    bBike = bUseBike;
+    Chassis->SetBoxExtent(BodyExtent());
+    BoostLight->SetRelativeLocation(bBike ? FVector(-73, 0, 5) : FVector(-175 * LengthScale * VisualScale, 0, 2));
+    if (HasActorBegunPlay())
+    {
+        // The Garage equips while parked. Rebase at the same mass centre and discard old suspension state.
+        Chassis->SetCenterOfMass(MassOffset() - FVector::UpVector * (BodyRideHeight() - RideHeight));
+        ResetTo(APaddleGameMode::CarStart);
+    }
+    else
+    {
+        SetActorTransform(AdjustPlacement(GetActorTransform()), false, nullptr, ETeleportType::TeleportPhysics);
+    }
+}
+
 void APaddleCar::BeginPlay()
 {
     Super::BeginPlay();
 
     const APaddleGameMode* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    bBike = !bRival && !bBot && Game && !Game->IsLan() && GetNetMode() == NM_Standalone
-        && FParse::Param(FCommandLine::Get(), TEXT("BikePrototype"));
-    if (bBike)
-    {
-        Chassis->SetBoxExtent(BikeExtent());
-        SetActorTransform(AdjustPlacement(GetActorTransform()), false, nullptr, ETeleportType::TeleportPhysics);
-        BoostLight->SetRelativeLocation(FVector(-73, 0, 5));
-    }
+    RefreshVehicle();
     UPhysicalMaterial* Surface = NewObject<UPhysicalMaterial>(this);
     // The reference's chassis against the court: friction 0.3, restitution 0.3 (the lower friction and the higher
     // restitution win against the court's 0.6 and 0.3). Car–car and car–ball pairs are set per contact.
@@ -161,7 +181,7 @@ void APaddleCar::BeginPlay()
     else
     {
         ApplySkin(PaddleSkins::ClassicCar(bOrange, {ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr},
-            PaddleSkins::Equipped(GetWorld())));
+            PaddleSkins::Equipped(GetWorld(), bBike)));
     }
     if (const auto* Local = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
         CourtAudio->Inputs->SetLevels(Local->GetPreferences().Volume);
@@ -314,7 +334,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
     // Give SHIFT-01 the current bindings before consuming the vehicle controls.
-    if (bLocal && Shift) Shift->Tick(DeltaSeconds, *Player);
+    if (bLocal && HasShift()) Shift->Tick(DeltaSeconds, *Player);
     if (Shift && (Shift->Active() || Shift->bBraking))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -348,7 +368,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         const double Yaw = !bBike && Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
         Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
     }
-    if (Shift) Shift->Pose();
+    if (Shift) Shift->Pose(WheelAngle, SteerAngle);
     UpdateBoostVisuals(DeltaSeconds, bBoosting);
     CourtAudio->Inputs->Throttle.Store(FMath::Abs(HasAuthority() ? Pedal : Controls.Throttle));
     CourtAudio->Inputs->Speed.Store(FMath::Min(1.0, Velocity.Size() / PaddlePhysics::MaxSpeed));
@@ -1981,11 +2001,13 @@ void APaddleCar::BuildEffects()
     }
 }
 
-void APaddleCar::ApplySkin(const FPaddleCarSkin& Requested)
+void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
 {
-    FPaddleCarSkin BikeSkin;
-    if (bBike) BikeSkin = PaddleSkins::Bike({ColorMaterial, GlowMaterial, CubeMesh, CylinderMesh, ConeMesh, nullptr});
-    const FPaddleCarSkin& Skin = bBike ? BikeSkin : Requested;
+    if (!Skin.bShift && Shift)
+    {
+        if (Shift->Active()) Shift->Reset();
+        Shift.Reset();
+    }
     // Remove the previous skin: everything under the skin root and on the hubs.
     // GetChildrenComponents empties its output, so collect per parent.
     TArray<USceneComponent*> Previous;
@@ -2011,12 +2033,9 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Requested)
             Side * VisualLayout.TrackHalf, VisualLayout.TyreRadius - (bBike ? BikeRideHeight / VisualScale : DesignRideHeight)) * VisualScale);
         Target.Hubs.Add(WheelHubs[Index]);
     }
-    if (Shift)
-    {
-        VisualLayout = {};
-        Shift->Build(Target);
-    }
-    else if (Skin.Build) Skin.Build(Target);
+    if (Skin.bShift && !Shift) Shift = MakeShared<FPaddleShift>(*this);
+    Target.ShiftRig = Shift.Get();
+    if (Skin.Build) Skin.Build(Target);
     BoostPlumes.Append(Target.Plumes);
 
     // The pools keep their instances; only their colour follows the skin.

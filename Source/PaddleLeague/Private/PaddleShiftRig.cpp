@@ -6,8 +6,9 @@
 #include "PaddleCar.h"
 #include "PaddleVisuals.h"
 
-void FPaddleShift::Build(FPaddleCarSkinTarget& Target)
+void FPaddleShiftRig::Build(FPaddleCarSkinTarget& Target, const FPaddleSkinAssets& Assets, bool bOrange)
 {
+    AActor& Car = *Target.Car;
     // All joints use centimetres above the soles. Undo the legacy skin scale once.
     auto Pivot = [&](USceneComponent* Parent)
     {
@@ -18,27 +19,30 @@ void FPaddleShift::Build(FPaddleCarSkinTarget& Target)
         return Node;
     };
     auto* Base = Pivot(Target.Root);
+    Base->ComponentTags.Add(TEXT("Shift01"));
     Base->SetRelativeTransform(FTransform(FQuat::Identity,FVector(0,0,-APaddleCar::RideHeight / APaddleCar::VisualScale),
         FVector(1. / APaddleCar::VisualScale)));
-    const FLinearColor Paint(.025f,.19f,.78f), Edge(.045f,.44f,1), Ice(.68f,.85f,.98f);
+    const FLinearColor Paint = bOrange ? PaddleSkins::CarPaint(true) : FLinearColor(.025f,.19f,.78f);
+    const FLinearColor Edge = bOrange ? FLinearColor(1,.35f,.04f) : FLinearColor(.045f,.44f,1);
+    const FLinearColor Ice(.68f,.85f,.98f);
     const FLinearColor Tire(.011f,.016f,.028f), Steel(.10f,.15f,.22f), Window(.009f,.049f,.10f);
     const FLinearColor Cyan(.08f,2.1f,3.8f), Red(3,.05f,.01f);
     auto Box = [&](USceneComponent* Joint, FVector P, FVector Size, FLinearColor Color, double Tilt = 0)
     {
         const FTransform T(FRotator(Tilt,0,0),P,Size*.01);
         const bool Lit = Color.R > 1 || Color.B > 1;
-        PaddleVisuals::AddDecoration(Car,Car.CubeMesh,T,Lit ? Car.GlowMaterial : Car.ColorMaterial,Color,Joint);
+        PaddleVisuals::AddDecoration(Car,Assets.Cube,T,Lit ? Assets.Glow : Assets.Surface,Color,Joint);
     };
     auto Disc = [&](USceneComponent* Joint, FVector P, double Diameter, double Width, FLinearColor Color)
     {
-        PaddleVisuals::AddDecoration(Car,Car.CylinderMesh,
-            FTransform(FRotator(0,0,90),P,FVector(Diameter,Diameter,Width)*.01),Car.ColorMaterial,Color,Joint);
+        PaddleVisuals::AddDecoration(Car,Assets.Cylinder,
+            FTransform(FRotator(0,0,90),P,FVector(Diameter,Diameter,Width)*.01),Assets.Surface,Color,Joint);
     };
 
     Links.Reset();
     auto Connect = [&](USceneComponent* From, USceneComponent* To, double Width, double Depth)
     {
-        auto* Strut = PaddleVisuals::AddDecoration(Car,Car.CubeMesh,FTransform::Identity,Car.ColorMaterial,Steel,Base);
+        auto* Strut = PaddleVisuals::AddDecoration(Car,Assets.Cube,FTransform::Identity,Assets.Surface,Steel,Base);
         Links.Add({From,To,Strut,Width,Depth});
     };
     Hips = Pivot(Base);
@@ -134,16 +138,17 @@ void FPaddleShift::Build(FPaddleCarSkinTarget& Target)
         }
         for (bool Core : {false,true})
         {
-            auto* Plume = PaddleVisuals::AddDecoration(Car, Car.ConeMesh, FTransform(FRotator(90,0,0)),
-                Core ? Car.GlowMaterial : Car.ColorMaterial,Core ? Cyan : Edge,Target.Root);
+            auto* Plume = PaddleVisuals::AddDecoration(Car, Assets.Cone, FTransform(FRotator(90,0,0)),
+                Core ? Assets.Glow : Assets.Surface,Core ? Cyan : Edge,Target.Root);
             Plume->SetCastShadow(false);
+            Plume->SetVisibility(false);
             Target.Plumes.Add(Plume);
         }
     }
     Pose();
 }
 
-void FPaddleShift::Pose()
+void FPaddleShiftRig::Pose(double WheelAngle, double SteerAngle)
 {
     if (!Hips) return;
     // Each pivot travels on its own track. Evaluate from absolute progress in
@@ -205,9 +210,9 @@ void FPaddleShift::Pose()
         Joint(Side.Foot,{-53,S*12,27},90,Ankle,0,Ease(.18,.69),{-10,0,7});
 
         const double Lock = Ease(0,.22);
-        const double Spin = Car.WheelAngle*(1-Lock);
+        const double Spin = WheelAngle*(1-Lock);
         Joint(Side.FrontWheel,{38,S*37,16.5},Spin,Shoulder+FVector(-3,S*13,0),90,Spread,
-            {19,S*15,0},Car.SteerAngle*(1-Lock));
+            {19,S*15,0},SteerAngle*(1-Lock));
         Joint(Side.RearWheel,{-38,S*37,16.5},Spin,(Knee+Ankle)*.5+FVector(-5,S*16,0),ShinAngle,
             Ease(.13,.74),{-7,S*5,3});
     }

@@ -2,7 +2,12 @@
 
 #include "IEOSSDKManager.h"
 #include "SocketSubsystemEOS.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "eos_sdk.h"
@@ -12,14 +17,17 @@
 
 namespace
 {
-    bool ReadClient(FEOSSDKPlatformConfig& Config)
+    // Each source must be complete. Never mix a packaged deployment with
+    // credentials from the host PC, or switch deployments on a malformed file.
+    bool ReadClientAt(FEOSSDKPlatformConfig& Config, const FString& Project, const FString& Profile)
     {
-        // This loose file can be installed after packaging. Never put a server
-        // credential in it. The game client must have an untrusted client policy.
+        FString Path = Project / TEXT("Content/PrivatePlaytest/PaddleFriends.cfg");
+        if (!FPaths::FileExists(Path)) Path = Project / TEXT("PaddleOnline.ini");
+        if (!FPaths::FileExists(Path)) Path = Profile / TEXT("PaddleOnline.ini");
+        FString Contents;
+        if (!FPaths::FileExists(Path) || !FFileHelper::LoadFileToString(Contents, *Path)) return false;
         FConfigFile File;
-        const FString Path = FPaths::ProjectDir() / TEXT("PaddleOnline.ini");
-        if (!FPaths::FileExists(Path)) return false;
-        File.Read(Path);
+        File.ProcessInputFileContents(Contents, Path);
         Config.Name = TEXT("PaddlePrivate");
         Config.bDisableOverlay = Config.bDisableSocialOverlay = true;
         Config.bEnableRTC = false;
@@ -30,6 +38,12 @@ namespace
         return Field(TEXT("ProductId"), Config.ProductId) && Field(TEXT("SandboxId"), Config.SandboxId)
             && Field(TEXT("DeploymentId"), Config.DeploymentId) && Field(TEXT("ClientId"), Config.ClientId)
             && Field(TEXT("ClientSecret"), Config.ClientSecret);
+    }
+
+    bool ReadClient(FEOSSDKPlatformConfig& Config)
+    {
+        return ReadClientAt(Config, FPaths::ProjectDir(),
+            FString(FPlatformProcess::UserSettingsDir()) / TEXT("PaddleLeague/Online"));
     }
 
     FString UserString(EOS_ProductUserId Id)
@@ -371,3 +385,36 @@ TSharedPtr<FPaddleEpic> FPaddleEpic::Open()
         || !EOS_Platform_GetP2PInterface(*Platform)) return {};
     return MakeShared<FRoom>(MoveTemp(Platform));
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOnlineConfigTest, "PaddleLeague.Online.Configuration",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleOnlineConfigTest::RunTest(const FString& Parameters)
+{
+    const FString Root = FPaths::ProjectSavedDir() / TEXT("OnlineTests") / FGuid::NewGuid().ToString();
+    const FString Project = Root / TEXT("Game");
+    const FString Profile = Root / TEXT("Profile");
+    ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Root, false, true); };
+    auto Write = [](const FString& Path, const TCHAR* Product)
+    {
+        const FString Ini = FString::Printf(TEXT("[Epic]\nProductId=%s\nSandboxId=test\nDeploymentId=test\nClientId=test\nClientSecret=test\n"), Product);
+        return FFileHelper::SaveStringToFile(Ini, *Path);
+    };
+    auto Read = [&]()
+    {
+        FEOSSDKPlatformConfig Config;
+        return ReadClientAt(Config, Project, Profile) ? Config.ProductId : FString();
+    };
+    TestTrue(TEXT("No settings"), Read().IsEmpty());
+    TestTrue(TEXT("Write profile"), Write(Profile / TEXT("PaddleOnline.ini"), TEXT("local")));
+    TestEqual(TEXT("Fresh build uses profile"), Read(), FString(TEXT("local")));
+    TestTrue(TEXT("Write override"), Write(Project / TEXT("PaddleOnline.ini"), TEXT("override")));
+    TestEqual(TEXT("Explicit build settings win"), Read(), FString(TEXT("override")));
+    TestTrue(TEXT("Write template"), Write(Project / TEXT("PaddleOnline.ini"), TEXT("<product>")));
+    TestTrue(TEXT("Invalid override fails closed"), Read().IsEmpty());
+    TestTrue(TEXT("Write friends settings"), Write(Project / TEXT("Content/PrivatePlaytest/PaddleFriends.cfg"), TEXT("friends")));
+    TestEqual(TEXT("Friends use the bundled deployment"), Read(), FString(TEXT("friends")));
+    return true;
+}
+#endif

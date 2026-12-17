@@ -7,14 +7,20 @@ Every agent and contributor must use a separate Git worktree for every task,
 including read-only searches, code reviews, planning and documentation.
 Parallel agents each need their own worktree, even on the same task.
 
-1. Before reading project files, read these instructions and run `git worktree list`.
-   If this session already has a dedicated worktree for this task, use it.
-   Otherwise create one from the requested revision (local `main` by default).
-   Only instruction discovery and Git setup belong in the original clone.
-2. Switch to the new directory and check `git rev-parse --show-toplevel`.
+1. **Start every new task from freshly fetched GitHub `origin/main`** unless
+   the owner specifies another revision. This includes read-only tasks.
+   Local `main` is the owner's playtest version and may be behind. If the
+   fetch fails, report it and stop setup. Never silently use a cached ref.
+2. Run `git worktree list` and create a dedicated worktree at the fetched
+   commit. For an automatically created worktree, verify its starting commit
+   first. If stale, create a fresh one. When resuming the same task, preserve
+   its existing worktree and changes. Only instruction discovery and Git setup
+   belong in the original clone.
+3. Switch to the new directory, verify its root and HEAD, and read the
+   `AGENTS.md` there before inspecting project files.
    Use that root for every command, file tool, IDE, build and test. Some tools
    keep the original working directory between calls, so set paths explicitly.
-3. If setup fails or the task needs uncommitted files from another checkout,
+4. If setup fails or the task needs uncommitted files from another checkout,
    ask for a snapshot or explicit access. Never fall back to a shared checkout.
 
 PowerShell example for Codex on Windows, run from the repo root. Use a fresh
@@ -24,11 +30,16 @@ of creating a branch.
 ```powershell
 $task = 'review-lobby-01'
 $tree = Join-Path $HOME ".codex\worktrees\$task\Paddle League"
-git worktree add -b "codex/$task" "$tree" main
-# Read-only alternative: git worktree add --detach "$tree" main
+git fetch --no-tags --no-write-fetch-head origin refs/heads/main:refs/remotes/origin/main
+if ($LASTEXITCODE -ne 0) { throw 'Could not refresh origin/main' }
+$base = git rev-parse --verify 'refs/remotes/origin/main^{commit}'
+if ($LASTEXITCODE -ne 0) { throw 'Missing origin/main' }
+git worktree add -b "codex/$task" "$tree" "$base"
+# Read-only alternative: git worktree add --detach "$tree" "$base"
 if ($LASTEXITCODE -ne 0) { throw 'Worktree setup failed' }
 Set-Location -LiteralPath $tree -ErrorAction Stop
 git rev-parse --show-toplevel
+if ((git rev-parse HEAD) -ne $base) { throw 'Unexpected worktree revision' }
 ```
 
 ## Keep Unreal sessions separate
@@ -55,8 +66,10 @@ remaining work.
 
 **“Merge it” means merge on GitHub immediately.** Unless the owner specifies
 another target, publish the requested changes to GitHub's `main` from the
-task worktree. Merge the corresponding PR if one exists. Otherwise verify
-the outgoing commits and use a fast-forward push or a GitHub PR as needed.
+task worktree. Fetch the target again before publishing. If it advanced,
+reconcile the changes in the task worktree and repeat the relevant checks.
+Merge the corresponding PR if one exists. Otherwise verify the outgoing
+commits and use a fast-forward push or a GitHub PR as needed.
 Respect branch protections, never force-push, and verify the result on GitHub.
 Report any pending checks or blockers. Leave local `main` and the owner's
 checkout untouched unless the owner explicitly requests a local update.

@@ -42,6 +42,13 @@ struct FPaddleCarSkinTarget
 };
 
 // Visual coordinates before APaddleCar::VisualScale. Never used for suspension or collision.
+struct FPaddleBodyBounds
+{
+    double FrontX = 0;
+    double RearX = 0;
+    double HalfWidth = 0;
+};
+
 struct FPaddleCarLayout
 {
     double WheelBaseHalf = 78.0 * 90.5 / 126.0;
@@ -50,6 +57,8 @@ struct FPaddleCarLayout
     double ExhaustOffset = 30.0;
     double ExhaustZ = -11.5;
     bool bKestrel = false;
+    // Fit-test targets for bodies with overhangs. Zero keeps the collision box as the target.
+    FPaddleBodyBounds BodyBounds;
 };
 
 struct FPaddleCarModel

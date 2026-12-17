@@ -365,6 +365,8 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
             return GetNameSafe(Part->GetStaticMesh()) == Model.Body;
         }));
     TestEqual(TEXT("Active layout follows the equipped car"), Car->GetVisualLayout().bKestrel, Model.Layout.bKestrel);
+    TestEqual(TEXT("Active width follows the equipped car"), Car->GetVisualLayout().BodyBounds.HalfWidth,
+        Model.Layout.BodyBounds.HalfWidth);
     FPaddleFitReport CarReport, BallReport;
     PaddleFit::CheckCar(*Car, CarReport);
     PaddleFit::CheckBall(*Ball, BallReport);

@@ -14,10 +14,13 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
     static const FPaddleCarModel Roster[] = {
         {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
-            {65., 45., -114.5, 28., -22., true}},
-        {TEXT("Vesper"), TEXT("Vesper"), TEXT("SM_Vesper"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
-        {TEXT("Rampart"), TEXT("Rampart"), TEXT("SM_Rampart"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
-        {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_KestrelWheel"), TEXT("SM_RallyOutlet"), {}}
+            {65., 45., -114.5, 28., -22., true, {98.75, -114.5, 54.45}}},
+        {TEXT("Vesper"), TEXT("Vesper"), TEXT("SM_Vesper"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
+            {68.27, 43.5, -103.08, 24.3, -11.5, false, {106., -104.46, 52.89}}},
+        {TEXT("Rampart"), TEXT("Rampart"), TEXT("SM_Rampart"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
+            {63.77, 46.5, -98.58, 26.25, -11.5, false, {101.7, -100.87, 56.7}}},
+        {TEXT("Manta"), TEXT("Manta"), TEXT("SM_Manta"), TEXT("SM_KestrelWheel"), TEXT("SM_RallyOutlet"),
+            {67.27, 44.5, -102.08, 25.05, -11.5, false, {104.68, -104.14, 54.43}}}
     };
     return MakeArrayView(Roster);
 }

@@ -470,24 +470,32 @@ void PaddleFit::CheckCar(const APaddleCar& Car, FPaddleFitReport& Report, const 
                 FString::Printf(TEXT("no CPU copy of %s (run in the editor, or enable Allow CPU Access); contact and clearance ignore them"), *FString::Join(Unreadable, TEXT(", "))));
         }
         const FBox Extent(Body.Vertices);
-        const auto Contact = [&](const TCHAR* Name, double Actual, double Target)
+        const auto& Bounds = Layout.BodyBounds;
+        const bool bDesign = Bounds.HalfWidth > 0;
+        const auto Contact = [&](const TCHAR* Name, double Actual, double Target, bool bRoof = false)
         {
             const double Out = Actual - Target;
             const double Outward = Target >= 0 ? Out : -Out;
             Report.Add(FString::Printf(TEXT("Body %s against the %s"), Name,
-                Layout.bKestrel ? TEXT("Kestrel design") : TEXT("collision box")),
+                bDesign && !bRoof ? TEXT("body design") : TEXT("collision box")),
                 Outward <= Tol.BodyOutside && Outward >= -Tol.BodyInside,
                 FString::Printf(TEXT("%s, %s outside to %s inside"), *Cm(Target), *Cm(Tol.BodyOutside), *Cm(Tol.BodyInside)),
                 FString::Printf(TEXT("%s (%+.2f cm %s)"), *Cm(Actual), FMath::Abs(Outward), Outward >= 0 ? TEXT("outside") : TEXT("inside")));
         };
-        // Kestrel deliberately overhangs the physical nose and tail, with narrower flanks.
-        // Measure the approved visual envelope separately. The chassis check above stays exact.
-        const double Width = Layout.bKestrel ? 36.25 : Half.Y;
-        Contact(TEXT("front bumper"), Extent.Max.X, Layout.bKestrel ? 65.75 : Half.X);
-        Contact(TEXT("rear bumper"), Extent.Min.X, Layout.bKestrel ? -76.25 : -Half.X);
+        // The visible bumpers and flanks can differ from the box. Roof and chassis stay fixed.
+        const double Width = bDesign ? Bounds.HalfWidth * S : Half.Y;
+        Contact(TEXT("front bumper"), Extent.Max.X, bDesign ? Bounds.FrontX * S : Half.X);
+        Contact(TEXT("rear bumper"), Extent.Min.X, bDesign ? Bounds.RearX * S : -Half.X);
         Contact(TEXT("right side"), Extent.Max.Y, Width);
         Contact(TEXT("left side"), Extent.Min.Y, -Width);
-        Contact(TEXT("roof"), Extent.Max.Z, Half.Z);
+        Contact(TEXT("roof"), Extent.Max.Z, Half.Z, true);
+        if (bDesign)
+        {
+            const double TargetRatio = 2. * Bounds.HalfWidth / (Bounds.FrontX - Bounds.RearX);
+            const double ActualRatio = Extent.GetSize().Y / FMath::Max(Extent.GetSize().X, UE_SMALL_NUMBER);
+            Report.Add(TEXT("Visible body width / length"), FMath::Abs(ActualRatio - TargetRatio) <= .01,
+                FString::Printf(TEXT("%.3f +/- 0.01"), TargetRatio), FString::Printf(TEXT("%.3f"), ActualRatio));
+        }
         const double Middle = (Extent.Max.Y + Extent.Min.Y) * 0.5;
         Report.Add(TEXT("Body centred left to right"), FMath::Abs(Middle) <= Tol.WheelCentre, Cm(0), Cm(Middle));
 

@@ -6,7 +6,15 @@ Use **Garage** from the main menu to equip a body for both teams on this device.
 
 ![Blender preview, blue front and orange rear views of Vesper, Rampart and Manta from top to bottom](Lineup.jpg)
 
-From top to bottom, **Vesper** has a striped fastback and rear window louvers, **Rampart** has a short cab and open bed, and **Manta** has a low nose and raised wing. All three use Modern Rally's visual wheel and exhaust positions. Manta uses Kestrel rims. They share the original 120.51 × 86.70 × 38.66 cm collision box, suspension and handling.
+Each body has its own visual wheelbase, track and boost outlets. All three share the original 120.51 × 86.70 × 38.66 cm collision box, suspension and handling. The visible bumpers extend past the box and the flanks sit inside it, as on Kestrel.
+
+| Body, top to bottom | Mesh length × width before visual scale | Width / length |
+|---|---:|---:|
+| Vesper fastback | 210.25 × 105.77 cm | 50.3% |
+| Rampart pickup | 202.57 × 113.40 cm | 56.0% |
+| Manta racer | 208.82 × 108.86 cm | 52.1% |
+
+These are body mesh bounds with the wheels and outlets excluded. The proportions draw on the ground-view silhouettes in [Trelgne's Rocket League comparisons](https://www.esportstales.com/rocket-league/best-cars-and-hitboxes). Approximate visible width divided by length was 48–49% for Dominus, 52% for Octane and Breakout, and 56% for Road Hog. The fit test measures each assembled body including outlets against its design bounds and checks the physical chassis separately.
 
 To regenerate these three body meshes, build PaddleLeagueEditor and run `.\Tools\Art\BuildMatchAssets.ps1 -Lineup -ModelContextProtocolPort 58193` with an unused port in your worktree. [BuildLineup.py](Car/BuildLineup.py) exports only the bodies. The wheels, outlets and material already ship in the Match folder.
 

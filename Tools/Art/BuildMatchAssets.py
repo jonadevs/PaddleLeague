@@ -97,9 +97,9 @@ def import_mesh(name, size, material):
 mat = pbr_material()
 flags = ue.SystemLibrary.get_command_line().split()
 if "-CarLineup" in flags:
-    import_mesh("SM_Vesper", (182.93, 130.59, 57.2), mat)
-    import_mesh("SM_Rampart", (184.2, 129.6, 58.55), mat)
-    import_mesh("SM_Manta", (183.48, 130.37, 58.99), mat)
+    import_mesh("SM_Vesper", (210.25, 105.77, 57.2), mat)
+    import_mesh("SM_Rampart", (202.57, 113.4, 58.55), mat)
+    import_mesh("SM_Manta", (208.82, 108.86, 58.99), mat)
 elif "-Kestrel" in flags:
     import_mesh("SM_Kestrel", (214, 109, 63), mat)
     import_mesh("SM_KestrelWheel", (50, 18.5, 50), mat)

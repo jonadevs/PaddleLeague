@@ -5,7 +5,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from BuildMatchMeshes import (Mesh, HUB, block, bottom, curve, lathe, pipe, rect, surface,
+from BuildMatchMeshes import (Mesh, HUB, block, bottom, circular, curve, pipe, rect, surface,
                               alloy, amber, black, glass, paint, red, steel, trim, white)
 
 SIDES = (-1, 1)
@@ -13,6 +13,20 @@ ivory = surface((.84, .82, .72), .27, .32)
 carbon = surface((.012, .016, .023), .42, .28)
 smoke = surface((.12, .003, .005), .21, .36)
 ice = surface((.36, .86, 1), .2, .15, 3.5)
+
+
+class BodyMesh(Mesh):
+    """Lengthen the cabin between the arches, keeping tyres and outlets round."""
+    def __init__(self, stretch, width):
+        super().__init__()
+        self.stretch = stretch
+        self.width = width
+
+    def ring(self, points):
+        # Beyond the door sills, each axle and its arch move together. Only 4%
+        # longitudinal scaling reaches the wheel wells. See PaddleSkins::Models.
+        return super().ring((1.04*x + self.stretch*max(-1, min(1, x/28)), self.width*y, z)
+                            for x,y,z in points)
 
 
 def chassis(m, widths, heights, shoulders, arch, sill):
@@ -108,9 +122,12 @@ def vesper(m):
         block(m, (90.76,0,z), (.6,66,.66), alloy)
     for s in SIDES:
         for y in (36,48):
-            lathe(m, (90,s*y,-6), 0, [(-1,5.9),(1,5.8),(1.5,5.3)], steel, 32)
-            lathe(m, (91,s*y,-6), 0, [(0,5),(1,4.7)], glass, 32)
-            lathe(m, (92,s*y,-6), 0, [(-.2,4.4),(.28,4.1),(.26,3.2),(-.2,3.1)], white, 32, True)
+            # Scale the lamp radii vertically too so the four halos stay circular.
+            for x, mat, profile in [(90, steel, [(-1,5.9),(1,5.8),(1.5,5.3)]),
+                                    (91, glass, [(0,5),(1,4.7)]),
+                                    (92, white, [(-.2,4.4),(.28,4.1),(.26,3.2),(-.2,3.1)])]:
+                m.loft([[(x+d, s*y+r*cos(t), -6+m.width*r*sin(t)) for t in circular(32)]
+                        for d,r in profile], mat, mat == white)
         block(m, (89,s*46,-19), (1.6,12,2.8), amber, 1)
     block(m, (89,0,-19.7), (2.5,70,8.6), carbon, 2)
     block(m, (88,0,-27), (8,118,3), trim, 1.4, 2)
@@ -225,7 +242,9 @@ def manta(m):
     block(m, (-90,0,26), (1,114,1.7), paint, .5)
 
 
-for name, design in [("Vesper", vesper), ("Rampart", rampart), ("Manta", manta)]:
-    mesh = Mesh()
+for name, design, stretch, width in [("Vesper", vesper, 10, .81),
+                                     ("Rampart", rampart, 5.5, .875),
+                                     ("Manta", manta, 9, .835)]:
+    mesh = BodyMesh(stretch, width)
     design(mesh)
     mesh.export("SM_" + name)

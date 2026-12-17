@@ -37,6 +37,7 @@
 #include "PaddleCar.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtStyle.h"
+#include "PaddleStadiumMaterials.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
@@ -3282,6 +3283,32 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
             return true;
         }));
 
+    // Glance past the circular artwork with the centre of mass still inside
+    // the original cylinder. Check different headings, including a diagonal.
+    for (const bool bLarge : {false, true})
+    for (const double Yaw : {0., 135., 270.})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=]
+            {
+                const FRotator Heading(0., Yaw, 0.);
+                const FVector Origin(bLarge ? LargePad : SmallPad, APaddleCar::RestMassHeight);
+                const FVector Start = Origin + Heading.RotateVector(FVector(-180., bLarge ? 200. : 136., 0.));
+                Car->ResetTo(APaddleCar::PlacementFor(Start, Yaw));
+                Car->Launch(Heading.Vector() * 1050.);
+                return true;
+            }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.4f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+            [=, this]
+            {
+                TestEqual(FString::Printf(TEXT("Glancing %s pickup at %.0f degrees"), bLarge ? TEXT("large") : TEXT("small"), Yaw),
+                    Car->GetBoostCharge(), bLarge ? APaddleCar::MaxBoost : APaddleCar::StartingBoost + 12.);
+                Game->ResetPractice(*Car);
+                return true;
+            }));
+    }
+
     return true;
 }
 
@@ -4953,6 +4980,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
         const bool bReverse = Run == ERun::Right || Run == ERun::Left || Run == ERun::Corner || Run == ERun::Dribble
             || Run == ERun::StiffRight || Run == ERun::ChaseCam;
         const double Side = Run == ERun::Left ? -1.0 : 1.0;
+        const double GoalBase = Game->GetArena()->GoalBase();
         const FVector Outward = Run == ERun::Corner ? FVector(1, 1, 0).GetSafeNormal()
             : Run == ERun::GoalBack ? FVector(1, 0, 0) : FVector(0, Side, 0);
         const FVector Face = Run == ERun::Corner
@@ -4971,7 +4999,8 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     Game->ResetPractice(*Car);
                     if (Run == ERun::GoalBack)
                     {
-                        Car->ResetTo(FTransform(FVector(APaddleArena::HalfLength - 333, 233, APaddleCar::RideHeight)));
+                        // Launch at the mouth height so a raised goal tests its back wall too.
+                        Car->ResetTo(FTransform(FVector(APaddleArena::HalfLength - 333, 233, GoalBase + APaddleCar::RideHeight)));
                         Car->Launch(FVector(1733, 0, 0));
                     }
                     else
@@ -5034,7 +5063,7 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                 {
                     if (Run == ERun::GoalBack)
                     {
-                        Track.bRoof |= Track.bWall && Up.Z < -0.85 && Position.Z > APaddleArena::GoalHeight - 107;
+                        Track.bRoof |= Track.bWall && Up.Z < -0.85 && Position.Z > GoalBase + APaddleArena::GoalHeight - 107;
                         if (Track.bWall && !Track.bShot)
                         {
                             Capture(TEXT("Back"));
@@ -6476,7 +6505,14 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                         const auto& Spot = Arena->BoostPads[Pad];
                         TestEqual(Label + TEXT(" preserves pad visibility"), Charge->IsVisible(), Spot.bAvailable);
                         TestTrue(TEXT("Pad art stays on the pickup"), FVector2D(Charge->Bounds.Origin).Equals(Spot.Position, .1));
-                        TestEqual(TEXT("Only large pads have raised crystals"), Charge->Bounds.GetBox().Max.Z > 50., Spot.bLarge);
+                        TestEqual(TEXT("Only large pads have raised indicators"), Charge->Bounds.GetBox().Max.Z > 50., Spot.bLarge);
+                        if (Target==EPaddleVisualStyle::Stadium)
+                        {
+                            const double OuterRing = PaddleStadium::PadRadius(Spot.bLarge)-20.;
+                            TestTrue(TEXT("Round charge fits inside its socket"),
+                                FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.X,OuterRing,.1)
+                                && FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.Y,OuterRing,.1));
+                        }
                         TestFalse(TEXT("Charges cannot collide"), Charge->IsCollisionEnabled());
                     }
                     if (Target != EPaddleVisualStyle::Classic)

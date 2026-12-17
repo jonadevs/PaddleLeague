@@ -101,6 +101,7 @@ protected:
     virtual void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color);
     virtual void BuildVenue() PURE_VIRTUAL(APaddleCourtStyle::BuildVenue, );
     virtual void BuildPads();
+    void RegisterPadIndicator(UProceduralMeshComponent* Indicator) { PadIndicators.Add(Indicator); }
 
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
@@ -247,6 +248,9 @@ protected:
     TObjectPtr<class UTexture2D> CoastMap;
     void BuildLighting() override;
     void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color) override;
+    virtual void BuildTreeLine(double InnerRadius) PURE_VIRTUAL(APaddleOutdoorSample::BuildTreeLine, );
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> Forest;
     void BuildVenue() override;
     void Tick(float DeltaSeconds) override;
 
@@ -275,8 +279,6 @@ private:
     TObjectPtr<class UProceduralMeshComponent> Flags;
     float LastReveal = -1.f;
     UPROPERTY(Transient)
-    TArray<TObjectPtr<UPrimitiveComponent>> Forest;
-    UPROPERTY(Transient)
     TObjectPtr<class UProceduralMeshComponent> TurfPatch;
     FVector2D PatchCenter = FVector2D::ZeroVector;
     struct FClipping
@@ -293,7 +295,6 @@ private:
     double SprayRemainder[2] = {};
     void SprayGrass(const FTransform& Pose, const FVector& Velocity, double Slide, double Dt, int32 Driver);
     void UpdateClippings(double Dt);
-    void BuildTreeLine();
     void BuildGrass();
     void PositionGrass(const FVector& Position);
     void UpdateTurfContacts(const AActor* Driver);
@@ -329,6 +330,13 @@ class APaddleStadiumSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::Stadium; }
+
+protected:
+    void BuildVenue() override;
+    void BuildPads() override;
+
+private:
+    void BuildTreeLine(double InnerRadius) override;
 };
 
 UCLASS(NotPlaceable)
@@ -337,6 +345,9 @@ class APaddleDuskSample : public APaddleOutdoorSample
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::AlpineDusk; }
+
+private:
+    void BuildTreeLine(double InnerRadius) override;
 };
 
 UCLASS(NotPlaceable)

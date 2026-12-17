@@ -171,7 +171,7 @@ try {
         'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
         'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
-        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
+        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'shot:ballcam', 'tap:Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
         'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up,Up', 'quit:menu')
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'

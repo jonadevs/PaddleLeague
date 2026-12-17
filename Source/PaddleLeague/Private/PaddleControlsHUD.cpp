@@ -86,6 +86,8 @@ void APaddleControlsHUD::DrawHUD()
         Viewport->AddViewportWidgetContent(Overlay.ToSharedRef(), 1);
     }
 
+    const auto* Car = Cast<APaddleCar>(Player->GetPawn());
+    Overlay->UpdateBallCam(Car && Car->IsBallCameraActive(), GetWorld()->GetTimeSeconds());
     auto& Match = Overlay->Match;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
@@ -97,7 +99,6 @@ void APaddleControlsHUD::DrawHUD()
     if (Lan) Match.Score = Lan->Score;
     else Match.Score.Capture(*Game);
 
-    const auto* Car = Cast<APaddleCar>(Player->GetPawn());
     const bool Guest = Lan && Car && Car == Lan->GuestCar;
     const uint8 Seat = Guest ? 2 : 1;
     Match.bOnline = Lan != nullptr;

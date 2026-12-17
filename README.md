@@ -2,6 +2,8 @@
 
 Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host a 1v1 over LAN or a private online connection in the Windows Development build.
 
+**Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
+
 ## Reshuffle
 
 Press **Up** from Free Play, then **Left** from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.

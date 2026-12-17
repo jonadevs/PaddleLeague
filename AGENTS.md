@@ -51,8 +51,15 @@ git rev-parse --show-toplevel
 
 Git branches, stashes and repository configuration are shared. Leave other
 tasks' worktrees, refs and stashes alone. Report the task branch and any
-remaining work. Only integrate into the owner's checkout when explicitly
-requested. Never switch branches or run a build there as part of handoff.
+remaining work.
+
+**“Merge it” means merge on GitHub immediately.** Unless the owner specifies
+another target, publish the requested changes to GitHub's `main` from the
+task worktree. Merge the corresponding PR if one exists. Otherwise verify
+the outgoing commits and use a fast-forward push or a GitHub PR as needed.
+Respect branch protections, never force-push, and verify the result on GitHub.
+Report any pending checks or blockers. Leave local `main` and the owner's
+checkout untouched unless the owner explicitly requests a local update.
 
 Remove finished, disposable worktrees with `git worktree remove "<path>"`
 from outside the tree after checking for uncommitted work and valuable ignored

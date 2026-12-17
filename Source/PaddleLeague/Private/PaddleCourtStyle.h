@@ -90,7 +90,7 @@ public:
 protected:
     void Tick(float DeltaSeconds) override;
 
-    // Assets loaded synchronously before Build. Classic uses engine content only, so it needs none.
+    // Assets loaded synchronously before Build. Classic can fall back to engine materials.
     virtual TArray<FSoftObjectPath> RequiredAssets() const { return {}; }
     // Load loose scenery files before the active arena is replaced.
     virtual bool LoadScenery() { return true; }
@@ -100,8 +100,6 @@ protected:
     virtual void BuildCourt();
     virtual void AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color);
     virtual void BuildVenue() PURE_VIRTUAL(APaddleCourtStyle::BuildVenue, );
-    virtual void BuildPads();
-    void RegisterPadIndicator(UProceduralMeshComponent* Indicator) { PadIndicators.Add(Indicator); }
 
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
@@ -173,6 +171,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleStyleSwapTest;
 #endif
+    void BuildPads();
     void AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, const FRotator& Rotation, bool bShadow);
     UStaticMeshComponent* MakeBox(const FVector& Center, const FVector& Size, const FLinearColor& Color,
         const FRotator& Rotation, bool bShadow);
@@ -190,7 +189,7 @@ private:
     FPaddleSightFade SightFade;
 };
 
-// The current clean indoor court: flat turf bands, cable enclosure, recessed hall, engine materials only.
+// The current clean indoor court: flat turf bands, cable enclosure, recessed hall.
 UCLASS(NotPlaceable)
 class APaddleStyleClassic : public APaddleCourtStyle
 {
@@ -333,7 +332,6 @@ public:
 
 protected:
     void BuildVenue() override;
-    void BuildPads() override;
 
 private:
     void BuildTreeLine(double InnerRadius) override;

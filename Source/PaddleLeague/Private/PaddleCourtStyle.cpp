@@ -192,64 +192,99 @@ void APaddleCourtStyle::SyncPads()
 
 void APaddleCourtStyle::BuildPads()
 {
-    // Batch the permanent sockets by finish. Each charge is a separate mesh so
-    // its entire silhouette switches with the arena's existing pickup state.
-    PaddleVisuals::FMesh Bases, Bezels, Inlays;
-    UMaterialInterface* Glow = GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get();
-    for (const FPadSpot& Spot : BoostPadLayout())
+    using namespace PaddleStadium;
+    using PaddleVisuals::FMesh;
+    // Classic can still serve as the fallback court if a cooked finish is missing.
+    auto* Glass = Material(EFinish::Lens);
+    if (!Glass) Glass = GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get();
+
+    // Batch the sockets by finish. Each charge switches off as a single mesh.
+    FMesh Rubber, Alloy, Recess, Engraving;
+    for (const auto& Spot : PaddleCourtGeometry::BoostPadLayout())
     {
-        const bool bLarge = Spot.bLarge;
-        const int32 Sides = bLarge ? 6 : 4;
-        const double Radius = bLarge ? 208. : 144.;
-        const FVector Origin(Spot.Position, 0.);
-        PaddleVisuals::FMesh Charge, Core;
-        for (int32 I = 0; I < Sides; ++I)
+        const double Radius = PadRadius(Spot.bLarge);
+        const FVector Origin(Spot.Position,0.);
+        FMesh Amber, Lens;
+        constexpr int32 Segments = 64;
+        for (int32 I=0; I<Segments; ++I)
         {
-            const auto Axis = [Sides](int32 K)
+            auto Axis = [](int32 K)
             {
-                const double Angle = UE_TWO_PI*K/Sides;
-                return FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
+                const double Angle = K*UE_TWO_PI/Segments;
+                return FVector(FMath::Cos(Angle),FMath::Sin(Angle),0);
             };
             const FVector A = Axis(I), B = Axis(I+1);
-            const auto Band = [&](PaddleVisuals::FMesh& Mesh, double Outer, double Top, double Inner, double Bottom,
-                                  double Gap = 0.)
+            // Revolve the profile from the grass towards the centre. The
+            // radiused lip and undercut catch highlights at chase height.
+            auto Band = [&](FMesh& Mesh, double Outer, double From, double Inner, double To)
             {
-                const FVector L = FMath::Lerp(A,B,Gap), R = FMath::Lerp(B,A,Gap);
-                const FVector High = Origin + FVector(0,0,Top), Low = Origin + FVector(0,0,Bottom);
-                Mesh.AddFace(High+L*Outer, High+R*Outer, Low+R*Inner, Low+L*Inner);
+                const FVector P = Origin+FVector(0,0,From), Q = Origin+FVector(0,0,To);
+                if (Inner==0.) Mesh.AddTriangle(P+A*Outer,P+B*Outer,Q);
+                else Mesh.AddFace(P+A*Outer,P+B*Outer,Q+B*Inner,Q+A*Inner);
             };
-            // A recessed, dark well stays readable on both painted and grass courts.
-            Bases.AddTriangle(Origin+FVector(0,0,6), Origin+A*Radius+FVector(0,0,6), Origin+B*Radius+FVector(0,0,6));
-            Band(Bases, Radius, 0, Radius, 6);
-            Band(Bezels, Radius, 6, Radius-12, 10);
-            Band(Bezels, Radius-12, 10, Radius-22, 10);
-            Band(Bases, Radius-22, 10, Radius-28, 6);
-            Band(Inlays, Radius-14, 10.5, Radius-20, 10.5, .28);
-            Band(Charge, Radius-32, 7, Radius-51, 7, .07);
-            if (bLarge)
+            Band(Rubber,Radius,0,Radius-2,3);
+            Band(Rubber,Radius-2,3,Radius-6,5);
+            Band(Alloy,Radius-6,5,Radius-9,6.6);
+            Band(Alloy,Radius-9,6.6,Radius-14,6.8);
+            Band(Alloy,Radius-14,6.8,Radius-16,5.6);
+            Band(Recess,Radius-16,5.6,Radius-19,3.8);
+            Band(Rubber,Radius-19,3.8,0,3.8);
+            if (I%8==0) Band(Engraving,Radius-9,6.91,Radius-14,6.91);
+            // Satin grooves are visible even when the light is out.
+            if (I%16>=2 && I%16<14)
             {
-                Band(Bezels, 108, 6.5, 97, 6.5);
-                Band(Charge, 92, 7, 81, 7);
-                // A suspended, two-tone crystal reads above the grass at a low chase angle.
-                const FVector L = Origin + A*52. + FVector(0,0,78);
-                const FVector R = Origin + B*52. + FVector(0,0,78);
-                Core.AddTriangle(L, R, Origin+FVector(0,0,132));
-                Charge.AddTriangle(R, L, Origin+FVector(0,0,24));
+                Band(Recess,Radius-34,4.0,Radius-41,4.0);
+                Band(Engraving,Radius-34,4.1,Radius-35.5,4.1);
+            }
+            Band(Amber,Radius-20,4.2,Radius-22,5.2);
+            Band(Lens,Radius-22,5.2,Radius-27,5.2);
+            Band(Amber,Radius-27,5.2,Radius-29,4.2);
+            if (Spot.bLarge)
+            {
+                Band(Alloy,99,4,94,5);
+                Band(Amber,90,4.3,78,4.3);
+                Band(Lens,87,4.6,82,4.6);
+                Band(Recess,65,4,55,7);
+                Band(Amber,52,7,43,9);
+                // Suspended rounded beacon with a pale glass waist.
+                for (int32 J=-8; J<8; ++J)
+                {
+                    const double U = J*UE_PI/16, V = (J+1)*UE_PI/16;
+                    const double R0 = J==-8 ? 0. : 39.*FMath::Cos(U);
+                    const double R1 = J==7 ? 0. : 39.*FMath::Cos(V);
+                    auto& Shell = J==-1 || J==0 ? Lens : Amber;
+                    if (J==-8)
+                    {
+                        const FVector Edge = Origin+FVector(0,0,71.+39.*FMath::Sin(V));
+                        Shell.AddTriangle(Origin+FVector(0,0,32.),Edge+B*R1,Edge+A*R1);
+                    }
+                    else Band(Shell,R0,71.+39.*FMath::Sin(U),R1,71.+39.*FMath::Sin(V));
+                }
             }
             else
             {
-                Band(Charge, 76, 7, 62, 16);
-                Core.AddTriangle(Origin+FVector(0,0,16), Origin+A*62.+FVector(0,0,16), Origin+B*62.+FVector(0,0,16));
+                Band(Alloy,48,4.,44,5.8);
+                Band(Amber,43,5.6,35,9);
+                Band(Lens,35,9,30,10.6);
+                Band(Amber,30,10.6,27,11.3);
+                Band(Lens,27,11.3,17,13.4);
+                Band(Lens,17,13.4,0,14.);
             }
         }
-        auto* Indicator = PaddleVisuals::AddMesh(*this, Charge, Glow, Palette.PadCharge * 1.6f);
-        Core.WriteTo(*Indicator, false, 1);
-        PaddleVisuals::SetColor(*Indicator, Glow, FLinearColor(3.2f, 2.2f, .65f), 1);
+        auto* Indicator = PaddleVisuals::AddMesh(*this,Amber,Glass,FLinearColor(1.58f,.39f,.016f));
+        Lens.WriteTo(*Indicator,false,1);
+        PaddleVisuals::SetColor(*Indicator,Glass,FLinearColor(2.45f,1.24f,.24f),1);
         PadIndicators.Add(Indicator);
     }
-    PaddleVisuals::AddMesh(*this, Bases, ColorMaterial, Palette.PadBase);
-    PaddleVisuals::AddMesh(*this, Bezels, ColorMaterial, Palette.PadEdge);
-    PaddleVisuals::AddMesh(*this, Inlays, ColorMaterial, Palette.Chalk);
+    auto Part = [&](const FMesh& Mesh, EFinish Finish, FColor Color)
+    {
+        auto* Surface = Material(Finish);
+        PaddleVisuals::AddMesh(*this,Mesh,Surface ? Surface : ColorMaterial.Get(),FLinearColor::FromSRGBColor(Color));
+    };
+    Part(Rubber,EFinish::Rubber,{45,52,55});
+    Part(Alloy,EFinish::Metal,{172,162,136});
+    Part(Recess,EFinish::Rubber,{23,27,34});
+    Part(Engraving,EFinish::Metal,{66,64,59});
 }
 
 void APaddleCourtStyle::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)

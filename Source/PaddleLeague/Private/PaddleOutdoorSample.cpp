@@ -1212,6 +1212,10 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
 {
     TArray<FSoftObjectPath> Paths;
 #if !WITH_EDITOR
+    using PaddleStadium::EFinish;
+    Paths.Emplace(OutdoorPath(TEXT("T_StadiumGrain")));
+    for (EFinish Finish : {EFinish::Metal, EFinish::Rubber, EFinish::Lens})
+        Paths.Emplace(OutdoorPath(FinishName(Finish)));
     Paths.Emplace(OutdoorPath(IsCoast() ? TEXT("M_BreakwaterSky") : TEXT("M_AlpineSky")));
     if (!IsCoast()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
@@ -1223,9 +1227,8 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     {
         if (!IsCoast())
         {
-            for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
-                Paths.Emplace(OutdoorPath(FinishName(PaddleStadium::EFinish(I))));
-            Paths.Emplace(OutdoorPath(TEXT("T_StadiumGrain")));
+            for (EFinish Finish : {EFinish::Bank, EFinish::Timber, EFinish::Cloth, EFinish::Meadow, EFinish::Paint})
+                Paths.Emplace(OutdoorPath(FinishName(Finish)));
         }
         Paths.Emplace(OutdoorPath(TEXT("T_StadiumSockets")));
         Paths.Emplace(OutdoorPath(IsCoast() ? TEXT("M_BreakwaterTurf") : TEXT("M_StadiumTurf")));

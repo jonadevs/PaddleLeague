@@ -36,7 +36,7 @@ Keep the current ramp profile, play surface, collision and camera clearance. All
 
 ## 4. Redesign the boost pads
 
-**Final design** — A low, circular socket set into the grass, with a slim bevelled alloy rim, dark textured recess and a warm amber lens. Keep the rim subdued so the charge is the brightest part. Mask grass under each socket and soften its contact with the turf.
+**Shared design** — Stadium, Classic, Alpine Dusk and Breakwater use the same circular socket, with a slim bevelled alloy rim, dark textured recess and a warm amber lens. Keep the rim subdued so the charge is the brightest part. On grass courts, mask blades under each socket and soften its contact with the turf.
 
 | Pad | Previous visible shape | Final visible size | Charge cue |
 |---|---|---|---|
@@ -66,16 +66,16 @@ At chase height the 100 and 165 cm radii leave more turf around the car than the
 
 ### Implementation boundaries
 
-- Keep this an in-place **Stadium** update. Preserve the other courts, gameplay, network state and player settings.
-- [Stadium scenery](../Source/PaddleLeague/Private/PaddleStadium.cpp) owns the meadow, daylight firs and circular pad meshes. [Alpine sky](../Source/PaddleLeague/Private/PaddleAlpineSky.h) and [outdoor presentation](../Source/PaddleLeague/Private/PaddleOutdoorSample.cpp) share code with Alpine Dusk. Isolate daylight work and include new materials in the existing cooking path.
-- [Court visuals](../Source/PaddleLeague/Private/PaddleCourtStyle.cpp) share bank geometry. Stadium supplies its own finishes and socket shapes while retaining the existing availability indicators. [Arena gameplay](../Source/PaddleLeague/Private/PaddleArena.cpp) continues to own pickup logic and collision.
+- Keep the scenery changes in **Stadium**. Share only the pad design across courts. Preserve gameplay, network state and player settings.
+- [Stadium scenery](../Source/PaddleLeague/Private/PaddleStadium.cpp) owns the meadow and daylight firs. [Alpine sky](../Source/PaddleLeague/Private/PaddleAlpineSky.h) and [outdoor presentation](../Source/PaddleLeague/Private/PaddleOutdoorSample.cpp) share code with Alpine Dusk. Isolate daylight work and include new materials in the existing cooking path.
+- [Court visuals](../Source/PaddleLeague/Private/PaddleCourtStyle.cpp) share bank geometry and build the same circular pads for every venue. Stadium supplies its own bank finishes. [Arena gameplay](../Source/PaddleLeague/Private/PaddleArena.cpp) continues to own pickup logic and collision.
 
 - [Surface generation](../Source/PaddleLeague/Private/PaddleStadiumSurfaces.inl) builds the packed grain and socket maps plus the eight Stadium finishes. [Shared dimensions](../Source/PaddleLeague/Private/PaddleStadiumMaterials.h) keep the contact masks aligned with the geometry. Run the existing Windows packaging script to regenerate the assets before cooking a new build.
 
 ## Verification notes
 
 - Captured 22 daylight views at 2560 × 1440, including 18 matched angles from the previous version. The additional angles cover both banks, the touchline and a second view down the valley.
-- Checked direct sun and roof shade with grass off, sparse and dense. Verified both charge states of each pad, the far goal, the stand silhouettes and the raised openings. Classic and Alpine Dusk retain their original field and pad designs.
+- Checked direct sun and roof shade with grass off, sparse and dense. Verified both charge states of each pad, the far goal, the stand silhouettes and the raised openings. This first pass left Classic and Alpine Dusk unchanged.
 - Run wall and input tests separately from static screenshots. The static capture mode suppresses controller input. The raised back-wall replay now starts at the height of the raised opening and checks the corresponding roof.
 - A Windows Development build rendered all 22 review angles from cooked content. The cook completed with 568 packages, zero warnings and zero errors. The packaged game passed the boost, style swap and raised wall replay tests.
 

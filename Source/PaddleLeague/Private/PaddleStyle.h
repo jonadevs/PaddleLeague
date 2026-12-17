@@ -5,7 +5,7 @@
 // Visual styles (TODO.md item 10, Planung/VisualStyles.md).
 //
 // A style changes only what is drawn: the court art, the enclosure, the scenery, lighting, sky and post-process,
-// the pad visuals and the car and ball skins. Collision, physics, boost pad timers, camera rules, input, HUD and
+// and the car and ball skins. Boost pad visuals, collision, physics, timers, camera rules, input, HUD and
 // audio never depend on it. APaddleArena owns every collision shape; the active APaddleCourtStyle is a separate
 // visual-only actor the game mode spawns and can swap at any time, even while the world is paused.
 enum class EPaddleVisualStyle : uint8
@@ -80,8 +80,4 @@ struct FPaddleStylePalette
     FLinearColor Strand = FLinearColor::FromSRGBColor(FColor(104, 128, 144));
     FLinearColor Post = FLinearColor::FromSRGBColor(FColor(52, 68, 84));
     FLinearColor LidRail = FLinearColor::FromSRGBColor(FColor(52, 68, 84));
-    // Boost pads: the plate, its rim and the charge shown while the pad is available.
-    FLinearColor PadBase = FLinearColor::FromSRGBColor(FColor(37, 46, 58));
-    FLinearColor PadEdge = FLinearColor::FromSRGBColor(FColor(121, 76, 49));
-    FLinearColor PadCharge = FLinearColor::FromSRGBColor(FColor(255, 181, 55));
 };

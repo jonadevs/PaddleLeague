@@ -6506,13 +6506,10 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                         TestEqual(Label + TEXT(" preserves pad visibility"), Charge->IsVisible(), Spot.bAvailable);
                         TestTrue(TEXT("Pad art stays on the pickup"), FVector2D(Charge->Bounds.Origin).Equals(Spot.Position, .1));
                         TestEqual(TEXT("Only large pads have raised indicators"), Charge->Bounds.GetBox().Max.Z > 50., Spot.bLarge);
-                        if (Target==EPaddleVisualStyle::Stadium)
-                        {
-                            const double OuterRing = PaddleStadium::PadRadius(Spot.bLarge)-20.;
-                            TestTrue(TEXT("Round charge fits inside its socket"),
-                                FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.X,OuterRing,.1)
-                                && FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.Y,OuterRing,.1));
-                        }
+                        const double OuterRing = PaddleStadium::PadRadius(Spot.bLarge) - 20.;
+                        TestTrue(Label + TEXT(" has a round charge that fits its socket"),
+                            FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.X, OuterRing, .1)
+                            && FMath::IsNearlyEqual(Charge->Bounds.BoxExtent.Y, OuterRing, .1));
                         TestFalse(TEXT("Charges cannot collide"), Charge->IsCollisionEnabled());
                     }
                     if (Target != EPaddleVisualStyle::Classic)

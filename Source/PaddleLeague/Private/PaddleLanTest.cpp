@@ -16,7 +16,28 @@
 #include "PaddlePhysics.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
+#include "PaddleCareer.h"
 #include "SPaddleLobby.h"
+
+static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& State)
+{
+    const auto& Score = State.Score;
+    const int32 Seat = State.LocalSeat();
+    const auto* Saved = UPaddleCareerSave::Load(Player.GetCareer()->Slot);
+    const auto& Table = Saved->Current().Tables[State.Lobby.bDoubles ? 2 : 1];
+    if (!State.Lobby.Occupied(Seat) || Table.Recent.IsEmpty() || Table.Games() != 1 ||
+        Saved->Current().Tables[0].Games() != 1 || Table.Recent[0].Id != Score.Stats.MatchId ||
+        Table.Recent[0].Won() != (State.Lobby.Players[Seat].bOrange == (Score.Orange > Score.Blue)) ||
+        Table.Totals.Points() != Score.Stats.Players[Seat].Points() ||
+        Table.Totals.FastestKmh != Score.Stats.Players[Seat].FastestKmh ||
+        (State.Lobby.bDoubles && (Table.Mvps != (Seat == 1 ? 1 : 0) ||
+            (Seat == 1 && Table.Totals.FastestKmh != Score.Stats.GoalKmh))))
+    {
+        UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong saved career seat %d"), Seat);
+        return;
+    }
+    UE_LOG(LogTemp, Display, TEXT("LAN TEST career saved seat %d wins %d points %d"), Seat, Table.Wins, Table.Totals.Points());
+}
 
 // Tools/TestLan.ps1 launches two independent processes. Use the actual keyboard bindings,
 // possession, input RPCs and replicated views. Script the goal, clock and setup for the demolition.
@@ -459,6 +480,7 @@ void APaddleLanState::RunSmokeTest()
         static bool SaidGG = false;
         if (!SaidGG)
         {
+            CheckCareerResult(*Player, *this);
             SaidGG = true;
             Tap(EKeys::Gamepad_DPad_Right);
             Tap(EKeys::Gamepad_DPad_Left);
@@ -933,7 +955,8 @@ void APaddleLanState::RunDoublesTest()
         // Feed the ball across goal. The guest's actual car contact must earn
         // the shot and goal, and the host should receive the assist.
         const double Y = bSplit ? APaddleArena::SplitOffset : 0.;
-        Game->MatchTracker = {};
+        Game->MatchTracker.Kickoff();
+        for (auto& Driver : Game->MatchTracker.Stats.Players) Driver = {};
         Game->MatchTracker.Touch(0,true,Game->RuleSteps * PaddlePhysics::StepSeconds,Lobby.Map,
             FVector(-4550,Y-400,100),FVector::ZeroVector,FVector(0,800,0));
         Ball->ResetTo(FVector(-4550,Y,APaddleBall::Radius));
@@ -967,6 +990,7 @@ void APaddleLanState::RunDoublesTest()
             }
         }
         const auto& Stats = Score.Stats;
+        CheckCareerResult(*Player, *this);
         if (Stats.Scorer != 1 || Stats.Assist != 0 || Stats.Players[0].Assists != 1 ||
             Stats.Players[1].Goals != 1 || Stats.Players[1].Shots != 1 || Stats.GoalKmh <= 0 ||
             Stats.MvpMask(3) != 2)

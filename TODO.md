@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.12.0 Career playtest](README.md#career). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -30,6 +30,8 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
 
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
@@ -113,7 +115,6 @@ These priorities reflect the game review. They suggest what to explore first and
 ### High priority · Match highlights, progress and multiplayer
 
 - [ ] **Instant goal replays.** Show the last 5–8 seconds from a ball-following camera, slow down the decisive touch and show scorer, assist and speed. Let players skip the replay or save a favourite goal.
-- [ ] **Player profiles.** Keep [match statistics](README.md#match-statistics), wins, losses, MVP awards and records such as fastest goal and longest winning streak across sessions. Separate training, offline matches and multiplayer.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
 - [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
 - [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.

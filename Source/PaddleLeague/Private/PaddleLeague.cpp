@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Quick Chat adds client and server controller RPCs.
-        FNetworkVersion::SetGameNetworkProtocolVersion(10);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(10);
+        // Career adds a match ID and personal goal speeds to the replicated score.
+        FNetworkVersion::SetGameNetworkProtocolVersion(11);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(11);
     }
 };
 

@@ -847,7 +847,7 @@ namespace
         FHomeLayout(const FGeometry& G, const FPlayer& Owner)
         {
             const bool bConfirm = Owner.IsConfirmingLeave();
-            Step = Owner.IsOnlineMenu() ? 70.f : 60.f;
+            Step = Owner.IsOnlineMenu() ? 70.f : 53.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
             Size /= Scale;
@@ -1090,7 +1090,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
     const bool bBike = Driver && Driver->IsBikePrototype();
-    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Quit")};
+    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Career"), TEXT("Quit")};
     if (bBike)
     {
         Main[0] = TEXT("Bike Free Play");

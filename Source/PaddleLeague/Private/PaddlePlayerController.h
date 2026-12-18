@@ -273,8 +273,12 @@ public:
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
     static constexpr int32 TutorialRow = 5;
-    static constexpr int32 QuitRow = 6;
-    static constexpr int32 MapRow = 7;
+    static constexpr int32 CareerRow = 6;
+    static constexpr int32 QuitRow = 7;
+    static constexpr int32 MapRow = 8;
+    void RecordCareerResult();
+    void CloseCareer();
+    class UPaddleCareerSave* GetCareer();
     int32 HomeRows() const { return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
@@ -376,6 +380,7 @@ private:
     friend class APaddleLanState;
     bool bTestControllerInput = false;
     friend class FPaddleHomeTest;
+    friend class FPaddleCareerMenuTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;
     friend class FPaddleBikeTest;
@@ -421,6 +426,10 @@ private:
     bool Navigating() const;
     void LobbyInput(FKey Key);
     bool bHome = false;
+    UPROPERTY(Transient)
+    TObjectPtr<class UPaddleCareerSave> Career;
+    TSharedPtr<class SPaddleCareer> CareerMenu;
+    FGuid LastCareerResult;
     bool bGarage = false;
     int32 EquippedIndex = 0;
     int32 PreviewIndex = 0;

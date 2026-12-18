@@ -821,6 +821,7 @@ void APaddleGameMode::StartDuel()
     const auto* State = GetGameState<APaddleLanState>();
     Clock = State ? State->Lobby.Minutes * 60. : 300.;
     MatchTracker = {};
+    MatchTracker.Stats.MatchId = FGuid::NewGuid();
     bOvertime = false;
     BlueGoals = OrangeGoals = 0;
     GoalAnnouncementUntil = 0;
@@ -986,6 +987,9 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         return;
     }
     // The match rules run inside the physics step (StepDuel).
+    if (Phase == EDuelPhase::Finished)
+        if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
+            Player->RecordCareerResult();
     if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();

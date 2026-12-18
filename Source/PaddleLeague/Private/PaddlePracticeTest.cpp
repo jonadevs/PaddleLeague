@@ -43,6 +43,9 @@
 #include "PaddleStadiumMaterials.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
+#include "PaddleCareer.h"
+#include "PaddleLan.h"
+#include "SPaddleCareer.h"
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
 #include "ProceduralMeshComponent.h"
@@ -1610,6 +1613,8 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     Game->StartDuel();
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("Bot is present"), Bot)) return false;
+    const auto* Career = CastChecked<APaddlePlayerController>(Player)->GetCareer();
+    const int32 PreviousBots = Career->Current().Tables[3].Games();
     // The first physics step of the match puts the car on one of the reference's five kickoff spots, picked by
     // the match seed.
     const auto OnKickoffSpot = [](const APaddleCar& Kicker, double Tolerance)
@@ -1778,6 +1783,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Extra:
                 if (Age < 0.35) return false;
+                TestEqual(TEXT("One completed win before rematch"), Career->Current().Tables[3].Games(), PreviousBots + 1);
                 TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
                     && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);
@@ -1808,6 +1814,9 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Training:
                 if (Age < 0.25) return false;
+                TestTrue(TEXT("Rematch recorded separately including overtime"), Career->Current().Tables[3].Games() == PreviousBots + 2
+                    && Career->Current().Tables[3].Recent.Num() >= 2 && Career->Current().Tables[3].Recent[0].bOvertime
+                    && !Career->Current().Tables[3].Recent[0].Won() && Career->Current().Tables[3].Recent[1].Won());
                 TapKey(*Player, EKeys::Escape);
                 TapKey(*Player, EKeys::Gamepad_Special_Left);
                 TestTrue(TEXT("Menu restores separate training"), !Game->IsDuel() && !Game->GetBot() && !World->IsPaused());
@@ -8110,6 +8119,95 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
             }
             }
         }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleCareerMenuTest, "PaddleLeague.Menu.Career",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleCareerMenuTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    if (!P || !P->GetPawn()) return false;
+    P->ShowHome();
+    const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("CareerScreens"));
+    const TStrongObjectPtr<UPaddleCareerSave> Original(P->Career.Get());
+    // Run twice with -CareerRestart=1 then 2 in a shared test UserDir to exercise a real restart.
+    int32 Restart = 0;
+    FParse::Value(FCommandLine::Get(), TEXT("CareerRestart="), Restart);
+    const FString Slot = Restart ? TEXT("PaddleCareerRestartTest") : TEXT("");
+    if (Restart == 1) UGameplayStatics::DeleteGameInSlot(Slot, 0);
+    P->Career = UPaddleCareerSave::Load(Slot);
+    P->HighlightHome(APaddlePlayerController::CareerRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([this, P, Original, Screens, Restart, Frame = 0]() mutable
+    {
+        const int32 Wait = Screens ? 50 : 2;
+        ++Frame;
+        if (Screens && Frame == Wait) FScreenshotRequest::RequestScreenshot(TEXT("CareerHome.png"), true, false);
+        if (Frame == Wait + 4)
+        {
+            TapKey(*P, EKeys::Enter);
+            TestTrue(TEXT("Open Career from home"), P->CareerMenu.IsValid());
+        }
+        if (Screens && Restart != 2 && Frame == Wait + 9) FScreenshotRequest::RequestScreenshot(TEXT("CareerEmpty.png"), true, false);
+        if (Frame == Wait + 13 && Restart != 2 && P->CareerMenu)
+        {
+            auto* Save = P->GetCareer();
+            TapKey(*P, EKeys::Up);
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Enter);
+            for (TCHAR C : FString(TEXT("Morgan")))
+                P->CareerMenu->OnKeyChar(FGeometry(), FCharacterEvent(C, FModifierKeysState(), 0u, false));
+            TapKey(*P, EKeys::Enter);
+            TapKey(*P, EKeys::Down);
+            for (int32 I = 0; I < 9; ++I)
+            {
+                FPaddleLobby Lobby;
+                Lobby.bDoubles = I % 2 == 0;
+                for (int32 J = 0; J < Lobby.Capacity(); ++J) Lobby.Connect(J);
+                FPaddleScore Score;
+                Score.Phase = EDuelPhase::Finished;
+                Score.Stats.MatchId = FGuid::NewGuid();
+                Score.Blue = 2 + I % 3;
+                Score.Orange = I % 4 == 2 ? Score.Blue + 1 : 1;
+                Score.bOvertime = I == 6;
+                auto& S = Score.Stats.Players[0];
+                S.Goals = 1 + I % 2;
+                S.Saves = I % 3;
+                S.Shots = 3 + I % 4;
+                S.Assists = Lobby.bDoubles ? 1 : 0;
+                S.FastestKmh = 103 + I;
+                Save->Record(Score, 0, I == 5 ? nullptr : &Lobby, static_cast<EPaddleMap>(I % 4));
+            }
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Left);
+        }
+        if (Screens && Frame == Wait + 20) FScreenshotRequest::RequestScreenshot(TEXT("Career.png"), true, false);
+        if (Frame < Wait + 25) return false;
+        const auto& Active = P->GetCareer()->Current();
+        TestTrue(TEXT("Active player and history"), Active.Name == TEXT("Morgan") &&
+            Active.Tables[0].Games() == 9 && Active.Tables[0].Recent.Num() == 9 &&
+            Active.Tables[0].Totals.FastestKmh == 111 && Active.Tables[2].Wins == 3);
+        TapKey(*P, EKeys::Up);
+        TapKey(*P, EKeys::Enter);
+        TestEqual(TEXT("Switch profiles"), P->GetCareer()->Active, 0);
+        TapKey(*P, EKeys::Right);
+        TapKey(*P, EKeys::Enter);
+        TapKey(*P, EKeys::Escape);
+        TestTrue(TEXT("Cancel rename stays in Career"), P->CareerMenu.IsValid());
+        TapKey(*P, EKeys::Left);
+        TapKey(*P, EKeys::Enter);
+        TestEqual(TEXT("Restore selected player"), P->GetCareer()->Active, 1);
+        TapKey(*P, EKeys::Escape);
+        TestTrue(TEXT("Return to Career row"), !P->CareerMenu && P->GetHomeChoice() == APaddlePlayerController::CareerRow);
+        if (Restart == 2) UGameplayStatics::DeleteGameInSlot(P->Career->Slot, 0);
+        P->Career = Original.Get();
+        P->ChooseHome(0);
+        P->FinishEntry();
+        return true;
+    }));
     return true;
 }
 

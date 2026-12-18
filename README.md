@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Quick Chat](#quick-chat) for the 0.11.0 shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+See [Career](#career) for local player profiles in 0.12.0, [Quick Chat](#quick-chat) for communication shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for earlier multiplayer changes.
 
 ## Tutorial
 
@@ -57,7 +57,7 @@ In the LAN or private online lobby, the host selects **Map** to cycle through **
 
 ### Quick Chat
 
-Use the same 0.11.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
+Use the same 0.12.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
 
 | First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
 |---|---|---|---|---|---|
@@ -71,6 +71,14 @@ The mute menu lists the other drivers by name. Repeat a choice to unmute. Indivi
 Esc or an unassigned B / Circle cancels the chooser. Driving bindings take priority over D-pad shortcuts. At full time use D-pad Right for Praise or Left for Mute. Up and Down still navigate results when the chooser is closed. Free Play keeps its ball shortcuts.
 
 The host accepts only preset IDs and routes team calls by the current sides. Each player can send up to three calls in four seconds, at least 0.4 seconds apart. The three newest messages stay on screen for up to five seconds. Quick Chat uses the match connection and needs no extra service.
+
+### Career
+
+Open **Career** on the main menu. Matches count for **Player 1** immediately. Choose **Rename** to keep those results under your own name, or **+ New profile** to start a separate career. Type up to 16 characters on the keyboard. Select the profile name to cycle through local players. The game remembers the active profile in the **PaddleCareer** save slot on this device. Lobby names, Garage choices and control settings stay independent.
+
+Use Left / Right to switch between all matches, online 1v1, online 2v2 and matches against the bot. LAN and private online matches share the corresponding online table. Each view keeps lifetime totals, current and best winning streaks, the fastest goal credited to you, and the last 12 results with your team's score first. Use Page Up / Page Down or the controller shoulder buttons to browse. OT marks overtime.
+
+Only finished games count. Each rematch counts separately. Free Play, tutorials and games abandoned before the final score leave the tables unchanged. Results start with this version and stay on this PC.
 
 ### Match statistics
 

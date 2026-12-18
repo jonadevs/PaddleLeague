@@ -10,6 +10,12 @@ Start here
 3. Choose Online. Use the same Friends version on all PCs. No Epic account,
    setup file, developer tools, dedicated server or port forwarding needed.
 
+Career
+------
+Choose Career on the main menu to rename Player 1 or create a separate local
+profile. Select the profile name to switch players before playing. Finished
+matches save on this PC. Your lobby name is separate.
+
 Host
 ----
 Choose Host match. In the lobby, switch Format from 1v1 to 2v2 for four

@@ -34,6 +34,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
+#include "SPaddleCareer.h"
 #include "SPaddleLobby.h"
 #include "SPaddleParkControls.h"
 #include "Widgets/SOverlay.h"
@@ -972,6 +973,7 @@ void APaddlePlayerController::ProcessMenuStick()
 
 bool APaddlePlayerController::HandleResultInput(FKey Key)
 {
+    RecordCareerResult();
     const bool Up = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool Down = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     if (Up || Down)
@@ -1274,14 +1276,15 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     SetShowMouseCursor(bVisible);
     if (bVisible)
     {
-        if (bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
+        if (CareerMenu) ControlsMenu = CareerMenu;
+        else if (bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
         else if (bLobbyOpen) ControlsMenu = SNew(SPaddleLobby).Player(this);
         else if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
             ControlsMenu = SNew(SPaddleHome).Player(this);
         else
             ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
         const auto Focus = ControlsMenu;
-        if (bLobbyOpen || bFreePlayPause || (bHome && !bControlsMenuOpen))
+        if (!CareerMenu && (bLobbyOpen || bFreePlayPause || (bHome && !bControlsMenuOpen)))
         {
             ControlsMenu = SNew(SOverlay)
                 + SOverlay::Slot()[Focus.ToSharedRef()]
@@ -2319,6 +2322,11 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         LastOrbit = 0;
         MenuFeedback.Reset();
     }
+    else if (Choice == CareerRow)
+    {
+        CareerMenu = SNew(SPaddleCareer).Player(this);
+        SetMenuVisible(true);
+    }
     else if (Choice == QuitRow)
     {
 #if WITH_EDITOR
@@ -2334,9 +2342,20 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
 }
 
+void APaddlePlayerController::CloseCareer()
+{
+    CareerMenu.Reset();
+    SetMenuVisible(true);
+}
+
 void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
 {
     FKey Key = Args.Key;
+    if (auto Menu = CareerMenu)
+    {
+        if (Args.Event == IE_Pressed) Menu->Key(Key);
+        return;
+    }
     if (Args.Event == IE_Axis)
     {
         if (Key == EKeys::Gamepad_RightX && (bHome || bGarage)) OrbitStick = Args.AmountDepressed;

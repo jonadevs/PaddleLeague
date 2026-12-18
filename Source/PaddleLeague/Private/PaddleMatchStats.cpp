@@ -105,6 +105,7 @@ void FPaddleMatchTracker::Goal(bool BlueScored, double Time, double Speed)
     Stats.Scorer = Last.Seat;
     auto& Driver = Stats.Players[Last.Seat];
     ++Driver.Goals;
+    Driver.FastestKmh = FMath::Max(Driver.FastestKmh, Stats.GoalKmh);
     if (!Last.Shot) ++Driver.Shots;
     if (Pass.Seat != INDEX_NONE && Pass.Seat != Last.Seat && Pass.Orange == Last.Orange && Time - Pass.Time <= 5.)
     {

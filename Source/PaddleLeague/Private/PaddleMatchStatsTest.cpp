@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "PaddleMatchStats.h"
+#include "PaddleCareer.h"
+#include "PaddleLan.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleMatchStatsTest, "PaddleLeague.Online.MatchStats",
@@ -38,6 +41,7 @@ bool FPaddleMatchStatsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Assist points"),Stats.Players[2].Points(),50);
     Match.Kickoff();
     TestEqual(TEXT("New kickoff clears scorer"),Stats.Scorer,INDEX_NONE);
+    TestEqual(TEXT("Personal speed record survives kickoff"),Stats.Players[0].FastestKmh,90);
     Match.Touch(0,false,1.,Map,Position,Stop,Shot);
     Match.Touch(1,true,1.1,Map,Position,Shot,Pass);
     TestEqual(TEXT("Save"),Stats.Players[1].Saves,1);
@@ -53,6 +57,7 @@ bool FPaddleMatchStatsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Own goal identified"),Stats.OwnGoal,1);
     TestEqual(TEXT("No attacking credit"),Stats.Scorer,INDEX_NONE);
     TestEqual(TEXT("No own goal points"),Stats.Players[1].Goals,0);
+    TestEqual(TEXT("No speed record for an own goal"),Stats.Players[1].FastestKmh,0);
     Match.Kickoff();
     Match.Touch(0,false,1.,Map,Position,Stop,Pass);
     Match.Touch(2,false,6.,Map,Position,Pass,Shot);
@@ -63,6 +68,67 @@ bool FPaddleMatchStatsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("No stale touch"),Stats.Scorer,INDEX_NONE);
     Stats.Players[0] = Stats.Players[2];
     TestEqual(TEXT("Shared MVP"),int32(Stats.MvpMask(5)),5);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleCareerTest, "PaddleLeague.Online.Career",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleCareerTest::RunTest(const FString& Parameters)
+{
+    const FString Slot = TEXT("PaddleCareerTest-") + FGuid::NewGuid().ToString();
+    auto* Save = UPaddleCareerSave::Load(Slot);
+    TestFalse(TEXT("Reject empty profile"), Save->SetName(TEXT("   !"), true));
+    TestTrue(TEXT("Create profile"), Save->SetName(TEXT("  Driver 2 "), true));
+    TestFalse(TEXT("Unique local names"), Save->SetName(TEXT("player 1"), false));
+    TestTrue(TEXT("Rename"), Save->SetName(TEXT("Racer"), false));
+    FPaddleLobby Lobby;
+    Lobby.bDoubles = true;
+    for (int32 I = 0; I < 4; ++I) Lobby.Connect(I);
+    Lobby.Players[0].bOrange = Lobby.Players[1].bOrange = true;
+    Lobby.Players[2].bOrange = Lobby.Players[3].bOrange = false;
+    FPaddleScore Score;
+    Score.Orange = 3;
+    Score.Blue = 2;
+    Score.bOvertime = true;
+    Score.Stats.MatchId = FGuid::NewGuid();
+    auto& Stats = Score.Stats.Players[1];
+    Stats.Goals = Stats.Assists = Stats.Saves = 1;
+    Stats.Shots = 4;
+    Stats.FastestKmh = 112;
+    const auto Finish = [&] { return Save->Record(Score, 1, &Lobby, EPaddleMap::SplitGoals); };
+    TestFalse(TEXT("Unfinished games ignored"), Finish());
+    Score.Phase = EDuelPhase::Finished;
+    TestTrue(TEXT("Swapped team result"), Finish());
+    TestFalse(TEXT("Repeated results ignored"), Finish());
+    TestTrue(TEXT("Save profile"), Save->Store());
+    Save = UPaddleCareerSave::Load(Slot);
+    TestEqual(TEXT("Active profile restored"), Save->Current().Name, FString(TEXT("Racer")));
+    TestFalse(TEXT("Returning to same result ignored"), Finish());
+    const auto& Tables = Save->Current().Tables;
+    TestTrue(TEXT("Saved counters"), Tables[2].Wins == 1 && Tables[2].Mvps == 1 &&
+        Tables[2].Totals.FastestKmh == 112 && Tables[2].Totals.Points() == 240);
+    TestTrue(TEXT("Round-trip history"), Tables[0].Recent.Num() == 1 && Tables[0].Recent[0].bOvertime &&
+        Tables[0].Recent[0].Map == EPaddleMap::SplitGoals && Tables[0].Recent[0].ForGoals == 3);
+    Lobby.bDoubles = false;
+    Lobby.Players[0].bOrange = false;
+    Score.Stats.MatchId = FGuid::NewGuid();
+    TestTrue(TEXT("New match with identical score counts"), Finish());
+    Score.Stats.MatchId = FGuid::NewGuid();
+    TestTrue(TEXT("Bot match"), Save->Record(Score, 0, nullptr, EPaddleMap::Standard));
+    TestTrue(TEXT("Separate modes"), Tables[1].Wins == 1 && Tables[2].Wins == 1 && Tables[3].Losses == 1);
+    TestTrue(TEXT("Streak and win rate"), Tables[0].WinRate() == 67 && !Tables[0].Streak &&
+        Tables[0].BestStreak == 2 && Tables[2].Streak == 1);
+    for (int32 I = 0; I < 15; ++I)
+    {
+        Score.Stats.MatchId = FGuid::NewGuid();
+        Finish();
+    }
+    TestTrue(TEXT("History bounded separately from totals"), Tables[0].Games() == 18 &&
+        Tables[0].Recent.Num() == 12 && Tables[0].Recent[0].Id == Score.Stats.MatchId &&
+        Tables[2].Recent.Num() == 1 && Tables[0].BestStreak == 15);
+    TestEqual(TEXT("Other profile unchanged"), Save->Profiles[0].Tables[0].Games(), 0);
+    UGameplayStatics::DeleteGameInSlot(Slot, 0);
     return true;
 }
 

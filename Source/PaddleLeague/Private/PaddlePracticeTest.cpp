@@ -295,6 +295,7 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
     {
         TestTrue(TEXT("Jumps clear of the wall"), APaddleArena::HalfWidth - Bike->GetActorLocation().Y > 140);
         Game->StartDuel();
+        Game->SkipIntroduction();
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 3.2));
@@ -4816,6 +4817,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Wheels ride regenerated ramp"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 50);
         Game->ResetPractice(*Car);
         Game->StartDuel();
+        Game->SkipIntroduction();
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
@@ -4966,6 +4968,7 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Car drives up the wall below the goal"), Car->IsDriving()
             && Car->GetActorUpVector().X < -.9 && Car->GetActorLocation().Z > 250);
         Game->StartDuel();
+        Game->SkipIntroduction();
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
@@ -5137,7 +5140,7 @@ bool FPaddleSplitGoalsTest::RunTest(const FString& Parameters)
             return true;
         }));
     }
-    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=] { Game->StartDuel(); return true; }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=] { Game->StartDuel(); Game->SkipIntroduction(); return true; }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Start = -1.]() mutable
     {
         if (Start < 0) Start = World->GetTimeSeconds();
@@ -7374,6 +7377,7 @@ bool FPaddleSupersonicTest::RunTest(const FString& Parameters)
     {
         Game->ResetPractice(*Car);
         Game->StartDuel();
+        Game->SkipIntroduction();
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = -1.0, bLaunched = false]() mutable
@@ -7527,6 +7531,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
 
     if (Game->IsDuel()) Game->ReturnToTraining();
     Game->StartDuel();
+    Game->SkipIntroduction(); // This test starts at the first live pad pickup.
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("The duel has a bot"), Bot)) return false;
 

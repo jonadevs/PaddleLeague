@@ -501,9 +501,9 @@ void FPaddleGoalShow::BuildWave(APaddleCourtStyle& Court, UMaterialInterface* Gl
     for (auto Part : {Swell,Foam,Spray}) Part->SetVisibility(false);
 }
 
-void FPaddleGoalShow::UpdateWave(double T, double End, double EntryY)
+void FPaddleGoalShow::UpdateWave(double T, double End, double EntryY, bool Active)
 {
-    if (!bPlaying)
+    if (!Active)
     {
         for (auto Part : {Swell,Foam,Spray}) Part->SetVisibility(false);
         return;

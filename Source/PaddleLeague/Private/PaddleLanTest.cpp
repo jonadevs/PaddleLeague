@@ -44,6 +44,33 @@ static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& 
 void APaddleLanState::RunSmokeTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    // The guest can go back to driving view while the host watches the
+    // other team. Both must still see the full shared countdown.
+    if (Score.Phase == EDuelPhase::Countdown && Score.PhaseTime > FPaddleCinema::Countdown)
+    {
+        auto* Local = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        static FGuid Skipped;
+        if (Local && !Game && Local->Cinema.Shot == FPaddleCinema::EShot::Blue && Skipped != Score.Stats.MatchId)
+        {
+            Skipped = Score.Stats.MatchId;
+            for (const auto Event : {IE_Pressed, IE_Released})
+                Local->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                    EKeys::Enter, Event, FPlatformTime::Cycles64()));
+            if (Local->Cinema.Active()) UE_LOG(LogTemp, Error, TEXT("LAN TEST could not leave opening"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST local intro skip at %.2f"), Score.PhaseTime);
+        }
+        if (Local && Game && Local->Cinema.Shot == FPaddleCinema::EShot::Orange && Local->Cinema.Progress >= .5)
+        {
+            static FGuid Seen;
+            if (Seen != Score.Stats.MatchId)
+            {
+                Seen = Score.Stats.MatchId;
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST host lineup at %.2f"), Score.PhaseTime);
+                if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                    FScreenshotRequest::RequestScreenshot(TEXT("LanLineup.png"), true, false);
+            }
+        }
+    }
     // Wait for the local winner shot before driving the results controls.
     // The first replicated finish can arrive before the camera has ticked.
     if (Score.Phase == EDuelPhase::Finished && FPaddleCinema::Supports(EPaddleVisualStyle(Lobby.Arena)))

@@ -82,11 +82,13 @@ In the LAN or private online lobby, the host opens **Map** to preview **Standard
 
 ### Cinematic match presentation
 
-Run [PlayCinematics.cmd](PlayCinematics.cmd) after building the editor. Choose **1** for Soundcheck or **2** for Totality to start a bot match with a separate playtest profile. You can also pick either venue in a regular duel or private match to see your own car and profile.
+Run [PlayCinematics.cmd](PlayCinematics.cmd) after building the editor to start a bot match with a separate playtest profile. All 13 arenas use the [same selection keys as Free Play](#goal-celebrations), including **4** for Soundcheck and **9** for Totality. You can also play a regular duel or private match with your own car and profile.
 
 Each match opens with a 6.4-second flyover and team introductions. Press **Enter** or **A / Cross** to go straight to the three-second countdown offline. In a private match, the same control returns you to your car while everyone shares the kickoff clock. Goals and overtime lead straight to the usual countdown when play resumes.
 
-Watch the stage meters at Soundcheck and the eclipse and dish lights at Totality. In overtime the lights pulse gently and the crowd gets louder. At full time the winning team gets four seconds on camera, including any shared MVP. Press **Enter** or **A / Cross** for immediate results.
+The camera follows the train at Pocket League, the parcel at Night Mail and the shoal at Blue Hour. Watch for the terrace fires at Kiln, the opening vents at Glasshouse and the folding mountains at Paper Valley. At Breakwater a wave rolls past the goal, while the Cove gulls take flight. Alpine Dusk tilts up to the aurora. Classic frames the gallery lights head-on, Stadium opens with streamers, Soundcheck lights its meters and Totality frames the eclipse.
+
+In overtime the lights pulse gently at a different tempo in each venue and the crowd gets louder. At full time the winning team gets four seconds on camera, including any shared MVP. Press **Enter** or **A / Cross** for immediate results.
 
 ### Instant goal replays
 
@@ -243,7 +245,7 @@ Use identical builds on both PCs. The guest sends the direction of the last jump
 Use the **same Windows Development build** on up to four PCs on a trusted local network. Extract the entire folder on each PC. The normal executable still starts the offline menu.
 
 1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Select **Format** for 1v2 or 2v2 in the lobby.
-2. Each guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after all drivers ready up. Players use their own controls, camera and graphics settings.
+2. Each guest opens **Join LAN.cmd** and enters that address. After all drivers ready up, the [opening shots](#cinematic-match-presentation) lead into the three-second countdown. Players use their own controls, camera and graphics settings.
 3. Play the selected duration, including last ball and sudden death. All players press **Enter** or **A / Cross** at the result to play again.
 4. **Esc / Menu** opens settings while play continues. Move up from the first row to the Leave button, or press **M / X** there. The confirmation starts on **Stay**. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
 
@@ -426,7 +428,7 @@ Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arro
 
 Each opponent drives the same car physics with the same speed and boost limits as you. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
-The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
+The [match opening](#cinematic-match-presentation) leads into a three-second countdown. Kickoffs alternate between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
 Both cars use the same boost pads. Hitting the other car at supersonic speed demolishes it, and it respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
 

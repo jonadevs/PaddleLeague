@@ -138,9 +138,9 @@ namespace
         using Shot = FPaddleCinema::EShot;
         const bool Venue = Film.Shot==Shot::Venue;
         const bool Final = Film.Shot==Shot::Victory;
-        const bool Studio = Film.Venue==EPaddleVisualStyle::Soundcheck;
+        const auto& Court = FPaddleCinema::Profile(Film.Venue);
         const auto Team = Film.bOrange ? Orange : TeamBlue;
-        const auto Accent = Final ? Honey : Venue ? (Studio ? Honey : TeamBlue) : Team;
+        const auto Accent = Final ? Honey : Venue ? FLinearColor::FromSRGBColor(Court.Accent) : Team;
         const FLinearColor Ink(.005f,.011f,.02f,1.f);
         const float W = L.Size.X, H = L.Size.Y, Mid = W*.5f;
         const float In = FMath::SmoothStep(0.f,.14f,float(Film.Progress));
@@ -154,7 +154,7 @@ namespace
         Label(Top+Vec(42,0),TEXT("PADDLE LEAGUE"),14,Cream);
         const FString Name = FString(PaddleStyle::GetName(Film.Venue)).ToUpper();
         const FString Header = Final ? FString::Printf(TEXT("FULL TIME     %d   –   %d"),Match.Score.Blue,Match.Score.Orange) :
-            Venue ? (Studio ? TEXT("REHEARSAL HALL") : TEXT("SOLAR OBSERVATORY")) : Name;
+            Venue ? Court.Subtitle : Name;
         Label({W-44,Top.Y},Header,14,Accent,1);
         const float Base = H-Bar;
         FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,Base-203},{W,203}),

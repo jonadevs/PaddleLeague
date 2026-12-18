@@ -303,15 +303,15 @@ void FPaddleGoalShow::BuildScenery(APaddleCourtStyle& Court, UMaterialInterface*
     }
 }
 
-void FPaddleGoalShow::UpdateScenery(double T, double End, FLinearColor Team)
+void FPaddleGoalShow::UpdateScenery(double T, double End, FLinearColor Team, bool Active)
 {
     using namespace PaddleCelebration;
     FShapes Art;
-    if (bPlaying || Venue==E::Glasshouse) Pose(Art,Venue,T,End);
+    if (Active || Venue==E::Glasshouse) Pose(Art,Venue,T,End);
     if (Venue==E::PocketLeague || Venue==E::NightMail || Venue==E::Stadium) Team *= .36f;
     for (const auto& Pair : Scenery)
     {
-        if (bPlaying || (Venue==E::Glasshouse && (Pair.Key==Brass || Pair.Key==Gold)))
+        if (Active || (Venue==E::Glasshouse && (Pair.Key==Brass || Pair.Key==Gold)))
             Animate(*Pair.Value,Art.Parts.FindChecked(Pair.Key),Tint(Pair.Key,Team));
         else Pair.Value->SetVisibility(false);
     }

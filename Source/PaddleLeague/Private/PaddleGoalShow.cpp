@@ -141,22 +141,33 @@ void FPaddleGoalShow::Tick(UWorld& World)
     if (!FPaddleCinema::Supports(Venue)) return;
     if (bPlaying)
     {
-        bAccent = false; // The goal show now owns every lamp.
+        bAccent = bFlyover = false; // The goal show owns the lamps and scenery.
         return;
     }
     const auto* Player = Cast<APaddlePlayerController>(World.GetFirstPlayerController());
-    if (Player && (Player->Cinema.Active() || Player->Cinema.bOvertime))
+    using E = FPaddleCinema::EShot;
+    const auto* Film = Player ? &Player->Cinema : nullptr;
+    // Use the court's own moving props at a slower tempo without firing a
+    // goal, shaking the net or playing a scoring cue. Reset on a cut or skip.
+    const bool Opening = Film && Film->Venue==Venue && Film->Shot==E::Venue;
+    if ((Opening || bFlyover) && !Needles.IsValid() && !Eclipse.IsValid())
     {
-        using E = FPaddleCinema::EShot;
-        const auto& Film = Player->Cinema;
+        const double T = Opening ? Film->Progress*1.48 : 0.;
+        const auto Light = FLinearColor::FromSRGBColor(FPaddleCinema::Profile(Venue).Accent);
+        Feature(T,1.,Light*3.f,0.,Opening);
+        bFlyover = Opening;
+    }
+    if (Film && Film->Venue==Venue && (Film->Active() || Film->bOvertime))
+    {
+        const auto& Court = FPaddleCinema::Profile(Venue);
         const double Time = World.GetTimeSeconds();
-        const float Pulse = .5f+.5f*FMath::Sin(3.2f*float(Time));
-        const auto Color = Film.bOvertime ? FLinearColor(1.f,.49f,.07f) :
-            Film.Shot==E::Venue ? FLinearColor(.35f,.7f,1.f) :
-            Film.bOrange ? FLinearColor(1.f,.22f,.03f) : FLinearColor(.04f,.46f,1.f);
+        const float Pulse = .5f+.5f*FMath::Sin(Court.PulseRate*float(Time));
+        const auto Color = Film->bOvertime ? FLinearColor(1.f,.49f,.07f) :
+            Opening ? FLinearColor::FromSRGBColor(Court.Accent) :
+            Film->bOrange ? FLinearColor(1.f,.22f,.03f) : FLinearColor(.04f,.46f,1.f);
         // Keep live overtime quieter than the pre-match and victory lighting.
-        const float Amount = Film.bOvertime ? .16f+.12f*Pulse :
-            Film.Shot==E::Victory ? .71f+.26f*Pulse : .38f+.21f*Pulse;
+        const float Amount = Film->bOvertime ? .16f+.12f*Pulse :
+            Film->Shot==E::Victory ? .71f+.26f*Pulse : .38f+.21f*Pulse;
         Accent(Time,Amount,Color);
     }
     else if (bAccent) Accent(0.,0.f,FLinearColor::Black);
@@ -215,13 +226,18 @@ void FPaddleGoalShow::Sample(double Age, const FVector& Crossing)
         Glass->SetVectorParameterValue(TEXT("GoalWave"),Active ?
             FLinearColor(End*APaddleArena::HalfLength,Crossing.Y,T) : FLinearColor::Black);
 
+    Feature(T,End,Team,Crossing.Y,Active);
+}
+
+void FPaddleGoalShow::Feature(double T, double End, FLinearColor Team, double EntryY, bool Active)
+{
     FMesh Main, Detail;
     const double Strength = FMath::SmoothStep(0.,.15,T)*(1.-FMath::SmoothStep(.92,1.51,T));
-    if (!Scenery.IsEmpty()) UpdateScenery(T,End,Team);
+    if (!Scenery.IsEmpty()) UpdateScenery(T,End,Team,Active);
     else if (Aurora.IsValid())
         Aurora->SetVectorParameterValue(TEXT("Aurora"),FLinearColor(Strength,T,End));
     else if (Eclipse.IsValid()) UpdateEclipse(T,End,Team);
-    else if (Swell.IsValid()) UpdateWave(T,End,Crossing.Y);
+    else if (Swell.IsValid()) UpdateWave(T,End,EntryY,Active);
     else if (!Fires.IsEmpty()) UpdateFires(T,End);
     else if (Needles.IsValid())
     {

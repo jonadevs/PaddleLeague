@@ -4,7 +4,16 @@ set "editor=%USERPROFILE%\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.e
 if not exist "%editor%" goto missing
 if not exist "%~dp0Binaries\Win64\UnrealEditor-PaddleLeague.dll" goto missing
 echo.
-echo    Paddle League   /   Free Play
+set "mode=-Training"
+set "profile=VenuePlaytest"
+if /I "%~1"=="-CinemaDuel" (
+    set "mode=-CinemaDuel"
+    set "profile=CinemaPlaytest"
+    echo    Paddle League   /   Match presentation
+    echo    Press Enter or A / Cross during the intro or victory shot to skip.
+) else (
+    echo    Paddle League   /   Free Play
+)
 echo.
 echo    1   Cove
 echo    2   Glasshouse
@@ -37,9 +46,11 @@ if "%pick%"=="10" set "venue=Classic"
 if "%pick%"=="11" set "venue=Stadium"
 if "%pick%"=="12" set "venue=AlpineDusk"
 if "%pick%"=="13" set "venue=Breakwater"
+set "port="
 for /f %%P in ('powershell.exe -NoProfile -Command "$s=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$s.Start();$s.LocalEndpoint.Port;$s.Stop()"') do set "port=%%P"
 if not defined port exit /b 1
-start "Paddle League" "%editor%" "%~dp0PaddleLeague.uproject" -game -Training -PaddleStyle=%venue% -UserDir="%~dp0Saved\VenuePlaytest\%venue%" -ModelContextProtocolPort=%port% -nosplash
+if "%port%"=="8000" exit /b 1
+start "Paddle League" "%editor%" "%~dp0PaddleLeague.uproject" -game %mode% -PaddleStyle=%venue% -UserDir="%~dp0Saved\%profile%\%venue%" -ModelContextProtocolPort=%port% -nosplash
 exit /b
 :missing
 echo Build PaddleLeagueEditor Win64 Development with Unreal Engine 5.9 first.

@@ -42,11 +42,9 @@ bool FPaddleCinemaTest::RunTest(const FString& Parameters)
     const auto Original = Game->GetStyle()->GetStyle();
     const auto Detail = Game->GetStyle()->GetDetail();
     const bool Film = FParse::Param(FCommandLine::Get(),TEXT("CinemaReview"));
-    if (!FPaddleCinema::Supports(Original) && !Game->SetVisualStyle(EPaddleVisualStyle::Soundcheck,Detail)) return false;
+    const bool Tour = FParse::Param(FCommandLine::Get(),TEXT("CinemaTour"));
     auto* Car = Player->GetPawn<APaddleCar>();
-    Game->StartDuel();
-    auto* Rival = Game->GetRivalCar();
-    if (!Car || !Rival) return false;
+    if (!Car) return false;
     ISoundGeneratorPtr Mixer;
     if (Film && FParse::Param(FCommandLine::Get(),TEXT("NoSound")))
         if (auto* Audio = Car->FindComponentByClass<UPaddleAudio>()) Mixer = MakePaddleReviewMixer(*Audio);
@@ -54,16 +52,36 @@ bool FPaddleCinemaTest::RunTest(const FString& Parameters)
     {
         return Driver->GetPresentationRoot()->GetRelativeTransform().Equals(FTransform::Identity,.001);
     };
-    ADD_LATENT_AUTOMATION_COMMAND(FCinemaStep([=,this, Samples=TArray<int16>(), Frame=0, Step=0, Seen=0, Start=World->GetTimeSeconds()]() mutable
+    ADD_LATENT_AUTOMATION_COMMAND(FCinemaStep([=,this, Samples=TArray<int16>(), Frame=0, Step=-1,
+        Seen=0, Index=0, Stills=0, Start=World->GetTimeSeconds(), Rival=static_cast<APaddleCar*>(nullptr)]() mutable
     {
         auto& Cinema = Player->Cinema;
+        if (Step<0)
+        {
+            const auto Venue = Tour ? EPaddleVisualStyle(Index) : Original;
+            if (Game->GetStyle()->GetStyle()!=Venue && !Game->SetVisualStyle(Venue,Detail))
+            {
+                AddError(FString::Printf(TEXT("Could not load %s"),PaddleStyle::GetName(Venue)));
+                Game->SetVisualStyle(Original,Detail);
+                return true;
+            }
+            AddInfo(FString::Printf(TEXT("Presenting %s"),PaddleStyle::GetName(Venue)));
+            Game->StartDuel();
+            Rival = Game->GetRivalCar();
+            if (!TestNotNull(TEXT("Opponent spawned"),Rival)) return true;
+            Step = Seen = Stills = 0;
+            Start = World->GetTimeSeconds();
+            return false;
+        }
         if (World->GetTimeSeconds()-Start>24.)
         {
             AddError(FString::Printf(TEXT("Cinema stalled at step %d"),Step));
             Game->ReturnToTraining();
             return true;
         }
-        if (Film && Step<3)
+        // A tour records a continuous reel of opening shots and individual
+        // lineup and victory stills. A single review keeps the whole match sequence.
+        if (Film && Step<3 && (!Tour || Cinema.Shot==E::Venue))
         {
             if (Mixer)
             {
@@ -74,6 +92,12 @@ bool FPaddleCinemaTest::RunTest(const FString& Parameters)
             }
             FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/
                 FString::Printf(TEXT("Cinema/Shot_%04d.png"),Frame++),true,false);
+        }
+        if (Film && Tour && Step<3 && Cinema.Shot>=E::Blue && Cinema.Progress>=.31 && !(Stills & (1<<int32(Cinema.Shot))))
+        {
+            Stills |= 1<<int32(Cinema.Shot);
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/
+                FString::Printf(TEXT("Cinema/Court_%02d_%d.png"),Index,int32(Cinema.Shot)),true,false);
         }
         if (Cinema.Active() && !(Seen & (1<<int32(Cinema.Shot))))
         {
@@ -111,14 +135,14 @@ bool FPaddleCinemaTest::RunTest(const FString& Parameters)
         case 2:
             if (Cinema.Shot!=E::Victory || Cinema.Progress<.35) break;
             TestTrue(TEXT("Winning car and MVP"),Cinema.Team==1 && Cinema.Mvp==1 && !Cinema.bOrange && !Rest(Car));
-            if (Film && Cinema.Progress<.97) break;
-            if (Mixer)
+            if (Film && !Tour && Cinema.Progress<.97) break;
+            if (Mixer && (!Tour || Index+1==int32(EPaddleVisualStyle::Count)))
             {
                 TArray<uint8> Wave;
                 SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16),2,48000);
                 TestTrue(TEXT("Saved court audio"),FFileHelper::SaveArrayToFile(Wave,*(FPaths::ProjectSavedDir()/TEXT("Cinema.wav"))));
             }
-            if (!Film) Cinema.Skip(*Player);
+            if (!Film || Tour) Cinema.Skip(*Player);
             ++Step;
             break;
         case 3:
@@ -133,7 +157,13 @@ bool FPaddleCinemaTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Skip goes to countdown only"),Rest(Car) && !Cinema.Active() &&
                 Game->GetPhaseTime()<=3. && Game->GetPhaseTime()>2.9 && !Game->CanDrive());
             Game->ReturnToTraining();
-            if (Original!=Game->GetStyle()->GetStyle()) Game->SetVisualStyle(Original,Detail);
+            if (Tour && ++Index<int32(EPaddleVisualStyle::Count))
+            {
+                Step = -1;
+                return false;
+            }
+            if (Original!=Game->GetStyle()->GetStyle())
+                TestTrue(TEXT("Return to original court"),Game->SetVisualStyle(Original,Detail));
             return true;
         }
         return false;

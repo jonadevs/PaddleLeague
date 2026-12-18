@@ -14,9 +14,19 @@ struct FPaddleCinema
     enum class EShot : uint8 { None, Venue, Blue, Orange, Victory };
     static constexpr double Sweep = 2.6, Lineup = 1.9, Intro = Sweep + 2.*Lineup;
     static constexpr double Countdown = 3., Final = 4.;
-    static bool Supports(EPaddleVisualStyle Style)
+    struct FVenue
     {
-        return Style==EPaddleVisualStyle::Soundcheck || Style==EPaddleVisualStyle::Totality;
+        const TCHAR* Subtitle;
+        FColor Accent;
+        FVector From, To, LookFrom, LookTo;
+        float Wide, Tight;
+        double Bearing;
+        float PulseRate;
+    };
+    static const FVenue& Profile(EPaddleVisualStyle Style);
+    static constexpr bool Supports(EPaddleVisualStyle Style)
+    {
+        return Style<EPaddleVisualStyle::Count;
     }
 
     void Update(APaddlePlayerController& Player, double Delta);

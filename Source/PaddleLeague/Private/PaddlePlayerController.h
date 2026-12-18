@@ -273,7 +273,9 @@ public:
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
-    static constexpr int32 MapRow = 6;
+    static constexpr int32 TutorialRow = 5;
+    static constexpr int32 QuitRow = 6;
+    static constexpr int32 MapRow = 7;
     int32 HomeRows() const { return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
@@ -332,6 +334,8 @@ public:
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
     int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
     void ShowHome();
+    bool InTutorial() const;
+    void ShowLessonResult();
     void RequestHome();
     void HighlightHome(int32 Choice);
     void ChooseHome(int32 Choice);

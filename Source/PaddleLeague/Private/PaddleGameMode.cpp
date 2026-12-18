@@ -832,6 +832,7 @@ void APaddleGameMode::StartDuel()
 void APaddleGameMode::ReturnToTraining()
 {
     if (bLan) return;
+    EndTutorial();
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
@@ -988,7 +989,16 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
-    if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap()))
+    const bool bScored = bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap());
+    if (InTutorial())
+    {
+        if (!Car || !bBallReady || Car->IsSettling()) return;
+        if (!bScored && (IsOutsideArena(Ball->GetActorLocation()) || IsOutsideArena(Car->GetActorLocation())))
+            ResetPractice(*Car);
+        else TickTutorial(*Car, bScored);
+        return;
+    }
+    if (bScored)
     {
         GoalCrossing = Ball->GetActorLocation();
         ++GoalsScored;
@@ -1030,8 +1040,13 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    bLessonScored = bFeedStarted = bRebounded = bSawFlip = false;
     Car.ResetTo(CarStart);
-    if (IsValid(Ball))
+    if (Lesson == EPaddleLesson::Rebound)
+    {
+        Ball->ResetTo(FVector(3800, 0, BallStart.Z));
+    }
+    else if (IsValid(Ball))
     {
         Ball->ResetTo(BallStart);
     }

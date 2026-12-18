@@ -4138,6 +4138,169 @@ static void SelectPracticeMap(APaddlePlayerController& Player, EPaddleMap Wanted
     CommitPracticeCourt(Player,PaddlePicker::Apply);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTutorialTest, "PaddleLeague.Practice.Tutorial",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleTutorialTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
+    const auto Seed = Game->GetArena()->GetLayoutSeed();
+    const auto Park = P->GetParkSettings();
+    const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
+    P->HighlightHome(APaddlePlayerController::TutorialRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Stage=0, Frame=0, Start=0., Held=false]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        const double Age = Now-Start;
+        const auto Step = Game->GetLesson();
+        const auto Key = [&](EPaddleControl C, EInputEvent E) { SendKey(*P,P->GetPromptKey(C),E); };
+        const auto NextStage = [&] { ++Stage; Frame=0; Start=Now; };
+        const auto Capture = [&](const TCHAR* Name) { if (Screens) FScreenshotRequest::RequestScreenshot(Name,true,false); };
+        if (Stage != 12 && (++Frame > 3000 || (Stage > 0 && Age > 9.)))
+        {
+            AddError(FString::Printf(TEXT("Tutorial stalled in stage %d, lesson %d"), Stage, int32(Step)));
+            P->ShowHome();
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        using C = EPaddleControl;
+        using L = EPaddleLesson;
+        switch (Stage)
+        {
+        case 0:
+            if (Frame == 4) Capture(TEXT("TutorialMenu.png"));
+            if (Frame < 8) break;
+            TapKey(*P,EKeys::Enter);
+            TestTrue(TEXT("Tutorial starts on Standard"), Game->InTutorial() && P->GetSelectedMap()==EPaddleMap::Standard);
+            NextStage();
+            break;
+        case 1:
+            if (P->IsHome() || Age < .3) break;
+            Capture(TEXT("TutorialDrive.png"));
+            Key(C::Accelerate,IE_Pressed);
+            Key(C::SteerLeft,IE_Pressed);
+            NextStage();
+            break;
+        case 2:
+            if (Step==L::Steer) break;
+            Key(C::Accelerate,IE_Released);
+            Key(C::SteerLeft,IE_Released);
+            if (!Car->IsBallCameraActive()) Key(C::BallCam,IE_Pressed);
+            NextStage();
+            break;
+        case 3:
+            if (Step != L::Boost) break;
+            Key(C::BallCam,IE_Released);
+            Key(C::Boost,IE_Pressed);
+            NextStage();
+            break;
+        case 4:
+            if (Step != L::Jump) break;
+            Key(C::Boost,IE_Released);
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 5:
+            if (Step != L::Flip || Age < .15) break;
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 6:
+            if (Age < 1.6 || !Car->IsDriving()) break;
+            TestTrue(TEXT("Neutral double jump is not a flip"),Step==L::Flip);
+            TapKey(*P,EKeys::Escape);
+            TestTrue(TEXT("Tutorial pauses"),P->IsFreePlayPaused());
+            TapKey(*P,EKeys::C);
+            TestFalse(TEXT("Tutorial keeps its lesson court"),P->IsPickingCourt());
+            P->ChoosePause(3);
+            TestTrue(TEXT("Retry stays on the lesson"), Game->GetLesson()==L::Flip && !World->IsPaused());
+            NextStage();
+            break;
+        case 7:
+            if (Age < .3) break;
+            Key(C::PitchDown,IE_Pressed);
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 8:
+            if (Age < .15) break;
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 9:
+            if (Age > .24 && !Held) { Key(C::PitchDown,IE_Released); Held=true; }
+            if (Step != L::Goal || Car->IsSettling()) break;
+            Held=false;
+            TapKey(*P,P->GetPromptKey(C::ResetPractice));
+            NextStage();
+            break;
+        case 10:
+            if (Age < .35) break;
+            if (Game->LessonScored())
+            {
+                TestTrue(TEXT("First goal pauses"), P->IsFreePlayPaused());
+                Held=false;
+                Key(C::Accelerate,IE_Released);
+                NextStage();
+            }
+            else if (!Held) { Key(C::Accelerate,IE_Pressed); Held=true; }
+            break;
+        case 11:
+            if (Frame == 24) Capture(TEXT("TutorialGoal.png"));
+            if (Frame == 30)
+            {
+                P->ChoosePause(0);
+                TestTrue(TEXT("Bonus uses Raised Goals"),P->GetSelectedMap()==EPaddleMap::RaisedGoals);
+            }
+            if (Age < .3) break;
+            if (!Game->LessonScored())
+            {
+                if (Held) break;
+                Held=true;
+                Key(C::Accelerate,IE_Pressed);
+                Key(C::Boost,IE_Pressed);
+                break;
+            }
+            Key(C::Accelerate,IE_Released);
+            Key(C::Boost,IE_Released);
+            TestTrue(TEXT("Scored from a real wall return"),Game->ReboundReady() && P->IsFreePlayPaused());
+            NextStage();
+            break;
+        case 12:
+            if (++Frame == 24) Capture(TEXT("TutorialComplete.png"));
+            if (Frame < 30) break;
+            if (!P->IsHome()) P->ChoosePause(0);
+            TestTrue(TEXT("Finish restores original park"),P->IsHome() && !Game->InTutorial() &&
+                P->GetSelectedMap()==EPaddleMap::Reshuffle && Game->GetArena()->GetLayoutSeed()==Seed && P->GetParkSettings()==Park);
+            TestEqual(TEXT("Separate Free Play goals"),Game->GetGoalsScored(),Goals);
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(APaddlePlayerController::TutorialRow);
+            NextStage();
+            break;
+        case 13:
+            if (P->IsHome() || Age < .2) break;
+            TestTrue(TEXT("Restart begins with steering"), Step==L::Steer);
+            TapKey(*P,EKeys::Escape);
+            P->ChoosePause(2);
+            TestTrue(TEXT("Early exit restores the map"), P->IsHome() && !Game->InTutorial() && P->GetSelectedMap()==Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleParkTest, "PaddleLeague.Practice.Reshuffle",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

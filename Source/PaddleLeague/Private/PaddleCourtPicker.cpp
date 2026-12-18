@@ -9,7 +9,7 @@
 void APaddlePlayerController::OpenCourtPicker()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (!Game || !Game->GetArena() || IsLan() || Game->IsDuel() || !GetWorld()->IsPaused() ||
+    if (!Game || !Game->GetArena() || IsLan() || Game->InTutorial() || Game->IsDuel() || !GetWorld()->IsPaused() ||
         bPickingCourt || (!bHome && !bFreePlayPause)) return;
     OriginalMap = GetSelectedMap();
     OriginalScenery = GetActiveVisualStyle();

@@ -179,8 +179,8 @@ try {
         throw 'No settings save in the test profile. Check the input and -UserDir.'
     }
     # A fresh launch must show the FPS counter and Modern Rally in the Garage.
-    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Enter', 'wait:700',
-        'shot:garage-kept', 'tap:Enter,Down', 'quit:menu')
+    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Up,Enter', 'wait:700',
+        'shot:garage-kept', 'tap:Enter,Down,Down', 'quit:menu')
 } finally {
     Stop-Game
 }

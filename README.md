@@ -1,10 +1,20 @@
 # Paddle League
 
-Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
+Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in the tutorial, practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
 See [Quick Chat](#quick-chat) for the 0.11.0 shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+
+## Tutorial
+
+Choose **Tutorial** on the home screen. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.
+
+After scoring, choose **Raised Goals**. Accelerate and boost together without steering. The ball launches when you start moving. Meet it on its way back from the wall and score in the high opening. Choose **Finish** to return to the menu.
+
+Use **Reset practice** (R or View / Create) or pause and choose **Retry lesson** to repeat the current step. The prompts follow your bindings. Free Play ball shortcuts and SHIFT-01 transformation are disabled during lessons. **Main Menu** lets you leave early. Your previous map, Reshuffle layout and Free Play goal count carry over.
+
+Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
 
 ## SHIFT-01
 
@@ -170,7 +180,7 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
+Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tutorial** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
 [Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Hyundai N Vision 74](Tools/Art/README.md#hyundai-n-vision-74), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Done** or press **Back** to save the previewed car for future sessions. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. In a network game everyone sees each driver’s chosen body.
 

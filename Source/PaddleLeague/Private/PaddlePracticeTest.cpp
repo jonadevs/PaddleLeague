@@ -50,6 +50,9 @@
 #include "SPaddleCareer.h"
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
+#include "PaddleAudio.h"
+#include "AudioDevice.h"
+#include "AudioMixerDevice.h"
 #include "PaddleDrillPreview.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
@@ -4649,6 +4652,60 @@ bool FPaddleDrillPreviewTest::RunTest(const FString& Parameters)
         return false;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleAudioSwapTest, "PaddleLeague.Audio.DeviceSwap",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleAudioSwapTest::RunTest(const FString& Parameters)
+{
+    // Switching the Windows output, or unplugging headphones, makes the mixer move to the new
+    // default device. Force that move and check the car's sound keeps rendering afterwards.
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    auto* Sound = Car ? Car->FindComponentByClass<UPaddleAudio>() : nullptr;
+    FAudioDevice* Device = World ? World->GetAudioDeviceRaw() : nullptr;
+    if (!Sound || !Device || Device->IsNonRealtime())
+    {
+        AddInfo(TEXT("No audio output in this run. Launch without -NoSound to check device changes."));
+        return true;
+    }
+    auto* Platform = static_cast<Audio::FMixerDevice*>(Device)->GetAudioMixerPlatform();
+    if (!Platform) return false;
+    const auto Inputs = Sound->Inputs;
+    const FString Before = Platform->GetCurrentDeviceName();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Stage=0,Start=FPlatformTime::Seconds(),Count=uint64(0)]() mutable
+    {
+        const double Age = FPlatformTime::Seconds()-Start;
+        const auto Next = [&] { ++Stage; Start = FPlatformTime::Seconds(); Count = Inputs->Rendered.Load(); };
+        switch (Stage)
+        {
+        case 0:
+            if (Age < .5) return false;
+            Next();
+            return false;
+        case 1:
+            if (Age < .5) return false;
+            TestTrue(TEXT("Car sound renders before the device change"),Inputs->Rendered.Load() > Count);
+            TestTrue(TEXT("Mixer accepts a move to the default device"),
+                Platform->RequestDeviceSwap(TEXT(""),true,TEXT("PaddleLeague.Audio.DeviceSwap")));
+            Next();
+            return false;
+        case 2:
+            // Let the swap finish, then measure a fresh window.
+            if (Age < 2.) return false;
+            Next();
+            return false;
+        default:
+            if (Age < .5) return false;
+            TestTrue(TEXT("Car sound keeps rendering after the device change"),Inputs->Rendered.Load() > Count);
+            AddInfo(FString::Printf(TEXT("Output %s -> %s"),*Before,*Platform->GetCurrentDeviceName()));
+            TestFalse(TEXT("Output is a real device again"),Platform->GetCurrentDeviceName().IsEmpty());
+            return true;
+        }
+    }));
     return true;
 }
 

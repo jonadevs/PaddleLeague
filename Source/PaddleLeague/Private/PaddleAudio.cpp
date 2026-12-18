@@ -109,6 +109,7 @@ namespace
 
         int32 OnGenerateAudio(float* Output, int32 Count) override
         {
+            ++Inputs->Rendered;
             const bool bMenu = Inputs->Menu.Load();
             const float MasterTarget = Inputs->Master.Load();
             const float EngineTarget = Inputs->OnFoot.Load() ? 0.f : Inputs->Engine.Load();

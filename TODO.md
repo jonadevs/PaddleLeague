@@ -14,7 +14,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Friends playtest · P2 · Audio
 
-- [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. Prioritize automatic recovery if a device changes or disappears.
+- [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. A forced move to the default output already recovers: `PaddleLeague.Audio.DeviceSwap` passes and the engine follows device changes on its own. A repro needs the `LogAudioMixer` lines from `Saved\Logs` around the moment sound stops, so it is clear whether the device change was missed or the mixer fell back to silent output.
 
 ### Gameplay and presentation
 

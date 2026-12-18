@@ -33,6 +33,8 @@ struct FPaddleSoundInputs
     TAtomic<bool> Goal{false};
     TAtomic<float> CrowdLift{0};
     TAtomic<EPaddleVisualStyle> Venue{EPaddleVisualStyle::Classic};
+    // Blocks the mixer has rendered, so tests can tell the output is still being pulled.
+    TAtomic<uint64> Rendered{0};
 };
 
 UCLASS()

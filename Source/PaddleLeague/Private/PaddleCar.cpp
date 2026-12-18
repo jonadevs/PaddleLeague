@@ -1413,8 +1413,6 @@ void APaddleCar::ResetGlide()
     RecentGlideSide = FVector::ZeroVector;
     RecentGlideAge = 0.0;
     HeadingSwing = -1.0;
-    PassVelocity = FVector::ZeroVector;
-    PassSide = PassFraming = 0.;
 }
 
 // Ball cam orbits sideways around the car, just far enough that the car doesn't cover the middle of the ball
@@ -1678,65 +1676,15 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     {
         BallPosition = Ball->GetSkinRoot()->GetComponentLocation();
         const FVector Delta = BallPosition - Position;
-        const bool bCut = !bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f ||
-            FVector::Dist(BallPosition, LastBallPosition) > 1000.;
+        // Keep yaw continuous through the instant a ball passes directly overhead.
+        // This only limits the orbit of the boom. Aim still follows the ball exactly.
         if (!bCameraInitialized) BallCameraHeading = OrbitDirection;
-
-        // A fast flyover reverses the ball bearing in less time than a half orbit.
-        // Start going around the side before the crossing so the ball never has to
-        // pass through the eye. Use relative motion, including a car driving under it.
-        if (bCut)
-        {
-            PassVelocity = FVector::ZeroVector;
-            PassSide = PassFraming = 0.;
-        }
-        else if (DeltaTime > 0.f)
-        {
-            const FVector Sample = (Delta - LastBallDelta) / DeltaTime;
-            PassVelocity = FMath::Lerp(PassVelocity, Sample, 1. - FMath::Exp(-30. * DeltaTime));
-        }
-        LastBallDelta = Delta;
-        LastBallPosition = BallPosition;
-
-        constexpr double LeadSeconds = 0.34;
-        const double ClosingSpeed = PassVelocity.Size2D();
-        double Framing = 0.;
-        if (ClosingSpeed > 600. && !IsOut())
-        {
-            const FVector IntoPass = -PassVelocity.GetSafeNormal2D();
-            const FVector Across = FVector::CrossProduct(FVector::UpVector, IntoPass);
-            const double Along = FVector::DotProduct(Delta, IntoPass);
-            const double Miss = FVector::DotProduct(Delta, Across);
-            const double Seconds = Along / ClosingSpeed;
-            const double Height = Delta.Z + PassVelocity.Z * Seconds;
-            if (FMath::Abs(Seconds) > LeadSeconds || FMath::Abs(Miss) > 240. || Height < 90.)
-                PassSide = 0.;
-            // A dribble carried around a bank can also cross the vertical axis.
-            // Only anticipate a pass coming in from beyond the car's reach.
-            else if (PassSide == 0. && Along > 115. && FMath::Abs(Miss) < 160. && Height > 140.
-                && Delta.Size() > HalfLength + APaddleBall::Radius + 60.)
-                PassSide = Miss < -1. ? -1. : 1.;
-
-            if (PassSide != 0.)
-            {
-                // Round the path of the bearing only. Hold the chosen side through
-                // centre and let the true target take over smoothly on the way out.
-                Framing = 1. - FMath::SmoothStep(0., LeadSeconds, FMath::Abs(Seconds));
-                const double Width = FMath::Max(Miss * PassSide, ClosingSpeed * 0.22 * Framing);
-                const FVector Guide = IntoPass * Along + Across * (PassSide * Width);
-                const double Yaw = FMath::FixedTurn(BallCameraHeading.Rotation().Yaw, Guide.Rotation().Yaw, 360. * DeltaTime);
-                BallCameraHeading = FRotator(0., Yaw, 0.).Vector();
-            }
-        }
-        else PassSide = 0.;
-        PassFraming = FMath::Lerp(PassFraming, Framing, 1. - FMath::Exp(-20. * DeltaTime));
-
-        if (PassSide == 0. && Delta.Size2D() > 115.0)
+        if (Delta.Size2D() > 115.0)
         {
             const double TargetYaw = Delta.Rotation().Yaw;
             const double CurrentYaw = BallCameraHeading.Rotation().Yaw;
             // Even a small change in bearing can mean a large step on the first frame
-            // outside the overhead hold radius.
+            // outside the overhead hold radius. Bound the orbit, never the aim.
             const double MaxTurn = 360. * DeltaTime;
             double Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, MaxTurn);
             if (!bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f)
@@ -1779,7 +1727,8 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         // The reference game's rig (Planung/RLFeelResearch.md): a boom of the set length from the car, turned toward
         // the ball and raised by a set height. Its tilt follows a ball below the car fully, so the car stays below
         // the ball in the frame, but only part of a ball's rise above it: a high ball tilts the view up and lets the
-        // car sink toward the bottom of the frame instead of sending the camera away.
+        // car sink toward the bottom of the frame, or out of it, instead of sending the camera away. The aim always
+        // stays on the ball, and the camera never goes farther than the boom.
         // The elevation is measured from the pivot above the car, so a ball on the ground beside the car is below it
         // and the camera rises to look over the car instead of having it cover the ball. While the heading holds for
         // a ball near overhead, or swings round, the ball can be behind the boom's plane. Measure its elevation in
@@ -1792,7 +1741,9 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             - FMath::DegreesToRadians(Pitch + 3.)
             - Elevation * (Elevation < 0.0 ? 1.0 : BallCamFollow), -0.9, 1.45);
         // A ball nearly overhead swings its elevation quickly, so the boom eases after it (about 0.1 s) while the
-        // orbit turns. A reset ball or a camera switch is a cut.
+        // aim stays exact. A reset ball or a camera switch is a cut.
+        const bool bCut = !bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
+        LastBallPosition = BallPosition;
         BallCamTilt = bCut ? TargetTilt : FMath::Lerp(BallCamTilt, TargetTilt, 1. - FMath::Exp(-10. * DeltaTime));
         // Stop the arc at floor clearance. Clamping Z after the rotation shortened the boom on high balls.
         const double FloorTilt = FMath::Asin(FMath::Clamp((40. - Position.Z) / Distance, -1., 1.));
@@ -1826,14 +1777,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     OutResult.PostProcessBlendWeight = 1.0f;
     OutResult.PostProcessSettings.bOverride_AutoExposureBias = true;
     OutResult.PostProcessSettings.AutoExposureBias = -0.5f;
-    FVector Aim = (Ball ? BallPosition : ChaseTarget) - OutResult.Location;
-    if (Ball && PassFraming > UE_SMALL_NUMBER)
-    {
-        // Share the view briefly during a flyover. Blending unit vectors keeps
-        // the nearer car in frame without pulling the camera farther away.
-        const FVector ToCar = (Position - OutResult.Location).GetSafeNormal();
-        Aim = FMath::Lerp(Aim.GetSafeNormal(), ToCar, 0.45 * PassFraming);
-    }
+    const FVector Aim = (Ball ? BallPosition : ChaseTarget) - OutResult.Location;
     const FRotator DesiredView = Aim.Rotation();
     if (Blend < 1.)
     {

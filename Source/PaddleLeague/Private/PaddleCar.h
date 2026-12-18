@@ -465,10 +465,6 @@ private:
     // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
     double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
-    FVector LastBallDelta = FVector::ZeroVector;
-    FVector PassVelocity = FVector::ZeroVector;
-    double PassSide = 0.;
-    double PassFraming = 0.;
 
     UPROPERTY(VisibleAnywhere, Category = "Car")
     TObjectPtr<UBoxComponent> Chassis;

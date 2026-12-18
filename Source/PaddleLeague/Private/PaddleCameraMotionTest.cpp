@@ -103,29 +103,31 @@ bool FPaddleCameraMotionTest::RunTest(const FString& Parameters)
         for (double Miss : {-40., 0., 40.})
         {
             Begin(true);
-            double CarEdge = 0., BallEdge = 0., PeakYaw = 0.;
-            const auto Edge = [&](const FVector& Point)
-            {
-                const FVector Local = View.Rotation.UnrotateVector(Point - View.Location);
-                const double Width = Local.X * FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5));
-                return Width > 0. ? FMath::Max(FMath::Abs(Local.Y), FMath::Abs(Local.Z) * 16. / 9.) / Width : 100.;
-            };
+            double MaxAimError = 0., MaxLead = 0.;
             for (int32 Frame = 0; Frame < Rate * 3 / 2; ++Frame)
             {
                 const double T = double(Frame) / Rate - 0.5;
                 const double Height = Miss == 0. ? 220. : FMath::Max(60., 220. - 325. * FMath::Square(T));
                 const FVector Target = Origin + FVector(-T * Speed, Miss, Height);
                 Ball->ResetTo(Target);
-                const double PreviousYaw = View.Rotation.Yaw;
                 Car->CalcCamera(Dt, View);
-                if (Frame > 0) PeakYaw = FMath::Max(PeakYaw, FMath::Abs(FRotator::NormalizeAxis(View.Rotation.Yaw - PreviousYaw)));
-                CarEdge = FMath::Max(CarEdge, Edge(Car->GetActorLocation()));
-                BallEdge = FMath::Max(BallEdge, Edge(Target));
+                const FVector ToBall = (Target - View.Location).GetSafeNormal();
+                MaxAimError = FMath::Max(MaxAimError, (View.Rotation.Vector() - ToBall).Size());
+
+                // Before the crossing the boom may lag the ball's bearing, but must
+                // never turn past it or choose a side for a straight overhead pass.
+                if (T < 0.)
+                {
+                    const double Bearing = (Target - Car->GetActorLocation()).Rotation().Yaw;
+                    const double Orbit = Car->BallCameraHeading.Rotation().Yaw;
+                    const double Limit = FMath::Clamp(Orbit, FMath::Min(0., Bearing), FMath::Max(0., Bearing));
+                    MaxLead = FMath::Max(MaxLead, FMath::Abs(Orbit - Limit));
+                }
             }
-            AddInfo(FString::Printf(TEXT("%d Hz flyover %.0f cm/s offset %.0f car %.3f ball %.3f peak yaw %.2f"),
-                Rate, Speed, Miss, CarEdge, BallEdge, PeakYaw));
-            TestTrue(TEXT("Flyover keeps both centres on screen without spinning"), CarEdge < 1. && BallEdge < 1. && PeakYaw < 900. * Dt);
-            TestTrue(TEXT("Ball recentres after crossing"), Edge(Ball->GetActorLocation()) < 0.001);
+            AddInfo(FString::Printf(TEXT("%d Hz flyover %.0f cm/s offset %.0f aim error %.6f lead %.3f degrees"),
+                Rate, Speed, Miss, MaxAimError, MaxLead));
+            TestTrue(TEXT("Ball cam aims at the current ball throughout the pass"), MaxAimError < 1.e-5);
+            TestTrue(TEXT("The orbit never anticipates an overhead crossing"), MaxLead < 0.01);
         }
 
         for (int32 Side : {-1, 1})

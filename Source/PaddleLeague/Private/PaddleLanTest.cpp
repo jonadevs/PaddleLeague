@@ -13,6 +13,7 @@
 #include "PaddleCar.h"
 #include "PaddleSkins.h"
 #include "Components/SceneComponent.h"
+#include "PaddlePhysics.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
 #include "SPaddleLobby.h"
@@ -694,6 +695,7 @@ void APaddleLanState::RunDoublesTest()
         return Seconds;
     }();
     static double RespawnObserved = 0.;
+    const bool Screens = Game && FParse::Param(FCommandLine::Get(), TEXT("LanScreens"));
     const int32 Seat = LocalSeat();
     if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
     auto Key = [Player](FKey Button, EInputEvent Event)
@@ -748,7 +750,7 @@ void APaddleLanState::RunDoublesTest()
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST bad doubles team for %d"), I);
         if (Lobby.bResuming && (Score.Blue != 2 || Score.Orange != 1 || Score.Clock != 87.25f))
             UE_LOG(LogTemp, Error, TEXT("LAN TEST score lost on reconnect"));
-        if (Game && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Lobby.bResuming)
+        if (Screens && !Lobby.bResuming)
             FScreenshotRequest::RequestScreenshot(TEXT("LanLobby.png"), true, false);
         SmokeStep = Lobby.bResuming ? 7 : 2;
         UE_LOG(LogTemp, Display, TEXT("LAN TEST doubles ready seat %d"), Seat);
@@ -764,7 +766,7 @@ void APaddleLanState::RunDoublesTest()
                 if (FVector::Dist(Cars[I]->GetActorLocation(), Cars[J]->GetActorLocation()) < 300)
                     UE_LOG(LogTemp, Error, TEXT("LAN TEST overlapping kickoff"));
         }
-        if (Game && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+        if (Screens)
             FScreenshotRequest::RequestScreenshot(TEXT("LanKickoff.png"), true, false);
         Key(EKeys::W, IE_Pressed);
         Key(EKeys::LeftShift, IE_Pressed);
@@ -787,6 +789,7 @@ void APaddleLanState::RunDoublesTest()
             if (!(DrivingSeats & (1 << I)) || (Lobby.bUnlimited ? Frame.Cars[I].Boost != 10000 : Frame.Cars[I].Boost >= 3300))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST missing input for %d"), I);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST four cars drove"));
+        if (Screens && !SoakSeconds) Key(EKeys::Tab, IE_Pressed);
         SmokeStep = SoakSeconds ? 20 : 4;
         SoakLastUpdate = SoakStarted = FPlatformTime::Seconds();
         if (SoakSeconds) UE_LOG(LogTemp, Display, TEXT("LAN TEST soak started for %d s"), SoakSeconds);
@@ -854,12 +857,57 @@ void APaddleLanState::RunDoublesTest()
             SmokeStep = 4;
         }
     }
-    else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < (SoakSeconds ? 9.f : 299.f))
-        Ball->ResetTo(FVector(-5400, bSplit ? 1300 : 0, 140));
-    else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Goal)
-        Game->Clock = 0;
-    else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1 && !Score.Blue)
+    else if (SmokeStep == 4 && Screens && !SoakSeconds && Score.Clock < 299.5f && Score.Clock >= 299.f)
     {
+        static bool Captured = false;
+        if (!Captured) FScreenshotRequest::RequestScreenshot(TEXT("LanLive.png"), true, false);
+        Captured = true;
+    }
+    else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < (SoakSeconds ? 9.f : 299.f))
+    {
+        if (Screens && !SoakSeconds) Key(EKeys::Tab, IE_Released);
+        // Feed the ball across goal. The guest's actual car contact must earn
+        // the shot and goal, and the host should receive the assist.
+        const double Y = bSplit ? APaddleArena::SplitOffset : 0.;
+        Game->MatchTracker = {};
+        Game->MatchTracker.Touch(0,true,Game->RuleSteps * PaddlePhysics::StepSeconds,Lobby.Map,
+            FVector(-4550,Y-400,100),FVector::ZeroVector,FVector(0,800,0));
+        Ball->ResetTo(FVector(-4550,Y,APaddleBall::Radius));
+        Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(-4150,Y,APaddleCar::RestMassHeight),180));
+        Cars[1]->Launch(FVector(-2250,0,0));
+        SmokeStep = 14;
+    }
+    else if (SmokeStep == 14 && Game && Score.Phase == EDuelPhase::Goal)
+    {
+        Game->Clock = 0;
+        static bool Captured = false;
+        if (!Captured && Score.PhaseTime < 1.f && Screens)
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("LanGoal.png"), true, false);
+            Captured = true;
+        }
+    }
+    else if ((SmokeStep == 4 || SmokeStep == 14) && Score.Phase == EDuelPhase::Finished && Score.Orange == 1 && !Score.Blue)
+    {
+        if (Screens)
+        {
+            static const double Start = FPlatformTime::Seconds();
+            if (FPlatformTime::Seconds() - Start < .25) return;
+            // Let the renderer capture the results before the last vote resets the match.
+            static bool Captured = false;
+            if (!Captured)
+            {
+                FScreenshotRequest::RequestScreenshot(TEXT("LanStats.png"), true, false);
+                Captured = true;
+                return;
+            }
+        }
+        const auto& Stats = Score.Stats;
+        if (Stats.Scorer != 1 || Stats.Assist != 0 || Stats.Players[0].Assists != 1 ||
+            Stats.Players[1].Goals != 1 || Stats.Players[1].Shots != 1 || Stats.GoalKmh <= 0 ||
+            Stats.MvpMask(3) != 2)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong guest goal or host assist"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST stats guest goal %d km/h host assist"), Stats.GoalKmh);
         // Drivers on opposite teams browse at the same time. Everyone can
         // still vote independently, including while both Garages are open.
         if (bVehicles && (Seat == 0 || Seat == 3))
@@ -893,6 +941,8 @@ void APaddleLanState::RunDoublesTest()
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST non-transforming car changed shape"));
             UE_LOG(LogTemp, Display, TEXT("LAN TEST simultaneous host and guest SHIFT-01"));
         }
+        if (Score.Stats.Players[0].Points() || Score.Stats.Players[1].Points() || Score.Stats.GoalKmh)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST stats leaked into rematch"));
         if (Seat == 2)
         {
             Key(EKeys::W, IE_Pressed);
@@ -927,6 +977,7 @@ void APaddleLanState::RunDoublesTest()
     {
         if (Game)
         {
+            Game->MatchTracker.Stats.Players[1].Saves = 2;
             Game->BlueGoals = 2;
             Game->OrangeGoals = 1;
             Game->Clock = 87.25;
@@ -950,6 +1001,8 @@ void APaddleLanState::RunDoublesTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect doubles model or form after reconnect: models %d/%d steps %d/%d frame %d/%d"),
                 Cars[0]->SeatModel, Cars[3]->SeatModel, Cars[0]->FormStep, Cars[3]->FormStep,
                 Frame.Cars[0].FormStep, Frame.Cars[3].FormStep);
+        if (Score.Stats.Players[1].Saves != 2)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST missing saves after rejoin"));
         if (Score.Blue != 2 || Score.Orange != 1 || Score.Clock != 87.25f || Lobby.bResuming)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid doubles resume"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST resumed 2-1 with 87.25 seconds after rejoin"));

@@ -105,6 +105,11 @@ protected:
 
 private:
     friend class APaddleLanState;
+    friend class APaddleGameMode;
+    // Strongest actual car contact this solve, independent of sound cooldowns.
+    int32 ContactSeat = INDEX_NONE;
+    double ContactSpeed = 0.;
+    FVector IncomingVelocity = FVector::ZeroVector;
     friend class FPaddleGuestPrediction;
     double LastCarHit = -1.0;
     // Presentation only. Snapshot the team so a despawn cannot change the colour of the last touch.

@@ -66,6 +66,7 @@ void FPaddleScore::Capture(const APaddleGameMode& Game)
 {
     Phase = Game.GetPhase();
     Blue = Game.GetBlueGoals();
+    Stats = Game.GetMatchStats();
     Orange = Game.GetOrangeGoals();
     Clock = Game.GetClock();
     PhaseTime = Game.GetPhaseTime();

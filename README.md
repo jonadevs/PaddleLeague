@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See the [0.10.0 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+See the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
 
 ## SHIFT-01
 
@@ -44,6 +44,14 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 ## Multiplayer map selection
 
 In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+
+### Match statistics
+
+Hold **Tab** or **View / Create** in a duel, 1v1 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.
+
+The goal banner shows the scorer, any assist and ball speed at the line in km/h. The last different teammate to touch the ball within five seconds gets the assist if the other team hasn't taken possession. A deflection that stays on target keeps the attacker's credit. An own goal counts for the opposing team without earning an individual goal.
+
+Shots and saves are estimates. After a hit the host checks for a direct path into a goal within three seconds, including floor bounces. This forecast ignores other cars and obstacles. Turning an opponent's on-target attempt away earns a save. A bank shot also counts if it scores. Rejoining a reserved seat keeps your totals. A rematch starts at zero.
 
 ### Reconnecting
 

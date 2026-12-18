@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed against [0.9.2 at `5258144`](https://github.com/jonadevs/PaddleLeague/commit/5258144ac7f504fdec7785a30e3764ec2307af73). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -35,6 +35,7 @@ Reviewed against [0.9.2 at `5258144`](https://github.com/jonadevs/PaddleLeague/c
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
 - [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
+- [ ] Compare [match statistics](README.md#match-statistics) on all four PCs after a pass, a deflected shot, a save and an own goal. Check scorer, assist, speed and MVP. Verify that reconnecting and changing cars at full time keep totals, and that a rematch clears them.
 - [ ] In a [private lobby](README.md#match-lobby), cancel a guest removal and then confirm one. Check that the seat opens, ready votes clear and the removed guest stays out until they manually rejoin. Try a mismatched build and check the version message.
 - [ ] On separate PCs over LAN and online, compare rebounds, scores and clocks. Open local settings during play, disconnect a guest, then rejoin before the reservation expires. Verify the match resumes with the same score, time, seats and local preferences. Check host departure too.
 

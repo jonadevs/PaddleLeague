@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Protocol 8 combines the removal RPC with seat models, transformation and new court prediction.
-        FNetworkVersion::SetGameNetworkProtocolVersion(8);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(8);
+        // The score snapshot now includes per-seat totals and goal attribution.
+        FNetworkVersion::SetGameNetworkProtocolVersion(9);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(9);
     }
 };
 

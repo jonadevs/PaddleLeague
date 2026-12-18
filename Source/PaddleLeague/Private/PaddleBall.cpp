@@ -372,6 +372,7 @@ void APaddleBall::Tick(float DeltaSeconds)
 
 void APaddleBall::ClearTouches()
 {
+    ContactSeat = INDEX_NONE;
     LastCarHit = -1.0;
     LastTouchTime = -1.0;
     LastTouchCar.Reset();
@@ -441,9 +442,16 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         if (Pair.GetIsProbe()) continue;
         const Chaos::FGeometryParticleHandle* Other = Pair.GetOtherParticle(BallHandle);
         const APaddleCar* Hitter = nullptr;
-        for (const APaddleCar* Car : Cars)
+        int32 Seat = INDEX_NONE;
+        for (int32 I = 0; I < Cars.Num(); ++I)
         {
-            if (Car && !Car->IsOut() && Car->GetStepHandle() == Other) Hitter = Car;
+            const APaddleCar* Car = Cars[I];
+            if (Car && !Car->IsOut() && Car->GetStepHandle() == Other)
+            {
+                Seat = I;
+                Hitter = Car;
+                break;
+            }
         }
         const PaddlePhysics::FBody* CarBody = Hitter ? Hitter->GetStepBody() : nullptr;
         if (Steps > LastPinch + 6 && Pair.GetNumContacts() && Other &&
@@ -474,6 +482,15 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         // there doesn't touch this step, and pushing for it would spend the push a step before the impact. One that
         // meets touches now, and the velocities here are still the impact's, as in the reference.
         if (Pair.GetSeparation(Deepest) > PushTouchGap) continue;
+        const FVector Toward = PaddlePhysics::MassCenter(*Ball) - PaddlePhysics::MassCenter(*CarBody);
+        const FVector Relative = FVector(Ball->V()) - FVector(CarBody->V());
+        const double Closing = -Relative.Dot(Toward.GetSafeNormal());
+        if (Closing > ContactSpeed || (Closing == ContactSpeed && Seat < ContactSeat))
+        {
+            ContactSpeed = Closing;
+            ContactSeat = Seat;
+            IncomingVelocity = Ball->V();
+        }
         FPushTurn* Turn = PushTurns.FindByPredicate([Hitter](const FPushTurn& Entry) { return Entry.Car == Hitter; });
         if (!Turn)
         {
@@ -484,8 +501,6 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         // Once a car has pushed, the next step can't push again.
         if (Steps <= Turn->Step + 1) continue;
         Turn->Step = Steps;
-        const FVector Toward = PaddlePhysics::MassCenter(*Ball) - PaddlePhysics::MassCenter(*CarBody);
-        const FVector Relative = FVector(Ball->V()) - FVector(CarBody->V());
         const double Speed = FMath::Min(Relative.Size(), PushMaxSpeed);
         if (Speed <= 0.0) continue;
         const FVector Forward = FQuat(CarBody->R()).GetForwardVector();
@@ -544,6 +559,8 @@ void APaddleBall::FinishStep()
 
 void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
 {
+    ContactSeat = INDEX_NONE;
+    ContactSpeed = 0.;
     ++Steps;
     PaddlePhysics::FBody* Ball = PaddlePhysics::StepBody(Body->BodyInstance);
     if (!Ball) return;

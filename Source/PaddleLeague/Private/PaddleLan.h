@@ -109,6 +109,8 @@ struct FPaddleScore
     bool bOvertime = false;
     UPROPERTY()
     bool bBlueScored = false;
+    UPROPERTY()
+    FPaddleMatchStats Stats;
 
     void Capture(const APaddleGameMode& Game);
 };

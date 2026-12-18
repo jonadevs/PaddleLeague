@@ -27,9 +27,10 @@ void FPaddleMatchHUD::UpdateNotice(const APaddleCar* Car, const APaddleCar* Riva
         break;
     case EDuelPhase::Goal:
         Next = ENotice::Goal;
-        Message = bDoubles ? (Score.bBlueScored ? TEXT("BLUE SCORED") : TEXT("ORANGE SCORED")) :
-            Score.bBlueScored != bOrange ? TEXT("YOU SCORED!") :
-            bOnline ? TEXT("OPPONENT SCORED") : TEXT("BOT SCORED");
+        if (Score.Stats.Scorer == INDEX_NONE)
+            Message = Score.bBlueScored ? TEXT("BLUE SCORED") : TEXT("ORANGE SCORED");
+        else if (Score.Stats.Scorer == LocalSeat) Message = TEXT("YOU SCORED!");
+        else Message = Names[Score.Stats.Scorer] + TEXT(" SCORED!");
         break;
     case EDuelPhase::Playing:
         if (Car && Car->IsOut())
@@ -103,6 +104,19 @@ void APaddleControlsHUD::DrawHUD()
     const int32 Local = Lan ? Lan->SeatOf(Car) : INDEX_NONE;
     const uint8 Seat = Local == INDEX_NONE ? 0 : 1 << Local;
     Match.bDoubles = Lan && Lan->Lobby.bDoubles;
+    Match.LocalSeat = Lan ? Local : 0;
+    Match.OrangeSeats = 0;
+    for (int32 I = 0; I < (Match.bDoubles ? 4 : 2); ++I)
+    {
+        // A newly opened room can have a capacity of four and just the host.
+        if (Lan && !Lan->Lobby.Occupied(I))
+        {
+            Match.Names[I] = TEXT("...");
+            continue;
+        }
+        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? TEXT("BOT") : TEXT("YOU");
+        if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
+    }
     Match.bOnline = Lan != nullptr;
     Match.bOrange = Lan && Car && Car->IsOrange();
     Match.bVotedRematch = Lan && (Lan->RematchVotes & Seat);

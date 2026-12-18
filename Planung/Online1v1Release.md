@@ -1,6 +1,6 @@
-# Paddle League 0.10.0 playtest notes
+# Paddle League 0.10.1 playtest notes
 
-Use the same build on every computer. Protocol 8 retains host removal and adds each seat’s car model and browsing status, the transformation phase, flip feedback and small-pad counts. The court profile also changed.
+Use 0.10.1 on every computer. Protocol 9 combines the match statistics from 0.9.3 with the car selection, transformation, flip feedback, small-pad counts and court changes from 0.10.0. Neither earlier build can join this version.
 
 ## What to try
 
@@ -10,6 +10,7 @@ Use the same build on every computer. Protocol 8 retains host removal and adds e
 4. Spend a flip, then catch the ball on your wheels. The reset notice flashes once. The availability cue beside boost stays on while a jump or flip is available. The Video tab has separate switches for the two cues.
 5. Collect a row of small pads, then a large one. Small pads have a shorter, quieter sound. Charge and cooldowns are unchanged.
 6. In Pocket League, follow a high ball past the desk lamp. Check both goals, the miniature railway and the tools. In Kiln, follow the ball past the fire at low and high detail.
+7. Hold Tab or View / Create for [match statistics](../README.md#match-statistics). Score from a teammate’s pass and compare the goal banner and totals across PCs. Check that changing cars at the results screen preserves the final standings and a rematch resets them.
 
 New profiles and restored camera defaults use shake off and toggle ball camera. Existing saved choices and explicitly selected presets remain in effect.
 

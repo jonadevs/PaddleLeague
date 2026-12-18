@@ -8,14 +8,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P1 · Driving and camera feel
 
-- [ ] **Camera jumps on wall dashes and wave dashes.** Several camera states switch on `bOnGround`, which flickers during short hops. Each switch blends toward a new target:
-  - the wall-view blend `State.Bank`;
-  - the ground versus air orbit rules;
-  - the wall factor in `BoomDistance`;
-  - surface-up filtering (`CameraUp`, `CameraNose`);
-  - `GlideSurface` in ball cam.
-
-  Script a wall dash and a wave dash on floor, wall and bank in `PaddleCameraMotionTest.cpp` and record per-frame camera position and rotation jerk in both cameras. Then replace the switches with one ground and air blend, as retail does. It rises at 2/s on the ground, falls at 4/s in the air and treats an active jump as airborne. A short hop then moves the view only slightly. Physics stays unchanged. Keep real takeoffs and wall exits responsive, and recheck `Camera.WallView`.
 - [ ] **Rebuild ball cam on the retail rule.** This replaces the older aim, which kept the ball exactly at screen centre. The [retail ball cam reference](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026) gives the rule and its sources. In `CalcCamera` in `PaddleCar.cpp`:
   - **Focus.** Use a focus `Height` above the car with no lag. It rises by |pitch to ball| × 0.005 uu per rotator unit.
   - **Yaw** points straight at the ball. There is no horizontal dead zone.
@@ -113,6 +105,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Driving and ball control
 
 - [ ] Compare quick left-right reversals in Free Play on keyboard and a controller, with grip and while powersliding, against RL. A new profile uses the 20% stick dead zone and car cam now follows turns at the retail rate ([turn reversal](Planung/PhysicsComparison.md#turn-reversal-19-december-2026)). If grip reversals still feel slow, record a clip so the yaw response can be compared frame by frame. Older profiles keep 40% until **Restore defaults** on the Controller tab.
+- [ ] Wall dash and wave dash on the floor, a side wall and a bank in Free Play, in both cameras. The view should stay put through each hop, and a real jump off the wall should still hand over to the air view in about 0.3 s. `Camera.Motion` scripts these hops, assuming a wall dash stays within about 15 cm of the wall for under 0.15 s. If a real wall dash leaves the wall farther or for longer, the view still dips. Note how far it gets, so the `Stay` limits in `CalcCamera` can be tuned.
 - [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.

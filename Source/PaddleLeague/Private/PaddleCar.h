@@ -303,6 +303,8 @@ private:
         FRotator Orbit = FRotator::ZeroRotator;
         double TravelRatio = 0.;
         double Bank = 0.;
+        // The tilt of the last surface, held in the air. The ground weight fades it into Bank.
+        double Surface = 0.;
         FVector Correction = FVector::ZeroVector;
         double Side = 0.;
     };
@@ -479,6 +481,13 @@ private:
     double GlideRate = 0.0;
     FVector GlideSide = FVector::ZeroVector;
     double GlideSurface = 0.0;
+    // One weight for every surface rule of both cameras: 1 with wheel contact, 0 in the air or during a jump.
+    double CameraGround = 1.0;
+    // Where the wheels last touched, the surface normal there and the time since, for telling a dash from a takeoff.
+    FVector CameraContact = FVector::ZeroVector;
+    FVector CameraContactUp = FVector::UpVector;
+    FVector CameraContactNose = FVector::ForwardVector;
+    double CameraAirTime = 0.0;
     // The side last released, kept for a short while so a view that clears briefly mid-climb returns to it.
     FVector RecentGlideSide = FVector::ZeroVector;
     double RecentGlideAge = 0.0;

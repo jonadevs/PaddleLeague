@@ -1537,7 +1537,7 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     if (Axis.IsNearlyZero()) return Offset;
 
     // Ease the underside rule in and out with wall or ceiling contact, so a takeoff doesn't jump the camera.
-    const double Steep = bOnGround ? 1.0 - FMath::SmoothStep(0.35, 0.7, CameraUp.Z) : 0.0;
+    const double Steep = FMath::SmoothStep(0.0, 1.0, CameraGround) * (1.0 - FMath::SmoothStep(0.35, 0.7, CameraUp.Z));
     GlideSurface = FMath::FInterpConstantTo(GlideSurface, Steep, static_cast<double>(DeltaTime), 3.0);
     const FTransform Body(ViewPose.GetRotation(), Position);
     const FVector CameraExtent = BodyExtent() + FVector(5, 3, 3);
@@ -1671,6 +1671,27 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FPaddleCameraSettings& Settings = Player ? static_cast<const FPaddleCameraSettings&>(Player->GetPreferences()) : Defaults;
     UpdateRespawnView(DeltaTime, Settings);
     const double Stiffness = Settings.BallCamStiffness * 0.01;
+    // One ground weight for every surface rule, as in retail: it rises at 2/s with wheel contact and falls at 4/s in
+    // the air, and a jump counts as air from the press. Retail alone would still drop a 0.12 s wall dash halfway to the
+    // air view, which differs far more from our wall view, so in the air the target stays near 1 while the car is within
+    // about 15 cm of the surface it left and has left it within 0.15 s. Moving away or flying on drops it. The applied
+    // weight eases in and out, so neither a takeoff nor a landing kicks the camera.
+    const bool bSurface = bOnGround && !bJumping;
+    const FVector Contact = GetViewPose().GetLocation();
+    if (bSurface)
+    {
+        CameraContact = Contact;
+        CameraContactUp = GetViewPose().GetUnitAxis(EAxis::Z);
+        CameraContactNose = GetViewPose().GetUnitAxis(EAxis::X);
+        CameraAirTime = 0.;
+    }
+    // A view that starts in the air has no surface to stay with.
+    else CameraAirTime = bCameraInitialized ? CameraAirTime + DeltaTime : 1.;
+    const double Gap = FMath::Abs(FVector::DotProduct(Contact - CameraContact, CameraContactUp));
+    const double Stay = bSurface ? 1. : (1. - FMath::SmoothStep(15., 90., Gap)) * (1. - FMath::SmoothStep(0.15, 0.4, CameraAirTime));
+    const double PreviousGround = bCameraInitialized ? CameraGround : (bSurface ? 1. : 0.);
+    CameraGround = FMath::FInterpConstantTo(PreviousGround, Stay, double(DeltaTime), Stay > PreviousGround ? 2. : 4.);
+    const double Ground = FMath::SmoothStep(0., 1., CameraGround);
     const FTransform ViewPose = GetViewPose();
     const FVector Position = ViewPose.GetLocation();
     // A bank changes ball reach, not the camera horizon or wall-follow blend.
@@ -1683,7 +1704,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         CameraUp = ActorUp;
         CameraNose = ActorForward;
     }
-    else if (Ball || bOnGround || Chase.Bank == 0.)
+    else if (Ball || bSurface || Chase.Bank == 0.)
     {
         // Filter contact jitter only for the surface view. Keep the last wall axes
         // during takeoff, so an air roll cannot steer the outgoing wall view.
@@ -1694,6 +1715,10 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const FVector Nose = CameraNose;
     const FVector FlatForward = ActorForward.SizeSquared2D() > 0.04 ? ActorForward.GetSafeNormal2D() : FVector::ZeroVector;
     const FVector OrbitDirection = FlatForward.IsNearlyZero() ? Chase.Orbit.Vector() : FlatForward;
+    // While the ground weight lasts in the air, it follows the heading at the last contact, so a dodge that tips the nose
+    // during a dash cannot swing the view.
+    const FVector ContactFlat = CameraContactNose.SizeSquared2D() > 0.04 ? CameraContactNose.GetSafeNormal2D() : FVector::ZeroVector;
+    const FVector GroundDirection = bSurface || ContactFlat.IsNearlyZero() ? OrbitDirection : ContactFlat;
     const float SwitchSeconds = 0.042f * (20 - Settings.TransitionSpeed);
     const bool bSwitch = bSwitchPending;
     if (!bCameraInitialized || IsOut())
@@ -1726,7 +1751,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     {
         // Only motion along the boom changes distance. Total speed still drives the FOV.
         const double Travel = FMath::Clamp(FVector::DotProduct(Velocity, Heading) / PaddlePhysics::MaxSpeed, -1., 1.);
-        const double Bank = bOnGround ? FMath::SmoothStep(0.35, 0.9, CameraUp.Z) : 1.;
+        const double Bank = FMath::Lerp(1., FMath::SmoothStep(0.35, 0.9, CameraUp.Z), Ground);
         const double Roof = FMath::SmoothStep(APaddleArena::RoofHeight - 360., APaddleArena::RoofHeight - 60., Position.Z);
         // Ease the whole target so leaving a wall cannot reapply the full stretch in one frame.
         State.TravelRatio = FMath::Lerp(State.TravelRatio, Travel * Bank * (1. - Roof), Response);
@@ -1742,19 +1767,21 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         const FVector Direction = bBack ? -OrbitDirection : OrbitDirection;
         // Orbit and aim share one heading. In the air the car can turn freely inside
         // the frame: only transverse travel pulls the camera around the car.
-        if (bCut || (!bBack && bOnGround && CameraSwitchRemaining > 0.f))
+        if (bCut || (!bBack && bSurface && CameraSwitchRemaining > 0.f))
         {
             State.Orbit = Direction.Rotation();
         }
-        else if (bOnGround)
+        else
         {
+            // Blend the ground and air rules by the ground weight.
             // Retail car cam turns at 13.39/s at stiffness 0 and 3.427 times faster at 1: 38 ms at the default 0.40.
             const double Rate = CarCamTurnRate * FMath::Lerp(1., CarCamStiffTurnScale, Stiffness);
             const double Follow = 1. - FMath::Exp(-Rate * DeltaTime);
-            const double Turn = FRotator::NormalizeAxis(Direction.Rotation().Yaw - State.Orbit.Yaw);
-            State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + Follow * Turn);
+            const double Turn = FRotator::NormalizeAxis((bBack ? -GroundDirection : GroundDirection).Rotation().Yaw - State.Orbit.Yaw);
+            State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + Ground * Follow * Turn);
         }
-        else if (!(ActorUp.Z < -.5 && Position.Z <= BodyExtent().Z + 10.))
+        if (!bCut && !(!bBack && bSurface && CameraSwitchRemaining > 0.f) && Ground < 1.
+            && !(ActorUp.Z < -.5 && Position.Z <= BodyExtent().Z + 10.))
         {
             // A car sliding on its roof has no wheel contacts. Keep its heading instead
             // of interpreting that slide as a sideways aerial manoeuvre.
@@ -1765,19 +1792,26 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             const double Sign = FVector::DotProduct(State.Orbit.Vector(), Travel) < 0. ? -1. : 1.;
             const double SideTravel = Sign * FVector::DotProduct(Right, Travel) * DeltaTime;
             const double Turn = FMath::Atan2(SideTravel, Settings.CameraDistanceCm());
-            State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + FMath::RadiansToDegrees(Turn));
+            State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + (1. - Ground) * FMath::RadiansToDegrees(Turn));
         }
         const FVector Forward = State.Orbit.Vector();
         const double Distance = BoomDistance(State, Forward);
         Destination = Position - Forward * Distance + FVector::UpVector * Settings.CameraHeight;
         ChaseTarget = Destination + FRotator(Pitch, State.Orbit.Yaw, 0.).Vector() * (Distance + 300.);
-        // Fade out the last surface view on takeoff, independent of air roll.
-        const double Bank = bOnGround ? FMath::SmoothStep(0.0, 1.0, (0.95 - ActorUp.Z) / 0.85) : 0.;
-        State.Bank = bCut ? Bank : FMath::FInterpConstantTo(State.Bank, Bank, double(DeltaTime), 5.);
+        // The surface view follows the tilt of the surface under the wheels and keeps the last one in the air, independent
+        // of air roll. The ground weight fades it out on takeoff. A landing after a full flight takes the new surface at
+        // once, while the weight is still zero.
+        const double Surface = FMath::SmoothStep(0.0, 1.0, (0.95 - ActorUp.Z) / 0.85);
+        if (bCut || (bSurface && PreviousGround == 0.)) State.Surface = bSurface ? Surface : 0.;
+        else if (bSurface) State.Surface = FMath::FInterpConstantTo(State.Surface, Surface, double(DeltaTime), 5.);
+        State.Bank = State.Surface * Ground;
         if (State.Bank > 0.)
         {
             const FVector WallView = Position - Nose * ((bBack ? -1.0 : 1.0) * Distance * 0.885) + CameraUp * (Settings.CameraHeight + 110.);
-            Destination = FMath::Lerp(Destination, WallView, State.Bank);
+            // Turn the boom between the two views instead of cutting the chord, so a partial blend keeps its length.
+            const FVector From = Destination - Position, To = WallView - Position;
+            const FVector Turned = FMath::Lerp(From.GetSafeNormal(), To.GetSafeNormal(), State.Bank).GetSafeNormal(UE_SMALL_NUMBER, To.GetSafeNormal());
+            Destination = Position + Turned * FMath::Lerp(From.Size(), To.Size(), State.Bank);
             ChaseTarget = FMath::Lerp(ChaseTarget, Position + Nose * (bBack ? -330.0 : 330.0) * CameraScale, State.Bank);
         }
     };

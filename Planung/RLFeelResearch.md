@@ -196,7 +196,7 @@ Jona's playtest: in RL the ball stays centred left to right, but a small bounce 
 **Conclusion.** Build the disassembled structure: focus without lag, yaw straight at the ball, Angle held under a dead zone, a partial follow above it, and one smoothed rotation. Keep the five constants in one place. Calibrate the follow against the telemetry bins first. Target pitch should stay within about 2° of Angle until the ball is roughly 30° above the focus, then rise slowly. Settle the open point with Jona's clips.
 
 **Car cam figures from the same sources** that bear on other playtest items:
-- **Air and ground blend.** The ground view fades in at 2/s and out at 4/s, with "on ground" excluding an active jump. A wave dash's short hop moves the blend by about a tenth instead of switching views.
+- **Air and ground blend.** The ground view fades in at 2/s and out at 4/s, with "on ground" excluding an active jump. A wave dash's short hop moves the blend by about a tenth instead of switching views. Since 19 December both our cameras use this one weight. Its air target also stays near 1 while the car is within 15 cm of the surface it left, for 0.15 s. Without that, a 0.12 s wall dash still dropped our wall view halfway.
 - **Ground turn rate.** The view turns at 13.39/s × lerp(1, 3.427, stiffness). At stiffness 0.40 that is 26.4/s, a 38 ms time constant. Ours is 0.16 s × (1 − 0.40) = 96 ms, so car cam trailed a turn about 2.5 times longer. Since 19 December it uses the retail rate.
 - **Controller dead zone.** The retail profile default is 0.20. Ours was 40%; new profiles use 20% since 19 December.
 

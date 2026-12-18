@@ -23,13 +23,22 @@ Anyone with the code can try to join an open seat.
 
 All players
 -----------
-Choose your names and sides. The host chooses Standard, Raised Goals or Reshuffle,
+Choose your names and sides. The host chooses the map, including Split Goals,
 arena, clock and boost. Everyone selects Ready up after the rules are set.
 Select Switch teams to trade places with an opponent. This clears all ready
 votes. Teammates can bump each other. Only opponents can demolish your car.
+Use Change car in the lobby or after a match. Done and Back both save your
+selection. Ready up or vote again after browsing. Bike uses Kestrel online.
+With SHIFT-01, slow down on the flat pitch and press T or click both sticks
+to transform. Boost sprints without using fuel. Jump works on foot too.
+Use the same transform control to drive again. Respawns start in car form.
+
 At the result, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
+Use the left stick or D-pad to move and A / Cross to confirm.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
+Move up from the first settings row to reach Leave during a match.
+In Video, toggle Flip availability and Flip reset notice independently.
 For guests, F3 counts corrections of at least 1 cm in the last second.
 After a match or disconnect, open %LOCALAPPDATA%\PaddleLeague\Saved\Network
 to find the local network CSV. If a car or ball jumps unexpectedly, note

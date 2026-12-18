@@ -573,10 +573,17 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Scoreboard(Match);
         if (!Finished) Paint.MatchDetails(Match);
     }
+    // Stack the optional diagnostics, connection warning and SHIFT-01
+    // controls instead of drawing them over the same corner of the HUD.
+    float SidebarTop = 24.f;
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {
-        if (Lan->bShowNetwork) Paint.Network(*Lan,*Player);
         const bool Host = Lan->HasAuthority();
+        if (Lan->bShowNetwork)
+        {
+            Paint.Network(*Lan,*Player);
+            SidebarTop += (Host ? 96.f : 192.f) + 12.f;
+        }
         bool GuestStalled = false;
         if (Host)
             for (int32 I = 1; I < Lan->Lobby.Capacity(); ++I)
@@ -585,7 +592,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
                                   : Lan->UpdateGapMs >= 250;
         if (!Finished && Stalled)
         {
-            const Vec P(26,Lan->bShowNetwork ? 180 : 24);
+            const Vec P(26,SidebarTop);
+            SidebarTop += 46.f;
             Paint.Box(P,{276,34},Panel);
             Paint.Box(P,{4,34},Orange);
             Paint.Label(P+Vec(17,17),Host ? TEXT("Waiting for guest input") : TEXT("Waiting for host update"),14,Orange);
@@ -600,10 +608,11 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     }
     if (Car->HasShift())
     {
-        const Vec P(36, 34);
         const bool Pad = Player->UsesMenuGamepad();
         const FString Hint = Car->ShiftHint();
         const float W = Paint.Width(Hint,14) + 211;
+        const bool Wide = W + 36 > Paint.L.Size.X * .5f - 216;
+        const Vec P(36, FMath::Max(SidebarTop, Wide && Match.Score.Phase != EDuelPhase::Training ? 158.f : 34.f));
         Paint.Box(P,{W,44},Panel,-.18f);
         Paint.Box(P,{4,44},Ice,-.18f);
         Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Ice);

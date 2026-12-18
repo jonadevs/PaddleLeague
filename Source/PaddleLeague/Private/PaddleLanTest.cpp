@@ -387,6 +387,13 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == (bPark ? 2 : 1))
     {
+        static bool bResultShot = false;
+        if (!bResultShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+        {
+            bResultShot = true;
+            FScreenshotRequest::RequestScreenshot(TEXT("LanResults.png"), true, false);
+            return;
+        }
         // The guest votes first. The host can still preview and equip a
         // different car without clearing the guest's choice or the score.
         if (bVehicles && Game)
@@ -585,6 +592,8 @@ void APaddleLanState::RunSmokeTest()
         }
         else if (Stage == 3 && Cars[1]->FormStep == APaddleCar::WalkStep)
         {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanWalker.png"), true, false);
             Charge = Cars[1]->GetBoostCharge();
             Key(EKeys::W, IE_Pressed);
             Key(EKeys::LeftShift, IE_Pressed);

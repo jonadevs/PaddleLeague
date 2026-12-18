@@ -780,6 +780,8 @@ void APaddlePlayerController::BeginPlay()
     // Avoid loading a player's video preferences or saving benchmark settings over them.
     if (IsPaddleStyleCapture() || FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
     {
+        // Capture runs skip saved preferences but still display input prompts.
+        KeyboardBindings = DefaultKeyboard();
         return;
     }
 #endif

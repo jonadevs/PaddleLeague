@@ -4,18 +4,20 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
+See the [0.10.0 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+
 ## SHIFT-01
 
-Choose **Garage → SHIFT-01 → Equip**, then start **Free Play** on **Standard** to transform. On other maps and in matches, SHIFT-01 stays in car form. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
+Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in Free Play, bot duels, LAN and private online matches. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
 On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
 
 - Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
 - Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
-Press the same transform control to drive again. **R / View** resets the car and ball, even during the animation.
+Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-Walking stays on the flat pitch. At a bank, move along it or back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
+Use the open pitch for walking. At a bank, move back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
 
 ## Split Goals
 
@@ -71,9 +73,9 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Match lobby
 
-LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All four players need the same 0.9 build. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses one of seven arenas, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
+LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All four players need the same build. The 0.10 network messages include car models and transformation state. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses an arena, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
 
-Use the mouse or navigate with arrows or the D-pad and select with Enter or A. All drivers choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. At the result, each player chooses **L / Y** for the lobby or **Enter / A** for a rematch. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
+Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All drivers choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. On the results screen, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
 
 ### Private online 1v1 and 2v2
 
@@ -109,11 +111,13 @@ Use the **same Windows Development build** on two or four PCs on a trusted local
 1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Select **Format** for 2v2 in the lobby.
 2. Each guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after all drivers ready up. Players use their own controls, camera and graphics settings.
 3. Play the selected duration, including last ball and sudden death. All players press **Enter** or **A / Cross** at the result to play again.
-4. **Esc / Menu** opens settings while play continues. Choose **Leave LAN match** or press **M / X** there and confirm. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
+4. **Esc / Menu** opens settings while play continues. Move up from the first row to the Leave button, or press **M / X** there. The confirmation starts on **Stay**. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.
 
 All PCs run the car and ball physics at 120 Hz. The guest applies local controls immediately and predicts the other cars from the latest host inputs. The host decides goals, boost pickups, demolitions and the match result. The guest compares each host update with its recent physics history using the acknowledged input sequence and corrects the difference. This preserves newer movement without replaying the full simulation. Expect visible corrections after contested hits, packet loss or sudden changes of direction.
 
 Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
+
+Run `.\Tools\TestLan.ps1 -PrivateLoopback -Vehicles -RoundTripMs 30 -Port 19841` on an unused block of three ports. The guest selects SHIFT-01 in the lobby and the host changes cars after the first match. Both clients must see the guest sprint. The guest must respawn in car form. Add `-GuestExit` to leave via the controller during play. Use `-Vehicles -Doubles -PrivateLoopback` with five free ports to verify a host and guest changing to SHIFT-01 at the same time and transforming in a rematch.
 
 To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
 
@@ -135,13 +139,15 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
-[Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Hyundai N Vision 74](Tools/Art/README.md#hyundai-n-vision-74), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Equip** to save it for future sessions, or **Back** to discard the preview. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. Both teams use your chosen car body on your screen. Other players keep their own preference.
+[Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Hyundai N Vision 74](Tools/Art/README.md#hyundai-n-vision-74), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Done** or press **Back** to save the previewed car for future sessions. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. In a network game everyone sees each driver’s chosen body.
 
 **Bike** uses a narrower hitbox in Free Play and offline 1v1. Steer to bank into a turn, or hold Powerslide while steering to lean independently. The bot keeps a car. Network matches use Kestrel when Bike is equipped and preserve your choice for offline play.
 
 Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all seven visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each cue has its own switch.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 

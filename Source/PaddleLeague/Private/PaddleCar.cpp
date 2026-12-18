@@ -293,6 +293,9 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
             CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+        const auto& Cinema = Player->Cinema;
+        CourtAudio->Inputs->CrowdLift.Store(Cinema.Shot==FPaddleCinema::EShot::Victory ? 1.f :
+            Cinema.bOvertime ? .72f : Cinema.Active() ? .38f : 0.f);
         UpdateCameraInput(DeltaSeconds, *Player);
     }
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
@@ -315,9 +318,9 @@ void APaddleCar::Tick(float DeltaSeconds)
         return;
     }
     const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
-    const auto Gamepad = [Player](EPaddleControl Control)
+    const auto Gamepad = [Player, this](EPaddleControl Control)
     {
-        return Player ? Player->GetGamepadValue(Control) : 0.0f;
+        return Player ? Player->GetGamepadValue(Control, !bOnGround) : 0.0f;
     };
 
     // Sample the controls for the physics steps until the next frame. The bot sets its own inside the step.
@@ -1399,7 +1402,9 @@ FVector APaddleCar::ResolveChasePosition(FChaseState& State, const FVector& Desi
 {
     const FVector Origin = GetViewPose().GetLocation();
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PaddleChaseCamera), false, this);
-    const FCollisionShape Probe = FCollisionShape::MakeSphere(22.0f);
+    // The box centre is only 19.3 cm above a flat floor when resting on the roof.
+    // Keep the probe inside the chassis so contact alone cannot force a shoulder view.
+    const FCollisionShape Probe = FCollisionShape::MakeSphere(16.0f);
     auto Slide = [&](FVector Offset)
     {
         // Sweep from the chassis so the start stays inside the arena even on steep banks.
@@ -1419,8 +1424,22 @@ FVector APaddleCar::ResolveChasePosition(FChaseState& State, const FVector& Desi
 
     const FVector DesiredOffset = DesiredPosition - Origin;
     FVector Offset = Slide(DesiredOffset);
+    // A low lip can block the rear sweep on alternate frames as the wheels cross it.
+    // Prefer a small vertical correction to a long sideways detour around the obstacle.
+    const double ClearDistance = FMath::Min(570.0 * CameraScale, DesiredOffset.Size());
+    if (Offset.Size() < ClearDistance && State.Bank == 0. && DesiredOffset.Z > 0.)
+    {
+        for (double Lift : {40., 80., 120.})
+        {
+            const FVector Higher = DesiredOffset + FVector(0,0,Lift);
+            if (GetWorld()->SweepTestByChannel(Origin, Origin+Higher, FQuat::Identity, ECC_Camera, Probe, Query)) continue;
+            Offset = Higher;
+            // Clear the edge immediately. Smooth the return when the car moves away.
+            State.Correction.Z = FMath::Max(State.Correction.Z, Lift);
+            break;
+        }
+    }
     const double Distance = Offset.Size();
-    const double ClearDistance = FMath::Min(570.0 * CameraScale, (DesiredPosition - Origin).Size());
     const double SideShift = 870.0 * FMath::SmoothStep(0.0, 1.0, (ClearDistance - Distance) / 255.0);
     if (SideShift > 0.0)
     {
@@ -1600,7 +1619,7 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     const auto* Player = Cast<APaddlePlayerController>(GetController());
-    if (Player && Player->Replay.Camera(OutResult))
+    if (Player && (Player->Replay.Camera(OutResult) || Player->Cinema.Camera(OutResult)))
     {
         bCameraInitialized = false;
         return;
@@ -1691,8 +1710,10 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
             const double Turn = FRotator::NormalizeAxis(Direction.Rotation().Yaw - State.Orbit.Yaw);
             State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + Follow * Turn);
         }
-        else
+        else if (!(ActorUp.Z < -.5 && Position.Z <= BodyExtent().Z + 10.))
         {
+            // A car sliding on its roof has no wheel contacts. Keep its heading instead
+            // of interpreting that slide as a sideways aerial manoeuvre.
             const FVector Right = State.Orbit.RotateVector(FVector::RightVector);
             // Track the nearest end of the travel axis. While reversing, steering toward
             // forward velocity would amplify even a tiny sideways drift into a half turn.

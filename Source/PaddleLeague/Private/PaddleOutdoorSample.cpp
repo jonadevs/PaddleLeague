@@ -1461,8 +1461,8 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
     if (GetDetail().Environment == 2)
     {
         const double Time = GetWorld()->GetTimeSeconds();
-        for (int32 I = 0; I < Crowd.Num() && GetStyle() != EPaddleVisualStyle::PocketLeague && GetStyle() != EPaddleVisualStyle::PaperValley; ++I)
-            Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + (IsCoast() || IsScenic() ? 0 : I / 5))));
+        for (int32 I = 0; I < Crowd.Num() && !IsCoast() && GetStyle() != EPaddleVisualStyle::PocketLeague && GetStyle() != EPaddleVisualStyle::PaperValley; ++I)
+            Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + (IsScenic() ? 0 : I / 5))));
         if (Flames.Num() && Time >= NextFireUpdate)
         {
             NextFireUpdate = Time + 1./30.;

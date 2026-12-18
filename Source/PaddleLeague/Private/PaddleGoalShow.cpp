@@ -3,7 +3,9 @@
 #include "Engine/World.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleLan.h"
+#include "PaddlePlayerController.h"
 #include "PaddleVisuals.h"
+#include "PaddleVenue.h"
 
 namespace
 {
@@ -135,6 +137,52 @@ void FPaddleGoalShow::Tick(UWorld& World)
     {
         const auto& Score = State->Score;
         Sample(Score.Phase==EDuelPhase::Goal ? APaddleGameMode::GoalSeconds-Score.PhaseTime : -1.,Score.GoalCrossing);
+    }
+    if (!FPaddleCinema::Supports(Venue)) return;
+    if (bPlaying)
+    {
+        bAccent = false; // The goal show now owns every lamp.
+        return;
+    }
+    const auto* Player = Cast<APaddlePlayerController>(World.GetFirstPlayerController());
+    if (Player && (Player->Cinema.Active() || Player->Cinema.bOvertime))
+    {
+        using E = FPaddleCinema::EShot;
+        const auto& Film = Player->Cinema;
+        const double Time = World.GetTimeSeconds();
+        const float Pulse = .5f+.5f*FMath::Sin(3.2f*float(Time));
+        const auto Color = Film.bOvertime ? FLinearColor(1.f,.49f,.07f) :
+            Film.Shot==E::Venue ? FLinearColor(.35f,.7f,1.f) :
+            Film.bOrange ? FLinearColor(1.f,.22f,.03f) : FLinearColor(.04f,.46f,1.f);
+        // Keep live overtime quieter than the pre-match and victory lighting.
+        const float Amount = Film.bOvertime ? .16f+.12f*Pulse :
+            Film.Shot==E::Victory ? .71f+.26f*Pulse : .38f+.21f*Pulse;
+        Accent(Time,Amount,Color);
+    }
+    else if (bAccent) Accent(0.,0.f,FLinearColor::Black);
+}
+
+void FPaddleGoalShow::Accent(double Time, float Amount, FLinearColor Color)
+{
+    bAccent = Amount>0.f;
+    for (const auto& Lamp : Lamps)
+        Lamp.Material->SetVectorParameterValue(TEXT("Color"),Lamp.Rest+Color*(Amount*2.f));
+    if (Needles.IsValid())
+    {
+        FMesh Hands, Lights;
+        Meters(Hands,Lights,Time,Amount);
+        Needles->UpdateMeshSection_LinearColor(0,Hands.Vertices,Hands.Normals,{},{},{});
+        if (bAccent) Animate(*Stage,Lights,Color*(Amount*2.7f));
+        else Stage->SetVisibility(false);
+    }
+    if (Eclipse.IsValid())
+    {
+        // The slow corona has no expanding goal shockwave.
+        Eclipse->SetVectorParameterValue(TEXT("SolarPulse"),
+            bAccent ? FLinearColor(Amount,1.f+float(Time)*.23f,Color.R>Color.B ? -1.f : 1.f) : FLinearColor::Black);
+        const auto Rest = FLinearColor::FromSRGBColor(PaddleVenue::Red)*4.f;
+        for (const auto& Dish : Dishes)
+            Dish.Beacon->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(Rest,Color*5.f,Amount));
     }
 }
 

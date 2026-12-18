@@ -31,6 +31,7 @@ struct FPaddleSoundInputs
     TAtomic<bool> Out{false}, Pickup{false}, SmallPickup{false}, Demolition{false};
     TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
+    TAtomic<float> CrowdLift{0};
     TAtomic<EPaddleVisualStyle> Venue{EPaddleVisualStyle::Classic};
 };
 

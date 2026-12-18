@@ -10,6 +10,7 @@
 #include "PaddleLobby.h"
 #include "PaddleQuickChat.h"
 #include "PaddleReplay.h"
+#include "PaddleCinema.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -33,6 +34,12 @@ enum class EPaddleControl : uint8
     BallCam,
     RearView,
     Count
+};
+
+UENUM()
+enum class EPaddleStickShape : uint8
+{
+    PerAxis, Circular, Square, Count
 };
 
 USTRUCT()
@@ -75,6 +82,14 @@ struct FPaddleCameraSettings
     bool bCenterDot = false;
     UPROPERTY()
     int32 DeadZonePercent = 40;
+    UPROPERTY()
+    int32 SteeringSensitivity = 100;
+    UPROPERTY()
+    int32 AerialSensitivity = 100;
+    UPROPERTY()
+    EPaddleStickShape StickShape = EPaddleStickShape::PerAxis;
+
+    FVector2D StickResponse(FVector2D Raw, bool bAerial) const;
 
     int32 CameraPresetIndex() const;
     const TCHAR* CameraPresetName() const;
@@ -189,6 +204,9 @@ public:
     TArray<FKey> Bindings;
 
     UPROPERTY()
+    TArray<FKey> AlternateBindings;
+
+    UPROPERTY()
     TArray<FKey> KeyboardBindings;
 
     UPROPERTY()
@@ -224,6 +242,9 @@ public:
         PreviewRow,
         PreviewChangeRow,
         DotRow,
+        SteeringSensitivityRow,
+        AerialSensitivityRow,
+        StickShapeRow,
         DeadZoneRow,
         DisplayModeRow,
         ResolutionRow,
@@ -255,7 +276,8 @@ public:
     static constexpr int32 SectionCount = 5;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
-    enum class EDevice : uint8 { Keyboard, Alternate, Gamepad };
+    enum class EDevice : uint8 { Keyboard, Alternate, Gamepad, AlternateGamepad, Count };
+    bool EditingGamepad() const { return BindingDevice == EDevice::Gamepad || BindingDevice == EDevice::AlternateGamepad; }
     EDevice BindingDevice = EDevice::Keyboard;
     void SelectDevice(EDevice Device);
     FKey EditingKey(int32 Row) const;
@@ -274,7 +296,10 @@ public:
     // After the camera moves, fade the wall and ceiling patches between it and the car or ball.
     void UpdateCameraManager(float DeltaSeconds) override;
 
-    float GetGamepadValue(EPaddleControl Control) const;
+    float GetGamepadValue(EPaddleControl Control, bool bAirborne = false) const;
+    bool IsStickRow() const { return SelectedRow >= SteeringSensitivityRow && SelectedRow <= DeadZoneRow; }
+    bool IsTestingStick() const { return bTestingStick; }
+    FVector2D GetMenuStick() const { return MenuStick; }
     FVector2D GetCameraStick() const;
     bool IsBoundToControl(const FKey& Key) const { return Key.IsGamepadKey() ? Bindings.Contains(Key) : KeyboardBindings.Contains(Key); }
     FKey GetBinding(EPaddleControl Control) const;
@@ -332,6 +357,7 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerSkipReplay(FGuid Match, int32 Goals);
     FPaddleReplay Replay;
+    FPaddleCinema Cinema;
     const PaddleChat::FChat& GetQuickChat() const { return Chat; }
     UFUNCTION(Client, Reliable)
     void ClientQuickChat(uint8 Seat, uint8 Id, uint32 Revision);
@@ -385,6 +411,9 @@ public:
     void ApplyGraphics();
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
+    enum class EBindingChoice { Share, Swap, Cancel };
+    bool HasGamepadConflict() const { return bCapturingBinding && EditingGamepad() && PendingConflict.IsValid(); }
+    void ResolveGamepadConflict(EBindingChoice Choice);
     int32 GetSelectedRow() const { return SelectedRow; }
     int32 GetMenuSection() const { return MenuSection; }
     const FString& GetMenuFeedback() const { return MenuFeedback; }
@@ -465,6 +494,8 @@ private:
     int32 ResultChoice = 0;
     bool ResultsActive() const;
     bool HandleResultInput(FKey Key);
+    bool bTestingStick = false;
+    void EndStickTest();
     FVector2D MenuStick = FVector2D::ZeroVector;
     FKey StickDirection;
     double NextStickStep = 0.;
@@ -537,6 +568,9 @@ private:
     void HandleMenuInput(const FInputKeyEventArgs& Args);
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);
+    // The first half holds primary controller inputs, the second holds alternates.
+    int32 GamepadSlot(int32 Row) const { return Row + (BindingDevice == EDevice::AlternateGamepad ? ControlCount : 0); }
+    float ReadGamepadKey(EPaddleControl Control, const FKey& Key, bool bAirborne) const;
     bool SaveBindings(TArray<FKey> NewBindings);
     bool CanApplyVideo() const;
     bool CanApplyGraphics() const;

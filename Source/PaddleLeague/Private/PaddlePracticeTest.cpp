@@ -1631,7 +1631,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     SendKey(*Player, EKeys::LeftShift, IE_Pressed);
 
     enum class EStep { Countdown, Go, Play, Pause, Resume, Defence, Save, Pad, Bump, Impact, Return,
-        Counter, PlayerOut, Lead, Restart,
+        Counter, PlayerOut, Lead, Restart, Celebrate,
         NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
@@ -1759,10 +1759,19 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 SavedClock = Game->GetClock();
                 TestTrue(TEXT("Copper goal gives one point to player"), Game->GetPlayerGoals() == 1 && Game->GetBotGoals() == 0);
                 Capture(TEXT("Goal.png"));
+                SendKey(*Player, EKeys::LeftShift, IE_Pressed);
                 break;
+            case EStep::Celebrate:
+                if (Age < .2) return false;
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                TestTrue(TEXT("Driver can boost during celebration with score and clock locked"),
+                    Phase == EDuelPhase::Goal && Car->IsBoosting() && Game->GetClock() == SavedClock && Game->GetPlayerGoals() == 1);
+                Step = EStep::NewKickoff;
+                return false; // Measure the full break from the scoring frame.
             case EStep::NewKickoff:
                 if (Phase == EDuelPhase::Replay)
                 {
+                    if (Game->CanDrive()) AddError(TEXT("Driving allowed during replay"));
                     if (Game->GetClock() != SavedClock) AddError(TEXT("Clock advanced during replay"));
                     const auto& Clip = CastChecked<APaddlePlayerController>(Player)->Replay;
                     if (!SawReplay && Game->GetPhaseTime() <= 1.15 && Clip.Active())
@@ -1813,6 +1822,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             case EStep::Extra:
                 if (Age < 0.35) return false;
                 TestEqual(TEXT("One completed win before rematch"), Career->Current().Tables[3].Games(), PreviousBots + 1);
+                if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) TapKey(*Player, EKeys::Enter);
                 TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
                     && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);
@@ -4661,10 +4671,17 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Select Reshuffle"), Player->GetSelectedMap() == EPaddleMap::Reshuffle);
     const uint32 Seed = Game->GetArena()->GetLayoutSeed();
     const auto OriginalSettings = Player->GetParkSettings();
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Down from Reshuffle focuses Size"), Player->ParkSelection(), 0);
+    TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("D-pad reaches Randomness"), Player->ParkSelection(), 2);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    TestEqual(TEXT("Cancel returns to Reshuffle"), Player->CourtFocus(), int32(EPaddleMap::Reshuffle));
     TapKey(*Player, EKeys::Tab);
-    TapKey(*Player, EKeys::Right);
-    TapKey(*Player, EKeys::Down);
-    TapKey(*Player, EKeys::Left);
+    TestEqual(TEXT("Tab still opens Size"), Player->ParkSelection(), 0);
     TestTrue(TEXT("Home sliders"), Player->GetParkSettings().Size == 110 && Player->GetParkSettings().Count == 10);
     const bool bScreens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0]() mutable
@@ -4710,6 +4727,9 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
             for (int32 I = 0; I < 10; ++I) TapKey(*Player, EKeys::Gamepad_DPad_Right);
             TestTrue(TEXT("Pause randomizes"), Player->IsFreePlayPaused() && Player->GetParkSettings().Randomness == 100);
             TestEqual(TEXT("Tuning preserves seed"), Game->GetArena()->GetLayoutSeed(), Seed);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TestEqual(TEXT("Down skips automatic sliders at 100%"), Player->ParkSelection(), 2);
         }
         if (bScreens && Frame < 12)
         {
@@ -5005,6 +5025,38 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+static bool GroundGoalFloorsStayVisible(APaddleGameMode& Game)
+{
+    auto* Style = Game.GetStyle();
+    if (!Style || !Game.GetArena()) return false;
+    const auto& Fade = Style->GetSightFade();
+    TSet<const UMeshComponent*> Fading;
+    for (int32 I=0; I<Fade.NumPatches(); ++I)
+    {
+        TArray<UMeshComponent*> Parts;
+        Fade.GetPatchParts(I,Parts);
+        for (auto* Part : Parts) Fading.Add(Part);
+    }
+    const auto Map = Game.GetArena()->GetMap();
+    TInlineComponentArray<UStaticMeshComponent*> Boxes(Style);
+    for (const double Side : {-1.,1.})
+    for (const double Lane : {-1.,1.})
+    {
+        const auto Goal = APaddleArena::GoalAt(Map,Lane);
+        if (Goal.Base > 0 || (Lane < 0 && Goal.CenterY == 0)) continue;
+        const double X = Side*APaddleArena::HalfLength;
+        for (const FVector Centre : {FVector(X,Goal.CenterY,3.5), FVector(X+Side*APaddleArena::GoalDepth*.5,Goal.CenterY,1.5)})
+        {
+            if (!Boxes.ContainsByPredicate([&](const UStaticMeshComponent* Box)
+                {
+                    return Box->GetComponentLocation().Equals(Centre,.1) && Box->IsVisible() && !Fading.Contains(Box)
+                        && FMath::IsNearlyEqual(Box->Bounds.BoxExtent.Y,Goal.HalfWidth,.1);
+                })) return false;
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSplitGoalsTest, "PaddleLeague.Practice.SplitGoals",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -5022,6 +5074,7 @@ bool FPaddleSplitGoalsTest::RunTest(const FString& Parameters)
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
     SelectPracticeMap(*Player, EPaddleMap::SplitGoals);
+    TestTrue(TEXT("All four split floors and goal lines stay opaque"), GroundGoalFloorsStayVisible(*Game));
     TestTrue(TEXT("Split Goals keeps the venue"), Player->GetSelectedMap() == EPaddleMap::SplitGoals
         && Player->GetActiveVisualStyle() == Style);
     Player->ChooseHome(0);
@@ -5360,6 +5413,40 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStickResponseTest, "PaddleLeague.Settings.StickResponse",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleStickResponseTest::RunTest(const FString& Parameters)
+{
+    FPaddlePreferences P;
+    TestTrue(TEXT("Default axes retain independent dead zones"),
+        P.StickResponse({-.5,.32},false).Equals({-1./6.,0},.0001));
+    P.SteeringSensitivity = 200;
+    P.AerialSensitivity = 150;
+    TestTrue(TEXT("Steering and aerial gains are independent"),
+        P.StickResponse({.6,0},false).Equals({2./3.,0},.0001)
+        && P.StickResponse({.6,0},true).Equals({.5,0},.0001));
+    TestTrue(TEXT("Aerial gain saturates without reversing"), P.StickResponse({-1,1},true).Equals({-1,1},.0001));
+    P.StickShape = EPaddleStickShape::Circular;
+    TestTrue(TEXT("Radial dead zone rejects drift"), P.StickResponse({.2,.2},false).IsZero());
+    TestTrue(TEXT("Circular preserves diagonal direction at full travel"),
+        P.StickResponse({-.8,.6},true).Equals({-.8,.6},.0001));
+    P.StickShape = EPaddleStickShape::Square;
+    TestTrue(TEXT("Square extends the diagonal, preserving direction"),
+        P.StickResponse({-.8,.6},true).Equals({-1,.75},.0001));
+    P.DeadZonePercent = 0;
+    P.AerialSensitivity = 100;
+    TestTrue(TEXT("Square interpolates and has a stable centre"),
+        P.StickResponse({0,0},true).IsZero() && P.StickResponse({.3,.4},true).Equals({.375,.5},.0001));
+    P.SteeringSensitivity = 305;
+    P.AerialSensitivity = 0;
+    P.StickShape = EPaddleStickShape::Count;
+    P.Clamp();
+    TestTrue(TEXT("Invalid settings stay in range"), P.SteeringSensitivity == 300 && P.AerialSensitivity == 100
+        && P.StickShape == EPaddleStickShape::PerAxis);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleControllerTest, "PaddleLeague.Practice.ControllerBindings",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -5389,7 +5476,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-    const TArray<FKey> ExpectedDefaults = {
+    TArray<FKey> ExpectedDefaults = {
         EKeys::Gamepad_RightTriggerAxis, EKeys::Gamepad_LeftTriggerAxis,
         EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right,
         EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_Special_Left,
@@ -5398,6 +5485,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
         EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_FaceButton_Left
     };
+    ExpectedDefaults.SetNum(2 * APaddlePlayerController::ControlCount);
     TestTrue(TEXT("Fresh controller uses the full default layout"),
         GetDefault<APaddlePlayerController>()->Bindings == ExpectedDefaults);
     TestTrue(TEXT("Restore defaults uses the full default layout"), Player->Bindings == ExpectedDefaults);
@@ -5424,6 +5512,24 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The left stick opens driving bindings"), Player->GetMenuSection(), 0);
     TapKey(*Player, EKeys::Gamepad_DPad_Right);
     TestEqual(TEXT("D-pad right opens aerial bindings"), Player->GetMenuSection(), 1);
+    Player->SelectMenuRow(APaddlePlayerController::AerialSensitivityRow);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+    SendAxis(*Player, EKeys::Gamepad_LeftX, .8f);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, -.6f);
+    Player->ProcessMenuStick();
+    TestTrue(TEXT("Testing the left stick keeps focus and settings stable"),
+        Player->IsTestingStick() && Player->GetMenuStick().Equals({.8,-.6},.001)
+        && Player->GetSelectedRow() == APaddlePlayerController::AerialSensitivityRow && Player->Preferences.AerialSensitivity == 100);
+    TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TestEqual(TEXT("D-pad tunes during preview"), Player->Preferences.AerialSensitivity, 105);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    Player->ProcessMenuStick();
+    TestTrue(TEXT("Back exits preview and suppresses held stick"), !Player->IsTestingStick()
+        && Player->GetMenuStick().IsZero() && Player->IsControlsMenuOpen());
+    SendAxis(*Player, EKeys::Gamepad_LeftX, 0.f);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, 0.f);
+    Player->SelectMenuSection(1);
     for (int32 Row = Player->GetSelectedRow(); Row < static_cast<int32>(EPaddleControl::AirRoll); ++Row)
     {
         TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -5433,6 +5539,31 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The unbound modifier can be assigned"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Gamepad_FaceButton_Right);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestEqual(TEXT("Y clears the selected gamepad action"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
+
+    const auto Confirm = EKeys::Gamepad_FaceButton_Bottom;
+    TapKey(*Player, Confirm);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    TestTrue(TEXT("L1 offers a choice before editing"), Player->HasGamepadConflict() && Player->Bindings == ExpectedDefaults);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    TestTrue(TEXT("Cancel keeps both bindings"), !Player->IsCapturingBinding() && Player->Bindings == ExpectedDefaults);
+    TapKey(*Player, Confirm);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, Confirm);
+    TestTrue(TEXT("L1 shares powerslide and air roll"), Player->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder
+        && Player->GetBinding(EPaddleControl::AirRoll) == EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, Confirm);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .8f);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .9f);
+    TestTrue(TEXT("Holding L2 cannot resolve its own conflict"), Player->HasGamepadConflict());
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+    TapKey(*Player, Confirm);
+    Player->Bindings = ExpectedDefaults;
+    Player->LoadSettings();
+    TestTrue(TEXT("L2 shares reverse and air roll after reload"), Player->GetBinding(EPaddleControl::Reverse) == EKeys::Gamepad_LeftTriggerAxis
+        && Player->GetBinding(EPaddleControl::AirRoll) == EKeys::Gamepad_LeftTriggerAxis
+        && Player->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
+    TestTrue(TEXT("Clearing a shared action preserves its partner"), Player->Bindings == ExpectedDefaults);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Delete);
     TestEqual(TEXT("Two bindings can be cleared"), Player->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
@@ -5453,6 +5584,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("The default stick dead zone ignores 32% deflection"),
                 Player->GetGamepadValue(EPaddleControl::SteerRight), 0.0f);
             SendAxis(*Player, EKeys::Gamepad_LeftX, 0.50f);
+            SendAxis(*Player, EKeys::Gamepad_LeftY, 0.50f);
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.35f));
@@ -5462,6 +5594,22 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             const float Steering = Player->GetGamepadValue(EPaddleControl::SteerRight);
             TestTrue(FString::Printf(TEXT("Half stick gives one-sixth steering past the 40%% dead zone (%.3f)"), Steering),
                 FMath::IsNearlyEqual(Steering, 1.f / 6.f, 0.001f));
+            {
+                TGuardValue<int32> Ground(Player->Preferences.SteeringSensitivity, 200);
+                TGuardValue<int32> Air(Player->Preferences.AerialSensitivity, 150);
+                TestTrue(TEXT("Steering switches gain in flight"),
+                    FMath::IsNearlyEqual(Player->GetGamepadValue(EPaddleControl::SteerRight), 1.f/3.f, .001f)
+                    && FMath::IsNearlyEqual(Player->GetGamepadValue(EPaddleControl::SteerRight,true), .25f, .001f));
+                TGuardValue<EPaddleStickShape> Shape(Player->Preferences.StickShape, EPaddleStickShape::Square);
+                TGuardValue<FKey> Roll(Player->Bindings[int32(EPaddleControl::AirRollRight)], EKeys::Gamepad_LeftStick_Right);
+                const float Pitch = Player->GetGamepadValue(EPaddleControl::PitchDown);
+                TestTrue(TEXT("Square uses both raw axes for pitch, yaw and remapped roll"),
+                    FMath::IsNearlyEqual(Pitch, .76777f, .001f)
+                    && Player->GetGamepadValue(EPaddleControl::SteerRight,true) == Pitch
+                    && Player->GetGamepadValue(EPaddleControl::AirRollRight) == Pitch);
+                TestEqual(TEXT("Ground steering saturates independently"), Player->GetGamepadValue(EPaddleControl::SteerRight), 1.f);
+            }
+            SendAxis(*Player, EKeys::Gamepad_LeftY, 0.f);
             TestTrue(TEXT("The default right trigger drives the car"), Car->GetActorLocation().X > CarStart.X + 20.0);
             TestEqual(TEXT("Rightward deflection does not steer left"),
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
@@ -5478,6 +5626,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_LeftTrigger);
             TestTrue(TEXT("A small trigger movement does not finish capture"), Player->IsCapturingBinding());
             SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.8f);
+            TestTrue(TEXT("Occupied trigger awaits confirmation"), Player->HasGamepadConflict());
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
             TestEqual(TEXT("The newly captured input is bound"), Player->GetBinding(EPaddleControl::Accelerate),
                 EKeys::Gamepad_LeftTriggerAxis);
             TestEqual(TEXT("Assigning an occupied input swaps bindings"), Player->GetBinding(EPaddleControl::Reverse),
@@ -5485,6 +5635,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
 
             TapKey(*Player, EKeys::Enter);
             TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+            TapKey(*Player, EKeys::SpaceBar);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
@@ -5498,9 +5649,17 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             }
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left); // Swap with rear view.
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_DPad_Left);
+            TapKey(*Player, EKeys::Gamepad_RightThumbstick);
+            TestTrue(TEXT("Right stick selects the alternate controller column"),
+                Player->BindingDevice == APaddlePlayerController::EDevice::AlternateGamepad);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+            TestEqual(TEXT("Alternate Jump keeps the primary"), Player->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_DPad_Left);
+            TestEqual(TEXT("Alternate Jump captured"), Player->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
             TapKey(*Player, EKeys::Gamepad_Special_Right);
             SendAxis(*Player, EKeys::Gamepad_RightY, -0.75f);
             SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Pressed);
@@ -5548,6 +5707,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     && !Camera.bCameraShake && !Camera.bHoldBallCam && !Camera.bHoldPadBallCam);
                 TestTrue(TEXT("Respawn timing defaults"), Camera.DemoTime == 0 && Camera.PreviewTime == 25 && Camera.PreviewChangeTime == 10);
                 TestEqual(TEXT("Default stick dead zone"), Camera.DeadZonePercent, 40);
+                TestTrue(TEXT("Default stick response"), Camera.SteeringSensitivity == 100 && Camera.AerialSensitivity == 100
+                    && Camera.StickShape == EPaddleStickShape::PerAxis);
             };
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
@@ -5564,11 +5725,18 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
             TestTrue(TEXT("Custom keeps the last framing"), Player->Preferences.CameraPresetIndex() == INDEX_NONE && Player->Preferences.Distance == 290);
             Player->AdjustPreference(FPlayer::InvertRow, 1);
+            Player->AdjustPreference(FPlayer::SteeringSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::StickShapeRow, 1);
             Player->ActivateMenuRow(FPlayer::ControlCount);
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::DistanceRow, 1);
             Player->AdjustPreference(FPlayer::FieldOfViewRow, -1);
             Player->AdjustPreference(FPlayer::DeadZoneRow, -1);
+            Player->AdjustPreference(FPlayer::SteeringSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::StickShapeRow, -1);
             Player->AdjustPreference(FPlayer::BallCamStiffnessRow, 1);
             Player->AdjustPreference(FPlayer::HeightRow, 1);
             Player->AdjustPreference(FPlayer::AngleRow, -1);
@@ -5590,6 +5758,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     Reloaded->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_LeftShoulder);
                 const auto& P = Reloaded->GetPreferences();
                 TestTrue(TEXT("Camera framing persists"), P.Distance == 280 && P.FieldOfView == 109 && P.CameraHeight == 110 && P.CameraAngle == -4);
+                TestTrue(TEXT("Independent gains and square response persist"), P.SteeringSensitivity == 105
+                    && P.AerialSensitivity == 110 && P.StickShape == EPaddleStickShape::Square);
                 TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 38 && P.BallCamStiffness == 45
                     && P.TransitionSpeed == 16 && P.SwivelSpeed == 71 && !P.bInvertSwivel && P.DemoTime == 5);
                 TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
@@ -5598,10 +5768,21 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Left);
                 TestEqual(TEXT("A remapped jump button is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_DPad_Left);
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::AlternateGamepad);
+                TestEqual(TEXT("Alternate Jump survives reload"), Reloaded->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
                 TestEqual(TEXT("Clearing a binding survives save and reload"),
                     Reloaded->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
                 TestEqual(TEXT("Multiple unbound controls survive save and reload"),
                     Reloaded->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
+                Reloaded->SelectMenuRow(int32(EPaddleControl::Jump));
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::Gamepad);
+                Reloaded->ClearSelectedBinding();
+                Reloaded->LoadSettings();
+                TestEqual(TEXT("Primary Jump can be cleared independently"), Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Invalid);
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::AlternateGamepad);
+                TestEqual(TEXT("Clearing primary preserves alternate Jump"), Reloaded->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
+                Reloaded->ClearSelectedBinding();
+                TestFalse(TEXT("Clearing alternate releases button for shortcuts"), Reloaded->IsBoundToControl(EKeys::Gamepad_FaceButton_Right));
                 Reloaded->Destroy();
             }
 
@@ -5667,10 +5848,52 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.2f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot, SavedPreferences]
+        [this, Player, Car]
         {
             TestTrue(TEXT("A remapped gamepad button jumps"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 55.0);
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .04f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Player]
+        {
             SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Released);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .04f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, ExpectedDefaults]
+        {
+            TestEqual(TEXT("Alternate Jump holds after primary release"), Player->GetGamepadValue(EPaddleControl::Jump), 1.f);
+            TestTrue(TEXT("Overlapping jump buttons preserve the flip"), Car->HasFlipOrJump());
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Right, IE_Released);
+            Player->Bindings = ExpectedDefaults;
+            Player->Bindings[int32(EPaddleControl::AirRoll)] = EKeys::Gamepad_LeftTriggerAxis;
+            // The earlier swap left this trigger held across the settings menu.
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .7f);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .05f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player]
+        {
+            const float Reverse = Player->GetGamepadValue(EPaddleControl::Reverse);
+            TestTrue(FString::Printf(TEXT("Shared trigger retains partial reverse (%.3f)"), Reverse), Reverse > .5f && Reverse < 1.f);
+            TestEqual(TEXT("Air roll reads the same trigger"), Player->GetGamepadValue(EPaddleControl::AirRoll), Reverse);
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+            Player->Bindings[int32(EPaddleControl::AirRoll)] = EKeys::Gamepad_LeftShoulder;
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .05f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot, SavedPreferences]
+        {
+            TestTrue(TEXT("Both actions read the held shoulder"), Player->GetGamepadValue(EPaddleControl::Powerslide) == 1.f
+                && Player->GetGamepadValue(EPaddleControl::AirRoll) == 1.f);
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Released);
             World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
             Player->FlushPressedKeys();
             UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
@@ -6192,6 +6415,7 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     FPaddleSightFade& Fade = Style->GetSightFade();
     Fade.Restore();
 
+    TestTrue(TEXT("Goal floors and lines are independent of post fading"), GroundGoalFloorsStayVisible(*Game));
     // The fade material: translucent, with opacity from the alpha of its Color parameter.
     UMaterialInterface* FadeMaterial = Fade.GetFadeMaterial();
     TestNotNull(TEXT("Engine translucent material found"), FadeMaterial);
@@ -7807,6 +8031,22 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                     Outdoor->UpdateFlags(.4);
                     TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
                     TestTrue(TEXT("The white panel moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+                    if (Active == EPaddleVisualStyle::Breakwater && Outdoor->FlagPoles.Num() == 4)
+                    {
+                        for (const auto* Stripe : {Red, White})
+                        {
+                            const auto& Vertices = Stripe->ProcVertexBuffer;
+                            const int32 Count = Vertices.Num()/4;
+                            bool SameWind = Count*4 == Vertices.Num();
+                            for (int32 Mast=1; Mast<4 && SameWind; ++Mast)
+                            {
+                                const FVector Offset = Outdoor->FlagPoles[Mast] - Outdoor->FlagPoles[0];
+                                for (int32 V=0; V<Count && SameWind; ++V)
+                                    SameWind = Vertices[Mast*Count+V].Position.Equals(Vertices[V].Position+Offset,.01);
+                            }
+                            TestTrue(TEXT("All four windsocks have matching stripes and direction"), SameWind);
+                        }
+                    }
                 }
                 else AddError(TEXT("Missing flag fabric or cross"));
             }
@@ -8059,7 +8299,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 2: TapKey(*P, EKeys::Gamepad_FaceButton_Bottom); break;
                 case 3:
                 {
-                    TapKey(*P, EKeys::Escape);
+                    if (P->IsCapturingBinding()) TapKey(*P, EKeys::Escape);
                     TestTrue(TEXT("Hit rendered tab"),ClickMenuWidget(P->ControlsMenu,FName(TEXT("SettingsTab"),2)));
                     TestEqual(TEXT("Pointer selects Aerial & camera"),P->GetMenuSection(),1);
                     break;
@@ -8072,8 +8312,19 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                     P->SelectMenuRow(Player::FieldOfViewRow);
                     break;
                 case 5: P->Preferences.CycleCameraPreset(1); break;
-                case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
-                case 7: P->SelectMenuRow(Player::QualityRow); break;
+                case 6:
+                    P->Preferences.StickShape = EPaddleStickShape::Square;
+                    P->Preferences.SteeringSensitivity = 125;
+                    P->Preferences.AerialSensitivity = 145;
+                    P->ActivateMenuRow(Player::DeadZoneRow);
+                    SendAxis(*P,EKeys::Gamepad_LeftX,.58f);
+                    SendAxis(*P,EKeys::Gamepad_LeftY,.52f);
+                    break;
+                case 7:
+                    SendAxis(*P,EKeys::Gamepad_LeftX,0.f);
+                    SendAxis(*P,EKeys::Gamepad_LeftY,0.f);
+                    P->SelectMenuRow(Player::QualityRow);
+                    break;
                 case 8:
                     P->Preferences.Volume = {100,65,85,40,0};
                     P->SelectMenuRow(Player::EffectsRow);
@@ -8120,7 +8371,22 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                         Names[Stage], (FPlatformTime::Seconds()-Start)*1000./60., FPlatformMemory::GetStats().UsedPhysical / 1048576.);
                 FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"), true, false);
             }
-            if (Frame < Count + (Stage == 0 ? 10 : 3)) return false;
+            if (Stage == 2 && P->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder
+                && P->GetBinding(EPaddleControl::Accelerate) != EKeys::Gamepad_LeftShoulder)
+            {
+                if (Frame == Count+2) TapKey(*P, EKeys::Gamepad_LeftShoulder);
+                if (Frame == Count+6) FScreenshotRequest::RequestScreenshot(TEXT("BindingConflict.png"), true, false);
+                if (Frame == Count+9)
+                {
+                    TestTrue(TEXT("Hit rendered Cancel"), ClickMenuWidget(P->ControlsMenu,
+                        FName(TEXT("BindingChoice"),int32(Player::EBindingChoice::Cancel)+1)));
+                    TestFalse(TEXT("Cancel exits capture"), P->IsCapturingBinding());
+                }
+            }
+            if (Frame < Count + (Stage == 0 || Stage == 2 ? 10 : 3)) return false;
+            if (Stage == 6)
+                TestTrue(TEXT("Stick preview keeps the sample across frames"), P->IsTestingStick()
+                    && P->GetMenuStick().Equals({.58,.52},.001) && P->GetSelectedRow() == Player::DeadZoneRow);
             if (Stage == 10)
             {
                 // Change only the in-memory pose, after the screenshot. The last

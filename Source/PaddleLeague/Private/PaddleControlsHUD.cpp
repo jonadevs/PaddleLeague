@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleCareer.h"
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
 #include "PaddleTeam.h"
@@ -127,6 +128,7 @@ void APaddleControlsHUD::DrawHUD()
         Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetPreferences().BotLevel) : TEXT("YOU");
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
+    if (!Lan && Player->Cinema.Active()) Match.Names[0] = Player->GetCareer()->Current().Name;
     Match.bOnline = Lan != nullptr;
     Match.bOrange = Lan && Car && Car->IsOrange();
     Match.bVotedRematch = Lan && (Lan->RematchVotes & Seat);
@@ -163,8 +165,15 @@ void APaddleControlsHUD::DrawHUD()
         }
         if (Other->IsOrange() != Match.bOrange && Other->IsOut()) Rival = Other;
         if (Other->IsHidden() || Match.Score.Phase == EDuelPhase::Finished) continue;
-        const FVector Tag = Project(Other->GetSkinRoot()->GetComponentLocation() + FVector(0, 0, 162));
-        if (Tag.Z > 0 && Tag.X >= 0 && Tag.X < Canvas->ClipX && Tag.Y >= 0 && Tag.Y < Canvas->ClipY)
+        const FVector Centre = Other->GetSkinRoot()->GetComponentLocation();
+        FVector Tag = Project(Centre + FVector(0, 0, 162));
+        const auto InView = [this](const FVector& Point)
+        {
+            return Point.Z > 0 && Point.X >= 0 && Point.X < Canvas->ClipX && Point.Y >= 0 && Point.Y < Canvas->ClipY;
+        };
+        // At the top edge the anchor above a visible car can be outside the viewport.
+        if (!InView(Tag)) Tag = Project(Centre);
+        if (InView(Tag))
         {
             const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
             Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange()});

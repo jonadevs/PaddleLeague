@@ -1122,7 +1122,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     }
     else if (bOnline)
     {
-        Label(O + FVector2f(3,-39), TEXT("PRIVATE   /   1V1 + 2V2"), 15, Ice, -.12f);
+        Label(O + FVector2f(3,-39), *FString::Printf(TEXT("PRIVATE   /   1V1 + 2V2   /   v%s"), *UPaddleOnline::Release()), 15, Ice, -.12f);
         Label(O + FVector2f(0,211), TEXT("MATCH CODE"), 13, White, 0);
         const FString Code = UPaddleOnline::Format(Player->JoinCode());
         Box(O + FVector2f(0,238), {418,50}, Navy);

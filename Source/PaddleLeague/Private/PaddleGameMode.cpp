@@ -617,6 +617,23 @@ void APaddleGameMode::RestartPlayer(AController* NewPlayer)
     }
 }
 
+bool APaddleGameMode::RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision)
+{
+    // Local listen-host call only. Never accept a seat number from a guest RPC.
+    auto* State = GetGameState<APaddleLanState>();
+    if (!bLan || !State || IsDuel() || !Sender || !Sender->IsLocalController() || SeatFor(Sender) != 0 ||
+        RemovingGuest.IsValid() || !State->Lobby.CanRemove(Target, Revision)) return false;
+    auto* Guest = Cast<APaddlePlayerController>(Controllers[Target].Get());
+    if (!Guest || Guest->IsLocalController() || !Guest->GetNetConnection()) return false;
+    RemovingGuest = Guest;
+    RemoveDeadline = FPlatformTime::Seconds() + 2.;
+    GuestLeaving(Guest);
+    State->Lobby.Players[Target].bReady = false;
+    Guest->ClientRemovedFromLobby();
+    Guest->GetNetConnection()->FlushNet();
+    return true;
+}
+
 void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
 {
     auto* State = GetGameState<APaddleLanState>();
@@ -629,6 +646,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         return;
     }
     if (IsDuel()) return;
+    if (RemovingGuest.IsValid() && Action != EPaddleLobbyAction::Loaded) return;
     if (Action == EPaddleLobbyAction::Release)
     {
         if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
@@ -725,6 +743,7 @@ void APaddleGameMode::Logout(AController* Exiting)
     const int32 Index = SeatFor(Exiting);
     if (bLan && Index > 0 && !GetWorld()->bIsTearingDown)
     {
+        if (RemovingGuest.Get() == Exiting) RemovingGuest.Reset();
         Controllers[Index].Reset();
         Drivers[Index] = nullptr;
         // A winning goal in overtime or at zero is already final, even
@@ -917,6 +936,14 @@ void APaddleGameMode::RegeneratePark()
 void APaddleGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // Give the reliable reason time to arrive. A silent client cannot keep the seat.
+    if (RemovingGuest.IsValid() && FPlatformTime::Seconds() >= RemoveDeadline)
+    {
+        auto* Guest = RemovingGuest.Get();
+        RemoveDeadline = FPlatformTime::Seconds() + 2.;
+        if (!GameSession || !GameSession->KickPlayer(Guest, FText::FromString(TEXT("Removed by host"))))
+            if (auto* Connection = Guest->GetNetConnection()) Connection->Close();
+    }
     CheckReservation();
 
     // Rebuild on the game thread after the fixed step has moved all three bodies

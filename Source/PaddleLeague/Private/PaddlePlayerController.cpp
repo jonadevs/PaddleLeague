@@ -1810,6 +1810,12 @@ bool APaddlePlayerController::IsPrivateMatch() const
     return Online && Online->IsPrivate();
 }
 
+void APaddlePlayerController::ClientRemovedFromLobby_Implementation()
+{
+    if (!HasAuthority())
+        if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->RemovedFromLobby();
+}
+
 void APaddlePlayerController::ClientEndConnection_Implementation(bool bHostClosed)
 {
     if (HasAuthority()) return;

@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Older peers cannot build or predict the Split Goals court selected by the host.
-        FNetworkVersion::SetGameNetworkProtocolVersion(6);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(6);
+        // Older controllers don't understand the host removal RPC.
+        FNetworkVersion::SetGameNetworkProtocolVersion(7);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(7);
     }
 };
 

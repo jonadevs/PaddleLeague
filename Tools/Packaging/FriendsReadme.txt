@@ -23,12 +23,16 @@ Anyone with the code can try to join an open seat.
 
 All players
 -----------
-Choose your names and sides. The host chooses Standard, Raised Goals or Reshuffle,
+Check that the version on the Online screen matches on every PC.
+The host can select Remove next to a guest, then Confirm within five seconds.
+This opens the seat. The guest can still join again with the same code.
+Choose your names and sides. The host chooses Standard, Raised Goals, Split Goals or Reshuffle,
 arena, clock and boost. Everyone selects Ready up after the rules are set.
 Select Switch teams to trade places with an opponent. This clears all ready
 votes. Teammates can bump each other. Only opponents can demolish your car.
 At the result, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
+The scoreboard shows each guest's ping to the host. Dots mean it is measuring.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
 For guests, F3 counts corrections of at least 1 cm in the last second.
 After a match or disconnect, open %LOCALAPPDATA%\PaddleLeague\Saved\Network

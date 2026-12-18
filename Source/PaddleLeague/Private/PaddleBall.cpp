@@ -423,6 +423,131 @@ double APaddleBall::PushScale(double RelativeSpeed)
     return PaddlePhysics::Curve(Curve, RelativeSpeed);
 }
 
+namespace
+{
+    // RocketSim c2baacb btBoxShape::setSafeMargin rounds the corners
+    // inside the box by 10% of its smallest half extent.
+    struct FBumperContact
+    {
+        FVector Toward;
+        FQuat Rotation;
+        FVector Normal;
+        FVector Arm;
+        double Gap;
+
+        FBumperContact(const FVector& BallCenter, const FVector& BoxCenter, const FQuat& Turn)
+            : Toward(BallCenter - BoxCenter - Turn.RotateVector(APaddleCar::MassOffset())), Rotation(Turn)
+        {
+            constexpr double Margin = APaddleCar::RoofHeight * 0.1;
+            const FVector Core = FVector(APaddleCar::HalfLength, APaddleCar::HalfWidth, APaddleCar::RoofHeight) - FVector(Margin);
+            const FVector Local = Turn.UnrotateVector(BallCenter - BoxCenter);
+            const FVector Closest = Local.BoundToBox(-Core, Core);
+            const FVector Delta = Local - Closest;
+            Normal = Turn.RotateVector(Delta.GetSafeNormal());
+            Arm = Turn.RotateVector(Closest - APaddleCar::MassOffset()) + Normal * Margin;
+            Gap = Delta.Size() - Margin - APaddleBall::Radius;
+        }
+    };
+
+    // The pair is already touching in Chaos. Sample both the bounce and the extra
+    // push at the same pose. Prefer the start pose if Bullet would have accepted
+    // it, otherwise use the pose that first brought the shapes together.
+    FBumperContact BumperContact(Chaos::FContactPairModifier& Pair, int32 BallIndex,
+        const PaddlePhysics::FBody& Ball, const PaddlePhysics::FBody& Car)
+    {
+        const FBumperContact Start(Ball.X(), Car.X(), Car.R());
+        // btCollisionDispatcher takes 2% of the smaller motion disc. Here that
+        // is the ball, with RocketSim's extra 0.08 Bullet units (4 cm) in
+        // btCollisionShape::getBoundingSphere, not in the collision radius.
+        constexpr double ContactDistance = .02 * (APaddleBall::Radius + 4.);
+        if (Start.Gap <= ContactDistance) return Start;
+        return FBumperContact(Pair.GetParticlePosition(BallIndex), Pair.GetParticlePosition(1 - BallIndex),
+            Pair.GetParticleRotation(1 - BallIndex));
+    }
+
+    // Keep pinches, bounces and bumps in the joint Chaos solve. A ball
+    // resting or rolling on the floor can leave that surface on this step.
+    bool IsolatedHit(Chaos::FCollisionContactModifier& Modifier, Chaos::FGeometryParticleHandle* Ball,
+        Chaos::FGeometryParticleHandle* Car, const FVector& Normal, const FVector& BallVelocity)
+    {
+        for (auto* Particle : {Ball, Car})
+        {
+            for (Chaos::FContactPairModifier& Other : Modifier.GetContacts(Particle))
+            {
+                if (Other.GetIsProbe() || !Other.GetNumContacts()) continue;
+                const auto* Obstacle = Other.GetOtherParticle(Particle);
+                if (Obstacle == Car || Obstacle == Ball) continue;
+                const int32 Index = Other.GetDeepestContactIndex();
+                if (Other.GetSeparation(Index) > APaddleBall::PushTouchGap) continue;
+                if (Particle == Car || !Obstacle || Obstacle->ObjectState() != Chaos::EObjectStateType::Static) return false;
+                const FVector Support = Other.GetWorldNormal(Index) * (Other.GetParticlePair()[0] == Ball ? 1. : -1.);
+                if (Support.Z < .99 || Support.Dot(Normal) <= 0. ||
+                    BallVelocity.Dot(Support) < PaddlePhysics::GravityZ * PaddlePhysics::StepSeconds) return false;
+            }
+        }
+        return true;
+    }
+
+    // One inelastic normal and one friction direction along the incoming slip,
+    // as in RocketSim's Bullet sequential impulse solver. Include the car's
+    // rotational response in both rows and their cross term.
+    FVector ImpactImpulse(const FBumperContact& Impact, const PaddlePhysics::FBody& Ball,
+        const PaddlePhysics::FBody& Car)
+    {
+        const FVector N = Impact.Normal;
+        const FVector R = -N * APaddleBall::Radius;
+        const FVector Relative = PaddlePhysics::PointVelocity(Ball, R) - PaddlePhysics::PointVelocity(Car, Impact.Arm);
+        const double Closing = -Relative.Dot(N);
+        if (Closing <= 0.) return FVector::ZeroVector;
+        // Bullet compares squared slip in its own units to float epsilon.
+        // Below that threshold even gravity integration noise can select a
+        // new friction axis, so use the same stable perpendicular as Bullet.
+        constexpr double SlipToleranceSquared = 50. * 50. * FLT_EPSILON;
+        const FVector Lateral = Relative + N * Closing;
+        const FVector T = Lateral.SizeSquared() > SlipToleranceSquared ? Lateral.GetSafeNormal()
+            : (FMath::Abs(N.Z) > FMath::Sqrt(.5) ? FVector(0., -N.Z, N.Y) : FVector(-N.Y, N.X, 0.)).GetSafeNormal();
+        const double NormalInvMass = Ball.InvM() + PaddlePhysics::InverseMassAlong(Car, Impact.Arm, N);
+        const double TangentInvMass = PaddlePhysics::InverseMassAlong(Ball, R, T) + PaddlePhysics::InverseMassAlong(Car, Impact.Arm, T);
+        const double Coupling = FVector::CrossProduct(Impact.Arm, N).Dot(
+            PaddlePhysics::InvInertiaTimes(Car, FVector::CrossProduct(Impact.Arm, T)));
+        // Each row changes the other through the car inertia. Accumulate and
+        // clamp the impulses just as Bullet does over ten iterations.
+        const double Slide = Relative.Dot(T);
+        double Normal = 0., Tangent = 0.;
+        for (int32 Iteration = 0; Iteration < 10; ++Iteration)
+        {
+            Normal = FMath::Max(0., (Closing - Coupling * Tangent) / NormalInvMass);
+            const double Limit = APaddleBall::CarContactFriction * Normal;
+            Tangent = FMath::Clamp((-Slide - Coupling * Normal) / TangentInvMass, -Limit, Limit);
+        }
+        return Normal * N + Tangent * T;
+    }
+
+    void ResolveHit(Chaos::FContactPairModifier& Pair, int32 BallIndex, const FBumperContact& Impact,
+        const PaddlePhysics::FBody& Ball, const PaddlePhysics::FBody& Car, const FVector& Impulse)
+    {
+        const int32 CarIndex = 1 - BallIndex;
+        const FVector BallSpin = Ball.W() + PaddlePhysics::InvInertiaTimes(Ball,
+            FVector::CrossProduct(-Impact.Normal * APaddleBall::Radius, Impulse));
+        const FVector CarSpin = Car.W() - PaddlePhysics::InvInertiaTimes(Car, FVector::CrossProduct(Impact.Arm, Impulse));
+
+        // Keep separation independent of velocity. Push out only the actual
+        // predicted overlap, along the shortest axis, weighted by inverse mass.
+        const FVector Axis = Pair.GetWorldNormal(0) * (BallIndex == 0 ? 1. : -1.);
+        const FVector Correction = Axis * (FMath::Max(0., -Pair.GetSeparation(0)) / (Ball.InvM() + Car.InvM()));
+        Pair.ModifyParticlePosition(Pair.GetParticlePosition(BallIndex) + Correction * Ball.InvM(), true, BallIndex);
+        Pair.ModifyParticlePosition(Pair.GetParticlePosition(CarIndex) - Correction * Car.InvM(), true, CarIndex);
+        // This pair has its own impulse. Leaving it enabled would give it a
+        // second kick from Chaos's position correction. Other contacts stay live.
+        Pair.Disable();
+
+        Pair.ModifyParticleVelocity(FVector(Ball.V()) + Impulse * Ball.InvM(), BallIndex);
+        Pair.ModifyParticleVelocity(FVector(Car.V()) - Impulse * Car.InvM(), CarIndex);
+        Pair.ModifyParticleAngularVelocity(BallSpin, BallIndex);
+        Pair.ModifyParticleAngularVelocity(CarSpin, CarIndex);
+    }
+}
+
 void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, TArrayView<APaddleCar* const> Cars)
 {
     Chaos::FGeometryParticleHandle* BallHandle = Pending.IsReady() ? PaddlePhysics::StepHandle(Body->BodyInstance) : nullptr;
@@ -482,7 +607,7 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         // there doesn't touch this step, and pushing for it would spend the push a step before the impact. One that
         // meets touches now, and the velocities here are still the impact's, as in the reference.
         if (Pair.GetSeparation(Deepest) > PushTouchGap) continue;
-        const FVector Toward = PaddlePhysics::MassCenter(*Ball) - PaddlePhysics::MassCenter(*CarBody);
+        FVector Toward = PaddlePhysics::MassCenter(*Ball) - PaddlePhysics::MassCenter(*CarBody);
         const FVector Relative = FVector(Ball->V()) - FVector(CarBody->V());
         const double Closing = -Relative.Dot(Toward.GetSafeNormal());
         if (Closing > ContactSpeed || (Closing == ContactSpeed && Seat < ContactSeat))
@@ -496,14 +621,29 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         {
             Turn = &PushTurns.AddDefaulted_GetRef();
             Turn->Car = Hitter;
-            Turn->Step = Steps - 2;
+            Turn->Step = Steps - 3;
         }
         // Once a car has pushed, the next step can't push again.
         if (Steps <= Turn->Step + 1) continue;
+        // Sustained contact uses every other turn. Keep those touches on the
+        // normal Chaos path, including carries and the instant after a flick.
+        const bool bNewImpact = Steps > Turn->Step + 2;
         Turn->Step = Steps;
         const double Speed = FMath::Min(Relative.Size(), PushMaxSpeed);
         if (Speed <= 0.0) continue;
-        const FVector Forward = FQuat(CarBody->R()).GetForwardVector();
+        FVector Forward = FQuat(CarBody->R()).GetForwardVector();
+        if (bNewImpact && !Hitter->IsBike() && !Hitter->FormStep && Pair.GetNumContacts() == 1)
+        {
+            const int32 BallIndex = Pair.GetParticlePair()[0] == BallHandle ? 0 : 1;
+            const FBumperContact Impact = BumperContact(Pair, BallIndex, *Ball, *CarBody);
+            const FVector Impulse = ImpactImpulse(Impact, *Ball, *CarBody);
+            if (!Impulse.IsNearlyZero() && IsolatedHit(Modifier, BallHandle, Hitter->GetStepHandle(), Impact.Normal, Ball->V()))
+            {
+                Toward = Impact.Toward;
+                Forward = Impact.Rotation.GetForwardVector();
+                ResolveHit(Pair, BallIndex, Impact, *Ball, *CarBody, Impulse);
+            }
+        }
         FVector Direction = (Toward * FVector(1.0, 1.0, PushHeightScale)).GetSafeNormal();
         Direction = (Direction - Forward * (Direction.Dot(Forward) * (1.0 - PushForwardScale))).GetSafeNormal();
         LastPush = Direction * (Speed * PushScale(Speed));

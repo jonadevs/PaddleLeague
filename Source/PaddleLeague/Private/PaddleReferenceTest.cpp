@@ -210,6 +210,46 @@ bool FPaddleRefBallTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("The ball doesn't sink into the floor"), S.Trace[Bounce].BallPosition.Z > Ref::BallRadius - 3.0);
         });
     }
+
+    // Independent RocketSim c2baacb plane rebounds, including opposite spin.
+    // Compare each exit at the event itself so accumulated timing drift is visible separately.
+    for (double Spin : {-5., 5.})
+    for (bool bWall : {false, true})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = bWall ? 20 : 400;
+        Script->Setup = [Spin, bWall](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-2000, LaneY, Ref::CarRestHeight), FRotator::ZeroRotator);
+            if (bWall) PlaceBall(Ball, FVector(0, 3700, 1000), FVector(750, 4200, 0), FVector(0, 0, Spin));
+            else PlaceBall(Ball, FVector(0, LaneY, 500), FVector(1300, 0, -500), FVector(0, Spin, 0));
+        };
+        RunScript(*this, W, Script, [this, Spin, bWall](const FPaddleScript& S)
+        {
+            const FVector Normal = bWall ? -FVector::RightVector : FVector::UpVector;
+            const FVector Wall(Spin < 0 ? 404. : 664.71, -2513.61, -38.65);
+            const FVector FloorExits[] = {
+                {Spin < 0 ? 786.22 : 1042.11, 0, 523.22},
+                {Spin < 0 ? 691.17 : 865.21, 0, 310.04},
+                {Spin < 0 ? 635.92 : 756.66, 0, 184.47}
+            };
+            const int32 Count = bWall ? 1 : 3;
+            int32 Bounce = 0;
+            for (int32 I = 1; I < S.Trace.Num() && Bounce < Count; ++I)
+            {
+                const FVector V = S.Trace[I].BallVelocity;
+                if (S.Trace[I - 1].BallVelocity.Dot(Normal) >= 0. || V.Dot(Normal) <= 0.) continue;
+                const FVector Target = bWall ? Wall : FloorExits[Bounce];
+                const FString Label = FString::Printf(TEXT("%s spin %.0f rebound %d at tick %d got %s expected %s"),
+                    bWall ? TEXT("Wall") : TEXT("Floor"), Spin, Bounce + 1, I, *V.ToCompactString(), *Target.ToCompactString());
+                AddInfo(Label);
+                if (!Bounce) TestTrue(Label + TEXT(" timing"), FMath::Abs(I - (bWall ? 9 : 71)) <= 1);
+                TestTrue(Label + TEXT(" velocity"), (V - Target).Size() <= Target.Size() * .02);
+                ++Bounce;
+            }
+            TestEqual(TEXT("All expected rebounds occurred"), Bounce, Count);
+        });
+    }
     Then([W] { W.Game->ResetPractice(*W.Car); });
     return true;
 }
@@ -971,6 +1011,101 @@ bool FPaddleRefTouchTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Independent flat-floor measurements from RocketSim c2baacb. See Planung/PhysicsComparison.md.
+// Consecutive IDs around the weak hits differ only in the fraction of a tick before impact.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefImpactTest, "PaddleLeague.Reference.Impact",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefImpactTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    struct FShot
+    {
+        int32 Id;
+        double Speed, Offset, Start, CarZ, BallZ, BallXSpeed, BallYSpeed, BallSpinY, CarSpinY;
+        int32 HitTick;
+        FVector Exit;
+        double Spin, CarExitX;
+    };
+    const FShot Shots[] = {
+        {0, 500, 0, 195.880705, 17, 91.25, 0, 0, 0, 0, 9, {683.85, 0.00, 195.98}, 1.05, 433.68},
+        {2, 1400, 0, 196.783413, 17, 91.25, 0, 0, 0, 0, 4, {1838.59, 0.00, 561.36}, 3.36, 1224.07},
+        {5, 2300, 0, 197.686121, 17, 91.25, 0, 0, 0, 0, 2, {2947.24, 0.00, 844.26}, 4.54, 2008.59},
+        {6, 2300, 107, 237.276121, 17, 91.25, 0, 0, 0, 0, 6, {1757.27, 1552.54, 551.86}, 6.00, 2126.09},
+        {37, 2300, 107, 224.375, 17, 91.25, 0, 0, 0, 0, 5, {1847.34, 1558.54, 559.62}, 6.00, 2115.09},
+        {39, 2300, 125, 210, 17, 91.25, 0, 0, 0, 0, 6, {1235.57, 1439.41, 373.47}, 6.00, 2181.54},
+        {40, 2300, 125, 212.395833, 17, 91.25, 0, 0, 0, 0, 6, {1263.10, 1454.38, 381.24}, 6.00, 2178.80},
+        {41, 2300, 125, 214.791667, 17, 91.25, 0, 0, 0, 0, 7, {1002.42, 1329.41, 319.07}, 6.00, 2208.73},
+        {46, 2300, 125, 226.770833, 17, 91.25, 0, 0, 0, 0, 7, {1209.15, 1423.90, 366.12}, 6.00, 2184.09},
+        {49, 1400, 0, 216.25, 800, 820, -1600, 0, 0, 0, 2, {2284.39, 0.00, 75.64}, 0.00, 989.24},
+        {55, 1400, 80, 210, 800, 820, -1600, 0, 0, 0, 3, {1428.12, 1732.25, 61.99}, 6.00, 1070.37},
+        {65, 1400, 0, 212.916667, 800, 875, 0, 0, 0, 0, 5, {1850.64, 0.00, 520.81}, 3.09, 1227.01},
+        {71, 1400, 0, 210, 800, 820, 0, 0, 5, 0, 4, {1980.23, -0.00, -27.96}, 3.46, 1209.66},
+        {85, 2300, 0, 190, 800, 820, -3800, 0, 0, 0, 1, {2589.59, 0.00, 95.63}, 0.00, 1464.70},
+        {96, 2300, 80, 209.0625, 800, 820, -3800, 0, 0, 0, 1, {1611.49, 2218.44, 63.20}, 6.00, 1579.69},
+        {101, 2300, 100, 190, 800, 820, 1300, 0, 0, 0, 6, {2298.29, 739.09, -5.66}, 4.65, 2202.82},
+        {117, 1400, 0, 190, 800, 875, 0, 0, 0, 5, 3, {1801.68, 0.00, 500.87}, 6.00, 1233.18},
+        {120, 1400, 0, 194.375, 800, 875, 0, 0, 0, 5, 3, {1822.01, 0.00, 491.02}, 6.00, 1230.05},
+        {125, 1400, 0, 190, 800, 875, 0, 0, 0, -5, 3, {1762.81, 0.00, 486.37}, 1.06, 1243.58},
+        {133, 1400, 0, 190, 800, 820, 0, 1000, 0, 0, 2, {2096.41, 945.55, 47.58}, 5.63, 1215.23},
+        {143, 2300, 100, 198.125, 17, 91.25, -1600, 0, 0, 0, 2, {1355.79, 2095.94, 901.71}, 6.00, 1956.54},
+        {144, 2300, 100, 202.1875, 17, 91.25, -1600, 0, 0, 0, 2, {1438.08, 2090.80, 903.46}, 6.00, 1945.59},
+        {145, 2300, 100, 206.25, 17, 91.25, -1600, 0, 0, 0, 3, {773.02, 2011.29, 820.83}, 6.00, 2030.91},
+    };
+
+    for (const FShot& Shot : Shots)
+    for (const double Side : {1., -1.})
+    {
+        if (Side < 0 && Shot.Offset == 0. && Shot.BallYSpeed == 0.) continue;
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = Shot.HitTick + 13;
+        Script->Setup = [Shot, Side](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-Shot.Start, LaneY, Shot.CarZ), FRotator::ZeroRotator,
+                FVector(Shot.Speed, 0, 0), FVector(0, Shot.CarSpinY, 0));
+            // RocketSim sleeps a motionless ball even in mid-air. Start the
+            // falling targets with the same small downward speed in both games.
+            const double Fall = Shot.BallZ > Ref::BallRadius && Shot.BallXSpeed == 0. && Shot.BallYSpeed == 0.
+                && Shot.BallSpinY == 0. ? -.01 : 0.;
+            PlaceBall(Ball, FVector(0, LaneY + Side * Shot.Offset, Shot.BallZ),
+                FVector(Shot.BallXSpeed, Side * Shot.BallYSpeed, Fall), FVector(0, Shot.BallSpinY, 0));
+        };
+        auto Hit = MakeShared<int32>(INDEX_NONE);
+        Script->Act = [Shot, Hit](int64 Step, APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            if (Step == 0) return;
+            // PlaceBall clears the previous push. Act sees each tick's result one step later.
+            if (!Ball.GetLastPush().IsNearlyZero() && *Hit == INDEX_NONE) *Hit = int32(Step) - 1;
+            // Same approach as BallTouch for a stationary ground ball.
+            if (Shot.CarZ == Ref::CarRestHeight && *Hit == INDEX_NONE && Shot.BallXSpeed == 0.)
+            {
+                if (auto* Body = Car.GetStepBody()) Body->SetV(FVector(Shot.Speed, 0, 0));
+            }
+        };
+        RunScript(*this, W, Script, [this, Shot, Side, Hit](const FPaddleScript& S)
+        {
+            const FString Label = FString::Printf(TEXT("Impact %d side %+.0f"), Shot.Id, Side);
+            if (!TestTrue(Label + TEXT(" touch within one tick"), *Hit >= 0 && FMath::Abs(*Hit - Shot.HitTick) <= 1)) return;
+            const auto& Row = S.Trace[*Hit];
+            const FVector Expected = Shot.Exit * FVector(1., Side, 1.);
+            for (int32 After : {0, 10})
+            {
+                const FVector V = S.Trace[*Hit + After].BallVelocity;
+                const FVector Target = Ref::FreeBall(FVector::ZeroVector, Expected, After).Velocity;
+                const FString Detail = FString::Printf(TEXT("%s +%d got %s expected %s"), *Label, After,
+                    *V.ToCompactString(), *Target.ToCompactString());
+                TestTrue(Detail + TEXT(" speed"), Near(V.Size(), Target.Size(), .02));
+                TestTrue(Detail + TEXT(" direction"), V.GetSafeNormal().Dot(Target.GetSafeNormal()) > FMath::Cos(FMath::DegreesToRadians(2.)));
+            }
+            TestTrue(Label + TEXT(" car recoil ") + Show(Row.Car.Velocity.X, Shot.CarExitX), Near(Row.Car.Velocity.X, Shot.CarExitX, .02));
+            TestTrue(Label + TEXT(" ball spin ") + Show(Row.BallSpin.Size(), Shot.Spin), Near(Row.BallSpin.Size(), Shot.Spin, .02, .15));
+        });
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefRoofTest, "PaddleLeague.Reference.RoofCarry",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

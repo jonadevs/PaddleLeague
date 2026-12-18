@@ -81,14 +81,14 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use Standard for comparisons with RocketSim. Check the other maps against their own rules. For short paired runs, start with one tick for isolated events, 2% for nonzero speeds and distances, and 2° for directions. Document absolute tolerances near zero. Repeated local runs should agree on discrete outcomes.
 
-- [ ] **P01 · Independent traces.** Run [RocketSim at the pinned revision](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) with standard Soccar and Octane settings. Save matched 120 Hz inputs, starting poses, body motion, wheel and jump states, boost and event ticks separately from local calculations.
+- [ ] **P01 · Independent traces.** Extend the [flat-plane comparisons](Planung/PhysicsComparison.md#isolated-car-hits-and-ball-flight) to a full Soccar arena with Octane in [pinned RocketSim](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02). Save matched 120 Hz inputs, starting poses, body motion, wheel and jump states, boost and event ticks separately from local calculations.
 - [ ] **P02 · Geometry.** Verify axes, handedness and rotations. Measure ceiling contact, banks, joins, corners, posts and both nets with rays, sweeps and wheel probes. Confirm the checks reject a shifted plane or rotated corner.
-- [ ] **P03 · Ball.** Compare drag, spin, rolling stops, repeated rebounds and high-speed impacts. Check for tunnelling and false floor contacts.
+- [ ] **P03 · Ball.** Check rolling stops, kickoff sleep and accumulated timing drift across repeated rebounds. Check high-speed contacts at seams and corners for tunnelling and false floor contacts.
 - [ ] **P04 · Suspension.** Compare wheel loads, partial landings, ball and car contacts, wall support and ceiling release.
 - [ ] **P05 · Driving.** Measure turning, braking, coasting, slides, boost depletion and repeated supersonic threshold crossings.
 - [ ] **P06 · Flight.** Check jump taps and holds, aerial control, wall departures and second presses just before, at and after expiry.
 - [ ] **P07 · Flips and recovery.** Trace stick thresholds, diagonal and speed flips, cancels, stalls, reset eligibility and recovery on banks and goal frames.
-- [ ] **P08 · Touches.** Compare soft, glancing, spinning, airborne and opposing hits, sustained contact, carries and flicks. Record exit speed, direction and spin.
+- [ ] **P08 · Touches.** Compare sustained contact, carries, flicks, pinches and simultaneous car hits against RocketSim. Record timing, exit speed, direction and spin. Playtest fast glancing hits and oncoming returns, including first touches that register one tick early.
 - [ ] **P09 · Car collisions.** Verify bump cooldowns, glancing and mutual demolitions, seeded respawns and the complete return to play in a real duel.
 - [ ] **P10 · Match rules.** Check all 34 pads, contested pickups, mirrored kickoffs, scoring thresholds, last-ball floor contact, overtime and resets.
 - [ ] **P11 · Feedback.** Confirm camera and sound options leave physics traces unchanged. Check speed cues, touch colours and impact timing against the same events.

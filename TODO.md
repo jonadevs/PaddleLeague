@@ -56,6 +56,7 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ### Driving and ball control
 
+- [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.
 - [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.
 
@@ -70,6 +71,8 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ### Camera and sound
 
+- [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
+- [ ] Playtest [SHIFT-01](README.md#shift-01) ball cam with keyboard and controller in Free Play and as a guest. Track a low ball at the bank and a close overhead pass. Check visibility past the shoulders, forward movement and the return to free orbit when switching forms. At the bank, check whether losing sight of the robot during an overhead pass makes it hard to steer.
 - [ ] Check height-marker contrast on grass and indoor floors in both cameras during carries, bounces and lobs. Decide whether side ticks help.
 - [ ] Recheck `Camera.WallView` at 120 FPS and mirrored roof exits in rendered and headless runs. If either diverges, capture test order, reset ticks, camera travel and the first differing physics step.
 - [ ] In Free Play, try powerslides, aerial recoveries, reverse flight and close overhead passes. Check for an early camera turn, a jump when switching views or a wrong heading after rear view. Compare with the [camera measurements](Planung/RLFeelResearch.md#camera-motion-checks-18-december-2026).
@@ -81,7 +84,7 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
-- [ ] Score at both ends in [Totality, Breakwater, Kiln, Soundcheck and Blue Hour](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Check the net ripple, glass pulse and sound from both cameras. Watch for moving dishes and the corona, spray along the shoreline, the order of the kiln fires, the meter swing and the shoal. Check a host and guest with different venue settings and verify the effects settle before kickoff.
+- [ ] Score at both ends in [all 13 venues](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Check the net ripple, glass pulse and sound from both cameras. Use the [venue guide](README.md#goal-celebrations) to check each animation. Compare the Classic cords, the Alpine skyline and the visibility of the ball against bright effects on each preset. Check a host and guest with different venue settings and verify the effects settle before kickoff.
 - [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
@@ -113,7 +116,6 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Very high priority · Learning and solo play
 
-- [ ] **Bot difficulty.** Offer Rookie, Amateur, Pro and All-Star opponents. Vary reaction time, positioning and boost management. Teach stronger bots to flip into shots, follow wall rebounds and contest aerials at both ends, especially on Raised Goals.
 - [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.
 
 ### High priority · Match highlights, progress and multiplayer
@@ -165,10 +167,8 @@ These priorities reflect the game review. They suggest what to explore first and
 The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reactions to goals. Keep the action clear of the pitch and let it settle before kickoff.
 
 - [ ] **Soundcheck** — Build on the four-note victory riff by adding an instrument after each goal.
-- [ ] **Paper Valley** — Unfold another layer of landscape after each goal.
-- [ ] **Night Mail** — Drop a team-coloured parcel down a chute and send the van away at full time.
-- [ ] **Glasshouse** — Open the brass vents and stir the leaves along the gallery.
-- [ ] **Pocket League** — Add a train carriage in the scorer’s colour and replay the goal order at the final whistle.
+- [ ] **Night Mail** — Send the delivery van away at full time.
+- [ ] **Pocket League** — Replay the goal order with a train of team-coloured carriages at the final whistle.
 
 ### Graphics and audio options
 

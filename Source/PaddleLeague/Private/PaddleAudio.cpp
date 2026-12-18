@@ -114,6 +114,9 @@ namespace
             const float EngineTarget = Inputs->OnFoot.Load() ? 0.f : Inputs->Engine.Load();
             const float Servo = Inputs->Servo.Load();
             const float Lock = Inputs->Clank.Exchange(0.f);
+            const float Foot = Inputs->Footstep.Exchange(0.f);
+            if (Foot > 0) { FootAge = 0; FootGain = Foot; }
+            const float SkateTarget = Inputs->Skate.Load();
             if (Lock > 0) { MetalAge = 0; MetalGain = Lock; }
             const float FxTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
@@ -173,7 +176,8 @@ namespace
                 }
                 const float Cue = CueAge < 1.48f ? Fx * GoalCue() : 0.f;
                 float Left = Bed * Duck + Cue, Right = Left;
-                if (!bMenu && (Servo > 0 || MetalAge < .22f))
+                Roll += (SkateTarget - Roll) * Dt * 26;
+                if (!bMenu && (Servo > 0 || MetalAge < .22f || FootAge < .14f || Roll > .001f))
                 {
                     const float Shift = Fx * ShiftSound(Servo);
                     Left += Shift;
@@ -216,6 +220,16 @@ namespace
                 Air += (Noise - Air) * FMath::Min(1.f, 6200 * Dt);
                 Jet += (Air - Jet) * FMath::Min(1.f, 3200 * Dt);
                 Sample += Servo * (.035f * FMath::Sin(UE_TWO_PI * MotorPhase) + .038f * Jet);
+            }
+            // A short, damped sole impact instead of firing the folding latch
+            // on every stride. Filtered tread noise takes over on the wheels.
+            Tread += (Noise - Tread) * FMath::Min(1.f, (4000 + 3000 * Roll) * Dt);
+            Sample += .045f * Roll * Tread;
+            if (FootAge < .14f)
+            {
+                const float Envelope = FMath::Min(1.f, FootAge * 500) * FMath::Exp(-38 * FootAge);
+                Sample += FootGain * Envelope * (.076f * FMath::Sin(UE_TWO_PI * 108 * FootAge) + .09f * Tread);
+                FootAge += Dt;
             }
             if (MetalAge < .22f)
             {
@@ -288,6 +302,77 @@ namespace
             }
         }
 
+        // Short, independently enveloped notes keep repeated goals deterministic.
+        float SceneryCue(double T)
+        {
+            using E = EPaddleVisualStyle;
+            const auto Strike = [T](double Delay,double Hz,double Decay,double Partial)
+            {
+                const double Age = T-Delay;
+                if (Age<=0.) return 0.;
+                const double P = UE_TWO_PI*Hz*Age;
+                return FMath::SmoothStep(0.,.006,Age)*FMath::Exp(-Decay*Age)*
+                    (FMath::Sin(P)+.35*FMath::Sin(Partial*P)+.13*FMath::Sin(3.01*P));
+            };
+            const auto Whistle = [T](double Start,double Length,double Pitch,double Bend)
+            {
+                const double A = (T-Start)/Length;
+                if (A<=0. || A>=1.) return 0.;
+                const double P = UE_TWO_PI*Length*A*(Pitch+Bend*A*.5)+.46*FMath::Sin(A*21.);
+                return FMath::SmoothStep(0.,.19,A)*(1.-FMath::SmoothStep(.52,1.,A))*
+                    (FMath::Sin(P)+.21*FMath::Sin(2.*P));
+            };
+            double Out = 0.;
+            switch (CueVenue)
+            {
+            case E::Classic: // two arcade chirps followed by a bass octave
+                Out = .11*(Strike(0.,440.,9.,2.)+Strike(.11,660.,8.,2.)+Strike(.22,880.,6.,2.))
+                    +.14*Strike(.22,220.,4.,2.);
+                break;
+            case E::Stadium: // paired brass calls
+                for (double Start : {0.,.24})
+                {
+                    const double Length = Start==0. ? .21 : .79;
+                    Out += .093*Whistle(Start,Length,Start==0. ? 293.66 : 392.,3.)
+                        +.082*Whistle(Start,Length,Start==0. ? 440. : 587.33,4.);
+                }
+                break;
+            case E::AlpineDusk: // inharmonic bell and a quieter echo
+                Out = .14*Strike(.02,523.25,3.8,2.69)+.104*Strike(.24,784.,3.4,2.67)
+                    +.044*Strike(.61,523.25,5.,2.69);
+                break;
+            case E::Cove:
+                Out = .091*Whistle(.06,.48,1080.,-581.)+.064*Whistle(.48,.41,1260.,-550.)
+                    +.042*Whistle(.68,.4,866.,-405.);
+                break;
+            case E::PocketLeague:
+                Out = .135*Strike(.02,282.,29.,3.5)+.078*Whistle(.1,.77,645.,-14.)
+                    +.071*Whistle(.1,.74,805.,-17.)+.05*Whistle(.14,.66,960.,-22.);
+                break;
+            case E::NightMail:
+                Out = .12*Strike(.08,784.,9.,2.)+.105*Strike(.22,1046.5,7.,2.)
+                    +.24*Strike(.87,92.,17.,1.77)+.12*Strike(.96,143.,24.,2.7);
+                break;
+            case E::PaperValley:
+            case E::Glasshouse:
+            {
+                const bool Paper = CueVenue==E::PaperValley;
+                Hiss += .21f*(CueNoise.FRand()*2.f-1.f-Hiss);
+                for (int I=0; I<4; ++I)
+                {
+                    const double Age = T-I*.115;
+                    if (Age<=0.) break;
+                    Out += .064*Strike(I*.115,(Paper ? 261.63 : 659.25)*FMath::Pow(2.,I*.25),
+                        Paper ? 17. : 6.,Paper ? 2.85 : 2.02);
+                    Out += Hiss*(Paper ? .2 : .082)*FMath::SmoothStep(0.,.043,Age)*FMath::Exp(-(Paper ? 12. : 4.)*Age);
+                }
+                break;
+            }
+            default: break;
+            }
+            return float(Out*(1.-FMath::SmoothStep(1.05,1.35,T)));
+        }
+
         // Leave the initial goal impact clear. All venue voices decay before kickoff.
         float GoalCue()
         {
@@ -335,6 +420,7 @@ namespace
                 }
                 return float(Roar*(1.-FMath::SmoothStep(.95,1.33,T)));
             }
+            if (CueVenue != EPaddleVisualStyle::Soundcheck) return SceneryCue(T);
             // A picked major-sixth arpeggio with overlapping, damped strings.
             constexpr double Notes[] = {220.,329.63,369.99,554.37};
             double Out = 0.;
@@ -359,6 +445,7 @@ namespace
         const float Dt;
         const double Step;
         FRandomStream Random{738}, ShiftNoise{104};
+        float FootAge = 1, FootGain = 0, Roll = 0, Tread = 0;
         float MetalAge = 1, MetalGain = 0, MotorPhase = 0, Air = 0, Jet = 0;
         FVoice Voices[24];
         int32 VoiceCount = 0, Gear = 0;
@@ -422,7 +509,18 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Transformation servo remains audible"), Measure() > .005);
     Inputs->Servo.Store(0);
     Inputs->Clank.Store(1);
-    TestTrue(TEXT("Metal catches remain audible"), Measure() > .01);
+    const double Latch = Measure();
+    TestTrue(TEXT("Metal catches remain audible"), Latch > .01);
+    Measure(12);
+    Inputs->Footstep.Store(.64f);
+    const double Foot = Measure();
+    TestTrue(TEXT("Footsteps are audible and quieter than the old sprint clank"), Foot > .003 && Foot < Latch * .32);
+    Measure(8);
+    Inputs->Skate.Store(1);
+    TestTrue(TEXT("Wheels roll under the footstep level"), Measure(8) > .002 && Measure() < Foot);
+    Inputs->Skate.Store(0);
+    Measure(16);
+    TestEqual(TEXT("Wheel sound fades out"), Measure(), 0.);
     Inputs->OnFoot.Store(false);
     Inputs->Speed.Store(1);
     Measure(20);
@@ -552,7 +650,7 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
             Mix.OnGenerateAudio(Block,UE_ARRAY_COUNT(Block));
             for (float S : Block) Samples.Add(static_cast<int16>(S*32767));
         }
-        if (bFilm && !bMute && Venue!=EPaddleVisualStyle::Classic)
+        if (bFilm && !bMute && PaddleStyle::HasGoalShow(Venue))
         {
             TArray<uint8> Wave;
             SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16),2,48000);
@@ -561,11 +659,11 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
         }
         return Samples;
     };
-    const auto Plain = GoalMix(EPaddleVisualStyle::Classic,false);
-    const auto Muted = GoalMix(EPaddleVisualStyle::Classic,true);
-    for (auto Venue : {EPaddleVisualStyle::Soundcheck,EPaddleVisualStyle::BlueHour,EPaddleVisualStyle::Totality,
-        EPaddleVisualStyle::Breakwater,EPaddleVisualStyle::Kiln})
+    const auto Plain = GoalMix(EPaddleVisualStyle::Count,false);
+    const auto Muted = GoalMix(EPaddleVisualStyle::Count,true);
+    for (int32 Index=0; Index<int32(EPaddleVisualStyle::Count); ++Index)
     {
+        const auto Venue = EPaddleVisualStyle(Index);
         const auto Mix = GoalMix(Venue,false);
         TestTrue(TEXT("Venue voice plays after the goal"),Mix!=Plain);
         TestTrue(TEXT("Venue voice follows the effects slider"),GoalMix(Venue,true)==Muted);

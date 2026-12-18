@@ -95,6 +95,7 @@ void FPaddleGoalShow::Build(APaddleCourtStyle& Court, UMaterialInstanceDynamic* 
     UMaterialInterface* Paint, UMaterialInterface* Glow)
 {
     Glass = Panels;
+    Venue = Court.GetStyle();
     FMesh Main, Detail;
     if (Court.GetStyle()==EPaddleVisualStyle::Soundcheck)
     {
@@ -113,6 +114,7 @@ void FPaddleGoalShow::Build(APaddleCourtStyle& Court, UMaterialInstanceDynamic* 
         Fish->SetVisibility(false);
         Fins->SetVisibility(false);
     }
+    else if (!Aurora.IsValid() && !Eclipse.IsValid()) BuildScenery(Court,Paint,Glow);
 }
 
 void FPaddleGoalShow::AddLamp(double Side, const FPaddleGoal& Goal, UProceduralMeshComponent& Mesh, FLinearColor Rest)
@@ -167,7 +169,10 @@ void FPaddleGoalShow::Sample(double Age, const FVector& Crossing)
 
     FMesh Main, Detail;
     const double Strength = FMath::SmoothStep(0.,.15,T)*(1.-FMath::SmoothStep(.92,1.51,T));
-    if (Eclipse.IsValid()) UpdateEclipse(T,End,Team);
+    if (!Scenery.IsEmpty()) UpdateScenery(T,End,Team);
+    else if (Aurora.IsValid())
+        Aurora->SetVectorParameterValue(TEXT("Aurora"),FLinearColor(Strength,T,End));
+    else if (Eclipse.IsValid()) UpdateEclipse(T,End,Team);
     else if (Swell.IsValid()) UpdateWave(T,End,Crossing.Y);
     else if (!Fires.IsEmpty()) UpdateFires(T,End);
     else if (Needles.IsValid())

@@ -86,6 +86,10 @@ namespace PaddleBaseline
             const FVector Shot(3510,-275,210);
             if (Venue==EPaddleVisualStyle::Kiln)
                 return {{TEXT("Celebration"),Start,Shot,{440,3660,520},{2510,-3980,820}}};
+            if (Venue==EPaddleVisualStyle::Glasshouse)
+                return {{TEXT("Celebration"),Start,Shot,{440,3660,520},{2430,-3980,1290}}};
+            if (Venue==EPaddleVisualStyle::AlpineDusk)
+                return {{TEXT("Celebration"),Start,Shot,{490,-130,240},{6500,0,1510}}};
             if (Venue==EPaddleVisualStyle::Totality)
                 return {{TEXT("Celebration"),Start,Shot,{-870,120,480},{6850,-420,1770}}};
             return {{TEXT("Celebration"),Start,Shot,{1160,-130,240},{6500,0,710}}};

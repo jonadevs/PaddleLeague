@@ -114,7 +114,7 @@ void APaddleControlsHUD::DrawHUD()
             Match.Names[I] = TEXT("...");
             continue;
         }
-        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? TEXT("BOT") : TEXT("YOU");
+        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetPreferences().BotLevel) : TEXT("YOU");
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
     Match.bOnline = Lan != nullptr;

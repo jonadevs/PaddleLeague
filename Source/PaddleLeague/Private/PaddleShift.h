@@ -18,6 +18,7 @@ struct FPaddleShiftRig
     double Progress = 0;
     double Stride = 0, Gait = 0, IdleTime = 0;
     double Run = 0, Height = 0, Landing = 0;
+    double Skate = 0, WheelRoll = 0;
 
 private:
     struct FSide
@@ -50,7 +51,7 @@ struct FPaddleShift : FPaddleShiftRig
     bool Kinematic() const { return Capsule != nullptr; }
     void Reset();
     double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
-    void Camera(FMinimalViewInfo& View) const;
+    void Camera(FMinimalViewInfo& View, float Delta, float SwitchSeconds, bool bTracking);
 
     APaddleCar& Car;
     EForm Form = EForm::Driving;
@@ -59,12 +60,18 @@ struct FPaddleShift : FPaddleShiftRig
     double HintTime = 0;
     FString Hint;
     double OrbitYaw = 0, Pitch = -13;
-    double VerticalSpeed = 0;
+    double Focus = 0;
+    // Free Play uses a swept capsule. Match movement stays on the physics body.
+    double SprintTime = 0, GripTime = 0, DetachTime = 0;
+    bool bAirborne = false;
+    bool bSliding = false;
     FVector Velocity = FVector::ZeroVector;
 
 private:
     FVector MoveInput(float Delta, APaddlePlayerController& Player);
     void Walk(float Delta, APaddlePlayerController& Player);
+    void MoveStep(double Dt, const FVector& Input, bool Sprint);
+    void ResetMovement();
     bool HasRoom() const;
     void Block(const TCHAR* Reason);
     void TakeOver();

@@ -41,14 +41,18 @@ Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts,
 
 Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in Free Play, bot duels, LAN and private online matches. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
-On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
+On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press **V / Y / Triangle** to track the ball over the robot’s shoulder. Forward now moves toward the ball. Toggle off to resume free orbit from that heading. Both forms share your Ball camera binding, Hold or Toggle preference and indicator. You can switch cameras while transforming or jumping.
 
 - Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
 - Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-Use the open pitch for walking. At a bank, move back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
+**Free Play mobility** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
+
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. In matches SHIFT-01 retains its normal sprint and jump. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+
+For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
 ## Split Goals
 
@@ -253,17 +257,27 @@ On outdoor courts, **Environment detail** controls activity around the pitch. Lo
 
 Every venue uses a Motorsport goal and clear Sports Club panels. The seams become more visible near the camera or ball. The trim, crossbar details, panel joints and netting vary by venue. Classic retains physical net cords inside the goal. The same collision surfaces and scoring rules apply everywhere.
 
-**Goal celebrations** are available in five venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
+<a name="goal-celebrations"></a>
+
+**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
 
 | Key | Venue | What to watch for |
 |---|---|---|
+| C | Classic | A line of illuminated chevrons races outwards above the goal to an arcade chime. |
+| S | Stadium | Two volleys of curling streamers rise beyond the end boards to a brass fanfare. |
+| A | Alpine Dusk | An aurora ripples above the mountains as bells echo across the valley. |
+| 1 | Cove | Look out over the orange goal for gulls calling and lifting off from the quay. |
+| 2 | Glasshouse | Follow the brass shutters along either gallery as they open and send leaves swirling past the seats. |
+| 3 | Pocket League | A whistle announces a clockwork train carrying a carriage in the scoring team's colour across the orange end. |
+| 7 | Paper Valley | A crank turns as a folded mountain range and trees rise behind the goal. |
+| 8 | Night Mail | A stamped parcel in the scoring team's colour slides into the hopper behind the orange goal. |
 | 9 | Totality | The radio dishes track the scored end as the eclipse throws a ring of light across the sky. Look up and right of the orange goal. |
 | B | Breakwater | A wave breaks on the rocks behind the orange goal. The direction of the break reverses when the other team scores. |
 | 6 | Kiln | The furnace nearest the goal lights first. Follow the three bursts of sparks along the terrace. |
 | 4 | Soundcheck | Analogue needles swing and stage lights pulse to a four-note riff. |
 | 5 | Blue Hour | A shoal swims past the glass with a whale call. |
 
-For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute `BlueHour`, `Totality`, `Breakwater` or `Kiln`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
+For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute any venue name without spaces, such as `PaperValley`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
 
 For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
 
@@ -351,7 +365,16 @@ The channel name `windows` tags the download for Windows on the page. Butler upl
 
 ## Offline 1v1
 
-Choose **Play 1v1** on the main menu to face the orange bot. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
+Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arrows at the ends of the row to choose an opponent. Press Enter or A / Cross, or click the middle of the row, to start. Your choice is saved locally and carries into rematches.
+
+| Difficulty | What to expect |
+|---|---|
+| Rookie | Follows the ball, reacts slowly and leaves boost alone. |
+| Amateur | The original opponent and the default. Lines up ground shots, spends boost on long runs and returns to defend. |
+| Pro | Anticipates wall rebounds, saves some boost for defence, flips into shots and jumps for low passes. |
+| All-Star | Reacts fastest, covers the goal line and uses double jumps and boost to contest high balls at both ends, especially on Raised Goals. |
+
+Each opponent drives the same car physics with the same speed and boost limits as you. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
@@ -512,6 +535,8 @@ Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-fr
 Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.StuckRecovery` drops the car on its sides, nose, tail, roof and on the side bank, and checks that throttle or reverse rights it within a second and that a jump turns it off the roof. The auto-roll lives in `APaddleCar::UpdateAutoRoll`. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
 Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second sample of acceleration, three boost taps and a sustained press to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
+
+Run `PaddleLeague.Duel.BotInputs` to compare reaction times, rebound routes and boost decisions. `PaddleLeague.Duel.BotLevels` checks menu selection, saving and in-match moves on Raised Goals. Add `-ControlScreens` with rendering enabled to capture the difficulty selector.
 
 Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 

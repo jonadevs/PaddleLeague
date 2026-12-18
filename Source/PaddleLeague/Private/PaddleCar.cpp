@@ -293,8 +293,8 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
             CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+        UpdateCameraInput(DeltaSeconds, *Player);
     }
-    if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -1193,6 +1193,8 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
     View.Right = Pose.GetUnitAxis(EAxis::Y);
     View.Up = Pose.GetUnitAxis(EAxis::Z);
     View.bDriving = bOnGround;
+    View.Level = BotLevel;
+    View.Boost = BoostCharge;
     View.Map = Court.GetMap();
     View.Obstacles = Court.GetBotObstacles();
     if (const PaddlePhysics::FBody* BallBody = Ball.GetStepBody())
@@ -1846,7 +1848,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
     else bRearInitialized = false;
     ApplyCameraEffects(DeltaTime, Settings, OutResult);
-    if (IsShiftActive()) Shift->Camera(OutResult);
+    if (IsShiftActive() && !IsOut()) Shift->Camera(OutResult, DeltaTime, SwitchSeconds, Ball != nullptr);
 }
 
 void APaddleCar::ClearSpeedTrails()

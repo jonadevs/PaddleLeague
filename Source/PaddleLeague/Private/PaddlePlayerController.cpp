@@ -329,6 +329,7 @@ void FPaddleCameraSettings::MigrateCamera()
 
 void FPaddlePreferences::Clamp()
 {
+    if (BotLevel >= EPaddleBotLevel::Count) BotLevel = EPaddleBotLevel::Amateur;
     // The old ambience control set the stadium crowd level. Preserve that choice, including mute.
     if (Volume.Num() == 4) Volume.Add(int32(Volume[3]));
     if (Volume.Num() != 5) Volume = {100, 100, 100, 100, 100};
@@ -2290,6 +2291,18 @@ void APaddlePlayerController::HighlightHome(int32 Choice)
     else HomeChoice = FMath::Clamp(Choice, 0, HomeRows() - 1);
 }
 
+void APaddlePlayerController::CycleBotLevel(int32 Direction)
+{
+    if (!bHome || bChallengeMenu || bOnlineMenu || bPickingCourt || bGarage || CareerMenu || bControlsMenuOpen ||
+        IsConfirmingLeave() || BlendRemaining > 0) return;
+    constexpr int32 Count = int32(EPaddleBotLevel::Count);
+    const auto Before = Preferences.BotLevel;
+    Preferences.BotLevel = EPaddleBotLevel((int32(Before) + Count + Direction) % Count);
+    MenuFeedback.Reset();
+    if (SaveBindings(Bindings)) PlayMenuConfirm();
+    else Preferences.BotLevel = Before;
+}
+
 void APaddlePlayerController::ChooseHome(int32 Choice)
 {
     if (IsConfirmingLeave())
@@ -2444,6 +2457,11 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
     if (bChallengeMenu && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
         return ChooseHome(ChallengeBackRow);
     const int32 Count = HomeRows();
+    if (!bChallengeMenu && !bOnlineMenu && !IsConfirmingLeave() && HomeChoice == DuelRow)
+    {
+        if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) return CycleBotLevel(-1);
+        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) return CycleBotLevel(1);
+    }
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
         HighlightHome((GetHomeChoice() + 1) % Count);

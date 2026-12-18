@@ -39,7 +39,6 @@ if ($Mode -eq 'WallRun') {
     $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
     $Lighting = $true
 } elseif ($Mode -eq 'GoalReview') {
-    if ($Style -notin 'Soundcheck','BlueHour','Totality','Breakwater','Kiln') { throw 'Select a venue with a goal celebration.' }
     $test += 'Samples'
     $options = '-StyleScreens','-GoalShowFilm','-RenderOffscreen','-ResX=1920','-ResY=1080','-UseFixedTimeStep','-FPS=30'
 } elseif ($Mode -in 'Screens','Probe','Fit','Review','ClubReview') {
@@ -97,13 +96,13 @@ if ($DevelopmentDir) {
     $profile = Join-Path $saved 'StyleRuns\Development'
     $log = Join-Path $profile "Saved\Logs\$logName"
 }
-Write-Output "Running $test ($Style, $Mode). Log: $log"
 $arguments = @('-NoGamepad','-Unattended','-NoSound','-nosplash',"-PaddleStyle=$Style",'-ForceRes') + $options
 if ($DevelopmentDir) {
     if (!$Preset) { throw 'Packaged timing requires -Preset.' }
     $binary = Join-Path $DevelopmentDir 'PaddleLeague\Binaries\Win64\PaddleLeague.exe'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
     $arguments += @("`"-ExecCmds=$commands`"", '"-TestExit=Automation Test Queue Empty"', "`"-UserDir=$profile`"", "`"-abslog=$log`"")
+    Write-Output "Running $test ($Style, $Mode). Log: $log"
     $game = Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     $code = $game.ExitCode
 } else {
@@ -117,6 +116,7 @@ if ($DevelopmentDir) {
         $log = Join-Path $profile "Saved\Logs\$logName"
         $arguments += "-UserDir=$profile"
     }
+    Write-Output "Running $test ($Style, $Mode). Log: $log"
     & $editor $project -game "-ModelContextProtocolPort=$ToolsPort" @arguments "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
     $code = $LASTEXITCODE
 }

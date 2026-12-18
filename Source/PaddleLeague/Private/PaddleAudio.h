@@ -19,7 +19,7 @@ struct FPaddleSoundInputs
     }
 
     TAtomic<bool> OnFoot{false};
-    TAtomic<float> Servo{0}, Clank{0};
+    TAtomic<float> Servo{0}, Clank{0}, Footstep{0}, Skate{0};
     TAtomic<float> Speed{0};
     TAtomic<float> Throttle{0};
     TAtomic<float> Boost{0};

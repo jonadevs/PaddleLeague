@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
+#include "PaddleBot.h"
 #include "PaddleGraphics.h"
 #include "PaddleChallenges.h"
 #include "PaddleLobby.h"
@@ -134,6 +135,8 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     bool bResetNotice = true;
     UPROPERTY()
     bool bShowBallControls = false;
+    UPROPERTY()
+    EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
     // Stable across changes to the Garage display order. None uses the first body in the roster.
     UPROPERTY()
     FName CarModel;
@@ -360,6 +363,8 @@ public:
     void ShowLessonResult();
     void RequestHome();
     void HighlightHome(int32 Choice);
+    static constexpr int32 DuelRow = 1;
+    void CycleBotLevel(int32 Direction);
     void ChooseHome(int32 Choice);
     void OrbitBy(float Degrees);
     bool SelectStyle(EPaddleVisualStyle Style);
@@ -406,6 +411,7 @@ private:
     friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
     friend class FPaddleCareerMenuTest;
+    friend class FPaddleBotLevelTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;
     friend class FPaddleBikeTest;

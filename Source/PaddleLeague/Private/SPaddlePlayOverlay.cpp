@@ -999,11 +999,15 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(C-Vec(3,3),{6,6},Panel);
         Paint.Box(C-Vec(2,2),{4,4},Cream);
     }
+    if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
+        Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Car->HasShift() && (!Game || !Game->InGuidedPractice()))
     {
         const bool Pad = Player->UsesMenuGamepad();
         const FString Hint = Car->ShiftHint();
-        const float W = Paint.Width(Hint,14) + 236;
+        const bool ShowTransform = !Car->IsShiftActive() || Car->GetActorUpVector().Z > .997;
+        const float TextX = ShowTransform ? 218.f : 124.f;
+        const float W = Paint.Width(Hint,14) + TextX + 18;
         const bool Wide = W + 36 > Paint.L.Size.X * .5f - 216;
         const float Top = Wide && Match.Score.Phase != EDuelPhase::Training ? 182.f : 34.f;
         const Vec P = ShowStats ? Vec((Paint.L.Size.X-W)*.5f,Paint.L.Size.Y-80) :
@@ -1011,8 +1015,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(P,{W,44},Panel);
         Paint.Box(P,{4,44},Honey);
         Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Honey);
-        Paint.Key(P+Vec(160,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
-        Paint.Label(P+Vec(218,22),Hint,14,Cream);
+        if (ShowTransform) Paint.Key(P+Vec(160,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
+        Paint.Label(P+Vec(TextX,22),Hint,14,Cream);
         if (Car->IsShiftActive()) return Paint.Layer;
     }
     if (!Car->IsOut() && (Pref.bFlipStatus || Pref.bResetNotice))
@@ -1033,8 +1037,6 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         }
     }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
-    if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
-        Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Game && !Player->IsInDuel())
     {
         if (Game->InGuidedPractice())

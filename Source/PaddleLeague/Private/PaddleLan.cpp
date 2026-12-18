@@ -59,7 +59,7 @@ void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleCont
 {
     Frame.Capture(Bodies);
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
-        if (Bodies.Cars[I]) Frame.Cars[I].CaptureInput(Inputs[I]);
+        if (Bodies.Cars[I]) Frame.Cars[I].CaptureInput(Bodies.Cars[I]->IsBotDriver() ? Bodies.Cars[I]->BotInput() : Inputs[I]);
 }
 
 void FPaddleScore::Capture(const APaddleGameMode& Game)
@@ -290,7 +290,11 @@ void APaddleLanState::UpdateLobby()
     for (int32 I = 0; I < Lobby.Capacity(); ++I)
         if (Lobby.Occupied(I) && (!IsValid(Cars[I]) || !Cars[I]->HasActorBegunPlay())) return;
     for (int32 I = 0; I < Lobby.Capacity(); ++I)
-        if (Lobby.Occupied(I)) Cars[I]->ConfigureMatch(Lobby.Players[I].bOrange, Lobby.bUnlimited);
+        if (Lobby.Occupied(I))
+        {
+            Cars[I]->ConfigureMatch(Lobby.Players[I].bOrange, Lobby.bUnlimited);
+            if (Cars[I]->IsBotDriver()) Cars[I]->BotLevel = Lobby.Difficulty;
+        }
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
     auto* Style = PaddleLan::LocalStyle(GetWorld());
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();

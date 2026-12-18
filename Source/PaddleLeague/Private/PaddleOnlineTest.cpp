@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "PaddleOnline.h"
+#include "PaddleLan.h"
 #include "PaddlePlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputKeyEventArgs.h"
@@ -27,7 +28,8 @@ void UPaddleOnline::RunMenuTest()
             return;
         }
     }
-    if ((bGuestExit || FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"))) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
+    int32 FlexHumans = 0;
+    if ((bGuestExit || FParse::Param(FCommandLine::Get(), TEXT("TestReconnect")) || FParse::Value(FCommandLine::Get(), TEXT("FlexHumans="), FlexHumans)) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
     {
         static bool bShot = false;
         if (Recovery.RetryAt && !bShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) &&
@@ -39,7 +41,7 @@ void UPaddleOnline::RunMenuTest()
         static bool bHosted = false;
         static bool bWasGuest = false;
         if (GetWorld()->GetNetMode() == NM_Client) bWasGuest = true;
-        if (GetWorld()->GetNetMode() == NM_ListenServer) bHosted = true;
+        if (GetWorld()->GetNetMode() == NM_ListenServer || (FlexHumans == 1 && GetWorld()->GetGameState<APaddleLanState>())) bHosted = true;
         const auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
         if (Player && Player->IsHome() && !IsBusy() && (bHosted || (bWasGuest && bGuestExit) || Message == TEXT("The host closed the match.")))
         {

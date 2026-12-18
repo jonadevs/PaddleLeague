@@ -7,10 +7,11 @@
 namespace
 {
     constexpr int32 PageSize = 4;
-    constexpr const TCHAR* Modes[] = { TEXT("All matches"), TEXT("Online 1v1"), TEXT("Online 2v2"), TEXT("Vs bot") };
+    constexpr const TCHAR* Modes[] = { TEXT("All matches"), TEXT("Online 1v1"), TEXT("Online 2v2"), TEXT("Vs bot"), TEXT("With bots"), TEXT("Online 1v2") };
     struct FCareerButton { FVector2f Pos, Size; };
     const FCareerButton Buttons[] = {
-        {{56,100},{150,43}}, {{214,100},{150,43}}, {{372,100},{150,43}}, {{530,100},{130,43}},
+        {{56,100},{135,43}}, {{199,100},{132,43}}, {{339,100},{132,43}}, {{479,100},{92,43}},
+        {{579,100},{114,43}}, {{701,100},{132,43}},
         {{506,31},{254,46}}, {{770,31},{134,46}}, {{914,31},{166,46}}, {{1090,31},{134,46}},
         {{1010,658},{58,40}}, {{1166,658},{58,40}}
     };
@@ -59,7 +60,7 @@ void SPaddleCareer::Activate(int32 Index)
     if (Index == Back) return Player->CloseCareer();
     if (Index == Previous || Index == Next)
         Page = FMath::Clamp(Page + (Index == Previous ? -1 : 1), 0, Pages() - 1);
-    else if (Index >= All && Index <= Bot)
+    else if (Index >= All && Index <= Uneven)
     {
         Mode = Index;
         Page = 0;
@@ -97,14 +98,15 @@ void SPaddleCareer::Key(FKey Input)
     if (Input == EKeys::PageDown || Input == EKeys::Gamepad_RightShoulder) return Activate(Next);
     const bool Up = Input == EKeys::Up || Input == EKeys::Gamepad_DPad_Up;
     const bool Down = Input == EKeys::Down || Input == EKeys::Gamepad_DPad_Down;
-    if (Up || Down) Focus = Focus <= Bot ? Profile : Mode;
+    if (Up || Down) Focus = Focus <= Uneven ? Profile : Mode;
     const bool Left = Input == EKeys::Left || Input == EKeys::Gamepad_DPad_Left;
     const bool Right = Input == EKeys::Right || Input == EKeys::Gamepad_DPad_Right;
     if (Left || Right)
     {
-        const int32 Start = Focus <= Bot ? All : Profile;
-        Focus = Start + (Focus - Start + (Left ? 3 : 1)) % 4;
-        if (Focus <= Bot) Activate(Focus);
+        const int32 Start = Focus <= Uneven ? All : Profile;
+        const int32 Length = Start == All ? int32(EPaddleCareerMode::Count) : 4;
+        Focus = Start + (Focus - Start + (Left ? Length - 1 : 1)) % Length;
+        if (Focus <= Uneven) Activate(Focus);
     }
 }
 
@@ -202,7 +204,7 @@ int32 SPaddleCareer::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
         const auto Center = B.Pos + B.Size * .5f;
         Text(Center.X, Center.Y, Value, I >= Previous ? 20 : 15, Selected ? Pine : Cream, B.Size.X - 18);
     };
-    for (int32 I = All; I <= Bot; ++I) Action(I, Modes[I]);
+    for (int32 I = All; I <= Uneven; ++I) Action(I, Modes[I]);
     const TCHAR* ProfileLabel = Save.Profiles.Num() > 1 ? TEXT("SWITCH PROFILE") : TEXT("LOCAL PROFILE");
     Text(389,54,Edit ? Editing == Create ? TEXT("NEW PROFILE") : TEXT("RENAME") : ProfileLabel,13,Muted,200);
     Action(Profile, Edit ? Draft + TEXT("|") : Save.Current().Name + (Save.Profiles.Num() > 1 ? TEXT("   ›") : TEXT("")));
@@ -213,7 +215,7 @@ int32 SPaddleCareer::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
     if (Edit) Hint = bInvalid ? TEXT("Choose a unique, non-empty name.") : TEXT("Type a name (16 characters max) and press Enter.");
     if (Save.bSaveFailed) Hint = TEXT("Save failed. Select your profile to retry.");
     if (Save.bReadOnly) Hint = TEXT("Career file unreadable. Saving disabled.");
-    Text(950,122,Hint,13,Edit || Save.bReadOnly || Save.bSaveFailed ? Honey : Muted,540);
+    Text(1032,122,Hint,13,Edit || Save.bReadOnly || Save.bSaveFailed ? Honey : Muted,380);
 
     Box({56,163},{634,114},Cream);
     Box({702,163},{522,114},Surface);
@@ -248,6 +250,7 @@ int32 SPaddleCareer::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
         Box({56,450},{1168,184},Surface);
         Text(640,524,TEXT("Your first result will appear here"),21,Cream,900);
         Text(640,567,Mode == Bot ? TEXT("Choose Play 1v1 and finish a match against the bot.") :
+            Mode == WithBots ? TEXT("Add a bot to a private match and finish the game.") :
             Mode == All ? TEXT("Finish an online match or play 1v1 against the bot.") :
             TEXT("Host or join an online match in this format and play to the final score."),15,Muted,980);
     }

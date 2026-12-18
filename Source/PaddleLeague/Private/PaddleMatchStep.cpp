@@ -14,6 +14,36 @@ bool FPaddleBodies::Ready() const
 void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff) const
 {
     if (Ball) Ball->BeginStep(Time, Cars);
+    // Pick one challenger per team before anyone drives. Read the same physics
+    // instant for both bots, with stable seat order breaking kickoff ties.
+    if (bCanDrive && Cars[2] && Ball && Ball->GetStepBody() &&
+        ((Cars[1] && Cars[1]->IsBotDriver()) || Cars[2]->IsBotDriver() || (Cars[3] && Cars[3]->IsBotDriver())))
+    {
+        const auto* Body = Ball->GetStepBody();
+        const FVector Target = Body->X() + Body->V() * .25;
+        APaddleCar* Lead[2] = {};
+        double Best[2] = {};
+        for (auto* Car : Cars)
+        {
+            if (!Car || Car->IsOut() || !Car->GetStepBody()) continue;
+            const int32 Team = Car->IsOrange();
+            const auto* Chassis = Car->GetStepBody();
+            const FVector Offset = Target - Chassis->X();
+            const double Closing = Offset.GetSafeNormal2D().Dot(Chassis->V());
+            // Prefer a driver already moving in, especially one on the goal side.
+            const double Overrun = (Team ? 1. : -1.) * Offset.X;
+            // A stationary teammate should not leave both bots waiting for a kickoff.
+            const double Bias = Car->IsBotDriver() ? 0. : Chassis->V().SizeSquared2D() < 80.*80. ? 1800. : -120.;
+            const double Cost = Offset.Size2D() - .35 * Closing + FMath::Clamp(Overrun, 0., 950.) + Bias;
+            if (!Lead[Team] || Cost < Best[Team])
+            {
+                Lead[Team] = Car;
+                Best[Team] = Cost;
+            }
+        }
+        for (auto* Car : Cars)
+            if (Car && Car->IsBotDriver()) Car->bCoverTeammate = Lead[Car->IsOrange()] != Car;
+    }
     for (APaddleCar* Car : Cars)
     {
         if (Car) Car->StepPhysics(Delta, Court, Ball, Cars, bCanDrive, bKickoff);

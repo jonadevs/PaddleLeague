@@ -18,6 +18,8 @@ struct FPaddleMatchHUD
     bool bVotedRematch = false;
     bool bVotedLobby = false;
     bool bDoubles = false;
+    int32 Drivers = 2;
+    int32 Voters = 1;
     int32 LocalSeat = 0;
     uint8 OrangeSeats = 0;
     FString Names[4];

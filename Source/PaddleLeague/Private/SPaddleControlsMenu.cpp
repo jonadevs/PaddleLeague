@@ -1233,12 +1233,12 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const auto Titles = Player->IsLanRecovery() ? Lan : bOnline ? Private : Main;
     if (Player->IsLanRecovery() && Online)
     {
-        TextAt(Axis+FVector2f(0,-37),TEXT("LAN   /   1v1 + 2v2"),16,Muted,316);
+        TextAt(Axis+FVector2f(0,-37),TEXT("LAN   /   1v1 + 1v2 + 2v2"),16,Muted,316);
         TextAt(O+FVector2f(242,178),Online ? Online->Feedback() : FString(),15,Honey,484);
     }
     else if (bOnline)
     {
-        TextAt(Axis+FVector2f(0,-37),TEXT("Private   /   1v1 + 2v2"),16,Muted,316);
+        TextAt(Axis+FVector2f(0,-37),TEXT("Private   /   1v1 + 1v2 + 2v2"),16,Muted,316);
         TextAt(Axis+FVector2f(0,216),TEXT("Match code"),15,Cream,316);
         const FString Code = UPaddleOnline::Format(Player->JoinCode());
         Box(O+FVector2f(0,238),{415,50},Active == 1 ? Surface : Pine);

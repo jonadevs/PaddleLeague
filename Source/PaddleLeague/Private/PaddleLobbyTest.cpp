@@ -9,7 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOptionsTest, "PaddleLeague.Online.LobbyO
 bool FPaddleOptionsTest::RunTest(const FString& Parameters)
 {
     using A = EPaddleLobbyAction;
-    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays})
+    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays, A::Difficulty})
     {
         FPaddleLobby Lobby;
         Lobby.Connect(0);
@@ -198,6 +198,52 @@ bool FPaddleDoublesTest::RunTest(const FString& Parameters)
     Lobby.DisconnectGuest(2);
     TestTrue(TEXT("Return to 1v1"), Act(0, A::Format, 0) && Lobby.Capacity() == 2 &&
         Lobby.Players[0].bOrange != Lobby.Players[1].bOrange);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFlexibleTeamsTest, "PaddleLeague.Online.FlexibleTeams",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleFlexibleTeamsTest::RunTest(const FString& Parameters)
+{
+    using A = EPaddleLobbyAction;
+    FPaddleLobby Lobby;
+    Lobby.Connect(0);
+    const auto Act = [&](int32 I, A Action, int32 Option = INDEX_NONE)
+    {
+        return Lobby.Apply(I, Action, Lobby.Revision, {}, Option);
+    };
+    const auto Ready = [&](int32 I) { return Act(I, A::Loaded) && Act(I, A::Ready); };
+    TestTrue(TEXT("Solo duel"), !Act(0, A::AddBot, 0) && Act(0, A::AddBot, 1) &&
+        Ready(0) && Lobby.CanStart() && Lobby.HumanMask() == 1);
+    TestFalse(TEXT("Bot cannot change teams or ready"), Act(1, A::SwapTeams) || Act(1, A::Ready));
+    TestTrue(TEXT("Solo doubles"), Act(0, A::Format, 1) && Act(0, A::AddBot, 0) && Act(0, A::AddBot, 1) &&
+        Ready(0) && Lobby.CanStart() && Lobby.Humans() == 1 && Lobby.Count() == 4);
+    TestFalse(TEXT("No overfill"), Act(0, A::AddBot, 0) || Act(0, A::AddBot, 1));
+    TestTrue(TEXT("Host replaces a bot"), Act(0, A::RemoveBot, 2) && !Lobby.CanStart());
+    const uint32 Stale = Lobby.Revision;
+    Lobby.Connect(2);
+    TestTrue(TEXT("Two friends co-op"), Lobby.HumanMask() == 5 && !Lobby.Players[2].bOrange &&
+        Ready(2) && Ready(0) && Lobby.CanStart());
+    TestFalse(TEXT("No human removal or stale changes"), Act(0, A::RemoveBot, 2) ||
+        Lobby.Apply(0,A::RemoveBot,Stale,{},3) || Act(2,A::RemoveBot,3));
+    TestTrue(TEXT("Level change clears humans only"), Act(0,A::Difficulty,3) &&
+        !Lobby.Players[2].bReady && Lobby.Players[3].bReady && !Lobby.CanStart());
+    Lobby.bResuming = true;
+    TestFalse(TEXT("No bot edits on reconnect"), Act(0,A::RemoveBot,3) || Act(0,A::Difficulty,1));
+    Lobby.bResuming = false;
+    TestTrue(TEXT("One bot plus three players"), Act(0,A::RemoveBot,3));
+    Lobby.Connect(3);
+    TestTrue(TEXT("Three human votes"), Ready(0) && Ready(2) && Ready(3) && Lobby.CanStart() &&
+        Lobby.HumanMask() == 13 && !Act(0,A::Format,2));
+    Lobby.DisconnectGuest(3);
+    TestFalse(TEXT("Guests cannot add bots"), Act(2,A::AddBot,1));
+    TestTrue(TEXT("Switch to three seats"), Act(0,A::Format,2) && Lobby.Capacity() == 3 &&
+        Act(0,A::RemoveBot,1));
+    Lobby.Connect(1);
+    TestTrue(TEXT("Human 1v2"), Ready(0) && Ready(1) && Ready(2) && Lobby.CanStart() &&
+        Lobby.TeamSize(false) == 2 && Lobby.TeamSize(true) == 1 && Lobby.HumanMask() == 7);
+    TestTrue(TEXT("Change solo driver"), Act(0,A::SwapTeams) && !Lobby.CanStart() &&
+        Lobby.TeamSize(true) == 2 && Ready(0) && Ready(1) && Ready(2) && Lobby.CanStart());
     return true;
 }
 #endif

@@ -138,6 +138,18 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             }
         }
 
+        if (View.bCover)
+        {
+            // In the attacking half trail the play in the opposite lane.
+            // On defence cover the threatened goal instead of crowding the challenger.
+            const auto Goal = APaddleArena::GoalAt(View.Map, Intercept.Y);
+            const double Depth = FMath::Clamp(Intercept.X + 2150., -1300., APaddleArena::HalfLength - 420.);
+            const double Lane = Intercept.Y > 0 ? -1100. : 1100.;
+            const double Danger = FMath::SmoothStep(-1600., 1800., Intercept.X);
+            Target = FVector(Depth, FMath::Lerp(Lane, Goal.CenterY + .2 * (Intercept.Y - Goal.CenterY), Danger), 0.);
+            bDefending = true;
+        }
+
         // Pick a waypoint on the nearer side of the first obstruction. The park is
         // rotationally symmetric so this also works in the other team's frame.
         if (!bKickoff && !View.Obstacles.IsEmpty() && Distance > 360.)
@@ -158,6 +170,14 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
         }
     }
 
+    const double Run = View.bCover ? FVector::Dist2D(Target, Position) : Distance;
+    if (View.bCover && Run < 320. && View.bDriving && View.Up.Z > .94)
+    {
+        StuckTime = BlockedTime = ReverseTime = EscapeTime = 0;
+        Throttle = Steering = Pitch = Roll = 0;
+        bJump = bSlide = bBoost = false;
+        return;
+    }
     // Measure progress on the pitch. Wheel slip and hops against a goalpost
     // can report plenty of speed without actually moving away from it.
     StuckTime += Delta;
@@ -186,8 +206,8 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     const double ForwardSpeed = Forward.Dot(View.Velocity);
     const double CornerSpeed = Turn > 1.0 ? 353 : (Turn > 0.48 ? 660 : PaddlePhysics::MotorLimit);
     Throttle = ForwardSpeed > CornerSpeed + 67 ? -0.75 : CornerSpeed / PaddlePhysics::MotorLimit;
-    const bool bLongRun = Distance > APaddleArena::HalfLength * 0.5;
-    bBoost = Turn < 0.15 && Distance > 933 && Speed < (bDefending || bLongRun ? PaddlePhysics::MaxSpeed : 1660)
+    const bool bLongRun = Run > APaddleArena::HalfLength * 0.5;
+    bBoost = Turn < 0.15 && Run > 933 && Speed < (bDefending || bLongRun ? PaddlePhysics::MaxSpeed : 1660)
         && View.Up.Z > 0.94;
     if (Rookie)
     {
@@ -199,9 +219,9 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     {
         // Keep enough fuel for a jump or save. Spend the reserve at kickoff or under threat.
         const double Reserve = bDefending || bKickoff ? 0. : Expert ? 16. : 10.;
-        bBoost = View.Boost > Reserve && Turn < (Expert ? .24 : .18) && Distance > 660 &&
+        bBoost = View.Boost > Reserve && Turn < (Expert ? .24 : .18) && Run > 660 &&
             View.Up.Z > .94 && Speed < (bDefending || bLongRun || Expert ? 2250. : 1850.);
-        if (View.bDriving && !bKickoff && View.Up.Z > .95 && ReverseTime <= 0 && EscapeTime <= 0)
+        if (!View.bCover && View.bDriving && !bKickoff && View.Up.Z > .95 && ReverseTime <= 0 && EscapeTime <= 0)
         {
             // Judge time to contact from relative motion. Arrive underneath a lob,
             // or put the second tap just before hitting a low ball on a goal-bound run.
@@ -233,7 +253,7 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     }
     // At full lock the turning circle is wider than the ball. Back up for a
     // fresh approach when the ball is alongside the doors for too long.
-    if (ReverseTime <= 0 && Distance < 420 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
+    if (ReverseTime <= 0 && Run < 420 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
     {
         ReverseTime = 0.85;
     }

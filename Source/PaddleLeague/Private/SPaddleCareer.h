@@ -26,7 +26,7 @@ public:
 
 private:
     TWeakObjectPtr<APaddlePlayerController> Player;
-    enum { All, Singles, Doubles, Bot, Profile, Rename, Create, Back, Previous, Next, Count };
+    enum { All, Singles, Doubles, Bot, WithBots, Uneven, Profile, Rename, Create, Back, Previous, Next, Count };
     int32 Focus = All;
     int32 Mode = All;
     int32 Page = 0;

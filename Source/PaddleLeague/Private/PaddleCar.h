@@ -173,12 +173,19 @@ public:
     void ConfigureMatch(bool bOrangeTeam, bool bInfiniteBoost)
     {
         bOrange = bOrangeTeam;
+        if (bBot)
+        {
+            bMintBot = !bOrange;
+            bCoverTeammate = false;
+        }
         bUnlimitedBoost = bInfiniteBoost;
     }
     void ReceiveControls(const FPaddleControls& Input);
     FPaddleControls RemoteInput() const;
+    const FPaddleControls& BotInput() const { return StepControls; }
     bool RemoteStalled(double Now) const { return LastPacket > 0 && Now - LastPacket > .5; }
     EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
+    bool bCoverTeammate = false;
     bool IsBotDriver() const { return bBot; }
     // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.
     void SetBotDriver(bool bMintSide = false) { bBot = true; bMintBot = bMintSide; }

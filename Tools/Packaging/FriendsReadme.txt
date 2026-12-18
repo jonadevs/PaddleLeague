@@ -1,4 +1,4 @@
-PADDLE LEAGUE   /   PRIVATE 1v1 AND 2v2 PLAYTEST
+PADDLE LEAGUE   /   PRIVATE 1v1, 1v2 AND 2v2 PLAYTEST
 
 For invited testers only. Read FriendsTerms.txt before playing.
 Please keep this build and your room code private.
@@ -18,9 +18,13 @@ matches save on this PC. Your lobby name is separate.
 
 Host
 ----
-Choose Host match. In the lobby, switch Format from 1v1 to 2v2 for four
-players. Press C to copy the code. Send the same code privately to one
-friend for 1v1 or three friends for 2v2. Stay in the room.
+Choose Host match, then Format for 1v1, 1v2 or 2v2. Press C to copy
+the code. Send it privately to your friends and stay in the room.
+Select + Add bot on either team to fill a vacancy, or Remove then Confirm
+to make room for a friend. Bot level sets the difficulty for all bots.
+For co-op, choose 2v2, join the same side and add two opposing bots.
+Only humans need to ready up or vote. Offline Teams.cmd in Development
+builds opens the same lobby for solo play with bots.
 
 Guest
 -----
@@ -37,7 +41,7 @@ arena, clock, boost and replays. Everyone selects Ready up after the rules are s
 
 Replays are on by default. After a goal, press Enter / A / Cross to vote
 to skip. Play resumes together when everyone votes or the replay ends.
-Select Switch teams to trade places with an opponent. This clears all ready
+Select Switch teams to move or trade places. This clears all ready
 votes. Teammates can bump each other. Only opponents can demolish your car.
 Use Change car in the lobby or after a match. Done and Back both save your
 selection. Ready up or vote again after browsing. Bike uses Kestrel online.
@@ -50,7 +54,7 @@ If anyone chooses Lobby, everyone returns there after all votes are in.
 Use the left stick or D-pad to move and A / Cross to confirm.
 The scoreboard shows each guest's ping to the host. Dots mean it is measuring.
 Quick Chat uses two taps within three seconds. Choose a group, then a line.
-1 / D-pad Up is Team (2v2 only), 2 / Right is Praise, 3 / Down is Reply,
+1 / D-pad Up is Team (1v2 or 2v2), 2 / Right is Praise, 3 / Down is Reply,
 and 4 / Left opens local mute controls. Praise and Reply go to everyone.
 Try 1 then 1 for "I got it!" or 2 then 4 for "GG!" at full time.
 Use 4 then 4 to mute all incoming chat. Repeat to turn it back on.

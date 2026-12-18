@@ -2130,7 +2130,7 @@ void APaddlePlayerController::LeaveNetworkMatch()
             return;
         }
     }
-    if (HasAuthority() && Lan && Lan->Lobby.Count() > 1)
+    if (HasAuthority() && Lan && Lan->Lobby.Humans() > 1)
     {
         if (auto* Online = UPaddleOnline::Get(GetWorld()))
         {

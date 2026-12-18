@@ -18,6 +18,7 @@ struct FPaddleBotView
     FVector Right = FVector::RightVector;
     FVector Up = FVector::UpVector;
     bool bDriving = false;
+    bool bCover = false;
     double Boost = 0;
     EPaddleBotLevel Level = EPaddleBotLevel::Amateur;
     EPaddleMap Map = EPaddleMap::Standard;

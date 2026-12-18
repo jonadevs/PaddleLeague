@@ -290,7 +290,7 @@ bool UPaddleOnline::Tick(float Delta)
     if (IsClosing())
     {
         const auto* State = GetWorld() ? GetWorld()->GetGameState<APaddleLanState>() : nullptr;
-        if (Now >= CloseAt || !State || State->Lobby.Count() <= 1)
+        if (Now >= CloseAt || !State || State->Lobby.Humans() <= 1)
         {
             Leave();
             if (GetWorld()) UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
@@ -351,7 +351,7 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     if (Recovery.Attempts && Reason.Contains(TEXT("Match is full")))
         return Fail(TEXT("Waiting for the previous connection to close."), true);
     if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("Match is full")))
-        return Fail(Reason.Contains(TEXT("Match is full")) ? TEXT("Room full. Ask the host to check 1v1 or 2v2.")
+        return Fail(Reason.Contains(TEXT("Match is full")) ? TEXT("Room full. Ask the host to free a seat.")
             : TEXT("The host refused this connection. Check the room."));
     const bool bTransient = Error == ENetworkFailure::ConnectionLost ||
         Error == ENetworkFailure::ConnectionTimeout || Error == ENetworkFailure::PendingConnectionFailure;

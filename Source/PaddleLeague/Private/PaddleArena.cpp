@@ -8,6 +8,7 @@
 #include "PaddleCar.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtQuery.h"
+#include "PaddlePhysics.h"
 #include "PaddleVisuals.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -25,8 +26,10 @@ namespace
     constexpr double SmallBoxRadius = 120.0;
     constexpr double BigBoxRadius = 160.0;
     constexpr double BoostPadCharge = 12.0;
-    constexpr double BoostPadCooldown = 4.0;
-    constexpr double FullPadCooldown = 10.0;
+    // Compare whole steps. Rounding an absolute deadline in seconds can
+    // skip the first eligible contact at the edge of a pad.
+    constexpr int32 SmallPadSteps = PaddlePhysics::StepsFor(4.0);
+    constexpr int32 FullPadSteps = PaddlePhysics::StepsFor(10.0);
 }
 
 double APaddleArena::RecessMargin(const FVector& Point)
@@ -102,11 +105,11 @@ void APaddleArena::PostInitializeComponents()
     }
 }
 
-void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> Cars)
+void APaddleArena::StepBoostPads(int64 RuleStep, TArrayView<APaddleCar* const> Cars)
 {
     for (FBoostPad& Pad : BoostPads)
     {
-        Pad.bAvailable = SimTime >= Pad.ReadyAt;
+        Pad.bAvailable = RuleStep >= Pad.ReadyStep;
         const double PadHeight = Pad.bLarge ? BigPadHeight : SmallPadHeight;
         const APaddleCar* Locked = nullptr;
         APaddleCar* Taker = nullptr;
@@ -144,7 +147,7 @@ void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> C
         {
             // The reference uses the pad even when the car is already full.
             Taker->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge, Pad.bLarge);
-            Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
+            Pad.ReadyStep = RuleStep + (Pad.bLarge ? FullPadSteps : SmallPadSteps);
             Pad.bAvailable = false;
         }
         Pad.LockedCar = Locked;
@@ -155,7 +158,7 @@ void APaddleArena::ResetBoostPads()
 {
     for (FBoostPad& Pad : BoostPads)
     {
-        Pad.ReadyAt = 0.0;
+        Pad.ReadyStep = 0;
         Pad.bAvailable = true;
         Pad.LockedCar = nullptr;
     }

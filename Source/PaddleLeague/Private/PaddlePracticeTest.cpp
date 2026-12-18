@@ -6609,7 +6609,7 @@ namespace
         TArray<FVector> Centres;
         TArray<FVector> Inertias;
         TArray<double> Boost;
-        TArray<double> PadReady;
+        TArray<int64> PadReady;
         TArray<bool> PadAvailable;
         double Clock = 0.0;
         double PhaseTime = 0.0;
@@ -6724,7 +6724,7 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
         }
         for (const APaddleArena::FBoostPad& Pad : Arena->BoostPads)
         {
-            State.PadReady.Add(Pad.ReadyAt);
+            State.PadReady.Add(Pad.ReadyStep);
             State.PadAvailable.Add(Pad.bAvailable);
         }
         State.Clock = Game->GetClock();

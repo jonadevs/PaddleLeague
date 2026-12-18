@@ -239,7 +239,7 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
             Lan->CaptureStep(Bodies, Input.Inputs);
     }
     Bodies.Drive(DeltaTime, RuleTime, Court, bCanDrive, bKickoff);
-    if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleTime, Cars);
+    if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleSteps, Cars);
 }
 
 void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)

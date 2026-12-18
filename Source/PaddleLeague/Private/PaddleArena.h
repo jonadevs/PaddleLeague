@@ -83,7 +83,7 @@ public:
     // Boost pickups for one fixed physics step, timed on the physics clock. As the reference: a car whose centre of
     // mass is inside a pad's cylinder takes it; a car that touched the pad on the step before only needs its box
     // to overlap the pad's (smaller) box.
-    void StepBoostPads(double SimTime, TArrayView<class APaddleCar* const> Cars);
+    void StepBoostPads(int64 RuleStep, TArrayView<class APaddleCar* const> Cars);
     // Pads in the order of PaddleCourtGeometry::BoostPadLayout. The style shows each pad's state.
     int32 NumBoostPads() const { return BoostPads.Num(); }
     bool IsPadAvailable(int32 Index) const { return BoostPads[Index].bAvailable; }
@@ -101,7 +101,7 @@ private:
     {
         FVector2D Position;
         bool bLarge;
-        double ReadyAt = 0.0;
+        int64 ReadyStep = 0;
         bool bAvailable = true;
         const APaddleCar* LockedCar = nullptr;
     };

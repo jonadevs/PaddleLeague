@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.15.1 SHIFT-01 multiplayer playtest](README.md#shift-01). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the 0.16.1 playtest with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -53,10 +53,11 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Multiplayer
 
+- [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
 - [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
-- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.15.1 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
-- [ ] Check the online SHIFT-01 display as host and guest. Check both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.1 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
+- [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Check demolition effects on both PCs and in an offline duel. Verify one explosion per demolished car, including simultaneous demolitions, and none on a normal bump or respawn.
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
 - [ ] Playtest [flexible teams](README.md#flexible-teams) in the Windows build. Run Offline Teams, then play two friends against bots, three friends plus a bot and human 1v2 over the Epic relay. Check kickoffs and defensive rotation at all four levels, change sides, reconnect, vote to skip and rematch, then compare Career views after restarting.
@@ -177,7 +178,6 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Medium priority · Teamwork and player identity
 
-- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
 - [ ] **Custom goal explosions.** Let players choose a personal scoring effect in the Garage and show it to everyone in the match alongside venue celebrations.
 - [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
 - [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.

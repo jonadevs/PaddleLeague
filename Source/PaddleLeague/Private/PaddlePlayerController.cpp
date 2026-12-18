@@ -689,6 +689,10 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case VSyncRow: return TEXT("Waits for each screen refresh to avoid tearing. May add input delay.");
     case BoostMeterRow: return TEXT("Choose the boost meter for Free Play and all matches.");
     case FlipStatusRow: return TEXT("Show when a flip or jump is available by the boost meter.");
+    case TeamBoostRow: return TEXT("Show your teammate's boost supply in team matches.");
+    case TeamDirectionRow: return TEXT("Point toward your teammate when they are off screen. Down means behind the camera.");
+    case TeamRespawnRow: return TEXT("Show the countdown while your teammate is demolished.");
+    case KickoffRoleRow: return TEXT("Show whether to take the kickoff or cover your teammate.");
     case ResetNoticeRow: return TEXT("Flash a short notice when your wheels recover a spent flip on the ball.");
     case BallCamIndicatorRow: return TEXT("Show a badge or a focus icon in the lower left while ball cam is active.");
     case ShowFpsRow: return TEXT("Puts a frame counter in the upper right.");
@@ -1630,6 +1634,10 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     }
     if (Row == FlipStatusRow) Preferences.bFlipStatus = !Preferences.bFlipStatus;
     if (Row == ResetNoticeRow) Preferences.bResetNotice = !Preferences.bResetNotice;
+    if (Row == TeamBoostRow) Preferences.bTeamBoost = !Preferences.bTeamBoost;
+    if (Row == TeamDirectionRow) Preferences.bTeamDirection = !Preferences.bTeamDirection;
+    if (Row == TeamRespawnRow) Preferences.bTeamRespawn = !Preferences.bTeamRespawn;
+    if (Row == KickoffRoleRow) Preferences.bKickoffRole = !Preferences.bKickoffRole;
     if (Row == ShowFpsRow) Preferences.bShowFPS = !Preferences.bShowFPS;
     Preferences.Clamp();
     MenuFeedback.Reset();
@@ -1695,6 +1703,10 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.BallCamIndicator = Defaults.BallCamIndicator;
             Preferences.bFlipStatus = Defaults.bFlipStatus;
             Preferences.bResetNotice = Defaults.bResetNotice;
+            Preferences.bTeamBoost = Defaults.bTeamBoost;
+            Preferences.bTeamDirection = Defaults.bTeamDirection;
+            Preferences.bTeamRespawn = Defaults.bTeamRespawn;
+            Preferences.bKickoffRole = Defaults.bKickoffRole;
             // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
             Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
         }

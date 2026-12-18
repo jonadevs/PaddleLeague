@@ -66,6 +66,7 @@ void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleCont
 void FPaddleScore::Capture(const APaddleGameMode& Game)
 {
     Phase = Game.GetPhase();
+    KickoffLeads = Game.GetKickoffLeads();
     Blue = Game.GetBlueGoals();
     Stats = Game.GetMatchStats();
     Orange = Game.GetOrangeGoals();

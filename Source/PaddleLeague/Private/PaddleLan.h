@@ -118,6 +118,8 @@ struct FPaddleScore
     UPROPERTY()
     FPaddleReplayPlan Replay;
     UPROPERTY()
+    uint8 KickoffLeads = 0;
+    UPROPERTY()
     FPaddleMatchStats Stats;
 
     void Capture(const APaddleGameMode& Game);

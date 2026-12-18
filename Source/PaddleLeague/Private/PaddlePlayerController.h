@@ -149,6 +149,14 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     UPROPERTY()
     bool bResetNotice = true;
     UPROPERTY()
+    bool bTeamBoost = true;
+    UPROPERTY()
+    bool bTeamDirection = true;
+    UPROPERTY()
+    bool bTeamRespawn = true;
+    UPROPERTY()
+    bool bKickoffRole = true;
+    UPROPERTY()
     bool bShowBallControls = false;
     UPROPERTY()
     EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
@@ -214,7 +222,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 14;
+    static constexpr int32 VideoCount = 18;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -249,6 +257,10 @@ public:
         BallCamIndicatorRow,
         FlipStatusRow,
         ResetNoticeRow,
+        TeamBoostRow,
+        TeamDirectionRow,
+        TeamRespawnRow,
+        KickoffRoleRow,
         QualityRow,
         EnvironmentRow,
         GrassRow,

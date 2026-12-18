@@ -4020,7 +4020,22 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     P->Preferences.bResetNotice = P->Preferences.bFlipStatus = true;
     P->LoadSettings();
     TestTrue(TEXT("Both flip choices persist"), !P->Preferences.bFlipStatus && !P->Preferences.bResetNotice);
+    for (int32 I = FPlayer::TeamBoostRow; I <= FPlayer::KickoffRoleRow; ++I)
+    {
+        TapKey(*P,EKeys::Down);
+        TestEqual(TEXT("Team setting navigation"),P->GetSelectedRow(),I);
+        TapKey(*P,EKeys::Right);
+        if (I == FPlayer::TeamBoostRow)
+            TestTrue(TEXT("Independent team settings"), !P->Preferences.bTeamBoost && P->Preferences.bTeamDirection);
+    }
+    P->Preferences.bTeamBoost = P->Preferences.bTeamDirection = true;
+    P->Preferences.bTeamRespawn = P->Preferences.bKickoffRole = true;
+    P->LoadSettings();
+    TestTrue(TEXT("Team settings persist"), !P->Preferences.bTeamBoost && !P->Preferences.bTeamDirection &&
+        !P->Preferences.bTeamRespawn && !P->Preferences.bKickoffRole);
     P->ActivateMenuRow(FPlayer::ControlCount);
+    TestTrue(TEXT("Restore team settings"), P->Preferences.bTeamBoost && P->Preferences.bTeamDirection &&
+        P->Preferences.bTeamRespawn && P->Preferences.bKickoffRole);
     TestTrue(TEXT("Restore flip indicators"), P->Preferences.bFlipStatus && P->Preferences.bResetNotice);
     TestTrue(TEXT("Video defaults reset both HUD styles and keep the guide pinned"), P->Preferences.bShowBallControls
         && P->Preferences.BoostMeter == EPaddleBoostMeter::RisingSegments && P->Preferences.BallCamIndicator == EIndicator::SportBadge);

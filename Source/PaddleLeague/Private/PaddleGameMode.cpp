@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleTeam.h"
 #include "PaddleCinema.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleScript.h"
@@ -409,7 +410,23 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         if (IsValid(Driver)) StepRespawn(*Driver);
     if (Phase == EDuelPhase::Kickoff)
     {
-        if (!StepBall.HasKickoffTouch()) return;
+        if (!StepBall.HasKickoffTouch())
+        {
+            // Give the designated driver time to launch before an idle player's bot takes over.
+            if (Drivers[2] && RuleSteps - LiveStart == PaddlePhysics::StepsFor(.75))
+            {
+                for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
+                {
+                    const auto* Lead = Drivers[I].Get();
+                    if (!(KickoffLeads & (1 << I)) || !IsValid(Lead) || Lead->IsBotDriver() ||
+                        !Lead->GetStepBody() || Lead->GetStepBody()->V().SizeSquared2D() >= 80.*80.) continue;
+                    for (int32 J = 0; J < UE_ARRAY_COUNT(Drivers); ++J)
+                        if (IsValid(Drivers[J]) && Drivers[J]->IsBotDriver() && Drivers[J]->IsOrange() == Lead->IsOrange())
+                            AssignKickoff(J);
+                }
+            }
+            return;
+        }
         Phase = EDuelPhase::Playing;
     }
     else
@@ -977,6 +994,19 @@ void APaddleGameMode::RequestKickoff()
     Phase = EDuelPhase::Countdown;
     PhaseSteps = PaddlePhysics::StepsFor(FPaddleCinema::Countdown);
     bKickoffPending = true;
+    KickoffLeads = 0;
+}
+
+void APaddleGameMode::AssignKickoff(int32 Seat)
+{
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
+    {
+        auto* Driver = Drivers[I].Get();
+        if (!IsValid(Driver) || Driver->IsOrange() != Drivers[Seat]->IsOrange()) continue;
+        KickoffLeads &= ~(1 << I);
+        if (Driver->IsBotDriver()) Driver->bCoverTeammate = I != Seat;
+    }
+    KickoffLeads |= 1 << Seat;
 }
 
 void APaddleGameMode::PlaceKickoff(APaddleBall& StepBall)
@@ -984,14 +1014,21 @@ void APaddleGameMode::PlaceKickoff(APaddleBall& StepBall)
     // Each team gets the same mirrored pair, even after arbitrary swaps.
     const int32 First = MatchRandom.RandRange(0, UE_ARRAY_COUNT(KickoffSpots) - 1);
     const int32 Second = First == 4 ? 0 : (First ^ 1);
-    bool Taken[2] = {};
-    for (auto& Driver : Drivers)
+    const auto& A = KickoffSpots[First];
+    const auto& B = KickoffSpots[Second];
+    const bool FirstGoes = PaddleTeam::FirstGoes({A.X,A.Y}, {B.X,B.Y});
+    int32 Lead[2] = {INDEX_NONE, INDEX_NONE};
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
     {
+        auto* Driver = Drivers[I].Get();
         if (!IsValid(Driver)) continue;
         const bool Orange = Driver->IsOrange();
-        Driver->PlaceInStep(KickoffPlacement(Taken[Orange] ? Second : First, Orange));
-        Taken[Orange] = true;
+        const bool Taken = Lead[Orange] != INDEX_NONE;
+        Driver->PlaceInStep(KickoffPlacement(Taken ? Second : First, Orange));
+        if (!Taken || !FirstGoes) Lead[Orange] = I;
     }
+    for (int32 Seat : Lead)
+        if (Seat != INDEX_NONE) AssignKickoff(Seat);
     StepBall.ResetInStep(BallStart);
     if (IsValid(Arena)) Arena->ResetBoostPads();
     bKickoffPending = false;

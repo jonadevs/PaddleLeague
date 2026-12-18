@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Private series, arena votes and match-scoped result actions.
-        FNetworkVersion::SetGameNetworkProtocolVersion(14);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(14);
+        // SHIFT-01 movement state in each vehicle snapshot.
+        FNetworkVersion::SetGameNetworkProtocolVersion(16);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(16);
     }
 };
 

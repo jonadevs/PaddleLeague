@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [SHIFT-01](#shift-01) for 0.15.1 multiplayer skating, [Private match series](#private-match-series) for 0.15.0, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team-awareness) for kickoff roles and team chat, [Private match series](#private-match-series) for best-of games, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
 ## Tutorial
 
@@ -50,7 +50,7 @@ Press the same transform control to drive again. In Free Play, **R / View** rese
 
 **Skating and wall runs** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
 
-With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.15.1** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.1** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
 
 For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
@@ -90,13 +90,28 @@ Watch the stage meters at Soundcheck and the eclipse and dish lights at Totality
 
 ### Instant goal replays
 
-Use the same **0.15.1** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.16.1** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
 Press **Enter / A / Cross** to skip. Offline, one press is enough. Online, each player gets one vote. Everyone resumes together when all players vote or the replay ends. The lobby host can select **Replays → Off** before readying up to keep just the goal celebration. Replays start enabled in new rooms.
 
 Each PC keeps recent ball and car positions in memory. Online playback uses the host snapshots already sent during play. A replay never awards points or Career entries. The clip clears at the next kickoff or when you leave the match.
+
+### Team awareness
+
+Use the same **0.16.1** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
+
+In **Settings → Video**, toggle each cue separately. Your choices stay on this PC.
+
+| Cue | What it shows |
+|---|---|
+| Teammate boost | Current boost or Unlimited. The bar turns gold below 20. |
+| Teammate direction | An arrow when your teammate leaves the camera view. Down means behind you in the current view. |
+| Teammate respawn | Seconds until a demolished teammate returns. |
+| Kickoff assignment | **You take kickoff** or **You cover** until the first touch. |
+
+The host assigns the closer driver, with the left driver taking an equal-distance kickoff. Both teams use the same rule from their own side of the pitch. A covering bot can take over if the assigned driver stays still for the first 0.75 seconds. The cue is advice for human drivers and does not change their controls.
 
 ### Quick Chat
 
@@ -108,6 +123,9 @@ During LAN and private online matches, tap a group, then tap a choice within thr
 | 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
 | 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
 | 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
+| 5 / B or Circle · Tactics | Human teammates during play | Pass here! | Centering! | Rotating back! | Leaving boost! |
+
+To ask for a pass, tap **5 → 1** or **B / Circle → D-pad Up**. A driving binding on B or Circle takes priority. Bots follow the host's kickoff assignments. Quick Chat reaches human drivers only.
 
 The mute menu lists the other drivers by name. Repeat a choice to unmute. Individual mutes last through rematches and reset on return to the lobby, where another player can take the seat. Muting everyone keeps your individual choices for when you turn chat back on.
 
@@ -159,7 +177,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.15.1 on every PC. Choose **Series** before readying up.
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.1 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -180,7 +198,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.15.1** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.16.1** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|

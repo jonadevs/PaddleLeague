@@ -73,7 +73,7 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 
 ### Graphics and performance
 
-- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
+- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
 - [ ] Score at both ends of [Soundcheck and Blue Hour](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Compare the net ripple, glass pulse, meter movement or shoal, and the riff or whale call from both cameras. Check a host and guest with different venue settings and verify the effect settles before kickoff.
 - [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.

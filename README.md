@@ -200,7 +200,7 @@ Raised Goals centers a rounded opening halfway up each end wall and continues th
 
 In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each cue has its own switch.
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 

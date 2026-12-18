@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "PaddleCar.h"
+#include "PaddleBall.h"
+#include "PaddleScript.h"
 #include "PaddleGameMode.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -49,6 +51,14 @@ bool FPaddleAirPressureTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Rapid second jump keeps both waves"), Car->Waves.Num(), 2);
         for (int32 I = 0; I <= Hz / 4; ++I) Car->UpdateAirPressure(Dt);
         TestFalse(TEXT("Pressure dissipated"), Mesh->IsVisible());
+
+        Car->ResetNoticeSteps = Car->ResetNoticeDuration;
+        Car->UpdateAirPressure(Dt);
+        TestTrue(TEXT("Confirmed reset lights the underbody"), Mesh->IsVisible());
+        Car->ResetNoticeSteps -= PaddlePhysics::StepsFor(.30);
+        Car->UpdateAirPressure(Dt);
+        TestTrue(TEXT("Pulse ends before the HUD notice"), !Mesh->IsVisible() && Car->ResetNotice() > 0);
+        Car->ResetNoticeSteps = 0;
 
         Car->bFlipping = true;
         Car->FlipTorque = FVector(-1.,0.,0.);
@@ -154,6 +164,87 @@ bool FPaddleAirPressureReviewTest::RunTest(const FString& Parameters)
     if (!Mesh || !Mesh->GetMaterial(0)) return false;
     Mesh->GetMaterial(0)->EnsureIsComplete();
     ADD_LATENT_AUTOMATION_COMMAND(FAirPressureReview(*Game, *PC, *Car));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleResetPulseTest, "PaddleLeague.AirPressure.Reset",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckResetPulse, TFunction<bool()>, Check);
+bool FCheckResetPulse::Update() { return Check(); }
+
+bool FPaddleResetPulseTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* PC = World ? World->GetFirstPlayerController() : nullptr;
+    auto* Car = PC ? Cast<APaddleCar>(PC->GetPawn()) : nullptr;
+    if (!Game || !Car || !Game->GetBall()) return false;
+    Game->ResetPractice(*Car);
+    const FVector Pin(-1800., -900., 900.);
+    const FQuat Turn = FRotator(0., 0., 180.).Quaternion();
+    const FTransform Contact(Turn, Pin - FVector(8.75,0.,95.) - Turn.RotateVector(Car->MassOffset()));
+    const FTransform Away(Turn, Contact.GetLocation() - FVector(0.,0.,105.));
+    const auto Script = MakeShared<FPaddleScript>();
+    Script->Steps = 118;
+    Script->Setup = [Away, Pin](APaddleGameMode&, APaddleCar& Driver, APaddleCar*, APaddleBall& Ball)
+    {
+        Driver.PlaceInStep(Away);
+        Ball.ResetInStep(Pin);
+    };
+    // Two identical wheel contacts, with a neutral second jump spent only before the latter.
+    Script->Act = [Pin, Contact, Away](int64 Step, APaddleGameMode&, APaddleCar& Driver, APaddleCar*, APaddleBall& Ball)
+    {
+        auto* Body = Driver.GetStepBody();
+        PaddlePhysics::Teleport(*Ball.GetStepBody(), FTransform(Pin));
+        if (Step == 16 || Step == 68) PaddlePhysics::Teleport(*Body, Contact);
+        if (Step == 19) PaddlePhysics::Teleport(*Body, Away);
+        if (Step == 70) Body->SetV(FVector(0.,0.,-430.));
+    };
+    Script->Player = [](int64 Step, const FPaddleTraceRow*)
+    {
+        FPaddleControls Controls;
+        Controls.bJumpHeld = Step == 29;
+        return Controls;
+    };
+    ACameraActor* Camera = nullptr;
+    const FString Folder = FPaths::ProjectSavedDir() / TEXT("ResetPulse");
+    if (FParse::Param(FCommandLine::Get(), TEXT("ResetScreens")))
+    {
+        Camera = World->SpawnActor<ACameraActor>();
+        Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
+        Camera->GetCameraComponent()->SetFieldOfView(57.f);
+        const FVector Target = Pin - FVector(0.,0.,80.);
+        const FVector Eye = Target + FVector(-385., -217., 94.);
+        Camera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
+        PC->SetViewTarget(Camera);
+        IFileManager::Get().MakeDirectory(*Folder, true);
+    }
+    Game->RunScript(Script);
+    ADD_LATENT_AUTOMATION_COMMAND(FCheckResetPulse([this, Game, PC, Car, Script, Camera, Folder, Frame = 0, Began = FPlatformTime::Seconds()]() mutable
+    {
+        if (!Script->bDone && FPlatformTime::Seconds() - Began < 120.)
+        {
+            if (Camera && Car->ResetNotice() > .62f)
+                FScreenshotRequest::RequestScreenshot(Folder / FString::Printf(TEXT("Pulse%02d.png"), Frame++), false, false);
+            return false;
+        }
+        if (Camera)
+        {
+            PC->SetViewTarget(Car);
+            Camera->Destroy();
+        }
+        if (!Script->bDone)
+        {
+            AddError(TEXT("Reset scenario timed out"));
+            return true;
+        }
+        const auto& Rows = Script->Trace;
+        TestTrue(TEXT("Unspent contact stays quiet"), Rows[16].Car.WheelContacts >= 3 && Rows[16].Car.ResetNotice == 0);
+        TestTrue(TEXT("Second contact restores a spent flip"), !Rows[67].Car.bFlipAvailable &&
+            Rows[68].Car.bFlipAvailable && Rows[68].Car.ResetNotice == 1);
+        Game->ResetPractice(*Car);
+        return true;
+    }));
     return true;
 }
 #endif

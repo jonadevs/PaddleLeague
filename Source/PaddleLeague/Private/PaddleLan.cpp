@@ -9,6 +9,7 @@
 #include "PaddleMatchStep.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleSkins.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
 
@@ -25,9 +26,12 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Body.Capture(*Car.GetStepBody());
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
+    FormStep = Car.FormStep;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
     ConsumedJumps = Car.JumpPressesUsed;
     PadPickups = Car.PadPickups;
+    SmallPadPickups = Car.SmallPadPickups;
+    ResetNoticeSteps = Car.ResetNoticeSteps;
 }
 
 void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies)
@@ -180,6 +184,13 @@ bool APaddlePlayerController::IsLan() const
     return GetWorld()->GetGameState<APaddleLanState>() != nullptr;
 }
 
+void APaddlePlayerController::ServerTransform_Implementation()
+{
+    auto* Car = GetPawn<APaddleCar>();
+    const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (Car && State && State->SeatOf(Car) > 0) Car->RequestShift();
+}
+
 void APaddlePlayerController::ServerLanReady_Implementation()
 {
     if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->LanReady(this);
@@ -251,6 +262,18 @@ void APaddleLanState::UpdateLobby()
     if (!Local || !Local->IsLocalController()) return;
     const bool bOpen = Score.Phase == EDuelPhase::Training;
     Local->ShowLobby(bOpen);
+    // Model changes are independent of court revisions, including rematches.
+    if (auto* Active = PaddleLan::LocalStyle(GetWorld()))
+    {
+        for (int32 I = 0; I < Lobby.Capacity(); ++I)
+        {
+            if (!Lobby.Occupied(I) || !IsValid(Cars[I]) || !Cars[I]->HasActorBegunPlay()) continue;
+            const int32 Model = PaddleSkins::ModelIndex(Lobby.Players[I].CarModel);
+            if (Cars[I]->SeatModel == Model) continue;
+            Cars[I]->SeatModel = Model;
+            Active->SkinCar(*Cars[I], Lobby.Players[I].bOrange);
+        }
+    }
     if (!bOpen || (!HasAuthority() && !Prediction) || !Lobby.Occupied(LocalSeat()) ||
         AppliedRevision == Lobby.Revision || !IsValid(Ball)) return;
     for (int32 I = 0; I < Lobby.Capacity(); ++I)
@@ -292,5 +315,6 @@ void APaddleLanState::UpdateLobby()
     if (!AppliedRevision || bChangeCourt) Local->ApplyGraphics();
     Local->LobbyNotice.Reset();
     AppliedRevision = Lobby.Revision;
-    Local->ServerLobbyAction(EPaddleLobbyAction::Loaded, AppliedRevision, {});
+    Local->ServerLobbyAction(EPaddleLobbyAction::Loaded, AppliedRevision,
+        PaddleSkins::Models()[Local->EquippedModel()].Id.ToString());
 }

@@ -54,7 +54,7 @@ int32 PaddleSkins::StartupModel(FName SavedId)
 
 const FPaddleCarModel& PaddleSkins::Equipped(const UWorld* World, bool bAllowBike)
 {
-    // The local body choice is cosmetic online. Network peers and the bot need a car hitbox and matching mesh.
+    // Local default for previews and the initial spawn. Online seats supply their own model.
     const auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
     const auto& Choice = Models()[Player ? Player->EquippedModel() : StartupModel(NAME_None)];
     if (Choice.IsBike() && (!bAllowBike || !World || World->GetNetMode() != NM_Standalone))

@@ -105,10 +105,16 @@ public:
     bool HasShift() const;
     bool IsShiftActive() const;
     void RequestShift();
+    // 0 is driving. Steps 1..FoldSteps unfold, WalkStep walks, then the sequence folds.
+    static constexpr uint16 FoldSteps = PaddlePhysics::StepsFor(1.2);
+    static constexpr uint16 WalkStep = FoldSteps + 1;
+    uint16 FormStep = 0;
     FString ShiftHint() const;
     // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
     // visual-only parts change, so this is safe at any time, also in a paused match.
     void ApplySkin(const FPaddleCarSkin& Skin);
+    int32 SeatModel = INDEX_NONE;
+    USceneComponent* GetPresentationRoot() const { return PresentationRoot; }
     USceneComponent* GetSkinRoot() const { return SkinRoot; }
     const TArray<TObjectPtr<USceneComponent>>& GetWheelHubs() const { return WheelHubs; }
     // The skin's boost plumes (outer, core on the left, then the right), for the fit checks in PaddleFitCheck.h.
@@ -128,6 +134,8 @@ public:
     int32 GetWheelContacts() const { return WheelContacts; }
     // A jump, double jump or dodge is still available (the reference's HasFlipOrJump).
     bool HasFlipOrJump() const;
+    static constexpr int32 ResetNoticeDuration = PaddlePhysics::StepsFor(.85);
+    float ResetNotice() const { return float(ResetNoticeSteps) / ResetNoticeDuration; }
     // The front wheels' physical steering angle in radians, positive to the right.
     double GetSteerAngle() const { return Wheels[0].SteerAngle; }
     double GetBoostCharge() const { return BoostCharge; }
@@ -151,7 +159,7 @@ public:
     // Recorded points of the left (0) and right (1) trail, oldest first. While recording, the live end joins the last one to the wheel.
     const TArray<FTrailPoint>& GetTrailPoints(int32 Side) const { return TrailPoints[Side]; }
     bool IsTrailRecording() const { return bTrailRecording; }
-    bool RefillBoost(double Amount);
+    bool RefillBoost(double Amount, bool bLarge = true);
     void PlayContact(double Speed) const;
     void PlayGoal() const;
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
@@ -318,7 +326,8 @@ private:
     TArray<FTransform> EmberTransforms;
     int32 NextEmber = 0;
     double EmberDelay = 0.0;
-    uint8 PadPickups = 0;
+    uint8 PadPickups = 0, SmallPadPickups = 0;
+    uint8 ResetNoticeSteps = 0;
     double BoostCharge = StartingBoost;
     double BoostVisualStrength = 0.0;
     // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.
@@ -467,9 +476,15 @@ private:
 
     friend struct FPaddleShift;
     TSharedPtr<FPaddleShift> Shift;
+    Chaos::FImplicitObjectPtr DrivingShape;
+    void UpdateMatchShape(PaddlePhysics::FBody& Body);
+    void StepWalker(PaddlePhysics::FBody& Body, double Delta);
 
     // The skin's body parts hang here, at the chassis.
     FPaddleCarLayout VisualLayout;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> PresentationRoot;
 
     UPROPERTY()
     TObjectPtr<USceneComponent> SkinRoot;

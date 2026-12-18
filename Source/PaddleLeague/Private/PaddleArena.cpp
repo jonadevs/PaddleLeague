@@ -143,7 +143,7 @@ void APaddleArena::StepBoostPads(double SimTime, TArrayView<APaddleCar* const> C
         if (Taker && Pad.bAvailable)
         {
             // The reference uses the pad even when the car is already full.
-            Taker->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge);
+            Taker->RefillBoost(Pad.bLarge ? APaddleCar::MaxBoost : BoostPadCharge, Pad.bLarge);
             Pad.ReadyAt = SimTime + (Pad.bLarge ? FullPadCooldown : BoostPadCooldown);
             Pad.bAvailable = false;
         }

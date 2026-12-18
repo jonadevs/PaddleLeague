@@ -75,12 +75,16 @@ APaddleCar::APaddleCar()
     Chassis->SetSimulatePhysics(true);
 
     // Not a primitive, so it can never weld to the chassis or change its mass.
+    // Apply each prediction correction once, above all visible vehicle parts.
+    // The chassis and suspension queries keep their physics poses.
+    PresentationRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PresentationRoot"));
+    PresentationRoot->SetupAttachment(Chassis);
     SkinRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SkinRoot"));
-    SkinRoot->SetupAttachment(Chassis);
+    SkinRoot->SetupAttachment(PresentationRoot);
     SkinRoot->SetRelativeScale3D(FVector(VisualScale));
 
     BoostLight =CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
-    BoostLight->SetupAttachment(Chassis);
+    BoostLight->SetupAttachment(PresentationRoot);
     BoostLight->SetRelativeLocation(FVector(-175 * LengthScale * VisualScale, 0, 2));
     BoostLight->SetLightColor(FColor(68, 208, 255));
     BoostLight->SetAttenuationRadius(400.0f);
@@ -297,6 +301,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
     CourtAudio->Inputs->Out.Store(IsOut());
+    if (Shift && !FormStep && !Shift->Kinematic() && Shift->Active()) Shift->Reset();
     if (IsOut() || (Mode && !Mode->CanDrive()))
     {
         if (bLocal && Mode) Mode->SubmitStepInput(Controls);
@@ -331,11 +336,13 @@ void APaddleCar::Tick(float DeltaSeconds)
         if (bPadJump && !bGamepadJumpHeld) ++Controls.JumpPresses;
         bGamepadJumpHeld = bPadJump;
         Controls.bJumpHeld = bPadJump || Axis(TEXT("JumpHold")) > 0.5f;
-        if (!Mode) Player->SendLanControls(Controls, DeltaSeconds);
     }
-    // Give SHIFT-01 the current bindings before consuming the vehicle controls.
-    if (bLocal && HasShift()) Shift->Tick(DeltaSeconds, *Player);
-    if (Shift && (Shift->Active() || Shift->bBraking))
+    const bool bMatch = !Mode || Mode->IsDuel() || Mode->IsLan();
+    const bool bReadInput = bLocal && !Player->InLobby() && !Player->IsControlsMenuOpen() && !Player->IsGarage();
+    if (Shift && !bBot && bMatch) Shift->MatchTick(DeltaSeconds, bReadInput ? Player : nullptr);
+    else if (bReadInput && HasShift()) Shift->Tick(DeltaSeconds, *Player);
+    if (bReadInput && !Mode) Player->SendLanControls(Controls, DeltaSeconds);
+    if (Shift && !bMatch && (Shift->Active() || Shift->bBraking))
     {
         const uint32 Presses = Controls.JumpPresses;
         Controls = {};
@@ -546,6 +553,8 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         Pedal = 0.0;
         return;
     }
+    if (ResetNoticeSteps) --ResetNoticeSteps;
+    UpdateMatchShape(*Body);
     EnforceReferenceInertia(*Body);
     const FTransform Pose = PaddlePhysics::Pose(*Body);
     // Keep the suspension working while input is locked during a countdown.
@@ -559,15 +568,34 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     {
         DriveBot(*Body, Pose, *Ball, Court, bKickoff, DeltaSeconds);
     }
+    if (FormStep)
+    {
+        StepWalker(*Body, DeltaSeconds);
+        return;
+    }
+    if (Shift && Shift->bBraking)
+    {
+        StepControls.Throttle = StepControls.Steering = 0.;
+        StepControls.bBoost = StepControls.bPowerslide = false;
+    }
     // The bodies the wheels can rest on besides the court: the ball and the other cars.
     TArray<const PaddlePhysics::FBody*, TInlineAllocator<4>> Dynamic;
-    if (const PaddlePhysics::FBody* BallBody = Ball ? Ball->GetStepBody() : nullptr) Dynamic.Add(BallBody);
+    const auto* BallBody = Ball ? Ball->GetStepBody() : nullptr;
+    if (BallBody) Dynamic.Add(BallBody);
     for (const APaddleCar* Other : Others)
     {
         const PaddlePhysics::FBody* OtherBody = Other && Other != this && !Other->IsOut() ? Other->GetStepBody() : nullptr;
         if (OtherBody) Dynamic.Add(OtherBody);
     }
     CastWheels(*Body, Court, Dynamic, DeltaSeconds);
+    // Only the authority announces a recovered dodge. Resting on the pitch,
+    // a car or the ball and client prediction corrections cannot retrigger it.
+    if (BallBody && WheelContacts >= 3 && !HasFlipOrJump() && HasAuthority())
+    {
+        int32 OnBall = 0;
+        for (const FWheelState& Wheel : Wheels) OnBall += Wheel.Ground == BallBody;
+        if (OnBall >= 3) ResetNoticeSteps = ResetNoticeDuration;
+    }
     const bool bLanded = !bOnGround && WheelContacts >= 3 && AirTime > .12;
     bOnGround = WheelContacts >= 3;
     // Both guest simulations wait for wheel clearance before consuming a buffered second tap.
@@ -1110,6 +1138,8 @@ FPaddleCarSnapshot APaddleCar::Snapshot() const
     Shot.bHasJumped = bHasJumped;
     Shot.bHasDoubleJumped = bHasDoubleJumped;
     Shot.bHasFlipped = bHasFlipped;
+    Shot.ResetNotice = ResetNotice();
+    Shot.bFlipAvailable = HasFlipOrJump();
     Shot.bFlipping = bFlipping;
     Shot.bAutoFlipping = bAutoFlipping;
     Shot.bSupersonic = bSupersonic;
@@ -1185,12 +1215,12 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
 PaddlePhysics::FBody* APaddleCar::GetStepBody() const
 {
     // Until a reset has reached the body, it still shows the old spot, so leave the car out of the step.
-    return !IsShiftActive() && Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
+    return !(Shift && Shift->Kinematic()) && Pending.IsReady() ? PaddlePhysics::StepBody(Chassis->BodyInstance) : nullptr;
 }
 
 Chaos::FGeometryParticleHandle* APaddleCar::GetStepHandle() const
 {
-    return !IsShiftActive() && Pending.IsReady() ? PaddlePhysics::StepHandle(Chassis->BodyInstance) : nullptr;
+    return !(Shift && Shift->Kinematic()) && Pending.IsReady() ? PaddlePhysics::StepHandle(Chassis->BodyInstance) : nullptr;
 }
 
 void APaddleCar::ApplyPendingMove()
@@ -1242,6 +1272,8 @@ void APaddleCar::ResetTo(const FTransform& Placement)
 
 void APaddleCar::ResetDrivingState()
 {
+    FormStep = 0;
+    ResetNoticeSteps = 0;
     Driver = {};
     BoostCharge = bUnlimitedBoost ? MaxBoost : StartingBoost;
     if (bBot)
@@ -1982,12 +2014,12 @@ void APaddleCar::UpdateJumpBurst(float DeltaSeconds)
     JumpBurst->SetVisibility(bAlive);
 }
 
-bool APaddleCar::RefillBoost(double Amount)
+bool APaddleCar::RefillBoost(double Amount, bool bLarge)
 {
     const double AddedCharge = FMath::Clamp(Amount, 0.0, MaxBoost - BoostCharge);
     BoostCharge += AddedCharge;
-    ++PadPickups;
-    if (!bBot) CourtAudio->Inputs->Pickup.Store(true);
+    ++(bLarge ? PadPickups : SmallPadPickups);
+    if (!bBot) (bLarge ? CourtAudio->Inputs->Pickup : CourtAudio->Inputs->SmallPickup).Store(true);
     return AddedCharge > 0.0;
 }
 
@@ -2015,7 +2047,7 @@ void APaddleCar::BuildEffects()
     {
         USceneComponent* Hub = NewObject<USceneComponent>(this);
         AddInstanceComponent(Hub);
-        Hub->SetupAttachment(Chassis);
+        Hub->SetupAttachment(PresentationRoot);
         Hub->SetRelativeScale3D(FVector(VisualScale));
         Hub->ComponentTags.Add(TEXT("WheelHub"));
         Hub->RegisterComponent();
@@ -2027,6 +2059,7 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
 {
     if (!Skin.bShift && Shift)
     {
+        FormStep = 0;
         if (Shift->Active()) Shift->Reset();
         Shift.Reset();
     }

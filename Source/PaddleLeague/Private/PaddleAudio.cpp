@@ -51,7 +51,7 @@ namespace
     struct FCourtSounds
     {
         FCourtClip Engine, Idle, Boost, Ignition, Slide, Arena, Wind, Cheer;
-        FCourtClip Touch, Shot, Bounce, Jump, Dodge, Landing, Pickup, Demolition, Goal, Confirm;
+        FCourtClip Touch, Shot, Bounce, Jump, Dodge, Landing, Pickup, SmallPickup, Demolition, Goal, Confirm;
 
         FCourtSounds()
         {
@@ -70,6 +70,16 @@ namespace
             Dodge.Load(TEXT("Dodge"));
             Landing.Load(TEXT("Landing"));
             Pickup.Load(TEXT("Pickup"));
+            // The recording opens with a quiet lead-in. Take a short cue
+            // from the first chime and taper both ends to avoid a click.
+            const int32 Start = FMath::Min(Pickup.Samples.Num()-2, 2646);
+            const int32 Count = FMath::Min(Pickup.Samples.Num()-Start, 5292);
+            SmallPickup.Samples.Append(Pickup.Samples.GetData()+Start, Count);
+            for (int32 I = 0; I < Count; ++I)
+            {
+                const float T = float(I+1)/Count;
+                SmallPickup.Samples[I] *= FMath::SmoothStep(0.f,.06f,T) * (1.f-FMath::SmoothStep(.5f,1.f,T));
+            }
             Demolition.Load(TEXT("Demolition"));
             Goal.Load(TEXT("Goal"));
             Confirm.Load(TEXT("Confirm"));
@@ -257,6 +267,7 @@ namespace
             const float Dodge = Inputs->Dodge.Exchange(0);
             if (Dodge != 0) Play(Bank.Dodge, .88f, 1, -.46f * Dodge, .92f * Dodge);
             Play(Bank.Landing, Inputs->Landing.Exchange(0));
+            if (Inputs->SmallPickup.Exchange(false)) Play(Bank.SmallPickup, .28f);
             if (Inputs->Pickup.Exchange(false)) Play(Bank.Pickup, .9f);
             if (Inputs->Demolition.Exchange(false))
             {
@@ -398,7 +409,9 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     Inputs->Landing.Store(1);
     CheckCue(TEXT("Landing"));
     Inputs->Pickup.Store(true);
-    CheckCue(TEXT("Boost pickup"));
+    const double Large = CheckCue(TEXT("Boost pickup"));
+    Inputs->SmallPickup.Store(true);
+    TestTrue(TEXT("Small pads are quieter"), CheckCue(TEXT("Small pickup")) < Large * .5);
     Inputs->Demolition.Store(true);
     CheckCue(TEXT("Demolition"));
     Inputs->Goal.Store(true);

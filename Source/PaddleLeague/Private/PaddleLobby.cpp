@@ -1,4 +1,5 @@
 #include "PaddleLobby.h"
+#include "PaddleSkins.h"
 
 int32 FPaddleLobby::Count() const
 {
@@ -51,18 +52,38 @@ FString FPaddleLobby::CleanName(const FString& Text)
 
 bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text)
 {
-    if (!Occupied(Seat) || Seen != Revision) return false;
-    if (bResuming && Action != EPaddleLobbyAction::Loaded && Action != EPaddleLobbyAction::Ready &&
-        Action != EPaddleLobbyAction::Unready && Action != EPaddleLobbyAction::Rename) return false;
+    if (!Occupied(Seat)) return false;
     auto& Player = Players[Seat];
+    // Browsing is per seat and survives unrelated host edits to room settings.
+    if (Action == EPaddleLobbyAction::BrowseCar)
+    {
+        Player.bChoosingCar = true;
+        Player.bReady = false;
+        return true;
+    }
+    const bool bEquip = Action == EPaddleLobbyAction::EquipCar;
+    if (bEquip && !Player.bChoosingCar) return false;
+    if (!bEquip && Seen != Revision) return false;
+    if (!bEquip && bResuming && Action != EPaddleLobbyAction::Loaded && Action != EPaddleLobbyAction::Ready &&
+        Action != EPaddleLobbyAction::Unready && Action != EPaddleLobbyAction::Rename) return false;
     switch (Action)
     {
+    case EPaddleLobbyAction::EquipCar:
     case EPaddleLobbyAction::Loaded:
-        Player.bLoaded = true;
+        // Only accept roster IDs. A network seat always uses a car hitbox.
+        if (bEquip || !Player.bLoaded)
+        {
+            const auto Models = PaddleSkins::Models();
+            Player.CarModel = Models[0].Id;
+            for (const auto& Model : Models)
+                if (!Model.IsBike() && Model.Id.ToString() == Text) Player.CarModel = Model.Id;
+        }
+        if (bEquip) Player.bChoosingCar = false;
+        else Player.bLoaded = true;
         return true;
     case EPaddleLobbyAction::Ready:
     case EPaddleLobbyAction::Unready:
-        if (!Player.bLoaded) return false;
+        if (!Player.bLoaded || Player.bChoosingCar) return false;
         Player.bReady = Action == EPaddleLobbyAction::Ready;
         return true;
     case EPaddleLobbyAction::Rename:
@@ -121,7 +142,7 @@ bool FPaddleLobby::CanStart() const
     int32 Orange = 0;
     for (const auto& Player : Players)
     {
-        if (Player.Name.IsEmpty() || !Player.bLoaded || !Player.bReady) return false;
+        if (Player.Name.IsEmpty() || !Player.bLoaded || Player.bChoosingCar || !Player.bReady) return false;
         Orange += Player.bOrange;
     }
     return Orange * 2 == Capacity();

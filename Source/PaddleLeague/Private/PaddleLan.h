@@ -37,10 +37,16 @@ struct FPaddleCarView
     UPROPERTY()
     uint16 Respawn = 0;
     UPROPERTY()
+    uint16 FormStep = 0;
+    UPROPERTY()
     uint16 Boost = 0;
     // A counter survives skipped snapshots, even with unlimited fuel.
     UPROPERTY()
     uint8 PadPickups = 0;
+    UPROPERTY()
+    uint8 SmallPadPickups = 0;
+    UPROPERTY()
+    uint8 ResetNoticeSteps = 0;
     UPROPERTY()
     uint32 ConsumedJumps = 0;
 

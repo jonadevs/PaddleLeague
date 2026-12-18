@@ -8,7 +8,7 @@
 UENUM()
 enum class EPaddleLobbyAction : uint8
 {
-    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format
+    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format, BrowseCar, EquipCar
 };
 
 USTRUCT()
@@ -26,6 +26,10 @@ struct FPaddleSeat
     bool bReady = false;
     UPROPERTY()
     int32 Ping = -1;
+    UPROPERTY()
+    FName CarModel;
+    UPROPERTY()
+    bool bChoosingCar = false;
 };
 
 // The server assigns stable seats. A vacant slot has an empty name so that

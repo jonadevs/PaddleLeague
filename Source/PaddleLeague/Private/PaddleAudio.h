@@ -27,7 +27,7 @@ struct FPaddleSoundInputs
     TAtomic<float> Bounce{0};
     TAtomic<float> Jump{0};
     TAtomic<float> Dodge{0}, Landing{0}, Slide{0};
-    TAtomic<bool> Out{false}, Pickup{false}, Demolition{false};
+    TAtomic<bool> Out{false}, Pickup{false}, SmallPickup{false}, Demolition{false};
     TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
 };

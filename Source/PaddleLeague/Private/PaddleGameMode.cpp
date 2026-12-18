@@ -623,6 +623,15 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
     if (!bLan || !State || !Sender || !Sender->GetPawn()) return;
     const int32 Index = SeatFor(Sender);
     if (Index == INDEX_NONE || Sender->GetPawn() != Drivers[Index].Get()) return;
+    if (Action == EPaddleLobbyAction::BrowseCar || Action == EPaddleLobbyAction::EquipCar)
+    {
+        if (Phase != EDuelPhase::Training && Phase != EDuelPhase::Finished) return;
+        if (!State->Lobby.Apply(Index, Action, Revision, Text)) return;
+        State->RematchVotes &= ~(1 << Index);
+        State->LobbyVotes &= ~(1 << Index);
+        State->ForceNetUpdate();
+        return;
+    }
     if (Phase == EDuelPhase::Finished && Action == EPaddleLobbyAction::Return && Revision == State->Lobby.Revision)
     {
         LanReady(Sender, false);
@@ -660,6 +669,7 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
     const int32 Index = SeatFor(Sender);
     if (Index == INDEX_NONE || Sender->GetPawn() != Drivers[Index].Get()) return;
 
+    if (!State->Lobby.Occupied(Index) || State->Lobby.Players[Index].bChoosingCar) return;
     // Keep the result visible until all players have responded. A rematch needs unanimity.
     const uint8 Seat = 1 << Index;
     const uint8 All = (1 << State->Lobby.Capacity()) - 1;

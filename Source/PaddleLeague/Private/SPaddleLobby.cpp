@@ -14,9 +14,9 @@ namespace
 {
     struct FButton { float X, Y, W, H; };
     constexpr FButton Buttons[] = {
-        {52,445,270,62}, {337,445,238,62}, {590,445,184,62},
+        {52,445,160,62}, {224,445,197,62}, {433,445,162,62},
         {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
-        {817,44,103,44}, {789,445,131,62}, {337,42,126,56}
+        {817,44,103,44}, {812,445,108,62}, {337,42,126,56}, {607,445,193,62}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Count);
 
@@ -56,6 +56,7 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     if (bShow && bControlsMenuOpen) ToggleControlsMenu();
     PendingExit = EExit::None;
     bLobbyOpen = bShow;
+    if (bGarage && !bHome) CloseGarage();
     LobbyChoice = Ready;
     bEditingName = false;
     NameDraft.Reset();
@@ -108,6 +109,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     A Action;
     switch (Row)
     {
+    case Garage: return OpenMatchGarage();
     case Ready:
         Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
         break;
@@ -142,18 +144,48 @@ void APaddlePlayerController::LobbyInput(FKey Key)
         }
         return;
     }
-    if (HandleParkInput(Key, LobbyChoice, Count)) return;
+    const bool Up = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
+    const bool Down = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+    const bool Left = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;
+    const bool Right = Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right;
+    if (LobbyChoice >= Count)
+    {
+        if (HandleParkInput(Key, LobbyChoice, Count)) return;
+        LobbyChoice = Ready;
+    }
+    if (Key == EKeys::Tab || Key == EKeys::Gamepad_FaceButton_Top)
+    {
+        HandleParkInput(Key, LobbyChoice, Count);
+        return;
+    }
     if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return ChooseLobby(LobbyChoice);
     if (Key == EKeys::C) return ChooseLobby(Copy);
     if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return FocusLobby(Leave);
-    const bool bNext = Key == EKeys::Down || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_DPad_Down;
-    const bool bPrev = Key == EKeys::Up || Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Up;
-    if (!bNext && !bPrev) return;
-    for (int32 I = 1; I <= Count; ++I)
+    if (!Up && !Down && !Left && !Right) return;
+    // Search in screen space, skipping disabled controls and entire host-only rows.
+    const auto From = Buttons[LobbyChoice];
+    const bool Horizontal = Left || Right;
+    int32 Target = INDEX_NONE;
+    float Best = TNumericLimits<float>::Max();
+    for (int32 I = 0; I < Count; ++I)
     {
-        const int32 Next = (LobbyChoice + (bNext ? I : -I) + Count) % Count;
-        if (LobbyRowEnabled(Next)) return FocusLobby(Next);
+        if (I == LobbyChoice || !LobbyRowEnabled(I)) continue;
+        const auto To = Buttons[I];
+        const float DX = (To.X + To.W*.5f) - (From.X + From.W*.5f);
+        const float DY = To.Y - From.Y;
+        const bool SameRow = FMath::Abs(DY) < 30;
+        if (SameRow != Horizontal) continue;
+        const float Distance = Left ? -DX : Right ? DX : Up ? -DY : DY;
+        if (Distance <= 0) continue;
+        const float Cost = Distance + (Horizontal ? 0.f : .2f*FMath::Abs(DX));
+        if (Cost < Best) { Best = Cost; Target = I; }
     }
+    if (HasAuthority() && ShowParkSettings() && ((Down && From.Y == 306) || (Up && From.Y == 445)))
+    {
+        LobbyChoice = Count + (Up || GetParkSettings().Randomness == 100 ? 2 : 0);
+        return;
+    }
+    if (Target != INDEX_NONE) FocusLobby(Target);
 }
 
 void SPaddleLobby::Construct(const FArguments& InArgs)
@@ -260,7 +292,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
             Label(X+21,Y,Title,Title.Len() > 12 ? 11 : 15,Seat == Local ? White : Tone,true);
             Label(X+218,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
-            Label(X+268,Y+2,!P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
+            Label(X+258,Y+2,P.bChoosingCar ? TEXT("Choosing car") : !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
             if (Seat > 0)
                 Label(X+354,Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted);
             ++Row;
@@ -282,7 +314,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         PaddleMap::Name(Lobby.Map),
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
-        Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1")};
+        Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
     static_assert(UE_ARRAY_COUNT(Captions) == Count && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
     for (int32 I = 0; I < Count; ++I)
@@ -306,7 +338,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             Label(B.X+18,B.Y+9,Fields[I-Arena],11,bFocus ? Navy : Muted);
             if (bEnabled) Label(B.X+B.W-34,B.Y+23,TEXT(">"),18,bFocus ? Navy : Ice);
         }
-        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],bOption ? 16 : I == Copy ? 13 : 18,bFocus ? Navy : bEnabled ? White : Muted,!bOption);
+        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],bOption ? 16 : I == Copy ? 13 : 15,bFocus ? Navy : bEnabled ? White : Muted,!bOption);
     }
     const int32 Seconds = State->Score.bOvertime ? FMath::FloorToInt(State->Score.Clock) : FMath::CeilToInt(State->Score.Clock);
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),

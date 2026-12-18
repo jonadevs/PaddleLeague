@@ -20,6 +20,6 @@ public class PaddleLeague : ModuleRules
             RuntimeDependencies.Add("$(ProjectDir)/ThirdParty/SDL3/LICENSE.txt");
         }
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore" });
-        PrivateDependencyModuleNames.AddRange(new[] { "EOSSDK", "EOSShared", "SocketSubsystemEOS", "NetCore", "Sockets", "ApplicationCore", "AudioMixer", "Chaos", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "EOSSDK", "EOSShared", "SocketSubsystemEOS", "NetCore", "Sockets", "ApplicationCore", "AudioMixer", "Chaos", "ChaosCore", "ProceduralMeshComponent", "RHI", "RenderCore", "Slate", "SlateCore" });
     }
 }

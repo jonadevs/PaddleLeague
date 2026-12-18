@@ -39,6 +39,15 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Unready cancels vote"), Lobby.CanStart());
     Act(0, A::Ready);
     TestTrue(TEXT("Both ready"), Lobby.CanStart());
+    TestTrue(TEXT("Browsing withdraws only the chooser's ready vote"),
+        Act(1, A::BrowseCar) && !Lobby.CanStart() && Lobby.Players[0].bReady &&
+        Lobby.Players[1].bChoosingCar && !Act(1, A::Ready));
+    TestTrue(TEXT("Equipping restores lobby access without readying up"),
+        Lobby.Apply(1, A::EquipCar, Lobby.Revision, TEXT("Shift01")) &&
+        Lobby.Players[1].CarModel == TEXT("Shift01") && !Lobby.Players[1].bChoosingCar &&
+        !Lobby.CanStart() && Act(1, A::Ready) && Lobby.CanStart());
+    TestTrue(TEXT("Unsupported models use a normal car"), Act(1, A::BrowseCar) &&
+        Lobby.Apply(1, A::EquipCar, Lobby.Revision, TEXT("Bike")) && Lobby.Players[1].CarModel == TEXT("Kestrel"));
     const uint32 Standard = Lobby.Revision;
     TestTrue(TEXT("Host selects Raised Goals"), Act(0, A::Map) && Lobby.Map == EPaddleMap::RaisedGoals);
     TestTrue(TEXT("New map requires both drivers to load and vote again"),

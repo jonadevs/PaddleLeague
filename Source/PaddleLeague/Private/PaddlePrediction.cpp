@@ -130,6 +130,7 @@ private:
             return;
         }
         Car.PlaceInStep(FTransform(Truth.Body.Rotation, Truth.Body.Position));
+        Car.FormStep = Truth.FormStep;
         Car.GetStepBody()->SetV(Truth.Body.Velocity);
         Car.GetStepBody()->SetW(Truth.Body.Spin);
         Car.BoostCharge = 0.01 * Truth.Boost;
@@ -175,6 +176,7 @@ private:
                 Place(Car, Target);
                 return;
             }
+            Car.FormStep = Target.FormStep;
             // An acknowledgement can still point into the wreck interval for a
             // few frames after respawning. Don't reset newly applied controls.
             if (Old.Respawn) return;
@@ -252,9 +254,13 @@ private:
             APaddleCar& Guest = *Bodies.Cars[Seat];
             if (ReceivedStep && Guest.PadPickups != Server.Cars[Seat].PadPickups)
                 Guest.CourtAudio->Inputs->Pickup.Store(true);
+            if (ReceivedStep && Guest.SmallPadPickups != Server.Cars[Seat].SmallPadPickups)
+                Guest.CourtAudio->Inputs->SmallPickup.Store(true);
             Guest.PadPickups = Server.Cars[Seat].PadPickups;
+            Guest.SmallPadPickups = Server.Cars[Seat].SmallPadPickups;
             ReceivedStep = Server.Step;
             Reconcile(Server, Lan->NetworkStats.Pending);
+            Guest.ResetNoticeSteps = Server.Cars[Seat].ResetNoticeSteps;
             StaleSteps = 0;
         }
         else ++StaleSteps;
@@ -341,7 +347,7 @@ void APaddleLanState::PresentPrediction(float DeltaSeconds)
         }
     };
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
-        if (IsValid(Cars[I])) Present(Cars[I]->GetSkinRoot(), Prediction->Views[I], Cars[I]->IsOut(),
+        if (IsValid(Cars[I])) Present(Cars[I]->GetPresentationRoot(), Prediction->Views[I], Cars[I]->IsOut(),
             I == Prediction->Seat ? .045 : Prediction->RemoteDecay);
     Present(Ball->GetSkinRoot(), Prediction->BallView, false, .045);
     const double Decay = FMath::Exp(-2. * DeltaSeconds);

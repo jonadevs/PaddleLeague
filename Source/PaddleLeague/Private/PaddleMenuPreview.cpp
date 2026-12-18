@@ -54,8 +54,7 @@ void APaddlePlayerController::BuildParkedCar()
 {
     if (ParkedCar) ParkedCar->Destroy();
     ParkedCar = nullptr;
-    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    auto* Style = Cast<APaddleStyleClassic>(Game->GetStyle());
+    auto* Style = Cast<APaddleStyleClassic>(PaddleLan::LocalStyle(GetWorld()));
     if (!Style) return;
     const auto& Model = PaddleSkins::Models()[bGarage ? PreviewIndex : EquippedIndex];
     const bool bBike = Model.IsBike();

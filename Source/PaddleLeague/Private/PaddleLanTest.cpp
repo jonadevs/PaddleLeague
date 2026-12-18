@@ -11,6 +11,7 @@
 #include "PaddleReshuffle.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleSkins.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
 #include "SPaddleLobby.h"
@@ -25,6 +26,7 @@ void APaddleLanState::RunSmokeTest()
     // Two straight centre kickoffs so the smoke drivers can contest both by holding W.
     if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(16);
     static const bool bReconnect = FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
+    static const bool bVehicles = FParse::Param(FCommandLine::Get(), TEXT("TestVehicles"));
     static const bool bGuestExit = FParse::Param(FCommandLine::Get(), TEXT("TestGuestExit"));
     static const bool bExpire = FParse::Param(FCommandLine::Get(), TEXT("TestSeatExpiry"));
     static const bool bRelease = FParse::Param(FCommandLine::Get(), TEXT("TestSeatRelease"));
@@ -199,6 +201,23 @@ void APaddleLanState::RunSmokeTest()
             return;
         }
         if (Lobby.Players[0].Name != TEXT("Riley") || Lobby.Players[1].Name != TEXT("Sam")) return;
+        if (bVehicles && SmokeStep == 0)
+        {
+            static bool bSelected = false;
+            if (!Game && !bSelected && Lobby.Players[0].bReady)
+            {
+                bSelected = true;
+                Player->ChooseLobby(PaddleLobbyUI::Garage);
+                const int32 Target = PaddleSkins::ModelIndex(TEXT("Shift01"));
+                for (int32 I=0; I<PaddleSkins::Models().Num() && Player->PreviewModel()!=Target; ++I)
+                    Player->BrowseCar(1);
+                Key(EKeys::Escape, IE_Pressed);
+                Key(EKeys::Escape, IE_Released);
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST chose SHIFT-01 in lobby"));
+                return;
+            }
+            if (!Game && (!Cars[1]->HasShift() || Lobby.Players[1].bChoosingCar)) return;
+        }
         if (Cars[0]->IsOrange() != bPrivate || Cars[1]->IsOrange() == bPrivate ||
             Player->GetActiveVisualStyle() != static_cast<EPaddleVisualStyle>(Lobby.Arena))
             UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong team or arena"));
@@ -237,6 +256,8 @@ void APaddleLanState::RunSmokeTest()
             Cars[0]->GetActorLocation().X, Cars[1]->GetActorLocation().X);
     if (SmokeStep == 0 && Score.Phase == EDuelPhase::Countdown)
     {
+        if (bVehicles && (!Cars[1]->HasShift() || Cars[0]->HasShift()))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect car assignment at kickoff"));
         FirstPark = Lobby.LayoutSeed;
         if (Score.Clock != Duration || Player->InLobby()) UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid kickoff"));
         if (Game)
@@ -341,9 +362,23 @@ void APaddleLanState::RunSmokeTest()
     {
         // The reference test's side impact, away from the kickoff ball. Let the
         // regular host contact and respawn rules decide what happens.
-        Cars[0]->ResetTo(APaddleCar::PlacementFor(FVector(-500, 1400, APaddleCar::RestMassHeight), 0));
-        Cars[0]->Launch(FVector(2250, 0, 0));
-        Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(0, 1400, APaddleCar::RestMassHeight), 90));
+        FVector Victim(0, 1400, APaddleCar::RestMassHeight);
+        if (bVehicles)
+        {
+            static bool bSawSprint = false;
+            if (Cars[1]->FormStep != APaddleCar::WalkStep) return;
+            if (!bSawSprint && Cars[1]->GetVelocity().Size2D() > 610)
+            {
+                bSawSprint = true;
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on host"));
+            }
+            if (!bSawSprint || Cars[1]->GetVelocity().Size() > 15) return;
+            Victim = Cars[1]->GetActorLocation();
+        }
+        else Cars[1]->ResetTo(APaddleCar::PlacementFor(Victim, 90));
+        const FVector Attack = bVehicles ? FVector::RightVector : FVector::ForwardVector;
+        Cars[0]->ResetTo(APaddleCar::PlacementFor(Victim - Attack * 500., bVehicles ? 90 : 0));
+        Cars[0]->Launch(Attack * 2250.);
         Key(EKeys::W, IE_Pressed);
         Key(EKeys::LeftShift, IE_Pressed);
         ++SmokeStep;
@@ -460,6 +495,34 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest jump prediction or convergence failed"));
         ++SmokeStep;
     }
+    else if (bVehicles && SmokeStep == 10 && !Game && !Cars[1]->IsOut())
+    {
+        static int32 Stage = 0;
+        static double Charge = 0.;
+        if (Stage == 0)
+        {
+            Key(EKeys::T, IE_Pressed);
+            Key(EKeys::T, IE_Released);
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST requested transformation"));
+            ++Stage;
+        }
+        else if (Stage == 1 && Cars[1]->FormStep == APaddleCar::WalkStep)
+        {
+            Charge = Cars[1]->GetBoostCharge();
+            Key(EKeys::W, IE_Pressed);
+            Key(EKeys::LeftShift, IE_Pressed);
+            ++Stage;
+        }
+        else if (Stage == 2 && Frame.Cars[1].Body.Velocity.Size2D() > 610)
+        {
+            if (Cars[1]->GetBoostCharge() < Charge)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST sprint spent boost"));
+            Key(EKeys::W, IE_Released);
+            Key(EKeys::LeftShift, IE_Released);
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on guest"));
+            ++Stage;
+        }
+    }
     else if (SmokeStep == 10 && !Game && Cars[1]->IsOut() && Cars[1]->IsHidden() && Frame.Cars[1].Respawn)
     {
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest demolition"));
@@ -468,6 +531,8 @@ void APaddleLanState::RunSmokeTest()
     else if (SmokeStep == 11 && !Game && !Cars[1]->IsOut() && !Cars[1]->IsHidden() && !Frame.Cars[1].Respawn &&
         Cars[1]->GetActorLocation().X * (bPrivate ? -1 : 1) > 4000 && FVector::Dist(Cars[1]->GetActorLocation(), Frame.Cars[1].Body.Position) < 15)
     {
+        if (bVehicles && (!Cars[1]->HasShift() || Cars[1]->IsShiftActive()))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong respawn form"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest respawn"));
         if (bGuestExit)
         {

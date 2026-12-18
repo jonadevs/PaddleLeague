@@ -146,6 +146,10 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     UPROPERTY()
     EPaddleBallCamIndicator BallCamIndicator = EPaddleBallCamIndicator::SportBadge;
     UPROPERTY()
+    bool bFlipStatus = true;
+    UPROPERTY()
+    bool bResetNotice = true;
+    UPROPERTY()
     bool bShowBallControls = false;
     // Stable across changes to the Garage display order. None uses the first body in the roster.
     UPROPERTY()
@@ -202,7 +206,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 13;
+    static constexpr int32 VideoCount = 15;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -241,6 +245,8 @@ public:
         ShowFpsRow,
         BoostMeterRow,
         BallCamIndicatorRow,
+        FlipStatusRow,
+        ResetNoticeRow,
         StyleRow,
         QualityRow,
         EnvironmentRow,
@@ -269,6 +275,9 @@ public:
 
     APaddlePlayerController();
     bool InputKey(const FInputKeyEventArgs& Args) override;
+    void PostProcessInput(float DeltaTime, bool bGamePaused) override;
+    int32 GetResultChoice() const { return ResultChoice; }
+    bool IsLeaveFocused() const { return bLeaveFocused; }
     void FlushPressedKeys() override;
     // After the camera moves, fade the wall and ceiling patches between it and the car or ball.
     void UpdateCameraManager(float DeltaSeconds) override;
@@ -304,6 +313,8 @@ public:
     void CycleHomeMap(int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    UFUNCTION(Server, Reliable)
+    void ServerTransform();
     UFUNCTION(Server, Reliable)
     void ServerGuestLeaving();
     UFUNCTION(Client, Reliable)
@@ -399,6 +410,15 @@ private:
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
     bool bLobbyOpen = false;
+    bool bLeaveFocused = false;
+    int32 ResultChoice = 0;
+    bool ResultsActive() const;
+    bool HandleResultInput(FKey Key);
+    FVector2D MenuStick = FVector2D::ZeroVector;
+    FKey StickDirection;
+    double NextStickStep = 0.;
+    void ProcessMenuStick();
+    bool Navigating() const;
     void LobbyInput(FKey Key);
     bool bHome = false;
     bool bGarage = false;
@@ -406,7 +426,8 @@ private:
     int32 PreviewIndex = 0;
     float GarageZoom = 0;
     void ApplyCarModel(int32 Index);
-    void CloseGarage(bool bEquip);
+    void OpenMatchGarage();
+    void CloseGarage();
     bool bOnlineMenu = false;
     bool bLanRecovery = false;
     FString MatchCode;
@@ -445,12 +466,12 @@ private:
     void BuildParkedCar();
     void UpdateOrbit(float Delta);
     void LeaveHome(bool bDuel);
-    void HandleHomeInput(const FInputKeyEventArgs& Args, bool bAxisWasDeflected);
+    void HandleHomeInput(const FInputKeyEventArgs& Args);
     void RequestExit(EExit Destination);
     void ToggleControlsMenu();
     void SetMenuVisible(bool bVisible);
     void SelectMenuRow(int32 Row);
-    void HandleMenuInput(const FInputKeyEventArgs& Args, bool bAxisWasDeflected);
+    void HandleMenuInput(const FInputKeyEventArgs& Args);
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);
     bool SaveBindings(TArray<FKey> NewBindings);

@@ -734,6 +734,10 @@ bool FPaddleRefDodgeTest::RunTest(const FString& Parameters)
             AddInfo(FString::Printf(TEXT("Flip reset touch: %d wheels on the ball"), Reset.WheelContacts));
             TestTrue(TEXT("Flip reset: all four wheels touch the ball"), Reset.WheelContacts == 4 && Reset.bOnGround);
             TestTrue(TEXT("Flip reset: the dodge is back after the touch"), !S.Trace[Touch].Car.bHasFlipped && !S.Trace[Touch + 14].Car.bHasFlipped);
+            TestTrue(TEXT("Reset notice is earned once and decays"), S.Trace[Touch-1].Car.ResetNotice == 0 &&
+                Reset.ResetNotice == 1 && S.Trace[Touch+1].Car.ResetNotice < 1 && S.Trace[Touch+15].Car.ResetNotice > 0);
+            TestTrue(TEXT("Flip availability tracks both dodges"), !S.Trace[Touch-1].Car.bFlipAvailable &&
+                S.Trace[Touch+14].Car.bFlipAvailable && !S.Trace[Touch+15].Car.bFlipAvailable);
             TestEqual(TEXT("Flip reset: the wheels have left the ball"), S.Trace[Touch + 14].Car.WheelContacts, 0);
             TestTrue(TEXT("Flip reset: the restored dodge works"), S.Trace[Touch + 15].Car.bHasFlipped);
         });
@@ -1016,6 +1020,64 @@ bool FPaddleRefRoofTest::RunTest(const FString& Parameters)
         });
     }
     Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddlePinchTest, "PaddleLeague.Reference.Pinches",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddlePinchTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    Then([W] { W.Game->SpawnRival(APaddleCar::PlacementFor(FVector(0, LaneY, Ref::CarRestHeight), 90.)); });
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
+
+    // Approach with the bumper off-centre, leaving a tangent for the ball
+    // to escape along. Compare each squeeze to the same hit in open air.
+    enum class ECase { Wall, Floor, Pair };
+    for (ECase Kind : {ECase::Wall, ECase::Floor, ECase::Pair})
+    {
+        const FString Name = Kind == ECase::Wall ? TEXT("Wall") : Kind == ECase::Floor ? TEXT("Floor") : TEXT("Pair");
+        const FVector Axis = Kind == ECase::Wall ? FVector::RightVector :
+            Kind == ECase::Floor ? -FVector::UpVector : FVector::ForwardVector;
+        const FVector Escape = Kind == ECase::Wall ? FVector::ForwardVector : FVector::RightVector;
+        auto Single = MakeShared<double>(0.);
+        for (int32 Trial : {0, 1, 2, 3, 4})
+        {
+            const double Offset = Trial == 1 ? 210. : Trial == 3 ? 90. : 65.;
+            const double Speed = Trial == 4 ? 1450. : 2150.;
+            auto Script = MakeShared<FPaddleScript>();
+            Script->Steps = 32;
+            Script->Setup = [=](APaddleGameMode&, APaddleCar& Car, APaddleCar* Rival, APaddleBall& Ball)
+            {
+                FVector Pin(0,0,900);
+                if (Trial && Kind == ECase::Wall) Pin.Y = APaddleArena::HalfWidth - Ref::BallRadius;
+                if (Trial && Kind == ECase::Floor) Pin.Z = Ref::BallRadius;
+                PlaceBall(Ball, Pin);
+                PlaceCar(Car, Pin - Axis * 330. - Escape * Offset, Axis.Rotation(), Axis * Speed);
+                if (!Rival) return;
+                if (Trial && Kind == ECase::Pair)
+                    PlaceCar(*Rival, Pin + Axis * 330. - Escape * Offset, (-Axis).Rotation(), -Axis * Speed);
+                else PlaceCar(*Rival, FVector(2000,LaneY,Ref::CarRestHeight), FRotator::ZeroRotator);
+            };
+            RunScript(*this, W, Script, [=,this](const FPaddleScript& S)
+            {
+                const FVector Out = S.Trace.Last().BallVelocity;
+                int32 First = INDEX_NONE;
+                for (int32 I=0; I<S.Trace.Num(); ++I)
+                    if (S.Trace[I].BallVelocity.Size() > 350.) { First = I; break; }
+                if (!Trial) *Single = Out.Size();
+                const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Out.Dot(Escape), Out.Dot(Axis)));
+                AddInfo(FString::Printf(TEXT("Pinch %s trial %d input %.0f offset %.0f step %d exit %.0f tangent %.0f angle %.1f"),
+                    *Name, Trial, Speed, Offset, First, Out.Size(), Out.Dot(Escape), Angle));
+                TestTrue(TEXT("Bounded exit velocity"), !Out.ContainsNaN() && Out.Size() <= PaddlePhysics::BallLimit + 10.);
+                if (Trial == 1) TestEqual(TEXT("Wide miss has no hit"), First, INDEX_NONE);
+                else TestTrue(TEXT("Ball struck"), First != INDEX_NONE);
+            });
+        }
+    }
+    Then([W] { W.Game->ReturnToTraining(); });
     return true;
 }
 

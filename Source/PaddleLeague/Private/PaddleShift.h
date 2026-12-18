@@ -45,6 +45,8 @@ struct FPaddleShift : FPaddleShiftRig
     bool Active() const { return Form != EForm::Driving; }
     void Request();
     void Tick(float Delta, APaddlePlayerController& Player);
+    void MatchTick(float Delta, APaddlePlayerController* Local);
+    bool Kinematic() const { return Capsule != nullptr; }
     void Reset();
     void Camera(FMinimalViewInfo& View) const;
 
@@ -59,6 +61,7 @@ struct FPaddleShift : FPaddleShiftRig
     FVector Velocity = FVector::ZeroVector;
 
 private:
+    FVector MoveInput(float Delta, APaddlePlayerController& Player);
     void Walk(float Delta, APaddlePlayerController& Player);
     bool HasRoom() const;
     void Block(const TCHAR* Reason);

@@ -182,6 +182,7 @@ namespace
                     {
                         SDL_UpdateGamepads();
                         Dispatch(*Owner, true, 1.f / 120.f);
+                        Owner->PostProcessInput(1.f / 120.f, true);
                     };
                     SDL_SetJoystickVirtualButton(Stick, SDL_GAMEPAD_BUTTON_START, true);
                     Poll();

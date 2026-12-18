@@ -10,6 +10,7 @@ param(
     [switch]$RaisedGoals,
     [switch]$SplitGoals,
     [switch]$Reshuffle,
+    [switch]$Vehicles,
     [switch]$Reconnect,
     [ValidateSet('Resume','Expire','Release')][string]$SeatAction = 'Resume',
     [switch]$GuestExit,
@@ -50,6 +51,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
+    if ($Vehicles) { $options += ' -TestVehicles' }
     if ($Reconnect) { $options += ' -TestReconnect' }
     if ($SeatAction -eq 'Expire') { $options += ' -TestSeatExpiry' }
     if ($SeatAction -eq 'Release') { $options += ' -TestSeatRelease' }
@@ -135,6 +137,9 @@ try {
             if (!(Select-String -Quiet -SimpleMatch "LAN TEST rapid $move local 1 host 1" -Path $log)) {
                 throw "Missing guest $Jump check"
             }
+        }
+        if ($Vehicles -and !(Select-String -Quiet -SimpleMatch 'LAN TEST SHIFT-01 sprint' -Path $log)) {
+            throw "Missing $side vehicle check"
         }
         if ($SplitGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Split Goals' -Path $log)) {
             throw "Missing $side Split Goals check"

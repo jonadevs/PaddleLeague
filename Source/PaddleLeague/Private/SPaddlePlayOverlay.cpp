@@ -219,7 +219,7 @@ namespace
         const auto Action = [&](const TCHAR* Name, const TCHAR* Shortcut, const TCHAR* Xbox, const TCHAR* PS,
                                 bool Active, bool Face=true)
         {
-            const Vec P = O+Vec(76,324+68*Row++);
+            const Vec P = O+Vec(76,312+68*Row++);
             const auto Ink = Active ? Navy : White;
             if (Active)
             {
@@ -227,18 +227,25 @@ namespace
                 Box(P-Vec(12,0),{5,62},Ice,-.34f);
             }
             else Box(P+Vec(0,64),{332,1},Rule);
-            const FString Hint = Sony ? PS : Pad ? Xbox : Shortcut;
+            const FString Hint = Active ? (Sony ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter")) :
+                Sony ? PS : Pad ? Xbox : Shortcut;
             const bool RoundKey = Pad && Face && !Sony;
-            Key(P+Vec(57,31),Hint,RoundKey ? 26 : FMath::Max(38,Hint.Len()*10+16),RoundKey,Ink);
+            if (!Hint.IsEmpty()) Key(P+Vec(57,31),Hint,RoundKey ? 26 : FMath::Max(38,Hint.Len()*10+16),RoundKey,Ink);
             Label(P+Vec(116,31),Name,21,Ink);
         };
-        Action(TEXT("Rematch"),TEXT("Enter"),TEXT("A"),TEXT("Cross"),!Match.bVotedLobby);
+        const int32 Choice = Player.GetResultChoice();
+        Action(TEXT("Rematch"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
+        Action(TEXT("Change Car"),TEXT(""),TEXT(""),TEXT(""),Choice == 1);
         if (Match.bOnline)
-            Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Match.bVotedLobby);
-        Action(Match.bOnline ? TEXT("Leave") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),false);
-        Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),false,false);
-        if (Match.bVotedLobby || Match.bVotedRematch)
-            Label(O+Vec(78,282),TEXT("Waiting for votes"),16,Ice);
+            Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
+        Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),Choice == 3,false);
+        Action(Match.bOnline ? TEXT("Leave Match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
+        const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
+        const bool Choosing = State && State->Lobby.Players.ContainsByPredicate(
+            [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
+        if (Choosing || Match.bVotedLobby || Match.bVotedRematch)
+            Label(O+Vec(78,282),Choosing ? TEXT("Choosing car…") :
+                Match.bVotedLobby ? TEXT("Voted for lobby") : TEXT("Voted for rematch"),16,Ice);
     }
 
     void FPainter::Network(const APaddleLanState& Lan, const APaddlePlayerController& Player)
@@ -558,7 +565,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(P,{97,30},Panel,-.34f);
         Paint.Label(P+Vec(49,15),FString::Printf(TEXT("%d FPS"),FMath::RoundToInt(GAverageFPS)),13,Ice,.5f);
     }
-    if (Player->IsHome() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
+    if (Player->IsHome() || Player->IsGarage() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
         return Paint.Layer;
     const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
     if (Finished) Paint.Results(Match,*Player);
@@ -604,6 +611,25 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Key(P+Vec(140,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
         Paint.Label(P+Vec(195,22),Hint,14,White);
         if (Car->IsShiftActive()) return Paint.Layer;
+    }
+    if (!Car->IsOut() && (Pref.bFlipStatus || Pref.bResetNotice))
+    {
+        const Vec P = Paint.L.Size - Vec(151, Pref.BoostMeter == EPaddleBoostMeter::ArcDial ? 179 : 128);
+        if (Pref.bFlipStatus)
+        {
+            const bool Ready = Car->HasFlipOrJump();
+            const auto Ink = Ready ? Ice : FLinearColor(.58f,.61f,.66f);
+            Paint.Box(P,{114,25},Panel,-.25f);
+            Paint.Box(P+Vec(9,7),{5,11},Ink,-.25f);
+            Paint.Label(P+Vec(63,12),Ready ? TEXT("FLIP READY") : TEXT("FLIP USED"),11,Ink,.5f);
+        }
+        if (Pref.bResetNotice && Car->ResetNotice() > 0)
+        {
+            const float Fade = FMath::Min(1.f,Car->ResetNotice()*4.f);
+            const Vec Origin = P-Vec(26,Pref.bFlipStatus ? 36 : 5);
+            Paint.Box(Origin,{140,31},Ice.CopyWithNewOpacity(.95f*Fade),-.25f);
+            Paint.Label(Origin+Vec(70,15),TEXT("FLIP RESET"),15,Panel.CopyWithNewOpacity(Fade),.5f);
+        }
     }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
     if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())

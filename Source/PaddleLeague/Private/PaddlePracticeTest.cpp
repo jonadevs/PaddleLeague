@@ -3902,7 +3902,16 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     P->LoadSettings();
     TestTrue(TEXT("Pin and meter persist"),P->Preferences.bShowBallControls && P->Preferences.BoostMeter==EPaddleBoostMeter::ArcDial);
     TestTrue(TEXT("Focus icon persists"), P->Preferences.BallCamIndicator == EIndicator::FocusIcon);
+    P->SelectMenuRow(FPlayer::FlipStatusRow);
+    TapKey(*P,EKeys::Right);
+    TestTrue(TEXT("Flip cues toggle separately"), !P->Preferences.bFlipStatus && P->Preferences.bResetNotice);
+    TapKey(*P,EKeys::Down);
+    TapKey(*P,EKeys::Right);
+    P->Preferences.bResetNotice = P->Preferences.bFlipStatus = true;
+    P->LoadSettings();
+    TestTrue(TEXT("Both flip choices persist"), !P->Preferences.bFlipStatus && !P->Preferences.bResetNotice);
     P->ActivateMenuRow(FPlayer::ControlCount);
+    TestTrue(TEXT("Restore flip indicators"), P->Preferences.bFlipStatus && P->Preferences.bResetNotice);
     TestTrue(TEXT("Video defaults reset both HUD styles and keep the guide pinned"), P->Preferences.bShowBallControls
         && P->Preferences.BoostMeter == EPaddleBoostMeter::RisingSegments && P->Preferences.BallCamIndicator == EIndicator::SportBadge);
     TapKey(*P,EKeys::Escape);
@@ -7497,10 +7506,10 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
                 P->ShowHome();
                 TestTrue(TEXT("Returning home retains SHIFT-01"), Car->HasShift() && P->EquippedModel() == ShiftIndex);
-                TestTrue(TEXT("Raised Goals keeps SHIFT-01 in car form"), Game->CycleMap(1) && !Car->HasShift());
+                TestTrue(TEXT("Raised Goals supports SHIFT-01"), Game->CycleMap(1) && Car->HasShift());
                 TestTrue(TEXT("Standard restores transforming"), Game->CycleMap(-1) && Car->HasShift());
                 Game->StartDuel();
-                TestFalse(TEXT("Duel keeps SHIFT-01 in car form"), Car->HasShift());
+                TestTrue(TEXT("Duel supports SHIFT-01"), Car->HasShift());
                 Game->ReturnToTraining();
                 TestTrue(TEXT("Walking available again in Free Play"), Car->HasShift());
                 UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
@@ -7608,10 +7617,11 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                 return false;
             case 2:
                 TapKey(*P, EKeys::Gamepad_FaceButton_Right);
-                TestTrue(TEXT("Cancel restores the preview without saving"), !P->IsGarage()
-                    && P->GetHomeChoice() == APaddlePlayerController::GarageRow && HasBody(P->ParkedCar, Models[Start])
-                    && !UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
+                TestTrue(TEXT("Back equips and saves the preview"), !P->IsGarage()
+                    && P->GetHomeChoice() == APaddlePlayerController::GarageRow && HasBody(P->ParkedCar, Models[Next])
+                    && P->EquippedModel() == Next && UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
                 TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
+                TapKey(*P, EKeys::Left);
                 SendAxis(*P, EKeys::Gamepad_LeftX, 1);
                 SendAxis(*P, EKeys::Gamepad_LeftX, 1);
                 SendAxis(*P, EKeys::Gamepad_LeftX, 0);

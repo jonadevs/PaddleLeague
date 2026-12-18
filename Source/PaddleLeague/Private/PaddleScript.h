@@ -21,6 +21,8 @@ struct FPaddleCarSnapshot
     bool bHasJumped = false;
     bool bHasDoubleJumped = false;
     bool bHasFlipped = false;
+    float ResetNotice = 0;
+    bool bFlipAvailable = false;
     bool bFlipping = false;
     bool bAutoFlipping = false;
     bool bSupersonic = false;

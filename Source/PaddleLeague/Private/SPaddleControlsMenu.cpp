@@ -234,6 +234,8 @@ namespace
             TEXT("Show FPS"),
             TEXT("Boost meter"),
             TEXT("Ball cam indicator"),
+            TEXT("Flip availability"),
+            TEXT("Flip reset notice"),
             TEXT("Visual style"),
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
@@ -492,7 +494,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
 {
     const bool bBinding = Row < FPlayer::ControlCount;
     const FString Name = bBinding ? FPlayer::GetControlLabel(static_cast<EPaddleControl>(Row)) : PreferenceLabel(Row);
-    const auto Focused = [this,Row]{ return Player.IsValid() && Player->GetSelectedRow() == Row; };
+    const auto Focused = [this,Row]{ return Player.IsValid() && (Player->IsLeaveFocused() ? Row == SwitchModeAction : Player->GetSelectedRow() == Row); };
     const auto Locked = [this,Row]{ return Row == FPlayer::ResolutionRow && Player.IsValid() && Player->IsResolutionFixed(); };
     const auto Ink = [Focused,Locked]{ return FSlateColor(Focused() ? Navy : Locked() ? Muted : White); };
     const auto Click = [this,Row](int32 Direction)
@@ -644,6 +646,8 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
         if (FPS == 0) return FText::FromString(bGame ? TEXT("Uncapped") : TEXT("Off"));
         return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
     }
+    if (Row == FPlayer::FlipStatusRow) return FText::FromString(P.bFlipStatus ? TEXT("On") : TEXT("Off"));
+    if (Row == FPlayer::ResetNoticeRow) return FText::FromString(P.bResetNotice ? TEXT("On") : TEXT("Off"));
     if (Row == FPlayer::BallCamIndicatorRow)
     {
         static const TCHAR* Names[] = {TEXT("Sport badge"), TEXT("Focus icon"), TEXT("Off")};
@@ -775,7 +779,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
 
 TSharedRef<SWidget> SPaddleControlsMenu::MakeAction(const TCHAR* Title, int32 Row)
 {
-    const auto Active = [this,Row]{ return Player.IsValid() && Player->GetSelectedRow() == Row; };
+    const auto Active = [this,Row]{ return Player.IsValid() && (Player->IsLeaveFocused() ? Row == SwitchModeAction : Player->GetSelectedRow() == Row); };
     return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
         .Visibility_Lambda([this,Row]
         {
@@ -833,6 +837,7 @@ FText SPaddleControlsMenu::GetStatus() const
     if (!Player->GetMenuFeedback().IsEmpty()) return FText::FromString(Player->GetMenuFeedback());
     if (Player->IsCapturingBinding()) return FText::FromString(Player->BindingDevice == FPlayer::EDevice::Gamepad
         ? TEXT("Press a gamepad button or move a stick.") : TEXT("Press a keyboard key. Esc cancels."));
+    if (Player->IsLeaveFocused()) return FText::FromString(TEXT("Confirm to leave this match."));
     const int32 Row = Player->GetSelectedRow();
     if (Row == FPlayer::ControlCount)
     {
@@ -1030,7 +1035,8 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Box({0,0}, Layout.Size, {.002f,.005f,.016f,.65f});
         Box(O, {504,200}, Navy);
         Box(O, {504,4}, Ice);
-        Label(O + FVector2f(34,30), Player->IsConfirmingQuit() ? TEXT("Quit Paddle League?") : TEXT("Leave this match?"), 26, White, -.18f);
+        Label(O + FVector2f(34,30), Player->IsConfirmingQuit() ? TEXT("Quit Paddle League?") :
+            Player->IsLan() && Player->HasAuthority() ? TEXT("End match for everyone?") : TEXT("Leave this match?"), 24, White, -.18f);
         for (int32 I = 0; I < 2; ++I)
         {
             const auto B = Layout.Button(I, true);
@@ -1083,7 +1089,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
                 TArray<FVector2f>{{1,8},{7,14},{20,1}}, ESlateDrawEffect::None, Ice, true, 3.f);
             Label(O + FVector2f(30,95), TEXT("EQUIPPED"), 13, Ice, 0);
         }
-        else Label(O + FVector2f(0,95), TEXT("PREVIEW"), 13, Muted, 0);
+        else Label(O + FVector2f(0,95), TEXT("EQUIPS ON EXIT"), 13, Muted, 0);
         for (int32 I = 0; I < Player->HomeRows(); ++I)
         {
             const FVector2f B = Layout.GarageButton(I);
@@ -1098,7 +1104,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         if (!Player->GetMenuFeedback().IsEmpty())
             Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);
         else if (Models[Index].IsShift())
-            Label(O + FVector2f(0,277), TEXT("Transform in Standard Free Play"), 13, Ice, 0);
+            Label(O + FVector2f(0,277), bPad ? TEXT("Click both sticks to transform") : TEXT("Press T to transform"), 13, Ice, 0);
         else if (Models[Index].IsBike())
             Label(O + FVector2f(0,277), TEXT("Offline only   /   Kestrel online"), 13, Ice, 0);
         const FVector2f Hints(O.X, Layout.Size.Y - 82);

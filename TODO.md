@@ -6,18 +6,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ## Open work
 
-### Playtest 18 December · P1 · Settings and controls
-
-- [ ] **Six clearly named Settings tabs.** "Aerial & camera" holds air controls and the camera buttons, while camera settings sit under "View & stick". Rearrange the rows into the following tabs:
-  - **Controls:** all 15 bindings in one Main and Backup table. Driving and Aerial each fit on one page today, so the merged list needs smaller rows or two columns of actions.
-  - **Camera:** Preset to Center dot, plus both ball camera modes.
-  - **Controller:** steering and aerial sensitivity, stick response, dead zone and the live stick test.
-  - **Video:** display mode to Grass, without the HUD rows.
-  - **Interface:** boost meter, ball cam indicator, flip and reset notices, teammate rows and kickoff assignment.
-  - **Audio.**
-
-  Use smaller rows so every tab except Video fits without scrolling at 1080p. Video should need at most one short scroll. Keep the details panel on the right. Reorder `EPreferenceRow` and `PreferenceLabel`, update `SectionCount`, shoulder-button cycling, pointer tests and restore-defaults scope per tab. Each tab should restore only its own rows. Check 16:9, 16:10, ultrawide and the in-match overlay.
-
 ### Playtest 18 December · P1 · Driving and camera feel
 
 - [ ] **Changing turn direction feels slow compared with RL.** The wheel model already applies RocketSim's steer-angle curve instantly (`UpdateWheels` in `PaddleCar.cpp`). Look for the lag elsewhere:
@@ -26,7 +14,9 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
   - **Check the inputs to the solve.** Look at chassis inertia, angular damping and the lateral friction impulse.
   - **Check car cam.** It trails a turn with a 96 ms time constant at stiffness 0.40, against 38 ms in the [retail figures](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026). A slower view can make a quick reversal look slow even when the car turns fast.
 
-  Fix the first real difference and record the numbers in [the physics comparison](Planung/PhysicsComparison.md). Its "yaw-rate target" rows describe the older steering model, so update them too.
+  Fix the first real difference. Jona agreed (18 December) that new profiles and Restore defaults may move to a 20% dead zone and the faster car-cam follow if the measurements point there. Existing saved settings stay as they are.
+
+  Record the numbers in [the physics comparison](Planung/PhysicsComparison.md). Its "yaw-rate target" rows describe the older steering model, so update them too.
 - [ ] **Camera jumps on wall dashes and wave dashes.** Several camera states switch on `bOnGround`, which flickers during short hops. Each switch blends toward a new target:
   - the wall-view blend `State.Bank`;
   - the ground versus air orbit rules;
@@ -50,7 +40,7 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 - [ ] **Unlimited boost in Free Play.** Make it on by default, with a saved toggle in the Free Play pause menu. Pass it through `ConfigureMatch`'s infinite-boost flag, which LAN lobbies already use. Show the meter as full or unlimited. Tutorial, training challenges and duels keep their own boost rules, and so do resets, respawn previews and SHIFT-01 transforms.
 - [ ] **SHIFT-01: run and skate on separate buttons.** Today holding Boost sprints and deploys the calf wheels after 0.5 s.
   - **Controller.** Run on the Accelerate binding (R2 / RT) and skate on Boost (R1 / RB).
-  - **Keyboard.** Skate on Boost (Left Shift). Run on Powerslide (Left Ctrl by default), because W both accelerates and walks forward.
+  - **Keyboard.** Skate on Boost (Left Shift). Run on the Powerslide binding (Space by default), because W both accelerates and walks forward.
   - **Rules.** Both follow remapped bindings. Skating starts on the press without the 0.5 s wait, but still needs about 8 m/s to grip steep walls.
   - **Code.** Add a run flag next to `bBoost` in the step controls (`PaddleShift.cpp`, `StepWalker`). Bump the network protocol, since peers must agree.
   - **Update.** Change on-screen hints, the tutorial, the README [SHIFT-01](README.md#shift-01) controls and `Practice.Shift01`.
@@ -117,9 +107,10 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Controls and Windows release
 
+- [ ] Open each of the six [Settings](README.md#settings) tabs at 16:9, 16:10 and ultrawide, from Home and in a match. Check the two Controls and Camera columns, the device chips and hint below the bindings, Video's short scroll, and that **Restore defaults** on each tab resets only that tab. Cycle the tabs with Tab and both shoulders, and click each one.
 - [ ] Open [Settings](README.md#settings) bindings with a physical controller, then press a keyboard key, then the controller again. Check the table switches each time and keeps the Main or Backup slot. Check it stays put while listening for a new input, while a stick or trigger rests slightly off centre, and when the mouse picks **Keyboard** or **Controller**. Rebind and clear both slots on each device, try Share and Swap, then restart and restore defaults.
 - [ ] Bind alternate Jump for keyboard and controller in [Settings](README.md#settings). In Free Play try both release orders, jump height and rapid double taps. Holding both controller buttons should preserve the flip. Check clearing either binding, sharing, swapping, saving and reloading.
-- [ ] In [View & stick](README.md#settings), try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
+- [ ] On the Settings [Controller](README.md#settings) tab, try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
 - [ ] Compare full and partial diagonals and cardinal directions in Circular and Square with the player's Steam Input square profile. Disable external shaping for the native test. Check a remapped stick, drift and returning to menu navigation after testing.
 - [ ] In [Settings](README.md#settings), share Air roll with Reverse on L2 / LT, then with Powerslide on L1 / LB. Verify partial reverse, full trigger, takeoff and landing while held, release and clearing one action. Check Share, Swap and Cancel by pad, keyboard and mouse, then restart and restore defaults.
 - [ ] Playtest [Change court](README.md#court-selection) with physical PlayStation and Xbox controllers and a mouse. On Reshuffle use Down, then try Triangle / Y. Adjust all three sliders, check focus at 100% randomness, lower it again and repeat as lobby host. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.

@@ -40,10 +40,11 @@ namespace
     constexpr int32 HomeAction = -2;
     constexpr int32 ClearAction = -3;
     // Binding rows: one action, then its Main and Backup slots for the device in use.
-    constexpr float BindingRowHeight = 37.f;
+    constexpr float BindingRowHeight = 36.f;
     constexpr float BindingCellWidth = 132.f;
     constexpr float BindingCellGap = 8.f;
     constexpr float BindingTrailing = 8.f;
+    constexpr float PreferenceRowHeight = 40.f;
     using Touring::Cream;
     using Touring::Honey;
     using Touring::Pine;
@@ -69,136 +70,6 @@ namespace
     {
         return SNew(SImage).Image(&Brush).Visibility(EVisibility::HitTestInvisible);
     }
-
-    // A read-only schematic: the highlighted control follows the actual binding,
-    // including individual stick directions after a swap.
-    class SBindingDiagram : public SLeafWidget
-    {
-    public:
-        SLATE_BEGIN_ARGS(SBindingDiagram) {}
-            SLATE_ARGUMENT(TWeakObjectPtr<FPlayer>, Player)
-        SLATE_END_ARGS()
-
-        void Construct(const FArguments& Args)
-        {
-            Owner = Args._Player;
-            SetCanTick(false);
-        }
-
-        FVector2D ComputeDesiredSize(float) const override { return FVector2D(360,226); }
-
-        int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&,
-            FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool) const override
-        {
-            if (!Owner.IsValid()) return Layer;
-            const int32 Row = Owner->GetSelectedRow();
-            const FKey Input = Row < FPlayer::ControlCount && !Owner->IsCapturingBinding()
-                ? Owner->EditingKey(Row) : EKeys::Invalid;
-            const auto Geo = [&G](FVector2f Pos, FVector2f Size)
-            {
-                return G.ToPaintGeometry(Size,FSlateLayoutTransform(Pos));
-            };
-            const FLinearColor Tint = Style.GetColorAndOpacityTint();
-            const auto Line = [&](TArray<FVector2f> Points, bool bActive = false)
-            {
-                FSlateDrawElement::MakeLines(Out,++Layer,G.ToPaintGeometry(),MoveTemp(Points),
-                    ESlateDrawEffect::None,(bActive ? Honey : Muted) * Tint,true,bActive ? 5.f : 2.f);
-            };
-            static const FSlateRoundedBoxBrush Button(Cream);
-            const auto Key = [&](FVector2f Center, FVector2f Size, const FKey& Id, const TCHAR* Label)
-            {
-                const bool bActive = Id == Input;
-                FSlateDrawElement::MakeBox(Out,++Layer,Geo(Center-Size*.5f,Size),&Button,
-                    ESlateDrawEffect::None,(bActive ? Honey : Surface)*Tint);
-                if (!*Label) return;
-                const auto Face = Font(11,true);
-                const FVector2f Extent(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label,Face));
-                FSlateDrawElement::MakeText(Out,++Layer,Geo(Center-Extent*.5f,Extent),FString(Label),Face,
-                    ESlateDrawEffect::None,(bActive ? Pine : Cream)*Tint);
-            };
-
-            if (!Owner->EditingGamepad())
-            {
-                // Compact physical layout. Always print the actual binding below,
-                // including keys outside the letter block and non-US labels.
-                const auto RowOfKeys = [&](const TCHAR* Keys, float X, float Y)
-                {
-                    for (; *Keys; ++Keys, X += 34)
-                    {
-                        const FString Letter = FString::Chr(*Keys);
-                        const FKey Id = *Keys >= '0' && *Keys <= '9'
-                            ? FInputKeyManager::Get().GetKeyFromCodes(*Keys, *Keys)
-                            : FKey(FName(*Letter));
-                        Key({X,Y},{31,30},Id,*Letter);
-                    }
-                };
-                RowOfKeys(TEXT("1234567890"),18,38);
-                RowOfKeys(TEXT("QWERTYUIOP"),28,72);
-                RowOfKeys(TEXT("ASDFGHJKL"),38,106);
-                RowOfKeys(TEXT("ZXCVBNM"),78,140);
-                Key({29,140},{56,30},EKeys::LeftShift,TEXT("Shift"));
-                Key({29,174},{56,30},EKeys::LeftControl,TEXT("Ctrl"));
-                Key({147,174},{168,30},EKeys::SpaceBar,TEXT("Space"));
-                Key({316,140},{28,30},EKeys::Up,TEXT("↑"));
-                Key({285,174},{28,30},EKeys::Left,TEXT("←"));
-                Key({316,174},{28,30},EKeys::Down,TEXT("↓"));
-                Key({347,174},{28,30},EKeys::Right,TEXT("→"));
-                return Layer;
-            }
-
-            const bool Sony = Owner->UsesPlayStation();
-            // Outline mirrored about the centre. Leave the shoulders above the shell.
-            for (float Side : {-1.f,1.f})
-            {
-                TArray<FVector2f> Shell = {{0,67},{66,67},{86,61},{106,61},{122,66},{136,78},
-                    {145,94},{152,118},{162,161},{165,192},{163,204},{157,213},{149,217},
-                    {138,217},{129,212},{97,173},{84,166},{76,165},{64,170},{49,171},{35,165},{0,165}};
-                for (auto& V : Shell) V.X = 180 + V.X*Side;
-                Line(MoveTemp(Shell));
-                const bool bLeft = Side < 0;
-                Key({180+Side*100,16},{51,23},bLeft ? EKeys::Gamepad_LeftTriggerAxis : EKeys::Gamepad_RightTriggerAxis,
-                    Sony ? (bLeft ? TEXT("L2") : TEXT("R2")) : (bLeft ? TEXT("LT") : TEXT("RT")));
-                Key({180+Side*100,43},{72,22},bLeft ? EKeys::Gamepad_LeftShoulder : EKeys::Gamepad_RightShoulder,
-                    Sony ? (bLeft ? TEXT("L1") : TEXT("R1")) : (bLeft ? TEXT("LB") : TEXT("RB")));
-            }
-            const auto Stick = [&](FVector2f Center, bool bLeft)
-            {
-                Key(Center,{44,44},bLeft ? EKeys::Gamepad_LeftThumbstick : EKeys::Gamepad_RightThumbstick,
-                    Sony ? (bLeft ? TEXT("L3") : TEXT("R3")) : (bLeft ? TEXT("LS") : TEXT("RS")));
-                const FKey Directions[] = {
-                    bLeft ? EKeys::Gamepad_LeftStick_Right : EKeys::Gamepad_RightStick_Right,
-                    bLeft ? EKeys::Gamepad_LeftStick_Up : EKeys::Gamepad_RightStick_Up,
-                    bLeft ? EKeys::Gamepad_LeftStick_Left : EKeys::Gamepad_RightStick_Left,
-                    bLeft ? EKeys::Gamepad_LeftStick_Down : EKeys::Gamepad_RightStick_Down
-                };
-                for (int32 I=0; I<4; ++I)
-                {
-                    TArray<FVector2f> Arc;
-                    for (int32 J=-5; J<=5; ++J)
-                    {
-                        const float Angle = I*UE_HALF_PI + .13f*J;
-                        Arc.Add(Center+FVector2f(FMath::Cos(Angle),-FMath::Sin(Angle))*26.f);
-                    }
-                    Line(MoveTemp(Arc), Input == Directions[I]);
-                }
-            };
-            Stick({78,105},true);
-            Stick({236,135},false);
-            Key({284,82},{25,25},EKeys::Gamepad_FaceButton_Top,Sony ? TEXT("△") : TEXT("Y"));
-            Key({284,124},{25,25},EKeys::Gamepad_FaceButton_Bottom,Sony ? TEXT("×") : TEXT("A"));
-            Key({263,103},{25,25},EKeys::Gamepad_FaceButton_Left,Sony ? TEXT("□") : TEXT("X"));
-            Key({305,103},{25,25},EKeys::Gamepad_FaceButton_Right,Sony ? TEXT("○") : TEXT("B"));
-            Key({124,120},{14,17},EKeys::Gamepad_DPad_Up,TEXT(""));
-            Key({124,150},{14,17},EKeys::Gamepad_DPad_Down,TEXT(""));
-            Key({109,135},{17,14},EKeys::Gamepad_DPad_Left,TEXT(""));
-            Key({139,135},{17,14},EKeys::Gamepad_DPad_Right,TEXT(""));
-            Key({151,88},{28,18},EKeys::Gamepad_Special_Left,TEXT("−"));
-            Key({209,88},{28,18},EKeys::Gamepad_Special_Right,TEXT("+"));
-            return Layer;
-        }
-    private:
-        TWeakObjectPtr<FPlayer> Owner;
-    };
 
     class SStickPreview : public SLeafWidget
     {
@@ -279,51 +150,64 @@ namespace
         TWeakObjectPtr<FPlayer> Owner;
     };
 
+    // Each label names its row, so reordering the rows cannot shift the labels.
+    struct FRowLabel { int32 Row; const TCHAR* Label; };
+    constexpr FRowLabel RowLabels[] = {
+        {FPlayer::CameraPresetRow, TEXT("Preset")},
+        {FPlayer::ShakeRow, TEXT("Camera shake")},
+        {FPlayer::FieldOfViewRow, TEXT("Field of view")},
+        {FPlayer::DistanceRow, TEXT("Distance")},
+        {FPlayer::HeightRow, TEXT("Height")},
+        {FPlayer::AngleRow, TEXT("Angle")},
+        {FPlayer::BallCamStiffnessRow, TEXT("Stiffness")},
+        {FPlayer::SwivelRow, TEXT("Swivel speed")},
+        {FPlayer::TransitionRow, TEXT("Transition speed")},
+        {FPlayer::InvertRow, TEXT("Invert swivel pitch")},
+        {FPlayer::BallModeRow, TEXT("Ball camera (keyboard)")},
+        {FPlayer::PadBallModeRow, TEXT("Ball camera (controller)")},
+        {FPlayer::DemoRow, TEXT("Demo transition time")},
+        {FPlayer::PreviewRow, TEXT("Preview spawn transition time")},
+        {FPlayer::PreviewChangeRow, TEXT("Change spawn preview time")},
+        {FPlayer::DotRow, TEXT("Center dot")},
+        {FPlayer::SteeringSensitivityRow, TEXT("Steering sensitivity")},
+        {FPlayer::AerialSensitivityRow, TEXT("Aerial sensitivity")},
+        {FPlayer::StickShapeRow, TEXT("Stick response")},
+        {FPlayer::DeadZoneRow, TEXT("Stick dead zone")},
+        {FPlayer::DisplayModeRow, TEXT("Display mode")},
+        {FPlayer::ResolutionRow, TEXT("Resolution")},
+        {FPlayer::RenderScaleRow, TEXT("Render scale")},
+        {FPlayer::GameFpsRow, TEXT("Frame rate limit")},
+        {FPlayer::VSyncRow, TEXT("VSync")},
+        {FPlayer::IdleFpsRow, TEXT("Menu & idle FPS")},
+        {FPlayer::ShowFpsRow, TEXT("Show FPS")},
+        {FPlayer::QualityRow, TEXT("Graphics quality")},
+        {FPlayer::EnvironmentRow, TEXT("Environment detail")},
+        {FPlayer::GrassRow, TEXT("Grass")},
+        {FPlayer::BoostMeterRow, TEXT("Boost meter")},
+        {FPlayer::BallCamIndicatorRow, TEXT("Ball cam indicator")},
+        {FPlayer::FlipStatusRow, TEXT("Flip availability")},
+        {FPlayer::ResetNoticeRow, TEXT("Flip reset notice")},
+        {FPlayer::TeamBoostRow, TEXT("Teammate boost")},
+        {FPlayer::TeamDirectionRow, TEXT("Teammate direction")},
+        {FPlayer::TeamRespawnRow, TEXT("Teammate respawn")},
+        {FPlayer::KickoffRoleRow, TEXT("Kickoff assignment")},
+        {FPlayer::MasterRow, TEXT("Master")},
+        {FPlayer::EngineRow, TEXT("Engine")},
+        {FPlayer::EffectsRow, TEXT("Sound effects")},
+        {FPlayer::AmbienceRow, TEXT("Ambience")},
+        {FPlayer::CrowdRow, TEXT("Crowd")},
+    };
+    constexpr bool LabelsInRowOrder()
+    {
+        for (int32 I = 0; I < int32(UE_ARRAY_COUNT(RowLabels)); ++I)
+            if (RowLabels[I].Row != FPlayer::FirstPreference + I) return false;
+        return UE_ARRAY_COUNT(RowLabels) == FPlayer::EndRow - FPlayer::FirstPreference;
+    }
+    static_assert(LabelsInRowOrder(), "Every preference row needs its label, in row order");
+
     const TCHAR* PreferenceLabel(int32 Row)
     {
-        static const TCHAR* Labels[] = {
-            TEXT("Preset"),
-            TEXT("Camera shake"),
-            TEXT("Field of view"),
-            TEXT("Distance"),
-            TEXT("Height"),
-            TEXT("Angle"),
-            TEXT("Stiffness"),
-            TEXT("Swivel speed"),
-            TEXT("Transition speed"),
-            TEXT("Invert swivel pitch"),
-            TEXT("Ball camera (keyboard)"),
-            TEXT("Ball camera (controller)"),
-            TEXT("Demo transition time"),
-            TEXT("Preview spawn transition time"),
-            TEXT("Change spawn preview time"),
-            TEXT("Center dot"),
-            TEXT("Steering sensitivity"),
-            TEXT("Aerial sensitivity"),
-            TEXT("Stick response"),
-            TEXT("Stick dead zone"),
-            TEXT("Display mode"),
-            TEXT("Resolution"),
-            TEXT("Render scale"),
-            TEXT("Frame rate limit"),
-            TEXT("VSync"),
-            TEXT("Menu & idle FPS"),
-            TEXT("Show FPS"),
-            TEXT("Boost meter"),
-            TEXT("Ball cam indicator"),
-            TEXT("Flip availability"),
-            TEXT("Flip reset notice"),
-            TEXT("Teammate boost"),
-            TEXT("Teammate direction"),
-            TEXT("Teammate respawn"),
-            TEXT("Kickoff assignment"),
-            TEXT("Graphics quality"),
-            TEXT("Environment detail"),
-            TEXT("Grass"),
-            TEXT("Master"), TEXT("Engine"), TEXT("Sound effects"), TEXT("Ambience"), TEXT("Crowd"),
-        };
-        static_assert(UE_ARRAY_COUNT(Labels) == FPlayer::EndRow - FPlayer::FirstPreference);
-        return Labels[Row - FPlayer::FirstPreference];
+        return RowLabels[Row - FPlayer::FirstPreference].Label;
     }
 
     TSharedRef<SWidget> Prompt(const TCHAR* Label, TWeakObjectPtr<FPlayer> Owner = nullptr, const TCHAR* Sony = nullptr)
@@ -369,25 +253,32 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(1172,52))
     [
         SNew(SHorizontalBox)
-        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Driving"),0)]
-        + SHorizontalBox::Slot().FillWidth(1.90f)[MakeTab(TEXT("Aerial & camera"),1)]
-        + SHorizontalBox::Slot().FillWidth(1.55f)[MakeTab(TEXT("View & stick"),2)]
-        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Video"),3)]
-        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Audio"),4)]
+        + SHorizontalBox::Slot().FillWidth(1.15f)[MakeTab(TEXT("Controls"),FPlayer::ControlsTab)]
+        + SHorizontalBox::Slot().FillWidth(1.05f)[MakeTab(TEXT("Camera"),FPlayer::CameraTab)]
+        + SHorizontalBox::Slot().FillWidth(1.25f)[MakeTab(TEXT("Controller"),FPlayer::ControllerTab)]
+        + SHorizontalBox::Slot().FillWidth(.90f)[MakeTab(TEXT("Video"),FPlayer::VideoTab)]
+        + SHorizontalBox::Slot().FillWidth(1.20f)[MakeTab(TEXT("Interface"),FPlayer::InterfaceTab)]
+        + SHorizontalBox::Slot().FillWidth(.90f)[MakeTab(TEXT("Audio"),FPlayer::AudioTab)]
     ];
 
-    Page->AddSlot().Position(FVector2D(42,204))
-        .Size_Lambda([this]{ return FVector2D(Player.IsValid() && Player->GetMenuSection() == 4 ? 1196 : 555,324); })
-    [
-        SNew(SWidgetSwitcher).WidgetIndex_Lambda([this]{ return Player.IsValid() ? Player->GetMenuSection() : 0; })
-        + SWidgetSwitcher::Slot()[MakeTable(0,FPlayer::DrivingCount)]
-        + SWidgetSwitcher::Slot()[MakeTable(FPlayer::DrivingCount,FPlayer::ControlCount)]
-        + SWidgetSwitcher::Slot()[MakeTable(FPlayer::FirstPreference,FPlayer::FirstVideo)]
-        + SWidgetSwitcher::Slot()[MakeTable(FPlayer::FirstVideo,FPlayer::MasterRow)]
-        + SWidgetSwitcher::Slot()[MakeTable(FPlayer::MasterRow,FPlayer::EndRow)]
-    ];
+    // Tabs without a preview use the whole width. The others keep the preview on the right.
+    const auto Wide = [this]{ return Player.IsValid() && !FPlayer::HasPreview(Player->GetMenuSection()); };
+    static_assert(FPlayer::SectionCount + 2 == ListCount);
+    TSharedRef<SWidgetSwitcher> Tables = SNew(SWidgetSwitcher).WidgetIndex_Lambda([this]{ return Player.IsValid() ? Player->GetMenuSection() : 0; });
+    for (int32 Section = 0; Section < FPlayer::SectionCount; ++Section)
+    {
+        const int32 First = FPlayer::SectionStart(Section), Last = FPlayer::SectionEnd(Section);
+        if (Section == FPlayer::ControlsTab) Tables->AddSlot()[MakeColumns(First,FPlayer::DrivingCount,Last,Section,TEXT("Ground"),TEXT("Air"))];
+        else if (Section == FPlayer::CameraTab) Tables->AddSlot()[MakeColumns(First,FPlayer::CameraSplit,Last,Section)];
+        else Tables->AddSlot()[MakeTable(First,Last,Section)];
+    }
+    Page->AddSlot().Position(FVector2D(42,204)).Size_Lambda([Wide]{ return FVector2D(Wide() ? 1196 : 555,324); })[Tables];
     Page->AddSlot().Position(FVector2D(634,204)).Size(FVector2D(592,333))[MakeDetails()];
-    Page->AddSlot().Position(FVector2D(634,550)).Size(FVector2D(592,80))
+    Page->AddSlot().Position(FVector2D(634,540)).Size(FVector2D(592,36))[MakeDeviceChips()];
+    // On Controls the device chips take the top line, so the hint starts below them.
+    const auto Bindings = [this]{ return Player.IsValid() && Player->GetMenuSection() == FPlayer::ControlsTab; };
+    Page->AddSlot().Position_Lambda([Bindings]{ return FVector2D(634,Bindings() ? 582 : 550); })
+        .Size_Lambda([Bindings]{ return FVector2D(592,Bindings() ? 50 : 80); })
     [
         SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetStatus).WrapTextAt(592)
         .Font(Font(15,false)).ColorAndOpacity_Lambda([this]
@@ -514,8 +405,9 @@ void SPaddleControlsMenu::Tick(const FGeometry& Geometry, double Time, float Del
     const int32 Row = Player->GetSelectedRow();
     if (Row != LastRow)
     {
-        if (auto* Widget = Rows.Find(Row))
-            Lists[Player->GetMenuSection()]->ScrollDescendantIntoView(*Widget, false, EDescendantScrollDestination::IntoView);
+        const auto* Widget = Rows.Find(Row);
+        if (const int32* List = RowList.Find(Row); Widget && List)
+            Lists[*List]->ScrollDescendantIntoView(*Widget, false, EDescendantScrollDestination::IntoView);
         LastRow = Row;
     }
 }
@@ -574,10 +466,56 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTab(const TCHAR* Title, int32 Secti
         ];
 }
 
-TSharedRef<SWidget> SPaddleControlsMenu::MakeTable(int32 First, int32 Last)
+TSharedRef<SWidget> SPaddleControlsMenu::MakeColumns(int32 First, int32 Split, int32 Last, int32 Section, const TCHAR* Left, const TCHAR* Right)
 {
-    const int32 Section = First == 0 ? 0 : First == FPlayer::DrivingCount ? 1 : First == FPlayer::FirstPreference ? 2 : First == FPlayer::MasterRow ? 4 : 3;
-    auto& List = Lists[Section];
+    // Two columns across the whole width. Down runs through the left column, then the right one.
+    const int32 RightList = FPlayer::SectionCount + (Section == FPlayer::ControlsTab ? 0 : 1);
+    return SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().FillWidth(1)[MakeTable(First,Split,Section,Left)]
+        + SHorizontalBox::Slot().AutoWidth().Padding(10,4)[SNew(SBox).WidthOverride(1)[Rule()]]
+        + SHorizontalBox::Slot().FillWidth(1)[MakeTable(Split,Last,RightList,Right)];
+}
+
+TSharedRef<SWidget> SPaddleControlsMenu::MakeDeviceChips()
+{
+    // The table follows the last keyboard or controller input. The chips show which one, and let the mouse pick.
+    const auto DeviceChip = [this](bool bGamepad, const TCHAR* Title)
+    {
+        const auto Current = [this,bGamepad]{ return Player.IsValid() && Player->EditingGamepad() == bGamepad; };
+        return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(0)
+            .Tag(FName(TEXT("BindingDevice"),int32(bGamepad)+1))
+            .OnClicked_Lambda([this,bGamepad]
+            {
+                if (Player.IsValid() && !Player->IsCapturingBinding()) Player->SelectBindingSlot(bGamepad,Player->EditingBackup());
+                return FReply::Handled();
+            })
+            [
+                SNew(SBorder).BorderImage(&Touring::Button).Padding(FMargin(14,3))
+                .BorderBackgroundColor_Lambda([Current]{ return Current() ? Honey : FLinearColor::Transparent; })
+                [
+                    SNew(STextBlock).Font(Font(15,true)).Text(FText::FromString(Title))
+                    .ColorAndOpacity_Lambda([Current]{ return FSlateColor(Current() ? Pine : Muted); })
+                ]
+            ];
+    };
+    return SNew(SBox).HAlign(HAlign_Left).VAlign(VAlign_Center)
+        .Visibility_Lambda([this]
+        {
+            return Player.IsValid() && Player->GetMenuSection() == FPlayer::ControlsTab && !Player->HasGamepadConflict()
+                ? EVisibility::Visible : EVisibility::Collapsed;
+        })
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth()[DeviceChip(false,TEXT("Keyboard"))]
+            + SHorizontalBox::Slot().AutoWidth().Padding(6,0,0,0)[DeviceChip(true,TEXT("Controller"))]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14,0,0,0)
+            [SNew(STextBlock).Font(Font(13,false)).ColorAndOpacity(Muted).Text(FText::FromString(TEXT("Follows your last input")))]
+        ];
+}
+
+TSharedRef<SWidget> SPaddleControlsMenu::MakeTable(int32 First, int32 Last, int32 Index, const TCHAR* Title)
+{
+    auto& List = Lists[Index];
     SAssignNew(List,SScrollBox).ScrollBarStyle(&ScrollStyle).ScrollBarThickness(FVector2D(8,8))
         .ScrollBarPadding(FMargin(12,6,0,6));
     for (int32 Row = First; Row < Last; ++Row)
@@ -592,20 +530,21 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTable(int32 First, int32 Last)
             }));
         }
         Rows.Add(Row,Widget);
+        RowList.Add(Row,Index);
         List->AddSlot()[Widget];
     }
-    if (Section >= 2) return List.ToSharedRef();
-    // Name the two slots once above the bindings, aligned with each row's cells.
-    const auto Heading = [](const TCHAR* Title, float Width)
+    if (!Title) return List.ToSharedRef();
+    // Name the column and its two slots once above the bindings, aligned with each row's cells.
+    const auto Heading = [](const TCHAR* Text, float Width)
     {
-        return SNew(SBox).WidthOverride(Width).HAlign(Width > 0 ? HAlign_Center : HAlign_Left)
-            [SNew(STextBlock).Text(FText::FromString(Title)).Font(Font(13,true)).ColorAndOpacity(Muted)];
+        return SNew(SBox).WidthOverride(Width).HAlign(HAlign_Center)
+            [SNew(STextBlock).Text(FText::FromString(Text)).Font(Font(13,true)).ColorAndOpacity(Muted)];
     };
     return SNew(SVerticalBox)
         + SVerticalBox::Slot().AutoHeight().Padding(33,0,BindingTrailing+12,4)
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::FromString(TEXT("Action"))).Font(Font(13,true)).ColorAndOpacity(Muted)]
+            + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Bottom)[SNew(STextBlock).Text(FText::FromString(Title)).Font(Font(15,true)).ColorAndOpacity(Honey)]
             + SHorizontalBox::Slot().AutoWidth()[Heading(TEXT("Main"),BindingCellWidth)]
             + SHorizontalBox::Slot().AutoWidth().Padding(BindingCellGap,0,0,0)[Heading(TEXT("Backup"),BindingCellWidth)]
         ]
@@ -749,7 +688,9 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             ]
         ];
     }
-    return SNew(SBox).HeightOverride(54)
+    // Compact rows: Camera's two columns, Controller and Interface fit without scrolling; Video scrolls a little.
+    const bool bWideValue = Row >= FPlayer::DisplayModeRow;
+    return SNew(SBox).HeightOverride(PreferenceRowHeight)
     [
         SNew(SOverlay)
         + SOverlay::Slot().Padding(12,1)[Highlight]
@@ -760,12 +701,11 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             [
                 SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(FMargin(21,0,2,0))
                 .HAlign(HAlign_Left).VAlign(VAlign_Center).OnClicked_Lambda([Click]{ return Click(0); })
-                [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(18,true))
-                    .ColorAndOpacity_Lambda(Ink).WrapTextAt(Row >= FPlayer::FirstVideo ? 240.f : 280.f))]
+                [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(17,true)).ColorAndOpacity_Lambda(Ink))]
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
-                SNew(SBox).WidthOverride(Row >= FPlayer::FirstVideo ? 276 : 212)
+                SNew(SBox).WidthOverride(bWideValue ? 276 : 212)
                 [
                     SNew(SHorizontalBox)
                     + SHorizontalBox::Slot().AutoWidth()[Arrow(-1)]
@@ -874,7 +814,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
 {
     auto Panel = SNew(SCanvas).Visibility_Lambda([this]
     {
-        return Player.IsValid() && Player->GetMenuSection() == 4 ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+        return Player.IsValid() && FPlayer::HasPreview(Player->GetMenuSection()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
     });
     Panel->AddSlot().Size(FVector2D(592,333))[Rule(Fallback)];
     Panel->AddSlot().Size(FVector2D(592,333))
@@ -882,34 +822,17 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
         SNew(SImage).Image(&Preview)
         .Visibility_Lambda([this]{ return Preview.GetResourceObject() ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
     ];
-    Panel->AddSlot().Position(FVector2D(0,51)).Size(FVector2D(592,282))
+    Panel->AddSlot().Size(FVector2D(592,333))
     [
         SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
         .Visibility_Lambda([this]{ return Preview.GetResourceObject() ? EVisibility::Hidden : EVisibility::HitTestInvisible; })
         [
-            SNew(SVerticalBox)
-            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-            [
-                SNew(SBindingDiagram).Player(Player).Visibility_Lambda([this]
-                {
-                    return Player.IsValid() && Player->GetMenuSection() < 2 ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-                })
-            ]
-            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,12,0,0)
-            [
-                SNew(STextBlock).Font(Font(20,true)).ColorAndOpacity(Honey).Text_Lambda([this]
-                {
-                    if (!Player.IsValid()) return FText::GetEmpty();
-                    if (Player->GetMenuSection() >= 2)
-                    {
-                        // During the first layout pass the preview has not been requested yet.
-                        return LastRow == Player->GetSelectedRow() ? FText::FromString(TEXT("Preview unavailable"))
-                            : FText::GetEmpty();
-                    }
-                    if (Player->GetSelectedRow() >= FPlayer::ControlCount) return FText::FromString(Player->EditingGamepad() ? TEXT("Gamepad") : TEXT("Keyboard"));
-                    return GetValue(Player->GetSelectedRow());
-                })
-            ]
+            SNew(STextBlock).Font(Font(20,true)).ColorAndOpacity(Honey).Text_Lambda([this]
+            {
+                // During the first layout pass the preview has not been requested yet.
+                return Player.IsValid() && LastRow == Player->GetSelectedRow() ? FText::FromString(TEXT("Preview unavailable"))
+                    : FText::GetEmpty();
+            })
         ]
     ];
     Panel->AddSlot().Position(FVector2D(0,0)).Size(FVector2D(592,333))
@@ -925,38 +848,6 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
         {
             return Player.IsValid() && Player->IsStickRow() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
         })
-    ];
-    // The table follows the last keyboard or controller input. The chips show which one, and let the mouse pick.
-    const auto DeviceChip = [this](bool bGamepad, const TCHAR* Title)
-    {
-        const auto Current = [this,bGamepad]{ return Player.IsValid() && Player->EditingGamepad() == bGamepad; };
-        return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(0)
-            .Tag(FName(TEXT("BindingDevice"),int32(bGamepad)+1))
-            .OnClicked_Lambda([this,bGamepad]
-            {
-                if (Player.IsValid() && !Player->IsCapturingBinding()) Player->SelectBindingSlot(bGamepad,Player->EditingBackup());
-                return FReply::Handled();
-            })
-            [
-                SNew(SBorder).BorderImage(&Touring::Button).Padding(FMargin(14,3))
-                .BorderBackgroundColor_Lambda([Current]{ return Current() ? Honey : FLinearColor::Transparent; })
-                [
-                    SNew(STextBlock).Font(Font(15,true)).Text(FText::FromString(Title))
-                    .ColorAndOpacity_Lambda([Current]{ return FSlateColor(Current() ? Pine : Muted); })
-                ]
-            ];
-    };
-    Panel->AddSlot().Position(FVector2D(0,10)).Size(FVector2D(592,36))
-    [
-        SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
-        .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetMenuSection() < 2 ? EVisibility::Visible : EVisibility::Collapsed; })
-        [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().AutoWidth()[DeviceChip(false,TEXT("Keyboard"))]
-            + SHorizontalBox::Slot().AutoWidth().Padding(6,0,0,0)[DeviceChip(true,TEXT("Controller"))]
-            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14,0,0,0)
-            [SNew(STextBlock).Font(Font(13,false)).ColorAndOpacity(Muted).Text(FText::FromString(TEXT("Follows your last input")))]
-        ]
     ];
     for (double X : {10.,579.})
     {
@@ -1040,19 +931,25 @@ FText SPaddleControlsMenu::GetStatus() const
     const int32 Row = Player->GetSelectedRow();
     if (Row == FPlayer::ControlCount)
     {
-        if (Player->GetMenuSection() == 4) return FText::FromString(TEXT("Reset all five volumes."));
-        if (Player->GetMenuSection() < 2) return FText::FromString(Player->EditingGamepad() ? TEXT("Reset main and backup controller bindings.") : TEXT("Reset main and backup keyboard bindings."));
-        return FText::FromString(Player->GetMenuSection() == 2 ? TEXT("Reset camera and stick settings only.")
-            : TEXT("Reset display settings and this court’s graphics."));
+        switch (Player->GetMenuSection())
+        {
+        case FPlayer::ControlsTab:
+            return FText::FromString(Player->EditingGamepad() ? TEXT("Reset main and backup controller bindings.") : TEXT("Reset main and backup keyboard bindings."));
+        case FPlayer::CameraTab: return FText::FromString(TEXT("Reset the camera settings on this tab only."));
+        case FPlayer::ControllerTab: return FText::FromString(TEXT("Reset sensitivity, stick response and dead zone."));
+        case FPlayer::VideoTab: return FText::FromString(TEXT("Reset display settings and this court’s graphics."));
+        case FPlayer::InterfaceTab: return FText::FromString(TEXT("Reset the HUD and teammate settings."));
+        default: return FText::FromString(TEXT("Reset all five volumes."));
+        }
     }
     if (Row == FPlayer::ControlCount+1) return FText::FromString(Player->IsHome() ? TEXT("Return to the main menu.") : TEXT("Resume play."));
     if (Row < FPlayer::ControlCount)
     {
         if (!Player->EditingGamepad())
-            return FText::FromString(TEXT("Main and Backup keys both work. Left / Right picks one. Click or press Enter to rebind, Delete to clear."));
+            return FText::FromString(TEXT("Both keys work. Left / Right picks Main or Backup. Enter rebinds, Delete clears."));
         return FText::FromString(Player->UsesPlayStation()
-            ? TEXT("Main and Backup buttons both work. D-pad left / right picks one. Cross rebinds, Triangle clears.")
-            : TEXT("Main and Backup buttons both work. D-pad left / right picks one. A rebinds, Y clears."));
+            ? TEXT("Both buttons work. D-pad left / right picks Main or Backup. Cross rebinds, Triangle clears.")
+            : TEXT("Both buttons work. D-pad left / right picks Main or Backup. A rebinds, Y clears."));
     }
     return FText::FromString(Player->GetRowDescription(Row));
 }

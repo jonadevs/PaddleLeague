@@ -222,10 +222,11 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 18;
-    // Rows in the order the menu lists them. Video starts at DisplayModeRow.
+    // Rows in the order the menu lists them, tab by tab. ControlCount and ControlCount + 1 are
+    // the shared Restore defaults and Back actions.
     enum EPreferenceRow : int32
     {
+        // Camera
         CameraPresetRow = FirstPreference,
         ShakeRow,
         FieldOfViewRow,
@@ -242,10 +243,12 @@ public:
         PreviewRow,
         PreviewChangeRow,
         DotRow,
+        // Controller
         SteeringSensitivityRow,
         AerialSensitivityRow,
         StickShapeRow,
         DeadZoneRow,
+        // Video
         DisplayModeRow,
         ResolutionRow,
         RenderScaleRow,
@@ -253,6 +256,10 @@ public:
         VSyncRow,
         IdleFpsRow,
         ShowFpsRow,
+        QualityRow,
+        EnvironmentRow,
+        GrassRow,
+        // Interface
         BoostMeterRow,
         BallCamIndicatorRow,
         FlipStatusRow,
@@ -261,9 +268,7 @@ public:
         TeamDirectionRow,
         TeamRespawnRow,
         KickoffRoleRow,
-        QualityRow,
-        EnvironmentRow,
-        GrassRow,
+        // Audio
         MasterRow,
         EngineRow,
         EffectsRow,
@@ -271,9 +276,24 @@ public:
         CrowdRow,
         EndRow
     };
-    static constexpr int32 FirstVideo = DisplayModeRow;
-    static_assert(MasterRow == FirstVideo + VideoCount);
-    static constexpr int32 SectionCount = 5;
+    enum ESettingsTab : int32 { ControlsTab, CameraTab, ControllerTab, VideoTab, InterfaceTab, AudioTab, SectionCount };
+    // The first row of a tab, and one past its last row.
+    static constexpr int32 SectionStart(int32 Section)
+    {
+        return Section <= ControlsTab ? 0 : Section == CameraTab ? CameraPresetRow : Section == ControllerTab ? SteeringSensitivityRow
+            : Section == VideoTab ? DisplayModeRow : Section == InterfaceTab ? BoostMeterRow : Section == AudioTab ? MasterRow : EndRow;
+    }
+    static constexpr int32 SectionEnd(int32 Section) { return Section <= ControlsTab ? ControlCount : SectionStart(Section + 1); }
+    static constexpr int32 SectionOf(int32 Row)
+    {
+        int32 Section = ControlsTab;
+        while (Section + 1 < SectionCount && Row >= SectionStart(Section + 1)) ++Section;
+        return Section;
+    }
+    // Controls, Camera and Audio use the whole width in two columns or wide rows. The others keep a preview on the right.
+    static constexpr bool HasPreview(int32 Section) { return Section != ControlsTab && Section != CameraTab && Section != AudioTab; }
+    // Camera splits after Swivel speed: the chase view on the left, ball cam and the rest on the right.
+    static constexpr int32 CameraSplit = TransitionRow;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
     // The bindings table shows one device at a time, with a Main and a Backup slot per action.
@@ -621,3 +641,9 @@ private:
     void BackFromSettings();
     bool bCapturingBinding = false;
 };
+
+static_assert(APaddlePlayerController::SectionOf(APaddlePlayerController::ControlCount - 1) == APaddlePlayerController::ControlsTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::DotRow) == APaddlePlayerController::CameraTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::GrassRow) == APaddlePlayerController::VideoTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::KickoffRoleRow) == APaddlePlayerController::InterfaceTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::CrowdRow) == APaddlePlayerController::AudioTab);

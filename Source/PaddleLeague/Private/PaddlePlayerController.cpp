@@ -1551,21 +1551,15 @@ void APaddlePlayerController::SelectMenuRow(int32 Row)
     if (Row != SelectedRow) MenuFeedback.Reset();
     SelectedRow = Row;
     if (bTestingStick && !IsStickRow()) EndStickTest();
-    if (Row < ControlCount)
-    {
-        MenuSection = Row < DrivingCount ? 0 : 1;
-    }
-    else if (Row >= FirstPreference)
-    {
-        MenuSection = Row < FirstVideo ? 2 : Row < MasterRow ? 3 : 4;
-    }
+    // Restore defaults and Back belong to whichever tab is open.
+    if (Row < ControlCount || Row >= FirstPreference) MenuSection = SectionOf(Row);
 }
 
 void APaddlePlayerController::SelectMenuSection(int32 Section)
 {
     bCapturingBinding = false;
     MenuFeedback.Reset();
-    SelectMenuRow(Section == 0 ? 0 : Section == 1 ? DrivingCount : Section == 2 ? FirstPreference : Section == 3 ? FirstVideo : MasterRow);
+    SelectMenuRow(SectionStart(FMath::Clamp(Section, 0, SectionCount - 1)));
 }
 
 void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
@@ -1577,7 +1571,7 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         SetVolume(Row, Preferences.Volume[Row - MasterRow] + 5 * Direction);
         return;
     }
-    if (Row >= QualityRow && Row < MasterRow)
+    if (Row >= QualityRow && Row <= GrassRow)
     {
         const auto Active = GetActiveVisualStyle();
         const auto Next = [Direction](int32 Level) { return (Level+Direction+3)%3; };
@@ -1692,16 +1686,30 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         const bool bRestorePreset = Row == QualityRow && Preferences.GetGraphics(GetActiveVisualStyle()).IsCustom();
         AdjustPreference(Row, bRestorePreset ? 0 : 1);
     }
-    else if (Row == ControlCount && MenuSection >= 2)
+    else if (Row == ControlCount && MenuSection != ControlsTab)
     {
+        // Each tab restores only its own rows.
         const FPaddlePreferences Previous = Preferences;
         const FPaddlePreferences Defaults;
-        if (MenuSection == 4) Preferences.Volume = Defaults.Volume;
-        else if (MenuSection == 2)
+        if (MenuSection == AudioTab) Preferences.Volume = Defaults.Volume;
+        else if (MenuSection == CameraTab)
         {
-            static_cast<FPaddleCameraSettings&>(Preferences) = FPaddleCameraSettings{};
+            // The stick settings share this struct and belong to the Controller tab.
+            FPaddleCameraSettings Camera;
+            Camera.DeadZonePercent = Preferences.DeadZonePercent;
+            Camera.SteeringSensitivity = Preferences.SteeringSensitivity;
+            Camera.AerialSensitivity = Preferences.AerialSensitivity;
+            Camera.StickShape = Preferences.StickShape;
+            static_cast<FPaddleCameraSettings&>(Preferences) = Camera;
         }
-        else
+        else if (MenuSection == ControllerTab)
+        {
+            Preferences.DeadZonePercent = Defaults.DeadZonePercent;
+            Preferences.SteeringSensitivity = Defaults.SteeringSensitivity;
+            Preferences.AerialSensitivity = Defaults.AerialSensitivity;
+            Preferences.StickShape = Defaults.StickShape;
+        }
+        else if (MenuSection == VideoTab)
         {
             Preferences.DisplayMode = Defaults.DisplayMode;
             Preferences.ResolutionX = Defaults.ResolutionX;
@@ -1711,6 +1719,11 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.IdleFPS = Defaults.IdleFPS;
             Preferences.bVSync = Defaults.bVSync;
             Preferences.bShowFPS = Defaults.bShowFPS;
+            // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
+            Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
+        }
+        else
+        {
             Preferences.BoostMeter = Defaults.BoostMeter;
             Preferences.BallCamIndicator = Defaults.BallCamIndicator;
             Preferences.bFlipStatus = Defaults.bFlipStatus;
@@ -1719,14 +1732,12 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.bTeamDirection = Defaults.bTeamDirection;
             Preferences.bTeamRespawn = Defaults.bTeamRespawn;
             Preferences.bKickoffRole = Defaults.bKickoffRole;
-            // The chosen style and the other styles' graphics stay; the style on screen goes back to Quality.
-            Preferences.GetGraphics(GetActiveVisualStyle()) = FPaddleGraphicsChoice();
         }
         if (!SaveBindings(Bindings)) Preferences = Previous;
         else
         {
-            if (MenuSection == 4) ApplyAudio();
-            if (MenuSection == 3)
+            if (MenuSection == AudioTab) ApplyAudio();
+            if (MenuSection == VideoTab)
             {
                 ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode
                     || Previous.ResolutionX != Preferences.ResolutionX || Previous.ResolutionY != Preferences.ResolutionY);
@@ -1805,12 +1816,10 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
 
     if (bTestingStick && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
         return EndStickTest();
-    const int32 RowCount = FirstPreference;
     const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     // The top Leave button is a separate focus target, never a negative binding index.
-    const int32 FirstRow = MenuSection == 0 ? 0 : MenuSection == 1 ? DrivingCount :
-        MenuSection == 2 ? FirstPreference : MenuSection == 3 ? FirstVideo : MasterRow;
+    const int32 FirstRow = SectionStart(MenuSection);
     if (bLeaveFocused)
     {
         if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return SwitchMode();
@@ -1824,22 +1833,15 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
         bLeaveFocused = true;
         return;
     }
-    if (MenuSection >= 2 && (bUp || bDown))
+    if (bUp || bDown)
     {
-        // Only wrap through this tab and the two shared footer actions.
-        const int32 First = MenuSection == 2 ? FirstPreference : MenuSection == 4 ? MasterRow : FirstVideo;
-        const int32 Count = MenuSection == 2 ? FirstVideo - FirstPreference : MenuSection == 4 ? EndRow - MasterRow : VideoCount - (PaddleGraphics::HasGrass(GetActiveVisualStyle()) ? 0 : 1);
-        const int32 Local = SelectedRow >= First ? SelectedRow - First : Count + SelectedRow - ControlCount;
+        // Only wrap through this tab and the two shared footer actions. Grass is the last Video row.
+        const int32 First = FirstRow;
+        const int32 Count = SectionEnd(MenuSection) - First
+            - (MenuSection == VideoTab && !PaddleGraphics::HasGrass(GetActiveVisualStyle()) ? 1 : 0);
+        const int32 Local = SelectedRow >= First && SelectedRow < First + Count ? SelectedRow - First : Count + SelectedRow - ControlCount;
         const int32 Next = (Local + (bDown ? 1 : Count + 1)) % (Count + 2);
         SelectMenuRow(Next < Count ? First + Next : ControlCount + Next - Count);
-    }
-    else if (bUp)
-    {
-        SelectMenuRow((SelectedRow + RowCount - 1) % RowCount);
-    }
-    else if (bDown)
-    {
-        SelectMenuRow((SelectedRow + 1) % RowCount);
     }
     else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
     {
@@ -1849,7 +1851,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
         else if (SelectedRow < ControlCount) SelectBindingSlot(EditingGamepad(), Direction > 0);
         else SelectMenuSection((MenuSection + Direction + SectionCount) % SectionCount);
     }
-    else if (MenuSection < 2 && (Key == EKeys::SpaceBar || Key == EKeys::Gamepad_RightThumbstick))
+    else if (MenuSection == ControlsTab && (Key == EKeys::SpaceBar || Key == EKeys::Gamepad_RightThumbstick))
     {
         SelectBindingSlot(EditingGamepad(), !EditingBackup());
     }

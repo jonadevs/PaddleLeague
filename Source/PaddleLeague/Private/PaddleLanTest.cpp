@@ -794,7 +794,7 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST remote result car never arrived"));
         Tap(EKeys::Gamepad_Special_Right);
         LeaveButton(false);
-        Player->SelectMenuSection(2);
+        Player->SelectMenuSection(APaddlePlayerController::VideoTab);
         if (!Player->IsControlsMenuOpen() || GetWorld()->IsPaused() ||
             (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Player->RefreshMenuPreview()))
         {

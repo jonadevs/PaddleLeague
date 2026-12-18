@@ -104,7 +104,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 Use the same **0.16.2** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
 
-In **Settings → Video**, toggle each cue separately. Your choices stay on this PC.
+In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
 
 | Cue | What it shows |
 |---|---|
@@ -309,13 +309,13 @@ Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings
 
 Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. Only the sections of the posts and crossbar blocking your view fade as you drive behind the goal. The ground-level goal floor and line stay visible. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
-In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+Settings has six tabs: **Controls**, **Camera**, **Controller**, **Video**, **Interface** and **Audio**. The highlight marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. Each tab's **Restore defaults** resets only that tab. Press Esc or Menu / Options to cancel while listening for a new input.
 
 Car cam lifts over low obstacle edges where there is room and holds its heading when the car slides on its roof.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off. A stall sends matching streaks out from both sides of the car.
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Interface**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off. A stall sends matching streaks out from both sides of the car.
 
-**View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
+**Controller**, **Video** and **Interface** show a stationary chase camera on the current court, framed with your camera settings and the selected graphics details. **Camera** uses the whole width for its two columns, so try new framing in Free Play or check it on the Video tab. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
 In **Settings → Video**, change graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
@@ -495,11 +495,11 @@ If you have assigned a shortcut to a driving or camera control, that binding win
 
 ### Settings
 
-Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Each action has a **Main** and a **Backup** slot, and both work in play. The table shows keyboard keys after you press a key, and controller buttons after you use a controller. You can also click **Keyboard** or **Controller** above the diagram. Pick a slot with Left / Right, the D-pad or the left stick. Space or a right stick click also swaps slots. Then select it with a click, Enter or A / Cross and press the new key or button. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
+Open **Settings → Controls**. Ground actions are on the left and air and camera actions on the right. Each action has a **Main** and a **Backup** slot, and both work in play. The table shows keyboard keys after you press a key, and controller buttons after you use a controller. You can also click **Keyboard** or **Controller** below the table. Pick a slot with Left / Right, the D-pad or the left stick. Space or a right stick click also swaps slots. Then select it with a click, Enter or A / Cross and press the new key or button. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
 
 Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews.
 
-To add a second Jump button, open **Driving** with a controller, select Jump's **Backup** slot and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Every action has a Backup slot on both devices.
+To add a second Jump button, open **Controls** with a controller, select Jump's **Backup** slot and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Every action has a Backup slot on both devices.
 
 When a controller input is already assigned, **Share** (A / Cross or Enter) keeps both actions, **Swap** (X / Square or Space) exchanges the selected action with the one named in the prompt, and **Cancel** (B / Circle or Esc) leaves the layout unchanged. For example, assign Air roll to L2 / LT and share with Reverse, or to L1 / LB and share with Powerslide. Clearing one action leaves the others assigned.
 
@@ -507,7 +507,7 @@ When a controller input is already assigned, **Share** (A / Cross or Enter) keep
 
 Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects**, **Ambience** or **Crowd**. Set **Crowd** to **0%** to silence spectators in the menu, on the court and after goals. The goal impact stays audible under Sound effects, alongside boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions and menu confirmation. Ambience controls the wind. All five levels apply locally and default to 100%. Older profiles start with Crowd at their saved Ambience level.
 
-In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
+In **Camera**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. Down runs through the left column, then the right one. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted and ball cam uses Toggle on both devices. **Controller** holds steering and aerial sensitivity, stick response and the stick dead zone, which defaults to 40%. Restoring either tab leaves the other one, video settings and bindings alone.
 
 **Steering sensitivity** controls steering on the ground and walls. **Aerial sensitivity** controls stick pitch, yaw and roll in flight. Both start at 1.00 and go up to 3.00 in steps of 0.05. Higher values reach full input sooner and can make a smaller stick movement trigger a flip. Keyboard, trigger and camera swivel inputs keep their usual response.
 
@@ -524,9 +524,9 @@ The named **Default** preset still selects the original 90° camera. Try **Balan
 
 Older saves keep the chosen field of view and stick dead zone. Distance is converted to the nearest 10 cm, height starts at 120 cm, and the old switch setting maps to transition speed. See the [camera research notes](Planung/RLFeelResearch.md#camera-settings-december-2026) for the measurements and approximations.
 
-Choose **Settings → Video → Boost meter** to preview and save **Slim bar**, **Arc dial**, **Rising segments** (default) or **Number only**. The same meter appears in Free Play, bot matches and multiplayer. Amber means 15 boost or less, grey means empty and twin chevrons indicate supersonic speed.
+Choose **Settings → Interface → Boost meter** to preview and save **Slim bar**, **Arc dial**, **Rising segments** (default) or **Number only**. The same meter appears in Free Play, bot matches and multiplayer. Amber means 15 boost or less, grey means empty and twin chevrons indicate supersonic speed.
 
-Under **Settings → Video → Ball cam indicator**, choose **Sport badge** (default), **Focus icon** or **Off**. Both styles appear in the lower left while ball cam is active. The badge briefly shows the bound key or button and whether to hold or toggle it. The icon shows just the ball and focus brackets.
+Under **Settings → Interface → Ball cam indicator**, choose **Sport badge** (default), **Focus icon** or **Off**. Both styles appear in the lower left while ball cam is active. The badge briefly shows the bound key or button and whether to hold or toggle it. The icon shows just the ball and focus brackets.
 
 In **Video**, choose a display mode, a **Resolution**, a **Render scale** and a gameplay limit of **30, 60, 120, 144, 165, 200, 240 or 360 FPS**, **Match monitor** or **Uncapped**. The default is **200 FPS** with **VSync** and **Show FPS** off. On Windows, **Match monitor** uses the current refresh rate of the screen containing the game window.
 

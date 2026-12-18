@@ -1503,7 +1503,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(APaddlePlayerController::CameraTab);
             Capture(TEXT("Settings.png"));
             return true;
         }));
@@ -2369,7 +2369,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
+            CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(APaddlePlayerController::CameraTab);
             Capture(TEXT("Stiffness.png"));
             return true;
         }));
@@ -3699,9 +3699,9 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     if (bLive) TestEqual(TEXT("Live menu limit"), GEngine->GetMaxFPS(), 60.f);
-    Player->SelectMenuSection(2);
+    Player->SelectMenuSection(APaddlePlayerController::ControllerTab);
     TapKey(*Player, EKeys::Tab);
-    TestEqual(TEXT("Tab opens video"), Player->MenuSection, 3);
+    TestEqual(TEXT("Tab opens video"), Player->MenuSection, int32(APaddlePlayerController::VideoTab));
     TapKey(*Player, EKeys::Up);
     TapKey(*Player, EKeys::Down);
     TestEqual(TEXT("Footer wraps to display mode"), Player->SelectedRow, APaddlePlayerController::DisplayModeRow);
@@ -3841,12 +3841,12 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Menu cap takes effect immediately"), GEngine->GetMaxFPS(), 120.f);
         TestTrue(TEXT("VSync enabled in engine"), GEngine->GetGameUserSettings()->IsVSyncEnabled());
     }
-    Player->SelectMenuSection(2);
+    Player->SelectMenuSection(APaddlePlayerController::CameraTab);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
-    TestEqual(TEXT("View reset preserves video"), P.GameFPS, 240);
+    TestEqual(TEXT("Camera reset preserves video"), P.GameFPS, 240);
     TestEqual(TEXT("View reset preserves render scale"), P.RenderScale, 75);
     P.FieldOfView = 94;
-    Player->SelectMenuSection(3);
+    Player->SelectMenuSection(APaddlePlayerController::VideoTab);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
     TestEqual(TEXT("Video reset preserves view"), P.FieldOfView, 94);
     TestTrue(TEXT("Video reset restores defaults"), P.GameFPS == 200 && P.IdleFPS == 60 && !P.bVSync && !P.bShowFPS);
@@ -3855,7 +3855,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     {
         TestEqual(TEXT("Video reset reaches the renderer"), Variable->GetFloat(), 100.0f);
     }
-    Player->SelectMenuSection(3);
+    Player->SelectMenuSection(APaddlePlayerController::VideoTab);
     if (FParse::Param(FCommandLine::Get(), TEXT("VideoScreens")))
     {
         // The widget is created by this command. Let Slate lay it out and the
@@ -4006,9 +4006,8 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Settings keeps practice paused"),World->IsPaused() && P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
     TapKey(*P,EKeys::Gamepad_Special_Left);
     TestTrue(TEXT("View cannot launch a duel from Settings"),!P->IsInDuel() && World->IsPaused());
-    P->SelectMenuRow(FPlayer::ShowFpsRow);
-    TapKey(*P,EKeys::Down);
-    TestEqual(TEXT("Meter follows FPS"), P->SelectedRow, FPlayer::BoostMeterRow);
+    P->SelectMenuSection(FPlayer::InterfaceTab);
+    TestEqual(TEXT("Interface opens on the boost meter"), P->SelectedRow, FPlayer::BoostMeterRow);
     for (const auto Expected : {EPaddleBoostMeter::NumberOnly, EPaddleBoostMeter::SlimBar,
         EPaddleBoostMeter::ArcDial, EPaddleBoostMeter::RisingSegments})
     {
@@ -5720,9 +5719,9 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Changing throttle preserves pitch"), P->EditingKey(int32(EPaddleControl::PitchDown)), EKeys::W);
     P->ActivateMenuRow(int32(EPaddleControl::Jump));
     TapKey(*P, EKeys::J);
-    P->SelectMenuSection(3);
+    P->SelectMenuSection(FPlayer::InterfaceTab);
     TapKey(*P, EKeys::Tab);
-    TestEqual(TEXT("Audio follows video"), P->GetSelectedRow(), int32(FPlayer::MasterRow));
+    TestEqual(TEXT("Audio follows interface"), P->GetSelectedRow(), int32(FPlayer::MasterRow));
     FPaddlePreferences Legacy;
     Legacy.Volume = {70, 82, 34, 0};
     Legacy.Clamp();
@@ -5855,15 +5854,15 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Fresh controller uses the full default layout"),
         GetDefault<APaddlePlayerController>()->Bindings == ExpectedDefaults);
     TestTrue(TEXT("Restore defaults uses the full default layout"), Player->Bindings == ExpectedDefaults);
-    TapKey(*Player, EKeys::Gamepad_RightShoulder);
-    TestEqual(TEXT("Right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
+    Player->SelectMenuRow(int32(EPaddleControl::PitchUp));
+    TestEqual(TEXT("Air bindings share the Controls tab"), Player->GetMenuSection(), int32(APaddlePlayerController::ControlsTab));
     const int32 FirstAirRow = Player->GetSelectedRow();
     SendAxis(*Player, EKeys::Gamepad_LeftX, .64f);
     SendAxis(*Player, EKeys::Gamepad_LeftY, -.95f);
     Player->ProcessMenuStick();
     Player->ProcessMenuStick();
     TestTrue(TEXT("Dominant vertical flick moves once and stays on the same tab"),
-        Player->GetMenuSection() == 1 && Player->GetSelectedRow() == FirstAirRow + 1);
+        Player->GetMenuSection() == APaddlePlayerController::ControlsTab && Player->GetSelectedRow() == FirstAirRow + 1);
     Player->NextStickStep = 0;
     Player->ProcessMenuStick();
     TestEqual(TEXT("Holding repeats after the delay"), Player->GetSelectedRow(), FirstAirRow + 2);
@@ -5872,17 +5871,20 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     Player->ProcessMenuStick();
     TestEqual(TEXT("A clean reversal needs no extra neutral sample"), Player->GetSelectedRow(), FirstAirRow + 1);
     SendAxis(*Player, EKeys::Gamepad_LeftY, 0);
-    Player->SelectMenuSection(1);
+    Player->SelectMenuRow(int32(EPaddleControl::PitchUp));
     using FDevice = APaddlePlayerController::EDevice;
     SendAxis(*Player, EKeys::Gamepad_LeftX, 0.85f);
     SendAxis(*Player, EKeys::Gamepad_LeftX, 0.0f);
     TestTrue(TEXT("The left stick picks the Backup slot on the same tab"),
-        Player->GetMenuSection() == 1 && Player->BindingDevice == FDevice::AlternateGamepad);
+        Player->GetMenuSection() == APaddlePlayerController::ControlsTab && Player->BindingDevice == FDevice::AlternateGamepad);
     TapKey(*Player, EKeys::Gamepad_DPad_Left);
     TestTrue(TEXT("D-pad left returns to the Main slot"),
-        Player->GetMenuSection() == 1 && Player->BindingDevice == FDevice::Gamepad);
+        Player->GetMenuSection() == APaddlePlayerController::ControlsTab && Player->BindingDevice == FDevice::Gamepad);
+    TapKey(*Player, EKeys::Gamepad_RightShoulder);
+    TestEqual(TEXT("The right shoulder opens Camera"), Player->GetMenuSection(), int32(APaddlePlayerController::CameraTab));
     TapKey(*Player, EKeys::Gamepad_LeftShoulder);
-    TestEqual(TEXT("The left shoulder opens driving bindings"), Player->GetMenuSection(), 0);
+    TestTrue(TEXT("The left shoulder returns to the first binding"),
+        Player->GetMenuSection() == APaddlePlayerController::ControlsTab && Player->GetSelectedRow() == 0);
     TapKey(*Player, EKeys::Down);
     TestTrue(TEXT("A keyboard key shows keyboard bindings in the same slot"),
         Player->BindingDevice == FDevice::Keyboard && Player->GetSelectedRow() == 1);
@@ -5895,7 +5897,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         Player->BindingDevice == FDevice::AlternateGamepad && Player->GetSelectedRow() == 0);
     TapKey(*Player, EKeys::Gamepad_DPad_Left);
     TapKey(*Player, EKeys::Gamepad_RightShoulder);
-    TestEqual(TEXT("The right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
+    TestEqual(TEXT("The right shoulder opens Camera"), Player->GetMenuSection(), int32(APaddlePlayerController::CameraTab));
     Player->SelectMenuRow(APaddlePlayerController::AerialSensitivityRow);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     SendAxis(*Player, EKeys::Gamepad_LeftX, .8f);
@@ -5913,7 +5915,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         && Player->GetMenuStick().IsZero() && Player->IsControlsMenuOpen());
     SendAxis(*Player, EKeys::Gamepad_LeftX, 0.f);
     SendAxis(*Player, EKeys::Gamepad_LeftY, 0.f);
-    Player->SelectMenuSection(1);
+    Player->SelectMenuRow(int32(EPaddleControl::PitchUp));
     for (int32 Row = Player->GetSelectedRow(); Row < static_cast<int32>(EPaddleControl::AirRoll); ++Row)
     {
         TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -5951,7 +5953,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestEqual(TEXT("Two bindings can be cleared"), Player->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
-    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    Player->SelectMenuSection(APaddlePlayerController::ControlsTab);
     TapKey(*Player, EKeys::Gamepad_Special_Right);
 
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
@@ -6083,7 +6085,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             const int32 Row = Player->SelectedRow;
             const int32 Section = Player->MenuSection;
             Player->Preferences = {};
-            Player->SelectMenuSection(2);
+            Player->SelectMenuSection(APaddlePlayerController::CameraTab);
             using FPlayer = APaddlePlayerController;
             const auto CheckViewDefaults = [this](const FPaddleCameraSettings& Camera)
             {
@@ -6115,6 +6117,14 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->AdjustPreference(FPlayer::SteeringSensitivityRow, 1);
             Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
             Player->AdjustPreference(FPlayer::StickShapeRow, 1);
+            // Camera and Controller each restore only their own rows.
+            Player->SelectMenuSection(FPlayer::CameraTab);
+            Player->ActivateMenuRow(FPlayer::ControlCount);
+            TestTrue(TEXT("Camera reset restores the camera"), Player->Preferences.CameraPresetIndex() == INDEX_NONE
+                && Player->Preferences.Distance == 270 && Player->Preferences.bInvertSwivel);
+            TestTrue(TEXT("Camera reset keeps the stick settings"), Player->Preferences.SteeringSensitivity != 100
+                && Player->Preferences.AerialSensitivity != 100 && Player->Preferences.StickShape != EPaddleStickShape::PerAxis);
+            Player->SelectMenuSection(FPlayer::ControllerTab);
             Player->ActivateMenuRow(FPlayer::ControlCount);
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::DistanceRow, 1);
@@ -8384,7 +8394,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     if (Game->IsDuel()) Game->ReturnToTraining();
     Game->StartDuel();
     TapKey(*Player, EKeys::Escape);
-    Player->SelectMenuSection(3);
+    Player->SelectMenuSection(APaddlePlayerController::VideoTab);
     const auto Clock = Game->GetClock();
     const auto Bot = Game->GetBot();
     const auto Pose = Player->GetPawn()->GetActorTransform();
@@ -8688,7 +8698,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
         [this, World, Game, P, Original, Stage = 0, Frame = 0, Start = 0., Captures = 0, Wait = 0]() mutable
         {
             using Player = APaddlePlayerController;
-            const TCHAR* Names[] = {TEXT("Home"), TEXT("Driving"), TEXT("Binding"), TEXT("Aerial"),
+            const TCHAR* Names[] = {TEXT("Home"), TEXT("Controls"), TEXT("Binding"), TEXT("Camera"),
                 TEXT("View110"), TEXT("View90"), TEXT("Stick"), TEXT("Court"), TEXT("Audio"), TEXT("Keyboard"), TEXT("Pause"), TEXT("Confirm")};
             if (P->IsHome() && Stage == 10)
             {
@@ -8709,7 +8719,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 {
                     if (P->IsCapturingBinding()) TapKey(*P, EKeys::Escape);
                     TestTrue(TEXT("Hit rendered tab"),ClickMenuWidget(P->ControlsMenu,FName(TEXT("SettingsTab"),2)));
-                    TestEqual(TEXT("Pointer selects Aerial & camera"),P->GetMenuSection(),1);
+                    TestEqual(TEXT("Pointer selects Camera"),P->GetMenuSection(),int32(Player::CameraTab));
                     break;
                 }
                 case 4:
@@ -8717,7 +8727,8 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                     Captures = P->PreviewCaptures;
                     TapKey(*P, EKeys::Gamepad_RightShoulder);
                     TestTrue(TEXT("Controller prompts on shoulder input"), P->UsesMenuGamepad());
-                    P->SelectMenuRow(Player::FieldOfViewRow);
+                    // Camera has no preview of its own. Video shows the chase view with the camera settings.
+                    P->SelectMenuRow(Player::DisplayModeRow);
                     break;
                 case 5: P->Preferences.CycleCameraPreset(1); break;
                 case 6:
@@ -8757,7 +8768,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 10:
                     TapKey(*P, EKeys::Escape);
                     static_cast<FPaddleCameraSettings&>(P->Preferences) = FPaddleCameraSettings{};
-                    P->SelectMenuRow(Player::FieldOfViewRow);
+                    P->SelectMenuRow(Player::DisplayModeRow);
                     break;
                 case 11: TapKey(*P, EKeys::M); break;
                 }

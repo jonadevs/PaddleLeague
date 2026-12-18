@@ -23,6 +23,15 @@ struct FPaddleMatchHUD
     bool bDoubles = false;
     int32 Drivers = 2;
     int32 Voters = 1;
+    struct FTeammate
+    {
+        int32 Seat = INDEX_NONE;
+        int32 Boost = 0;
+        int32 Respawn = 0;
+        bool bUnlimited = false;
+        FVector2f Bearing = FVector2f::ZeroVector;
+    };
+    FTeammate Teammate;
     int32 LocalSeat = 0;
     uint8 OrangeSeats = 0;
     FString Names[4];

@@ -15,8 +15,8 @@ void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Co
 {
     if (Ball) Ball->BeginStep(Time, Cars);
     // Pick one challenger per team before anyone drives. Read the same physics
-    // instant for both bots, with stable seat order breaking kickoff ties.
-    if (bCanDrive && Cars[2] && Ball && Ball->GetStepBody() &&
+    // instant for both bots, with stable seat order breaking ties. Kickoff roles come from the host.
+    if (bCanDrive && !bKickoff && Cars[2] && Ball && Ball->GetStepBody() &&
         ((Cars[1] && Cars[1]->IsBotDriver()) || Cars[2]->IsBotDriver() || (Cars[3] && Cars[3]->IsBotDriver())))
     {
         const auto* Body = Ball->GetStepBody();
@@ -32,7 +32,7 @@ void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Co
             const double Closing = Offset.GetSafeNormal2D().Dot(Chassis->V());
             // Prefer a driver already moving in, especially one on the goal side.
             const double Overrun = (Team ? 1. : -1.) * Offset.X;
-            // A stationary teammate should not leave both bots waiting for a kickoff.
+            // Prefer an active driver over a stationary teammate.
             const double Bias = Car->IsBotDriver() ? 0. : Chassis->V().SizeSquared2D() < 80.*80. ? 1800. : -120.;
             const double Cost = Offset.Size2D() - .35 * Closing + FMath::Clamp(Overrun, 0., 950.) + Bias;
             if (!Lead[Team] || Cost < Best[Team])

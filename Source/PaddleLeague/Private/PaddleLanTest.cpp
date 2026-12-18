@@ -18,6 +18,26 @@
 #include "PaddlePlayerController.h"
 #include "PaddleCareer.h"
 #include "SPaddleLobby.h"
+#include "PaddleTeam.h"
+
+static void CheckTeamKickoff(const APaddleLanState& State)
+{
+    const auto& Lobby = State.Lobby;
+    const auto Leads = State.Score.KickoffLeads;
+    int32 Count[2] = {};
+    for (int32 I = 0; I < Lobby.Capacity(); ++I)
+    {
+        const bool Goes = !!(Leads & (1 << I));
+        Count[Lobby.Players[I].bOrange] += Goes;
+        if (State.HasAuthority() && Lobby.Players[I].bBot && State.Cars[I]->bCoverTeammate == Goes)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST bot ignored kickoff role"));
+    }
+    const int32 Local = State.LocalSeat();
+    const int32 Mate = PaddleTeam::Partner(Lobby,Local);
+    if (Count[0] != 1 || Count[1] != 1 || (Mate != INDEX_NONE && !!(Leads & (1 << Mate)) == !!(Leads & (1 << Local))))
+        UE_LOG(LogTemp, Error, TEXT("LAN TEST kickoff role mismatch"));
+    UE_LOG(LogTemp, Display, TEXT("LAN TEST team roles seat %d partner %d leads %u"), Local, Mate, Leads);
+}
 
 static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& State)
 {
@@ -967,12 +987,38 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
         UE_LOG(LogTemp, Display, TEXT("LAN TEST series game two seat %d"), Seat);
         SmokeStep = 2;
     }
+    else if (Screens && SmokeStep == 2 && Score.Phase == EDuelPhase::Countdown && Humans == 1)
+    {
+        // The paired driver starts in front of this camera. Look back to test the off-screen cue.
+        static int32 Rear = 0;
+        const auto Look = [&](EInputEvent Event) {
+            Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                EKeys::B, Event, FPlatformTime::Cycles64()));
+        };
+        if (Rear == 0 && Score.PhaseTime < 2.5f)
+        {
+            Look(IE_Pressed);
+            Rear = 1;
+        }
+        else if (Rear == 1 && Score.PhaseTime < 1.8f)
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("TeamRear.png"), true, false);
+            Rear = 2;
+        }
+        else if (Rear == 2 && Score.PhaseTime < 1.2f)
+        {
+            Look(IE_Released);
+            Rear = 3;
+        }
+    }
     else if (SmokeStep == 2 && Score.Phase == EDuelPhase::Kickoff)
     {
         for (int32 I = 1; I < Lobby.Capacity(); ++I)
             if (!Lobby.Human(I) && !Frame.Cars[I].Throttle) return;
         if (Game && Humans < 3 && Cars[1]->bCoverTeammate == Cars[3]->bCoverTeammate)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST both bots took same role"));
+        CheckTeamKickoff(*this);
+        if (Screens) FScreenshotRequest::RequestScreenshot(TEXT("TeamBots.png"), true, false);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex kickoff seats %d"), Lobby.Capacity());
         SmokeStep = 3;
     }
@@ -1179,6 +1225,8 @@ void APaddleLanState::RunDoublesTest()
         // After the swap, only seats 0 and 1 belong to Orange. The host
         // must never see the other pair's private call on its own client.
         const auto Tap = [&](FKey Button) { Key(Button,IE_Pressed); Key(Button,IE_Released); };
+        CheckTeamKickoff(*this);
+        if (Seat == 0) { Tap(EKeys::Five); Tap(EKeys::One); }
         if (Seat == 1) { Tap(EKeys::One); Tap(EKeys::Three); }
         if (Seat == 2) { Tap(EKeys::Gamepad_DPad_Up); Tap(EKeys::Gamepad_DPad_Up); }
         if (Seat == 3) { Tap(EKeys::Two); Tap(EKeys::Two); }
@@ -1193,8 +1241,9 @@ void APaddleLanState::RunDoublesTest()
         if (!Captured)
         {
             Captured = true;
-            Key(EKeys::One,IE_Pressed);
-            Key(EKeys::One,IE_Released);
+            Key(EKeys::Gamepad_FaceButton_Right,IE_Pressed);
+            Key(EKeys::Gamepad_FaceButton_Right,IE_Released);
+            if (Player->Chat.Group != PaddleChat::Tactics) UE_LOG(LogTemp, Error, TEXT("LAN TEST tactics shortcut"));
             FScreenshotRequest::RequestScreenshot(TEXT("LanChat.png"), true, false);
         }
     }
@@ -1215,7 +1264,10 @@ void APaddleLanState::RunDoublesTest()
             if (!(DrivingSeats & (1 << I)) || (Lobby.bUnlimited ? Frame.Cars[I].Boost != 10000 : Frame.Cars[I].Boost >= 3300))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST missing input for %d"), I);
         const auto& Feed = Player->Chat.Lines;
-        if (Feed.Num() != 2 || !Feed.ContainsByPredicate([](const auto& Line){ return Line.Seat == 3 && Line.Id == 5; }) ||
+        const bool Pass = Feed.ContainsByPredicate([](const auto& Line){
+            return Line.Seat == 0 && Line.Id == PaddleChat::Tactics * PaddleChat::Choices;
+        });
+        if (Pass != (Seat < 2) || Feed.Num() != (Seat < 2 ? 3 : 2) || !Feed.ContainsByPredicate([](const auto& Line){ return Line.Seat == 3 && Line.Id == 5; }) ||
             !Feed.ContainsByPredicate([Seat](const auto& Line){
                 return Seat < 2 ? Line.Seat == 1 && Line.Id == 2 : Line.Seat == 2 && Line.Id == 0;
             }))
@@ -1400,6 +1452,7 @@ void APaddleLanState::RunDoublesTest()
             Key(EKeys::W, IE_Released);
             Key(EKeys::LeftShift, IE_Released);
         }
+        if (Screens) FScreenshotRequest::RequestScreenshot(TEXT("TeamRespawn.png"), true, false);
         SmokeStep = 12;
     }
     else if (SmokeStep == 12 && !Cars[1]->IsOut() && !Frame.Cars[1].Respawn && Cars[1]->GetActorLocation().X > 4000)

@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-series). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.16.0 Team Awareness playtest](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -30,6 +30,8 @@ Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
 
@@ -136,7 +138,6 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Medium priority · Teamwork and player identity
 
-- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
 - [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
 - [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.
 

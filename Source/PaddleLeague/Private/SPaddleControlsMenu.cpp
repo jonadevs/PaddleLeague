@@ -225,6 +225,10 @@ namespace
             TEXT("Ball cam indicator"),
             TEXT("Flip availability"),
             TEXT("Flip reset notice"),
+            TEXT("Teammate boost"),
+            TEXT("Teammate direction"),
+            TEXT("Teammate respawn"),
+            TEXT("Kickoff assignment"),
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
             TEXT("Grass"),
@@ -638,6 +642,10 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
         return FText::FromString(FString::Printf(TEXT("%d FPS"), FPS));
     }
     if (Row == FPlayer::FlipStatusRow) return FText::FromString(P.bFlipStatus ? TEXT("On") : TEXT("Off"));
+    if (Row == FPlayer::TeamBoostRow) return FText::FromString(P.bTeamBoost ? TEXT("On") : TEXT("Off"));
+    if (Row == FPlayer::TeamDirectionRow) return FText::FromString(P.bTeamDirection ? TEXT("On") : TEXT("Off"));
+    if (Row == FPlayer::TeamRespawnRow) return FText::FromString(P.bTeamRespawn ? TEXT("On") : TEXT("Off"));
+    if (Row == FPlayer::KickoffRoleRow) return FText::FromString(P.bKickoffRole ? TEXT("On") : TEXT("Off"));
     if (Row == FPlayer::ResetNoticeRow) return FText::FromString(P.bResetNotice ? TEXT("On") : TEXT("Off"));
     if (Row == FPlayer::BallCamIndicatorRow)
     {

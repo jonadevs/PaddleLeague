@@ -114,9 +114,10 @@ namespace
 
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
+        float Teammate(const FPaddleMatchHUD& Match, const FPaddlePreferences& Pref);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop);
-        void MatchDetails(const FPaddleMatchHUD& Match);
+        void MatchDetails(const FPaddleMatchHUD& Match, float RightBottom);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
         void Meter(EPaddleBoostMeter Type, int32 Value, bool bFast);
@@ -185,10 +186,13 @@ namespace
         const bool Final = Lan.Score.Phase == EDuelPhase::Finished;
         const bool Open = Chat.Open(Now,Final);
         const bool Pad = Open ? Chat.Pad : Player.UsesMenuGamepad();
-        const TCHAR* Keys[] = {TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4")};
+        const TCHAR* Keys[] = {TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4"),TEXT("5")};
         const TCHAR* Directions[] = {TEXT("Up"),TEXT("Right"),TEXT("Down"),TEXT("Left")};
-        const TCHAR* Groups[] = {TEXT("Team"),TEXT("Praise"),TEXT("Reply"),TEXT("Mute")};
+        const TCHAR* Groups[] = {TEXT("Team"),TEXT("Praise"),TEXT("Reply"),TEXT("Mute"),TEXT("Tactics")};
         const auto Shortcut = [&](int32 I) {
+            if (I == PaddleChat::Tactics)
+                return Pad && !Player.IsBoundToControl(EKeys::Gamepad_FaceButton_Right) ?
+                    (Player.UsesPlayStation() ? TEXT("Circle") : TEXT("B")) : Keys[I];
             return Pad && (Final || !Player.IsBoundToControl(PaddleChat::Direction(I))) ? Directions[I] : Keys[I];
         };
         // The results screen has two free columns below the stats table.
@@ -196,9 +200,9 @@ namespace
         constexpr float W = 364;
         if (Open)
         {
-            const auto Accent = Chat.Group == PaddleChat::Team ?
+            const auto Accent = PaddleChat::TeamOnly(Chat.Group) ?
                 (Lan.Lobby.Players[Local].bOrange ? Orange : TeamBlue) : Honey;
-            const auto Scope = Chat.Group == PaddleChat::Team ? TEXT("Teammates only") :
+            const auto Scope = PaddleChat::TeamOnly(Chat.Group) ? TEXT("Teammates only") :
                 Chat.Group == PaddleChat::Mute ? TEXT("Only you") : TEXT("Everyone");
             const int32 Rows = Chat.Group == PaddleChat::Mute ?
                 (Chat.MuteAll ? 1 : Lan.Lobby.Humans()) : PaddleChat::Choices;
@@ -224,19 +228,21 @@ namespace
         }
         else if (Final || Lan.Score.Phase == EDuelPhase::Countdown)
         {
-            Box(P,{W,Final ? 62.f : 98.f},Panel);
+            const bool TeamCalls = !Final && (PaddleChat::Recipients(Lan.Lobby, Local, 0) & ~(1 << Local));
+            const float HelpHeight = Final ? 62.f : TeamCalls ? 128.f : 98.f;
+            Box(P,{W,HelpHeight},Panel);
             Label(P+Vec(16,17),TEXT("Quick chat"),14,Honey);
             if (Chat.MuteAll) Label(P+Vec(W-16,17),TEXT("Muted"),12,Touring::Muted,1);
             int32 Row = 0;
-            for (int32 I=0; I<PaddleChat::Choices; ++I)
+            for (int32 I=0; I<=PaddleChat::Tactics; ++I)
             {
-                if ((I == 0 && !(PaddleChat::Recipients(Lan.Lobby, Local, 0) & ~(1 << Local))) || (Final && (I==0 || I==2))) continue;
+                if ((PaddleChat::TeamOnly(I) && !TeamCalls) || (Final && I == PaddleChat::Reactions)) continue;
                 const Vec R = P+Vec(16+172*(Row%2),45+30*(Row/2));
                 ++Row;
                 Label(R,Shortcut(I),12,Honey);
                 Label(R+Vec(Pad ? 60 : 22,0),Groups[I],13,Cream);
             }
-            P.Y += 106;
+            P.Y += HelpHeight+8;
         }
         if (Final) P = L.Origin+Vec(858,545);
         if (Now < Chat.NoticeUntil)
@@ -250,7 +256,7 @@ namespace
             if (Now >= Line.Until || !Lan.Lobby.Occupied(Line.Seat)) continue;
             const auto& Sender = Lan.Lobby.Players[Line.Seat];
             const auto Color = Sender.bOrange ? Orange : TeamBlue;
-            const bool Team = Line.Id / PaddleChat::Choices == PaddleChat::Team;
+            const bool Team = PaddleChat::TeamOnly(Line.Id / PaddleChat::Choices);
             const FString Text = PaddleChat::Phrase(Line.Id);
             FString Name = Line.Seat == Local ? FString(TEXT("You")) : Sender.Name;
             const float X = Team ? 70.f : 14.f;
@@ -304,7 +310,61 @@ namespace
             }
     }
 
-    void FPainter::MatchDetails(const FPaddleMatchHUD& Match)
+    float FPainter::Teammate(const FPaddleMatchHUD& Match, const FPaddlePreferences& Pref)
+    {
+        const auto& Mate = Match.Teammate;
+        const Vec P(L.Size.X-269,174);
+        if (Mate.Seat == INDEX_NONE) return 70.f+25*Match.Drivers;
+        const bool Respawning = Mate.Respawn > 0;
+        const bool Boost = Pref.bTeamBoost && !Respawning;
+        const bool Arrow = Pref.bTeamDirection && !Respawning && !Mate.Bearing.IsNearlyZero();
+        const bool Kickoff = Pref.bKickoffRole && !Respawning && (Match.Score.Phase == EDuelPhase::Countdown ||
+            Match.Score.Phase == EDuelPhase::Kickoff) && Match.Score.KickoffLeads;
+        if (!Arrow && !Boost && !Kickoff && !(Respawning && Pref.bTeamRespawn)) return 70.f+25*Match.Drivers;
+
+        const auto Team = Match.bOrange ? Orange : TeamBlue;
+        const float Height = Respawning || Boost ? 75.f : 48.f;
+        const float Right = Arrow ? 187.f : 228.f;
+        Box(P,{243,Height},Panel);
+        Box(P,{4,Height},Team);
+        const auto& Name = Match.Names[Mate.Seat];
+        int32 Pt = 14;
+        while (Pt > 8 && Width(Name,Pt) > Right-17) --Pt;
+        Label(P+Vec(15,Boost || Respawning ? 18 : 24),Name,Pt,Team);
+        if (Arrow)
+        {
+            const Vec D = Mate.Bearing;
+            const Vec Side(-D.Y,D.X);
+            const Vec C = P+Vec(216,Height*.5f);
+            Box(C-Vec(18,18),{36,36},Team.CopyWithNewOpacity(.18f),0,&Round);
+            Stroke(C,{-D*9,D*10},Cream,3);
+            Stroke(C,{-Side*8+D,D*10,Side*8+D},Cream,3);
+        }
+        if (Respawning && Pref.bTeamRespawn)
+        {
+            Label(P+Vec(15,49),TEXT("RESPAWNING"),12,Honey);
+            Label(P+Vec(227,48),FString::Printf(TEXT("%d s"),Mate.Respawn),16,Cream,1);
+        }
+        else if (Boost)
+        {
+            const auto Ink = Mate.Boost < 20 && !Mate.bUnlimited ? Honey : Team;
+            Label(P+Vec(15,42),TEXT("BOOST"),10,Touring::Muted);
+            Label(P+Vec(Right,41),Mate.bUnlimited ? FString(TEXT("Unlimited")) : FString::FromInt(Mate.Boost),14,Cream,1);
+            const float Span = Right-15;
+            Box(P+Vec(15,58),{Span,6},Rule);
+            Box(P+Vec(15,58),{Span*(Mate.bUnlimited ? 1.f : Mate.Boost*.01f),6},Ink);
+        }
+        if (Kickoff)
+        {
+            const bool Go = (Match.Score.KickoffLeads & (1 << Match.LocalSeat)) != 0;
+            const Vec Row = P+Vec(0,Height+2);
+            Box(Row,{243,35},Go ? Honey : Team);
+            Label(Row+Vec(121,17),Go ? TEXT("You take kickoff") : TEXT("You cover"),14,Pine,.5f);
+        }
+        return P.Y+Height+(Kickoff ? 37 : 0)+4;
+    }
+
+    void FPainter::MatchDetails(const FPaddleMatchHUD& Match, float RightBottom)
     {
         using ENotice = FPaddleMatchHUD::ENotice;
         const bool ShowNotice = Match.Opacity > 0 && !Match.Message.IsEmpty();
@@ -345,12 +405,14 @@ namespace
             const Vec Tag = Driver.Position * L.Size;
             if (Tag.Y < 46 || Tag.Y > L.Size.Y-18) continue;
             Vec P(FMath::Clamp(Tag.X-W*.5f,10.f,L.Size.X-W-10),Tag.Y-37);
+            const bool UnderRoster = Match.bOnline && P.X+W > L.Size.X-275;
+            if (UnderRoster && P.Y >= RightBottom-10) P.Y = FMath::Max(P.Y, RightBottom);
             // Stack labels when cars line up in the camera.
             while (Placed.ContainsByPredicate([&](const FBox2f& Other)
                 { return Other.Intersect(FBox2f(P-Vec(10,2), P+Vec(W+10,29))); }))
                 P.Y -= 32;
             if (P.Y < 8) continue;
-            if (Match.bOnline && P.X+W > L.Size.X-275 && P.Y < (Match.bDoubles ? 170 : 120)) continue;
+            if (UnderRoster && P.Y < RightBottom) continue;
             const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
             if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < (Goal ? 360 : 225)+W*.5f &&
                 P.Y < (Goal ? 180 : ShowNotice ? 150 : 92)) continue;
@@ -961,11 +1023,16 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (Match.Score.Phase != EDuelPhase::Training)
     {
         Paint.Scoreboard(Match);
-        if (!Finished && Match.Score.Phase != EDuelPhase::Replay) Paint.MatchDetails(Match);
-        if (!ShowStats && Match.Score.Phase == EDuelPhase::Countdown)
+        const float Bottom = ShowStats ? 70.f+25*Match.Drivers : Paint.Teammate(Match,Pref);
+        const bool Hint = !ShowStats && Match.Score.Phase == EDuelPhase::Countdown;
+        // Put the stats shortcut above the roster when a teammate needs the space below.
+        const float StatsY = Bottom > 174 && !Pref.bShowFPS ? 18.f : FMath::Max(174.f,Bottom+5);
+        if (!Finished && Match.Score.Phase != EDuelPhase::Replay)
+            Paint.MatchDetails(Match,Hint ? FMath::Max(StatsY+46,Bottom) : Bottom);
+        if (Hint)
         {
             const auto Key = !Player->UsesMenuGamepad() ? TEXT("Tab") : Player->UsesPlayStation() ? TEXT("Create") : TEXT("View");
-            const Vec P(Paint.L.Size.X-269,174);
+            const Vec P(Paint.L.Size.X-269,StatsY);
             Paint.Box(P,{243,40},Panel);
             Paint.Key(P+Vec(46,20),Key,72);
             Paint.Label(P+Vec(94,20),TEXT("Match stats"),14,Cream);

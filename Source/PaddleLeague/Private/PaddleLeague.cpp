@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Private series, arena votes and match-scoped result actions.
-        FNetworkVersion::SetGameNetworkProtocolVersion(14);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(14);
+        // Host-assigned kickoff roles and additional team chat presets.
+        FNetworkVersion::SetGameNetworkProtocolVersion(15);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(15);
     }
 };
 

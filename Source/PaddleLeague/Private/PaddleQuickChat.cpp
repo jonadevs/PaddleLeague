@@ -21,20 +21,22 @@ namespace PaddleChat
         static const TCHAR* Phrases[] = {
             TEXT("I got it!"), TEXT("Take the shot!"), TEXT("Defending!"), TEXT("Need boost!"),
             TEXT("Nice shot!"), TEXT("Great pass!"), TEXT("What a save!"), TEXT("GG!"),
-            TEXT("Thanks!"), TEXT("Sorry!"), TEXT("No problem!"), TEXT("Well played!")
+            TEXT("Thanks!"), TEXT("Sorry!"), TEXT("No problem!"), TEXT("Well played!"),
+            nullptr, nullptr, nullptr, nullptr, // Mute stays local.
+            TEXT("Pass here!"), TEXT("Centering!"), TEXT("Rotating back!"), TEXT("Leaving boost!")
         };
-        static_assert(UE_ARRAY_COUNT(Phrases) == Mute * Choices);
+        static_assert(UE_ARRAY_COUNT(Phrases) == (Tactics + 1) * Choices);
         return Id >= 0 && Id < UE_ARRAY_COUNT(Phrases) ? Phrases[Id] : nullptr;
     }
 
     uint8 Recipients(const FPaddleLobby& Lobby, int32 Sender, int32 Id)
     {
         if (!Phrase(Id) || !Lobby.Human(Sender) || Sender >= Lobby.Capacity()) return 0;
-        const bool TeamOnly = Id / Choices == Team;
-        if (TeamOnly && !Lobby.bDoubles) return 0;
+        const bool bPrivate = TeamOnly(Id / Choices);
+        if (bPrivate && !Lobby.bDoubles) return 0;
         uint8 Mask = 0;
         for (int32 I=0; I<Lobby.Capacity(); ++I)
-            if (Lobby.Human(I) && (!TeamOnly || Lobby.Players[I].bOrange == Lobby.Players[Sender].bOrange))
+            if (Lobby.Human(I) && (!bPrivate || Lobby.Players[I].bOrange == Lobby.Players[Sender].bOrange))
                 Mask |= 1 << I;
         return Mask;
     }
@@ -132,12 +134,14 @@ bool APaddlePlayerController::QuickChatInput(const FInputKeyEventArgs& Args)
     int32 Choice = INDEX_NONE;
     for (int32 I=0; I<Choices; ++I)
         if (Key == Numbers[I] || Key == Direction(I)) Choice = I;
+    if (!Open && !Finished && (Key == EKeys::Five || Key == EKeys::Gamepad_FaceButton_Right))
+        Choice = Tactics;
     if (Choice == INDEX_NONE || (!Finished && IsBoundToControl(Key))) return false;
     if (!Open)
     {
         // Leave vertical results navigation available until a group opens.
         if (Finished && Key.IsGamepadKey() && (Choice == 0 || Choice == 2)) return false;
-        if (Choice == Team && !(Recipients(State->Lobby, Local, 0) & ~(1 << Local)))
+        if (TeamOnly(Choice) && !(Recipients(State->Lobby, Local, 0) & ~(1 << Local)))
         {
             Chat.Notify(TEXT("No human teammate for team chat"),Now);
             return true;

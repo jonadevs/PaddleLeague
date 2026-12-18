@@ -49,6 +49,15 @@ With SHIFT-01, slow down on the flat pitch and press T or click both sticks
 to transform. Boost sprints without using fuel. Jump works on foot too.
 Use the same transform control to drive again. Respawns start in car form.
 
+Team awareness
+In 2v2 and on the paired side of 1v2, check below the player list for
+your teammate's boost and respawn timer. The arrow points toward a
+teammate off screen. Down means behind the camera. The closer driver
+takes kickoff and the left driver goes on a tie. The other driver covers.
+Change the four indicators separately in Settings > Video.
+For a human teammate, press 5 or unassigned B / Circle, then 1 or D-pad
+Up for "Pass here!" during play.
+
 Private match series
 Choose Series in the lobby for best of 3, 5 or 7. Teams stay fixed.
 Choose Fixed, Random or Player vote for the arena. Use Q / E or the

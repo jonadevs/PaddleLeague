@@ -5777,6 +5777,8 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     }
     TArray<UMeshComponent*> WatchedParts;
     if (Watched != INDEX_NONE) Fade.GetPatchParts(Watched, WatchedParts);
+    auto* Original = WatchedParts.IsEmpty() ? nullptr : WatchedParts[0]->GetMaterial(0);
+    const bool bGlass = Original && WatchedParts[0]->ComponentHasTag(TEXT("ClubPanel"));
     for (int32 Frame = 0; Frame < 18; ++Frame) Fade.Update(Inside, Centre, 1.0 / 60.0);
     if (Watched != INDEX_NONE && WatchedParts.Num() > 0)
     {
@@ -5784,6 +5786,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         FLinearColor Shown = FLinearColor::Black;
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
         if (Material) Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Shown);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass retains its grid shader while fading"), Material == Original && !Data.IsEmpty());
+            Shown.A = Data.IsEmpty() ? -1.f : 1.f - Data[0];
+        }
         AddInfo(FString::Printf(TEXT("After 0.3 s inside: opacity %.3f, material %s alpha %.3f"), Partial,
             Material ? *Material->GetName() : TEXT("none"), Shown.A));
         TestTrue(TEXT("Opacity returns gradually"), Partial > 0.2 && Partial < 0.8);
@@ -5795,7 +5803,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     if (WatchedParts.Num() > 0)
     {
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
-        TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass restores its original visibility"), Material == Original && !Data.IsEmpty() && Data[0] == 0.f);
+        }
+        else TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
     }
 
     // Inside the court nothing fades, wherever the camera and targets are, so nothing shimmers at a distance.
@@ -5848,6 +5861,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
     int32 LidPatches = 0, OversizedLidPatches = 0, CeilingMarks = 0;
+    int32 ClubPanels = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
     {
@@ -5877,6 +5891,12 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
             if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(Part))
             {
                 ++Cables;
+                if (Mesh->ComponentHasTag(TEXT("ClubPanel")))
+                {
+                    ++ClubPanels;
+                    TestTrue(TEXT("Clear panels use a single translucent section"), Mesh->GetNumSections() == 1
+                        && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetBlendMode() == BLEND_Translucent);
+                }
                 if (FMath::IsNearlyEqual(Fade.GetPatchFrame(Patch).GetLocation().Z, PaddleCourtGeometry::LidHeight, .01))
                 {
                     ++LidPatches;
@@ -5893,6 +5913,9 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
+    const bool bClub = Style->GetStyle() == EPaddleVisualStyle::Cove || Style->GetStyle() == EPaddleVisualStyle::BlueHour;
+    TestTrue(TEXT("Only Cove and Blue Hour use clear panels on every wall and ceiling"),
+        bClub ? ClubPanels > 200 && ClubPanels >= LidPatches : ClubPanels == 0);
     TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
     TestTrue(TEXT("Ceiling is split into local cable patches"), LidPatches > 0);
     TestEqual(TEXT("Ceiling has side, team and distance markings"), CeilingMarks, 4);

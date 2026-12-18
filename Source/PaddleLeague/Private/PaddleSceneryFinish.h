@@ -15,6 +15,9 @@ namespace PaddleScenery
     };
 
     UMaterialInterface* WhaleMaterial();
+    UMaterialInterface* ClubGlassMaterial();
+    UMaterialInterface* MotorNetMaterial();
+    UMaterialInterface* ClubBankMaterial();
     UProceduralMeshComponent* Add(AActor& Owner, const PaddleVisuals::FMesh& Mesh,
         UMaterialInterface* Base, FLinearColor Color, EFinish Finish,
         PaddleVisuals::EMeshRole Role = PaddleVisuals::EMeshRole::Visual);

@@ -41,6 +41,9 @@ struct FPaddleFadePart
     UPROPERTY()
     TObjectPtr<UMeshComponent> Mesh;
 
+    // Clear panels keep their shared material and use primitive data slot 0 for the fade.
+    bool bPanel = false;
+
     // The part's own materials and their translucent copies, one per material slot.
     UPROPERTY()
     TArray<TObjectPtr<UMaterialInterface>> Opaque;
@@ -83,7 +86,7 @@ struct FPaddleSightFade
     // A new empty patch whose box is aligned with Frame (rotation and origin; scale is ignored).
     int32 AddPatch(const FTransform& Frame);
     // Registers a registered visual-only component with a patch and grows the patch box to its bounds.
-    void AddPart(int32 Patch, UMeshComponent* Part);
+    void AddPart(int32 Patch, UMeshComponent* Part, bool bPanel = false);
 
     // Move every patch toward the opacity its clearance asks for. Call once per frame after the camera.
     void Update(const FVector& Eye, TConstArrayView<FTarget> Targets, double DeltaSeconds);

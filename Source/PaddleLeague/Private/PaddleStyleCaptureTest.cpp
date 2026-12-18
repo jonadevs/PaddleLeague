@@ -178,12 +178,19 @@ namespace PaddleBaseline
                 const FVector Target = Venue == EPaddleVisualStyle::Totality ? FVector(0,-1950,1280)
                     : Venue == EPaddleVisualStyle::Kiln || Venue == EPaddleVisualStyle::PaperValley ? FVector(0,-500,730)
                     : FVector(0,1180,245);
-                return {Kickoff,
+                TArray<FPose> Views = {Kickoff,
                     {TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}},
                     {TEXT("Gallery"), Start, {0,0,R}, {-1860,-1500,410}, {2200,-6500,625}},
                     {TEXT("Reverse"), Start, {0,0,R}, {1510,0,460}, {-8000,0,450}},
                     {TEXT("Balcony"), Start, {0,0,R}, {-1500,1380,425}, {4100,6420,520}},
                     {TEXT("Overview"), Start, {0,0,R}, Balcony, Target}};
+                if (Venue==EPaddleVisualStyle::Cove || Venue==EPaddleVisualStyle::BlueHour)
+                {
+                    Views.Add({TEXT("GoalFront"), {3990,-390,H}, {4820,520,R}, {3710,0,182}, {5120,0,316}});
+                    Views.Add({TEXT("GoalAngle"), {-4240,480,H}, {-4970,-640,R}, {-4430,-1530,290}, {-5180,-440,363}});
+                    Views.Add(Wall);
+                }
+                return Views;
             }
             if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
             {

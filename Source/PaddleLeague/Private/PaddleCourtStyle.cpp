@@ -317,6 +317,11 @@ void APaddleCourtStyle::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearC
 
 void APaddleCourtStyle::BuildCourt()
 {
+    if (UsesClubCourt())
+    {
+        ClubGlass = UMaterialInstanceDynamic::Create(PaddleScenery::ClubGlassMaterial(),this);
+        ClubGlass->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.45f,1.56f,1.63f));
+    }
     constexpr int32 StripeCount = 12;
     const FPaddleStylePalette& P = Palette;
     const auto Walls = WallSegments(Court->GetMap());
@@ -481,8 +486,19 @@ void APaddleCourtStyle::BuildCourt()
     // The banks the cars drive on: the arena's collision mesh, drawn here.
     auto* BankSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
         PaddleStadium::Material(PaddleStadium::EFinish::Bank) : ColorMaterial.Get();
+    if (ClubGlass) BankSurface = PaddleScenery::ClubBankMaterial();
     for (const auto& Mesh : BankMeshes(Court->GetMap()))
-        PaddleVisuals::AddMesh(*this, Mesh, BankSurface, P.Bank, PaddleVisuals::EMeshRole::Shaded);
+    {
+        auto* Bank = PaddleVisuals::AddMesh(*this, Mesh, BankSurface, P.Bank, PaddleVisuals::EMeshRole::Shaded);
+        if (ClubGlass)
+        {
+            const auto Goal = APaddleArena::GoalAt(Court->GetMap(),1.);
+            auto* Paint = CastChecked<UMaterialInstanceDynamic>(Bank->GetMaterial(0));
+            Paint->SetVectorParameterValue(TEXT("CourtSize"),FLinearColor(RoofHeight,APaddleArena::BankRadius,HalfLength));
+            Paint->SetVectorParameterValue(TEXT("Opening"),FLinearColor(FMath::Abs(Goal.CenterY),
+                Goal.HalfWidth+GoalPostWidth*.5,Goal.Base > 0. ? -PostTaper : PostTaper));
+        }
+    }
     // The camera can look back through the ceiling bank. Its paint must be
     // single-sided like the bank itself or a bright stripe passes over the ball.
     const auto Paint = [&](const FBankPaint& Lines, bool bCeiling)
@@ -556,15 +572,19 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
     const double Base = Goal.Base;
     const double Y = Goal.CenterY;
     GoalFrame(Side, Goal, &Sections);
-    auto* TrimSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
+    const bool bMotor = UsesClubCourt();
+    auto* TrimSurface = bMotor || GetStyle()==EPaddleVisualStyle::Stadium ?
         PaddleStadium::Material(PaddleStadium::EFinish::Metal) : ColorMaterial.Get();
-    const auto Alloy = FMath::Lerp(Slate, Palette.Post, .5f);
-    for (const auto& Section : Sections)
+    const auto Alloy = bMotor ? FLinearColor(.085f,.115f,.16f) : FMath::Lerp(Slate, Palette.Post, .5f);
+    const auto Lamp = bMotor ? Accent * 4.5f + FLinearColor(.48f,.38f,.25f,0.f) : Accent * 2.2f;
+    for (int32 Index = 0; Index < Sections.Num(); ++Index)
     {
+        const auto& Section = Sections[Index];
         const int32 Patch = SightFade.AddPatch(FTransform::Identity);
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Frame, TrimSurface, Alloy, PaddleVisuals::EMeshRole::Shaded));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
-        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Accent * 2.2f));
+        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp));
+        if (bMotor) AddMotorTrim(Side, Goal, Index, Patch, Accent);
         if (!Section.Return.Vertices.IsEmpty())
         {
             SightFade.AddPart(SightFade.AddPatch(FTransform::Identity),
@@ -572,9 +592,12 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
         }
     }
     const double WallX = Mouth + Side * WallThickness * .5;
-    AddBox(FVector(WallX, Y, Base + (GoalHeight + PostWidth + WallHeight) * 0.5),
-        FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
-    AddBox(FVector(WallX, Y, Base + WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
+    if (!bMotor)
+    {
+        AddBox(FVector(WallX, Y, Base + (GoalHeight + PostWidth + WallHeight) * 0.5),
+            FVector(WallThickness, FullWidth, WallHeight - GoalHeight - PostWidth), Slate, FRotator::ZeroRotator, true);
+        AddBox(FVector(WallX, Y, Base + WallHeight + 8), FVector(WallThickness + 16, FullWidth, 16), Accent);
+    }
     const double FaceX = Mouth - Side * 6;
     const double Badge = Base > 0 ? 1640.0 : 1400.0;
     // Leave the Alpine saddle visible through the cable panel above the crossbar.
@@ -614,6 +637,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
         const double Wide = Goal.HalfWidth;
         const double Start = Side * GoalReturn;
         FCableSpec Spec;
+        Spec.bGoalNet = true;
         Spec.Rail = Accent * 0.7f;
         Spec.bEndPost = true;
         Spec.bTopRail = true;
@@ -649,6 +673,11 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
         Spec.VCuts = {0.0, Wide, 2.0 * Wide};
         AddCablePanel(Spec);
     }
+    if (bMotor)
+    {
+        AddMotorBacking(Side, Goal, Accent);
+        return;
+    }
     // The curves at the back: the arena's collision mesh, drawn here. One-sided and inward facing, so the curves
     // never block a view from behind the goal.
     PaddleVisuals::AddMesh(*this, GoalCurves(Side, Goal), ColorMaterial, Pocket, PaddleVisuals::EMeshRole::Shaded);
@@ -666,6 +695,11 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
 
 void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
 {
+    if (ClubGlass)
+    {
+        AddClubPanels(Spec);
+        return;
+    }
     if (GetStyle() != EPaddleVisualStyle::Classic)
     {
         Spec.StrandWidth = 2.4;

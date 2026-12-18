@@ -931,6 +931,7 @@ void APaddleGameMode::StartDuel()
 {
     APaddleCar* Car = GetPlayerCar();
     if (!Car || (IsDuel() && Phase != EDuelPhase::Finished)) return;
+    bFreePlayResetPending = false;
     if (Car->IsShiftActive()) ResetPractice(*Car);
     if (!IsValid(Drivers[1]))
     {
@@ -965,6 +966,7 @@ void APaddleGameMode::ReturnToTraining()
 {
     if (bLan) return;
     EndGuidedPractice();
+    bFreePlayResetPending = false;
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
@@ -1171,19 +1173,26 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         }
         return;
     }
+    // Keep physics and the chase camera live, but ignore rebounds and further
+    // crossings until the same reset used by the manual shortcut ends the goal.
+    if (bFreePlayResetPending)
+    {
+        if (Car && GoalAge() >= 1.) ResetPractice(*Car);
+        return;
+    }
     if (bScored)
     {
         GoalCrossing = Ball->GetActorLocation();
         ++GoalsScored;
-        RegeneratePark();
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
         if (Car)
         {
+            bFreePlayResetPending = true;
             Car->PlayGoal();
-            ResetPractice(*Car);
         }
         else
         {
+            RegeneratePark();
             Ball->ResetTo(BallStart);
         }
     }
@@ -1213,6 +1222,12 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    if (bFreePlayResetPending)
+    {
+        bFreePlayResetPending = false;
+        if (!InGuidedPractice()) RegeneratePark();
+        else GoalAnnouncementUntil = 0;
+    }
     if (Challenges.InProgress() && IsValid(Ball))
     {
         Challenges.Reset(Car, *Ball);

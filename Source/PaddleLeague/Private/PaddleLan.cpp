@@ -26,6 +26,9 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Body.Capture(*Car.GetStepBody());
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
+    // Out-of-play bodies are parked underground. Replicate the bumper contact
+    // instead so both views place the burst at the same spot, even after loss.
+    if (Respawn) Body.Position = Car.DemolitionPoint;
     FormStep = Car.FormStep;
     WalkerState = FormStep ? Car.Walker.Pack() : 0;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);

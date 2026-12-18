@@ -261,6 +261,7 @@ private:
     // The bot's own jump button, held across steps like a gamepad's.
     bool bBotJumpHeld = false;
     bool bRemovePending = false;
+    FVector DemolitionPoint = FVector::ZeroVector;
     PaddlePhysics::FPendingMove Pending;
     bool bOut = false;
     int32 RespawnSteps = 0;
@@ -348,7 +349,7 @@ private:
     // Results of the last step, for sound and visuals on the game thread.
     bool bBoosting = false;
     double Pedal = 0.0;
-    enum class EPressure { Takeoff, AirJump, Landing };
+    enum class EPressure { Takeoff, AirJump, Landing, Stall };
     struct FPressureWave
     {
         EPressure Kind;

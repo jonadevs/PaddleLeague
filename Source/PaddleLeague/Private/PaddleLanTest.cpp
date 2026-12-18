@@ -11,6 +11,8 @@
 #include "PaddleReshuffle.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleDemolition.h"
+#include "EngineUtils.h"
 #include "PaddleSkins.h"
 #include "Components/SceneComponent.h"
 #include "PaddlePhysics.h"
@@ -230,6 +232,20 @@ void APaddleLanState::RunSmokeTest()
     {
         Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
             Button, Event, FPlatformTime::Cycles64()));
+    };
+    const auto CheckExplosion = [this]()
+    {
+        int32 Count = 0;
+        for (TActorIterator<APaddleDemolition> It(GetWorld()); It; ++It)
+        {
+            if (It->GetOwner() != Cars[1].Get()) continue;
+            ++Count;
+            if (!It->GetActorLocation().Equals(Frame.Cars[1].Body.Position, 1.) || It->GetActorLocation().Z < -100.)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST misplaced demolition"));
+        }
+        if (Count != 1) UE_LOG(LogTemp, Error, TEXT("LAN TEST expected one demolition burst, saw %d"), Count);
+        if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+            FScreenshotRequest::RequestScreenshot(TEXT("LanDemolition.png"), true, false);
     };
     const bool bPrivate = Player->IsPrivateMatch();
     TGuardValue<bool> AllowController(Player->bTestControllerInput, true);
@@ -753,10 +769,13 @@ void APaddleLanState::RunSmokeTest()
         Key(EKeys::LeftShift, IE_Pressed);
         ++SmokeStep;
     }
-    else if (SmokeStep == 7 && Game && Cars[1]->IsOut())
+    else if (SmokeStep == 7 && Game && Cars[1]->IsOut() && Cars[1]->IsHidden() && Frame.Cars[1].Respawn)
     {
+        // The replicated hidden flag can arrive before the local car's presentation tick.
+        if (Cars[1]->GetRespawnDelay() > 2.9) return;
         Key(EKeys::W, IE_Released);
         Key(EKeys::LeftShift, IE_Released);
+        CheckExplosion();
         UE_LOG(LogTemp, Display, TEXT("LAN TEST host demolition"));
         // The kickoff ball is untouched during the jump and demolition.
         // Seed an exact, non-default clock and score before dropping the link.
@@ -939,6 +958,9 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 10 && !Game && Cars[1]->IsOut() && Cars[1]->IsHidden() && Frame.Cars[1].Respawn)
     {
+        // The replicated hidden flag can arrive before the local car's presentation tick.
+        if (Cars[1]->GetRespawnDelay() > 2.9) return;
+        CheckExplosion();
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest demolition"));
         ++SmokeStep;
     }

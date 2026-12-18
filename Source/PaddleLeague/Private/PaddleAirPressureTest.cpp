@@ -52,6 +52,18 @@ bool FPaddleAirPressureTest::RunTest(const FString& Parameters)
         for (int32 I = 0; I <= Hz / 4; ++I) Car->UpdateAirPressure(Dt);
         TestFalse(TEXT("Pressure dissipated"), Mesh->IsVisible());
 
+        Car->PendingWaves.Add({EKind::Stall, FTransform::Identity, 1.});
+        Car->UpdateAirPressure(Dt);
+        TestTrue(TEXT("Stall draws pressure without flip torque"), Mesh->IsVisible());
+        constexpr int32 Strip = 2 * (32 + 1);
+        if (Car->AirVertices.Num() >= 4 * Strip)
+        {
+            const FVector Left = Car->AirVertices[32], Right = Car->AirVertices[32 + 2 * Strip];
+            TestTrue(TEXT("Stall streaks mirror each other"), Left.Y < 0 && Right.Equals(FVector(Left.X, -Left.Y, Left.Z)));
+        }
+        Car->UpdateAirPressure(.21);
+        TestFalse(TEXT("Stall dissipates"), Mesh->IsVisible());
+
         Car->ResetNoticeSteps = Car->ResetNoticeDuration;
         Car->UpdateAirPressure(Dt);
         TestTrue(TEXT("Confirmed reset lights the underbody"), Mesh->IsVisible());
@@ -116,7 +128,7 @@ namespace
             if (++Frame < 0) return false;
             const int32 Take = Frame / 110;
             const int32 T = Frame % 110;
-            if (Take == 5)
+            if (Take == 6)
             {
                 PC.SetViewTarget(&Car);
                 Camera->Destroy();
@@ -128,11 +140,12 @@ namespace
                 Game.ResetPractice(Car);
                 if (Take == 4) Car.ResetTo(Car.PlacementFor(FVector(-1400.,0.,370.), 0.));
             }
-            if (Take < 4 && (T == 12 || T == 23 || T == 30 || T == 34)) Key(EKeys::E, T == 12 || T == 30);
+            if (Take != 4 && (T == 12 || T == 23 || T == 30 || T == 34)) Key(EKeys::E, T == 12 || T == 30);
             if (T == 28 || T == 34)
             {
                 if (Take & 1) Key(EKeys::D, T == 28);
                 if (Take & 2) Key(EKeys::W, T == 28);
+                if (Take == 5) Key(EKeys::Q, T == 28);
             }
             if (Take != 3)
             {

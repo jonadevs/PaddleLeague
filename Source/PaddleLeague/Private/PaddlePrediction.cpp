@@ -124,7 +124,11 @@ private:
     {
         if (Truth.Respawn)
         {
-            if (!Car.IsOut()) Car.Demolish();
+            if (!Car.IsOut())
+            {
+                Car.DemolitionPoint = Truth.Body.Position;
+                Car.Demolish();
+            }
             Car.RespawnSteps = Truth.Respawn;
             Car.RespawnPreview = Truth.Preview;
             return;

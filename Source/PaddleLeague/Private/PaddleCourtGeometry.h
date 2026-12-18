@@ -75,7 +75,15 @@ namespace PaddleCourtGeometry
 
     // Collision and its visible copy share the same bank meshes.
     TArray<PaddleVisuals::FMesh> BankMeshes(EPaddleMap Map);
-    // Each upright, shoulder and the bar fades independently. Collision uses all the same faces in one mesh.
+    // Clip visual layers at matching boundaries before assigning their surface materials.
+    // The collision mesh stays continuous.
+    struct FGoalSlice
+    {
+        int32 Axis = 0;
+        double Low = -DBL_MAX, High = DBL_MAX;
+        PaddleVisuals::FMesh Clip(const PaddleVisuals::FMesh& Mesh) const;
+    };
+    TArray<FGoalSlice> GoalSlices(const FPaddleGoal& Goal, int32 Section);
     struct FGoalSection
     {
         PaddleVisuals::FMesh Frame, Paint, Light, Return;

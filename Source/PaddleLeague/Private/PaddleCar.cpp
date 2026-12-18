@@ -1,4 +1,5 @@
 #include "PaddleCar.h"
+#include "PaddleDemolition.h"
 #include "PaddleJumpInput.h"
 #include "PaddleShift.h"
 #include "PaddleBoost.h"
@@ -33,6 +34,7 @@
 namespace
 {
     constexpr double CameraScale = FPaddlePreferences::CameraScale;
+    constexpr double RespawnSeconds = 3.0;
     constexpr double EmberLifetime = 0.29;
     constexpr double EmberInterval = 0.016;
     // Rear-wheel trails: seconds a point lasts, travel between points, most points per side, and ribbon size.
@@ -270,6 +272,13 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         // A demolition from the physics step, which already moved the body out of play.
         bRemovePending = false;
+        // A reconnect can first see a wreck long after the impact.
+        if (GetRespawnDelay() > RespawnSeconds - .5 && GetNetMode() != NM_DedicatedServer)
+        {
+            FActorSpawnParameters Params;
+            Params.Owner = this;
+            GetWorld()->SpawnActor<APaddleDemolition>(DemolitionPoint, FRotator::ZeroRotator, Params);
+        }
         if (const APlayerController* Local = GetWorld()->GetFirstPlayerController())
             if (const auto* PlayerCar = Cast<APaddleCar>(Local->GetPawn()))
                 PlayerCar->CourtAudio->Inputs->Demolition.Store(true);
@@ -466,7 +475,6 @@ namespace
     constexpr double BoostMinTime = 0.1;
     constexpr double BoostGroundAcceleration = 2975.0 / 3.0;
     constexpr double BoostAirAcceleration = 3175.0 / 3.0;
-    constexpr double RespawnSeconds = 3.0;
     constexpr double BumpCooldownSeconds = 0.25;
     constexpr double BumpMinForward = 64.5;
 
@@ -538,6 +546,7 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
         if (Hitter.bSupersonic && Hitter.IsOrange() != Other.IsOrange())
         {
             if (!bAllowDemo) return nullptr;
+            Other.DemolitionPoint = Point;
             Other.bDemolishPending = true;
             Victim = &Other;
         }
@@ -1005,7 +1014,9 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
                 FlipTorque = FVector(-Direction.Y, Direction.X, 0.0);
                 if (FMath::Abs(Direction.X) < 0.1) Direction.X = 0.0;
                 if (FMath::Abs(Direction.Y) < 0.1) Direction.Y = 0.0;
-                if (!Direction.IsZero())
+                if (Direction.IsZero())
+                    PendingWaves.Add({EPressure::Stall, FTransform(Rotation, PaddlePhysics::MassCenter(Body)), 1.});
+                else
                 {
                     const bool bBackwards = FMath::Abs(ForwardSpeed) < 100.0
                         ? Direction.X < 0.0 : (Direction.X >= 0.0) != (ForwardSpeed >= 0.0);

@@ -305,13 +305,13 @@ Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings
 
 **Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the menu so you can choose **Play 1v1**. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
 
-Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. At ground level the goal floor and line remain visible when the camera fades the posts. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. Only the sections of the posts and crossbar blocking your view fade as you drive behind the goal. The ground-level goal floor and line stay visible. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
 In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
 
 Car cam lifts over low obstacle edges where there is room and holds its heading when the car slides on its roof.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off.
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off. A stall sends matching streaks out from both sides of the car.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
@@ -327,7 +327,7 @@ Every venue uses a Motorsport goal and clear Sports Club panels. The seams becom
 
 <a name="goal-celebrations"></a>
 
-**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
+**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. You can keep driving for one second after scoring. Press **R** or **View / Create** to reset early. Using a ball shortcut during that second resets the car and ball first, then starts the new play. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
 
 | Key | Venue | What to watch for |
 |---|---|---|
@@ -446,7 +446,7 @@ Each opponent drives the same car physics with the same speed and boost limits a
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
-Both cars use the same boost pads. Hitting the other car at supersonic speed demolishes it, and it respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
+Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
 
 ## Controls
 
@@ -574,7 +574,7 @@ To repeat one run, use `.\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium
 4. Press **R** while the car and ball are moving. Both should return to their starting positions with their momentum cleared.
 5. Hold **Boost** until the meter is empty, then drive across an amber pad to recharge.
 6. Tap and hold **Jump** on separate attempts. Jump again in the air with the stick centered, then try a directional flip and cancel it by pushing the stick the opposite way.
-7. Shoot into both goals and confirm that the counter increases and the car and ball reset after each goal.
+7. Score at both ends in Free Play. Check that the counter increases once, the car keeps moving for one second and the car and ball then reset. Try skipping the wait with **R**.
 8. Jump and try pitch, yaw, and both types of air roll. Toggle ball camera while moving around the ball.
 9. Drive the ball up a side bank at moderate speed. Follow it up, jump off just as the car goes vertical and pitch forward to land.
 10. Listen for shifts under throttle, a soft nozzle puff on boost taps, a fine continuous spray when held, a dry ball knock building into a heavier thump on hard shots, and a short wall rebound. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.

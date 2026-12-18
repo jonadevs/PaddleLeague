@@ -121,6 +121,8 @@ namespace PaddleFreePlay
         // A LAN lobby also uses the training phase while waiting for an opponent.
         if (!Game || Game->IsLan() || Game->InGuidedPractice() || Game->IsDuel() || World->IsPaused() || !Car || Car->IsShiftActive() || !IsValid(Game->GetBall()))
             return false;
+        // Start the requested play from the reset so the timer cannot interrupt it.
+        if (Game->IsFreePlayGoalPending()) Game->ResetPractice(*Car);
         Apply(Shortcut->Action, *Game->GetBall(), *Car, Game->GetArena()->GetMap());
         return true;
     }

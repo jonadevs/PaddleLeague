@@ -35,6 +35,7 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleDemolition.h"
 #include "PaddleBoost.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtPicker.h"
@@ -664,7 +665,7 @@ bool FPaddleArenaTest::RunTest(const FString& Parameters)
                 Ball->Launch(FVector(Side * 1000.0, 0, 0));
                 return true;
             }));
-        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.5f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.4f));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
             [this, Game, Ball, StartingGoals, Side]
             {
@@ -1424,6 +1425,8 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
                 if (Began < 0.0)
                 {
                     Began = Now;
+                    // End any celebration from the preceding straight shot before staging a new run.
+                    Game->ResetPractice(*Car);
                     Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 1133, APaddleCar::RideHeight)));
                     Ball->ResetTo(FVector(0, APaddleArena::HalfWidth - 847, APaddleBall::Radius + 1));
                     Car->Launch(FVector(0, Approach, 0));
@@ -1608,6 +1611,13 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
         if (FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
             FScreenshotRequest::RequestScreenshot(Name, true, false);
     };
+    const auto Bursts = [World](APaddleCar* Victim)
+    {
+        int32 Count = 0;
+        for (TActorIterator<APaddleDemolition> It(World); It; ++It)
+            if (It->GetOwner() == Victim) ++Count;
+        return Count;
+    };
     const auto Launch = [](auto* Actor, FVector Velocity)
     {
         Actor->Launch(Velocity);
@@ -1722,6 +1732,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 if (Age < 0.26) return false;
                 TestTrue(TEXT("Normal bump displaces the bot without removing it"),
                     !Bot->IsOut() && Bot->GetActorLocation().X > 8);
+                TestEqual(TEXT("Normal bump has no explosion"), Bursts(Bot), 0);
                 Car->ResetTo(FTransform(FVector(-307, 0, APaddleCar::RideHeight)));
                 Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(0, 0, APaddleCar::RideHeight)));
                 Launch(Car, FVector(PaddlePhysics::MaxSpeed, 0, 0));
@@ -1729,11 +1740,13 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             case EStep::Return:
                 if (Age < 0.22) return false;
                 TestTrue(TEXT("A direct top speed collision takes the bot out"), Bot->IsOut() && Bot->IsHidden());
+                TestEqual(TEXT("Bot explodes once"), Bursts(Bot), 1);
                 Capture(TEXT("Impact.png"));
                 break;
             case EStep::Counter:
                 // A demolished car comes back after 3 s at one of the four respawn spots by its own goal.
                 if (Age < 2.95) return false;
+                TestEqual(TEXT("Explosion clears before respawn"), Bursts(Bot), 0);
                 TestTrue(TEXT("Bot respawns in its own half"), !Bot->IsOut() && Bot->GetActorLocation().X > 4000);
                 Car->ResetTo(FTransform(FVector(0, 0, APaddleCar::RideHeight)));
                 Bot->ResetTo(FTransform(FRotator(0, 180, 0), FVector(307, 0, APaddleCar::RideHeight)));
@@ -1742,6 +1755,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             case EStep::PlayerOut:
                 if (Age < 0.22) return false;
                 TestTrue(TEXT("The bot can knock the player out too"), Car->IsOut() && !Bot->IsOut());
+                TestEqual(TEXT("Local player explodes once"), Bursts(Car), 1);
                 Capture(TEXT("Respawn.png"));
                 break;
             case EStep::Lead:
@@ -4807,6 +4821,36 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
             return true;
         }));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .7));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            TestEqual(TEXT("One crossing starts one celebration"), Game->GetGoalsScored(), Goals + I + 1);
+            TestTrue(TEXT("Goal is still playing"), Game->GoalAge() > 0. && Game->GoalAge() < 1.);
+            CheckLayout(Seed + I);
+            if (I == 1) Game->ResetPractice(*Car);
+            else SendKey(*Player, EKeys::W, IE_Pressed);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .15));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            CheckLayout(Seed + (I == 1 ? 2 : 0));
+            if (I == 1) TestTrue(TEXT("Manual reset skips the wait"), Ball->GetActorLocation().Size2D() < 10.);
+            else
+            {
+                SendKey(*Player, EKeys::W, IE_Released);
+                TestTrue(TEXT("Driver can accelerate during the celebration"), Car->GetVelocity().Size2D() > 50.);
+                TestTrue(TEXT("Ball has not snapped back early"), Ball->GetActorLocation().Size2D() > 1000.);
+            }
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            if (Game->GoalAge() >= 0. && Game->GoalAge() < .92) return false;
+            if (I == 0) TestTrue(TEXT("Layout persists through the last tenth of a second"),
+                Game->GetArena()->GetLayoutSeed() == Seed);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .15));
     }
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
@@ -4957,7 +5001,7 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Five);
             return true;
         }));
-        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.4));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 2.4));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
         {
             TestEqual(TEXT("Defend shot scores once at this end"), Game->GetGoalsScored(), Goals + (Side > 0 ? 1 : 2));
@@ -5144,7 +5188,7 @@ bool FPaddleSplitGoalsTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Five);
             return true;
         }));
-        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 1.35));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 2.35));
         ++Goals;
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
         {
@@ -5311,6 +5355,24 @@ bool FPaddleFreePlayTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         TestTrue(TEXT("A close pass comes back toward the moving car"), Ball->GetVelocity().X < 0);
+        Game->ResetPractice(*Car);
+        const auto Mouth = APaddleArena::GoalAt(Game->GetArena()->GetMap(), 0.);
+        Ball->ResetTo(FVector(4700., Mouth.CenterY, Mouth.Base + 140.));
+        Ball->Launch(FVector(1800., 0., 0.));
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .65));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Scoring starts the Free Play delay"), Game->IsFreePlayGoalPending());
+        TapKey(*Player, EKeys::Four);
+        TestFalse(TEXT("Ball shortcut skips the delay"), Game->IsFreePlayGoalPending());
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .85));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Launch survives the previous goal's reset time"), Ball->GetActorLocation().Z > 300.);
         Player->Bindings = SavedBindings;
         Game->ResetPractice(*Car);
         return true;
@@ -6416,6 +6478,27 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     Fade.Restore();
 
     TestTrue(TEXT("Goal floors and lines are independent of post fading"), GroundGoalFloorsStayVisible(*Game));
+    const auto CheckFrame = [&](const FVector& Through, const FVector& Clear)
+    {
+        const TArray<FPaddleSightFade::FTarget> Sight = {{Through - FVector(400,0,0), 15., 20.}};
+        Fade.Update(Through + FVector(200,0,0), Sight, 1.);
+        bool ObstructionFaded = false, RestVisible = false;
+        for (int32 Patch = 0; Patch < Fade.NumPatches(); ++Patch)
+        {
+            if (!Fade.GetPatchFrame(Patch).Equals(FTransform::Identity)) continue;
+            const auto& Box = Fade.GetPatchBox(Patch);
+            if (Box.IsInsideOrOn(Through) && Fade.GetOpacity(Patch) < .5) ObstructionFaded = true;
+            if (Box.IsInsideOrOn(Clear) && Fade.GetOpacity(Patch) == 1.) RestVisible = true;
+        }
+        TestTrue(TEXT("Only the obstructing part of the goal frame fades"), ObstructionFaded && RestVisible);
+        Fade.Update(FVector(0,0,400), {}, 1.);
+        TestTrue(TEXT("Goal frame restores"), FadeRestored(Fade));
+    };
+    const auto Mouth = APaddleArena::GoalAt(Arena->GetMap(), 0.);
+    const FVector Bar(APaddleArena::HalfLength - 5., Mouth.CenterY, Mouth.Base + APaddleArena::GoalHeight + 30.);
+    const FVector Post(APaddleArena::HalfLength - 5., Mouth.CenterY + Mouth.HalfWidth + 30., Mouth.Base + 145.);
+    CheckFrame(Bar, Bar + FVector(0., .6 * Mouth.HalfWidth, 0.));
+    CheckFrame(Post, Post + FVector(0., 0., 330.));
     // The fade material: translucent, with opacity from the alpha of its Color parameter.
     UMaterialInterface* FadeMaterial = Fade.GetFadeMaterial();
     TestNotNull(TEXT("Engine translucent material found"), FadeMaterial);

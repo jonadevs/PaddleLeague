@@ -62,6 +62,7 @@ public:
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
+    bool IsFreePlayGoalPending() const { return bFreePlayResetPending; }
     FPaddleChallenges Challenges;
     bool StartGuidedPractice(EPaddleDrill Drill = EPaddleDrill::None);
     bool InGuidedPractice() const { return InTutorial() || Challenges.InProgress(); }
@@ -218,6 +219,7 @@ private:
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;
+    bool bFreePlayResetPending = false;
     FVector GoalCrossing = FVector::ZeroVector;
 
     UPROPERTY()

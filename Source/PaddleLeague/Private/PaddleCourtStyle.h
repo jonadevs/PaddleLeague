@@ -151,7 +151,13 @@ protected:
     };
     void AddCablePanel(FCableSpec Spec);
     void AddClubPanels(const FCableSpec& Spec);
-    void AddMotorTrim(double Side, const FPaddleGoal& Goal, int32 Section, int32 Patch, const FLinearColor& Accent);
+    struct FGoalTrim
+    {
+        PaddleVisuals::FMesh Shell, Silver, Lamps, Livery;
+    };
+    FGoalTrim BuildMotorTrim(double Side, const FPaddleGoal& Goal, int32 Section) const;
+    void AddMotorTrim(double Side, const FPaddleGoal& Goal, const FGoalTrim& Trim, int32 Patch,
+        const PaddleCourtGeometry::FGoalSlice& Slice, const FLinearColor& Accent);
     void AddMotorBacking(double Side, const FPaddleGoal& Goal, const FLinearColor& Accent);
     // A wall panel from P to Q at the cable plane, from Low to High in height.
     void AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost);

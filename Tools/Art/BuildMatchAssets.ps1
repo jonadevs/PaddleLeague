@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Match')]
 param(
     [Parameter(ParameterSetName='Kestrel')][switch]$Kestrel,
+    [Parameter(ParameterSetName='Sunburst')][switch]$Sunburst,
     [Parameter(ParameterSetName='Lineup')][switch]$Lineup,
     [Parameter(ParameterSetName='NVision74')][switch]$NVision74,
     [Parameter(ParameterSetName='Kestrel', Mandatory)][string]$Stage06,
@@ -27,8 +28,10 @@ $inputs = @($source)
 if ($Kestrel) {
     $inputs += (Resolve-Path -LiteralPath $Stage06).Path
 }
-& $Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- @inputs
-if ($LASTEXITCODE -ne 0) { throw 'Blender export failed' }
+if (!$Sunburst) {
+    & $Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- @inputs
+    if ($LASTEXITCODE -ne 0) { throw 'Blender export failed' }
+}
 
 # Compile Kestrel's graphs on first rendered use. The original shared material
 # still needs a renderer when bootstrapping from an empty Match folder.
@@ -43,7 +46,8 @@ if ($Lineup) { $render = @($render) + '-CarLineup' }
 if ($NVision74) { $render = @($render) + '-NVision74' }
 $log = Join-Path $root "Saved\Logs\$logName"
 # The Python commandlet expands backslash escapes in paths such as \n-vision-74.
-$scriptPath = (Join-Path $PSScriptRoot 'BuildMatchAssets.py').Replace('\', '/')
+$scriptName = if ($Sunburst) { 'BuildSunburst.py' } else { 'BuildMatchAssets.py' }
+$scriptPath = (Join-Path $PSScriptRoot $scriptName).Replace('\', '/')
 & $editor $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$scriptPath" @render -NoSound -Unattended -nop4 -NoSplash "-abslog=$log" "-UserDir=$root\Saved\MatchImport" "-ModelContextProtocolPort=$ToolsPort"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $log) -or
     !(Select-String -LiteralPath $log -SimpleMatch 'LogPython: Match import passed' -Quiet)) {

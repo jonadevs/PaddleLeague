@@ -9,6 +9,7 @@
 
 namespace PaddleBaseline { class FCapture; }
 struct FPaddleShift;
+class UPaddleSunburstComponent;
 class APaddleBall;
 class FPaddleCourtQuery;
 class UBoxComponent;
@@ -259,6 +260,7 @@ private:
     void ClearSpeedTrails();
 #if WITH_DEV_AUTOMATION_TESTS
     friend class PaddleBaseline::FCapture;
+    friend class FPaddleSunburstTest;
     friend class FPaddleControlTest;
     friend class FPaddleCameraMotionTest;
     friend class FPaddleSupersonicTest;
@@ -471,6 +473,8 @@ private:
 
     friend struct FPaddleShift;
     TSharedPtr<FPaddleShift> Shift;
+    UPROPERTY(Transient)
+    TObjectPtr<UPaddleSunburstComponent> Sunburst;
 
     // The skin's body parts hang here, at the chassis.
     FPaddleCarLayout VisualLayout;

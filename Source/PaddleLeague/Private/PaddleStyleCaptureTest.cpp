@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PaddleSkins.h"
+#include "PaddleSunburst.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -478,6 +479,15 @@ namespace PaddleBaseline
             {
                 Car.BoostVisualStrength = 1.0;
                 Car.UpdatePlumes();
+                if (Car.GetVisualLayout().bKestrel && Car.Sunburst)
+                {
+                    // This pose resets every frame. Reconstitute a held jet for the still.
+                    Car.Sunburst->SetBoost(true);
+                    for (int32 Step = 0; Step < 20; ++Step)
+                        Car.Sunburst->Advance(Car.GetActorTransform(), FVector::ZeroVector,
+                            Car.GetVisualLayout().BodyBounds.RearX * Car.VisualScale, false, 1. / 60., true);
+                    Car.Sunburst->Draw(Car);
+                }
             }
             Game.GetBall()->ResetTo(Pose.Ball);
 

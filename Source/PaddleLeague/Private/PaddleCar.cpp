@@ -1,6 +1,7 @@
 #include "PaddleCar.h"
 #include "PaddleJumpInput.h"
 #include "PaddleShift.h"
+#include "PaddleSunburst.h"
 #include "PaddleLan.h"
 #include "PaddleScript.h"
 
@@ -1299,6 +1300,7 @@ void APaddleCar::ResetPresentation()
     Chase = {};
     bRearInitialized = false;
     ResetGlide();
+    if (Sunburst) Sunburst->Reset();
     BoostVisualStrength = 0.0;
     EmberDelay = 0.0;
     for (FBoostEmber& Ember : Embers)
@@ -1917,6 +1919,12 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bShowBoost)
 {
     UpdateSpeedTrails();
     BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bShowBoost ? 1.0 : 0.0, DeltaSeconds, 18.0);
+    if (VisualLayout.bKestrel && Sunburst)
+    {
+        Sunburst->SetBoost(bShowBoost);
+        BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 5200.));
+        return;
+    }
     UpdatePlumes();
     BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 2600.0));
 
@@ -2083,6 +2091,20 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     Target.Car = this;
     Target.Root = SkinRoot;
     VisualLayout = Skin.Layout;
+    if (VisualLayout.bKestrel && !Sunburst && !FParse::Param(FCommandLine::Get(), TEXT("StockBoost")))
+        Sunburst = UPaddleSunburstComponent::Create(*this);
+    if (Sunburst)
+    {
+        Sunburst->Reset();
+        Sunburst->SetComponentTickEnabled(VisualLayout.bKestrel);
+        if (VisualLayout.bKestrel)
+        {
+            BoostLight->SetIntensity(0);
+            BoostEmbers->SetVisibility(false);
+            EmberDelay = 0;
+            for (FBoostEmber& Ember : Embers) Ember.Life = 0;
+        }
+    }
     for (int32 Index = 0; Index < WheelHubs.Num(); ++Index)
     {
         const double Side = Index < 2 ? -1.0 : 1.0, Axle = Index % 2 == 0 ? -1.0 : 1.0;
@@ -2100,9 +2122,19 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     PaddleVisuals::SetColor(*SpeedTrailRibbons, ColorMaterial, Skin.Trails);
     // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
     PaddleVisuals::SetColor(*JumpBurst, ColorMaterial, Skin.JumpBurst);
-    BoostLight->SetLightColor(Skin.BoostLight);
+    // Reuse the stock light on the roll axis, between the first few curls.
+    const bool bFire = VisualLayout.bKestrel && Sunburst;
+    BoostLight->SetRelativeLocation(bFire ? FVector(VisualLayout.BodyBounds.RearX * VisualScale - 62., 0, MassOffset().Z)
+        : bBike ? FVector(-73, 0, 5) : FVector(-175 * LengthScale * VisualScale, 0, 2));
+    BoostLight->SetLightColor(bFire ? FColor(255, 142, 31) : Skin.BoostLight);
+    BoostLight->SetAttenuationRadius(bFire ? 148.f : 400.f);
     // Show the new plumes as the old ones were, so a paused swap keeps a boosting car's flame.
     UpdatePlumes();
+    if (VisualLayout.bKestrel && Sunburst)
+    {
+        Sunburst->SetBoost(bBoosting);
+        Sunburst->Update(*this, 0, bBoosting);
+    }
 }
 
 void APaddleCar::UpdatePlumes()
@@ -2111,11 +2143,12 @@ void APaddleCar::UpdatePlumes()
     {
         UStaticMeshComponent* Plume = BoostPlumes[Index];
         const bool bCore = Index % 2 == 1;
-        const double Length = (bCore ? 1.32 : 1.85) * BoostVisualStrength;
-        Plume->SetVisibility(BoostVisualStrength > 0.018);
+        const double Strength = VisualLayout.bKestrel && Sunburst ? 0.0 : BoostVisualStrength;
+        const double Length = (bCore ? 1.32 : 1.85) * Strength;
+        Plume->SetVisibility(Strength > 0.018);
         Plume->SetRelativeLocation(FVector(VisualLayout.ExhaustX - 50.0 * Length,
             (Index < 2 ? -1.0 : 1.0) * VisualLayout.ExhaustOffset, VisualLayout.ExhaustZ));
-        const double Width = (bCore ? 0.095 : 0.124) * FMath::Sqrt(BoostVisualStrength);
+        const double Width = (bCore ? 0.095 : 0.124) * FMath::Sqrt(Strength);
         const double Height = VisualLayout.bKestrel ? Width * .48 : Width;
         Plume->SetRelativeScale3D(FVector(Height, VisualLayout.bKestrel ? Width * 1.5 : Width, FMath::Max(0.01, Length)));
     }

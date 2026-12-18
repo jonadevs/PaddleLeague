@@ -173,7 +173,7 @@ return Albedo * ME.y + sky * spec * saturate(1.32 - 2*BR.y);
     return material
 
 
-def kestrel_lods(mesh, size):
+def car_lods(mesh, size):
     # The commandlet loads this editor module after subsystem initialization.
     # These mesh operations are stateless and only touch the supplied asset.
     editor = ue.get_default_object(ue.StaticMeshEditorSubsystem)
@@ -185,7 +185,7 @@ def kestrel_lods(mesh, size):
     settings = []
     # Keep circular tyre profiles even on the smallest opponents.
     levels = [(1., 1.), (.34, .54 * size), (.085, .20 * size)]
-    if mesh.get_name() not in ("SM_KestrelWheel", "SM_KestrelBrake"):
+    if not mesh.get_name().endswith(("Wheel", "Brake")):
         levels.append((.035, .07 * size))
     for fraction, screen in levels:
         lod = ue.StaticMeshReductionSettings()
@@ -199,7 +199,31 @@ def kestrel_lods(mesh, size):
     ue.log(f"Match LOD {mesh.get_name()} {counts}")
 
 
-def import_mesh(name, size, material, lod_scale=None):
+def authored_lods(mesh, size):
+    # Lower levels exported by the generator as <name>_LOD1.fbx, <name>_LOD2.fbx, ...
+    # Used where automatic reduction cannot keep a tyre round. Same switch sizes as car_lods.
+    editor = ue.get_default_object(ue.StaticMeshEditorSubsystem)
+    name = mesh.get_name()
+    screens = [1., .54 * size, .20 * size]
+    for index in range(1, len(screens)):
+        source = project / "Saved" / "Art" / "Match" / f"{name}_LOD{index}.fbx"
+        if not source.is_file() or editor.import_lod(mesh, index, str(source)) != index:
+            raise RuntimeError(f"Cannot import {source.name}")
+    for index in range(len(screens)):
+        build = editor.get_lod_build_settings(mesh, index)
+        build.set_editor_properties(dict(recompute_normals=False, recompute_tangents=False,
+                                         generate_lightmap_u_vs=False, use_full_precision_u_vs=True))
+        editor.set_lod_build_settings(mesh, index, build)
+    if not editor.set_lod_screen_sizes(mesh, screens):
+        raise RuntimeError(f"Cannot set LOD screen sizes on {name}")
+    counts = [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())]
+    if (len(counts) != len(screens) or not all(counts) or len(mesh.static_materials) != 1
+            or any(mesh.get_num_tex_coords(i) < 6 for i in range(len(counts)))):
+        raise RuntimeError(f"Check LODs, material slots and surface channels on {name}")
+    ue.log(f"Match LOD {name} {counts}")
+
+
+def import_mesh(name, size, material, lod_scale=None, authored=False):
     source = project / "Saved" / "Art" / "Match" / (name + ".fbx")
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -227,7 +251,7 @@ def import_mesh(name, size, material, lod_scale=None):
         raise RuntimeError(f"Check scale, axes and data channels on {name}")
     mesh.set_material(0, material)
     if lod_scale:
-        kestrel_lods(mesh, lod_scale)
+        (authored_lods if authored else car_lods)(mesh, lod_scale)
     if not assets.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(f"Cannot save {name}")
 
@@ -254,8 +278,9 @@ elif "-Kestrel" in flags:
         import_mesh("SM_KestrelBrake", (31.83, 9.86, 31.91), body, .20)
         import_mesh("SM_KestrelOutlet", (10.67, 18.08, 3.71), outlet, .09)
 else:
-    import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat)
-    import_mesh("SM_RallyWheel", (50, 18.5, 50), mat)
-    import_mesh("SM_RallyOutlet", (10.38, 15.22, 15.22), mat)
+    # Same detail steps as Kestrel. Opponents across the pitch fill only a few dozen pixels.
+    import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat, 1.)
+    import_mesh("SM_RallyWheel", (50, 18.5, 50), mat, .25, authored=True)
+    import_mesh("SM_RallyOutlet", (10.38, 15.22, 15.22), mat, .09)
     import_mesh("SM_Orbit", (274, 274, 274), mat)
 ue.log("Match import passed")

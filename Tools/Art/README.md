@@ -90,11 +90,12 @@ Close Unreal Editor and build PaddleLeagueEditor Win64 Development. Run these co
 .\Tools\CaptureStyle.ps1 -Mode Fit
 ```
 
-The first command runs Blender 5.3 with factory settings in the background. [BuildMatchMeshes.py](Car/BuildMatchMeshes.py) writes four FBX files into `Saved/Art/Match`. [BuildMatchAssets.py](BuildMatchAssets.py) imports those files, checks the bounds, binds the shared material and saves the packages. Reimports reuse the material. The first creation of the material needs an offscreen renderer. Override the Blender executable with `-Blender` and Unreal Engine folder with `-Engine`.
+The first command runs Blender 5.3 with factory settings in the background. [BuildMatchMeshes.py](Car/BuildMatchMeshes.py) writes six FBX files into `Saved/Art/Match`. [BuildMatchAssets.py](BuildMatchAssets.py) imports those files, checks the bounds, binds the shared material and saves the packages. Reimports reuse the material. The first creation of the material needs an offscreen renderer. Override the Blender executable with `-Blender` and Unreal Engine folder with `-Engine`.
 
 The second command captures ten poses. Run the [strict fit checks](../FitChecks.md) before committing a change. Check the LFS packages and generators in together. Keep the FBX intermediates in Saved.
 
 - Author in centimetres, +X forward, +Y right and +Z up. The generator converts to Blender coordinates before export. The body origin is the chassis centre. Each wheel spins around local Y and faces +Y. The left wheels use a 180° yaw. Each outlet origin is at the boost emitter.
+- The assembled car uses 106,724 triangles at full detail and 12,778 at the longest distance. The body and both outlets get four levels of detail from Unreal's automatic reduction, switching at the same screen sizes as Kestrel. Automatic reduction pushed the tyre up to 2.5 cm out of round, so the generator builds the wheel's second and third levels itself with fewer segments and without the finest grooves. The strict fit checks measure the wheel at every level.
 - Each mesh has one material slot. UV0 supplies tangents and UV1 is reserved. UV2 stores linear red and green, UV3 blue and roughness, UV4 metallic and emission, and UV5.x the tint weight. Avoid automatic Nanite simplification here. The first import changed the silhouette in the fallback mesh and lost surface data in the preview.
 - The dynamic `Color` parameter supplies the team paint or inlay colour. Only tagged ball geometry receives touch updates. Hard contacts from 1,100 cm/s of normal velocity change trigger a quarter-second pulse. The marker and physics use their original components.
 

@@ -20,7 +20,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
 - [ ] Give opponent engines and boost a quiet layer with the same [distance fade and pan](Source/PaddleLeague/Private/PaddleAudio.h). Bot cars make no engine or boost sound yet, so only their ball hits and demolitions are heard.
-- [ ] Add lower-detail meshes for Modern Rally’s body and wheels in the [asset importer](Tools/Art/BuildMatchAssets.py).
 
 <a name="10-choose-a-visual-style"></a>
 
@@ -112,6 +111,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Graphics and performance
 
+- [ ] Play Modern Rally against a Modern Rally bot in Classic at 4K. Watch the opponent drive away to the far goal and back, and check for visible pops in the body, tyres or outlets as each level of detail switches.
 - [ ] Check the Kiln fireboxes, the sill at the base of the Blue Hour dome, and the pendant lamps and speakers in Soundcheck and Night Mail from floor, wall and elevated views on each graphics preset. Confirm the lamps no longer flicker in motion and the logs and goal flames stay inside the firebox. [Detail captures](README.md#court-selection) passed at the default preset.
 - [ ] After a Free Play goal, keep driving in both cameras for one second. Try skipping with R, View / Create or a ball shortcut. Preview and cancel a change of court while paused. Verify one score and one Reshuffle layout change per goal with no second reset. Check drills and duels still use their own timing.
 - [ ] Compare stalls with neutral second jumps, flips and cancels in both cameras on both peers. Look for one clear burst per stall without hiding the ball.

@@ -757,7 +757,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
     if (Change >= 1100.0) FlashTime = LastCarHit;
-    Hitter->PlayContact(Change);
+    Hitter->PlayContact(Change, Center);
     LastHitVelocity = Velocity;
 }
 

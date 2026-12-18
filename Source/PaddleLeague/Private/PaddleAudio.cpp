@@ -268,15 +268,16 @@ namespace
             {
                 const float Power = FMath::SmoothStep(.25f, .8f, Hit);
                 const float Pitch = Random.FRandRange(.95f, 1.05f);
-                const float Gain = (.58f + .46f * Hit) * Random.FRandRange(.93f, 1.07f);
-                Play(Bank.Touch, Gain * (1 - Power), Pitch);
-                Play(Bank.Shot, Gain * Power, Pitch);
-                Dip = FMath::Max(Dip, .56f * Hit);
+                const float Fade = Inputs->StrikeFade.Load(), Pan = Inputs->StrikePan.Load();
+                const float Gain = (.58f + .46f * Hit) * Random.FRandRange(.93f, 1.07f) * Fade;
+                Play(Bank.Touch, Gain * (1 - Power), Pitch, Pan);
+                Play(Bank.Shot, Gain * Power, Pitch, Pan);
+                Dip = FMath::Max(Dip, .56f * Hit * Fade * Fade);
             }
             const float Bounce = Inputs->Bounce.Exchange(0);
             if (Bounce > 0)
             {
-                Play(Bank.Bounce, .73f * FMath::Sqrt(Bounce), Random.FRandRange(.93f, 1.07f));
+                Play(Bank.Bounce, .73f * FMath::Sqrt(Bounce), Random.FRandRange(.93f, 1.07f), Inputs->BouncePan.Load());
                 Dip = FMath::Max(Dip, .22f * Bounce);
             }
             Play(Bank.Jump, Inputs->Jump.Exchange(0));
@@ -287,8 +288,9 @@ namespace
             if (Inputs->Pickup.Exchange(false)) Play(Bank.Pickup, .9f);
             if (Inputs->Demolition.Exchange(false))
             {
-                Play(Bank.Demolition, .91f);
-                Dip = .5f;
+                const float Fade = Inputs->DemolitionFade.Load();
+                Play(Bank.Demolition, .91f * Fade, 1, Inputs->DemolitionPan.Load());
+                Dip = FMath::Max(Dip, .5f * Fade * Fade);
             }
             if (Inputs->Goal.Exchange(false))
             {
@@ -579,6 +581,55 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Shots have more weight and vary"), Shot > Tap && FMath::Abs(Shot - Again) > .00001);
     Inputs->Bounce.Store(.6f);
     CheckCue(TEXT("Wall bounce"));
+    // Directional sound: a gentle fade that keeps about 40% across the pitch, and a partial pan.
+    TestTrue(TEXT("Nearby sounds keep full volume"), PaddleSound::Fade(400.) > .97f);
+    TestTrue(TEXT("Sounds at midfield range keep most of their volume"), FMath::IsWithin(PaddleSound::Fade(3000.), .65f, .75f));
+    TestTrue(TEXT("Sounds across the pitch keep about 40%"), FMath::IsWithin(PaddleSound::Fade(10240.), .4f, .5f));
+    TestTrue(TEXT("Sounds by the camera stay centred"), FMath::Abs(PaddleSound::Pan(120., 1.)) < .001f);
+    TestTrue(TEXT("Far sounds never pan fully"), FMath::IsNearlyEqual(PaddleSound::Pan(5000., -1.), -.55f, .001f));
+    const auto Sides = [&](int32 Blocks)
+    {
+        float Buffer[2048];
+        FVector2D Sum = FVector2D::ZeroVector;
+        for (int32 I = 0; I < Blocks; ++I)
+        {
+            Mixer.OnGenerateAudio(Buffer, UE_ARRAY_COUNT(Buffer));
+            for (int32 S = 0; S < UE_ARRAY_COUNT(Buffer); S += 2)
+            {
+                Sum.X += FMath::Square(Buffer[S]);
+                Sum.Y += FMath::Square(Buffer[S + 1]);
+            }
+        }
+        return Sum;
+    };
+    Inputs->StrikeFade.Store(PaddleSound::Fade(4000.));
+    Inputs->StrikePan.Store(PaddleSound::Pan(4000., .8));
+    Inputs->Strike.Store(1);
+    const FVector2D Right = Sides(15);
+    Measure(230);
+    TestTrue(TEXT("A hit to the right is louder on the right and still heard on the left"),
+        Right.Y > Right.X * 3 && Right.X > Right.Y * .05);
+    Inputs->StrikeFade.Store(PaddleSound::Fade(9000.));
+    Inputs->StrikePan.Store(0);
+    Inputs->Strike.Store(1);
+    const double Far = Measure(15);
+    Measure(230);
+    TestTrue(TEXT("A far hit is quieter but not lost"), Far < Shot * .65 && Far > Shot * .3);
+    Inputs->StrikeFade.Store(1);
+    Inputs->BouncePan.Store(-.5f);
+    Inputs->Bounce.Store(.6f);
+    const FVector2D Left = Sides(15);
+    Measure(230);
+    Inputs->BouncePan.Store(0);
+    TestTrue(TEXT("A bounce to the left is louder on the left"), Left.X > Left.Y * 2);
+    Inputs->DemolitionFade.Store(PaddleSound::Fade(8000.));
+    Inputs->DemolitionPan.Store(.5f);
+    Inputs->Demolition.Store(true);
+    const FVector2D Wreck = Sides(15);
+    Measure(230);
+    Inputs->DemolitionFade.Store(1);
+    Inputs->DemolitionPan.Store(0);
+    TestTrue(TEXT("A demolition to the right is louder on the right"), Wreck.Y > Wreck.X * 2);
     Inputs->Jump.Store(1);
     CheckCue(TEXT("Jump"));
     Inputs->Dodge.Store(-1);

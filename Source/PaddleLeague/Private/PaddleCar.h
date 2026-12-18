@@ -165,7 +165,8 @@ public:
     const TArray<FTrailPoint>& GetTrailPoints(int32 Side) const { return TrailPoints[Side]; }
     bool IsTrailRecording() const { return bTrailRecording; }
     bool RefillBoost(double Amount, bool bLarge = true);
-    void PlayContact(double Speed) const;
+    // A hit on the ball at Speed (cm/s) at Where. Other cars' hits play from the local player's car.
+    void PlayContact(double Speed, const FVector& Where) const;
     void PlayGoal() const;
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
     void PlayBounce(double Speed, const FVector& Where) const;

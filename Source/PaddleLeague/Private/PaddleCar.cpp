@@ -7,6 +7,7 @@
 #include "PaddleScript.h"
 
 #include "Camera/CameraTypes.h"
+#include "Camera/PlayerCameraManager.h"
 #include "DrawDebugHelpers.h"
 #include "Components/BoxComponent.h"
 #include "Components/InputComponent.h"
@@ -45,6 +46,21 @@ namespace
     constexpr double TrailThickness = 4.0 * APaddleCar::VisualScale;
     constexpr double PullbackSeconds = 0.2;
     constexpr double BallCamFollow = 0.5;
+
+    // How loud and how far left or right a sound at Where is for the local player, heard from the camera.
+    void Hear(const UWorld* World, const FVector& Where, float& Fade, float& Pan)
+    {
+        Fade = 1.f;
+        Pan = 0.f;
+        const APlayerController* Local = World ? World->GetFirstPlayerController() : nullptr;
+        if (!Local || !Local->PlayerCameraManager) return;
+        const FVector Ear = Local->PlayerCameraManager->GetCameraLocation();
+        const FVector Right = Local->PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector);
+        const FVector Offset = Where - Ear;
+        const double Distance = Offset.Size();
+        Fade = PaddleSound::Fade(Distance);
+        Pan = PaddleSound::Pan(Distance, Distance > 1. ? Offset.Dot(Right) / Distance : 0.);
+    }
 }
 
 APaddleCar::APaddleCar()
@@ -204,18 +220,22 @@ void APaddleCar::SetRival()
     else if (HasActorBegunPlay()) CourtAudio->Stop();
 }
 
-void APaddleCar::PlayContact(double Speed) const
+void APaddleCar::PlayContact(double Speed, const FVector& Where) const
 {
+    const APaddleCar* Player = this;
     if (bBot || HasAuthority() == bRival)
     {
+        // Another car's hit plays through the local player's mixer, from where it happened.
         const APlayerController* Local = GetWorld()->GetFirstPlayerController();
-        if (const APaddleCar* Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr)
-        {
-            if (Player != this) Player->PlayContact(Speed * 0.45);
-        }
-        return;
+        Player = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr;
+        if (!Player || Player == this) return;
     }
-    CourtAudio->Inputs->Strike.Store(FMath::Clamp(Speed / 2600.0, 0.18, 1.0));
+    float Fade = 1.f, Pan = 0.f;
+    if (Player != this) Hear(GetWorld(), Where, Fade, Pan);
+    FPaddleSoundInputs& Sound = *Player->CourtAudio->Inputs;
+    Sound.StrikeFade.Store(Fade);
+    Sound.StrikePan.Store(Pan);
+    Sound.Strike.Store(FMath::Clamp(Speed / 2600.0, 0.18, 1.0));
 }
 
 void APaddleCar::PlayGoal() const
@@ -226,8 +246,10 @@ void APaddleCar::PlayGoal() const
 void APaddleCar::PlayBounce(double Speed, const FVector& Where) const
 {
     if (bBot || HasAuthority() == bRival) return;
-    // Louder for a harder bounce and quieter the farther away it is: half as loud 25 m off.
-    const double Fade = 1.0 / (1.0 + FVector::Dist(Where, GetActorLocation()) / 2500.0);
+    // Louder for a harder bounce, quieter and to one side the farther off it is.
+    float Fade, Pan;
+    Hear(GetWorld(), Where, Fade, Pan);
+    CourtAudio->Inputs->BouncePan.Store(Pan);
     CourtAudio->Inputs->Bounce.Store(FMath::Clamp(Speed / 3000.0, 0.1, 1.0) * Fade);
 }
 
@@ -281,7 +303,13 @@ void APaddleCar::Tick(float DeltaSeconds)
         }
         if (const APlayerController* Local = GetWorld()->GetFirstPlayerController())
             if (const auto* PlayerCar = Cast<APaddleCar>(Local->GetPawn()))
+            {
+                float Fade, Pan;
+                Hear(GetWorld(), DemolitionPoint, Fade, Pan);
+                PlayerCar->CourtAudio->Inputs->DemolitionFade.Store(Fade);
+                PlayerCar->CourtAudio->Inputs->DemolitionPan.Store(Pan);
                 PlayerCar->CourtAudio->Inputs->Demolition.Store(true);
+            }
         SetActorHiddenInGame(true);
         ClearSpeedTrails();
     }

@@ -19,7 +19,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Give opponents, the ball and impacts directional audio and distance falloff. Replace the fixed reduction for bot hits in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp).
+- [ ] Give opponent engines and boost a quiet layer with the same [distance fade and pan](Source/PaddleLeague/Private/PaddleAudio.h). Bot cars make no engine or boost sound yet, so only their ball hits and demolitions are heard.
 - [ ] Add lower-detail meshes for Modern Rally’s body and wheels in the [asset importer](Tools/Art/BuildMatchAssets.py).
 
 <a name="10-choose-a-visual-style"></a>
@@ -95,6 +95,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] On headphones, play a bot duel in car cam and ball cam. Check that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
 - [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) on Soundcheck and Totality. Check the flyover, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.
 - [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Check that only the obstructing sections of each post, crossbar and panel fade and restore. Look for seams in the trim and lamps. Confirm ground-level floors and lines stay visible and check raised floors from below.

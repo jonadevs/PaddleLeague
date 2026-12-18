@@ -374,6 +374,12 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         const double Yaw = !bBike && Hub->GetRelativeLocation().X > 0.0 ? SteerAngle : 0.0;
         Hub->SetRelativeRotation(FRotator(WheelAngle, Yaw, 0));
+        if (VisualLayout.bKestrel)
+        {
+            for (USceneComponent* Child : Hub->GetAttachChildren())
+                if (Child->ComponentHasTag(TEXT("PaddleBrake")))
+                    Child->SetRelativeRotation(FRotator(-WheelAngle, 0, 0));
+        }
     }
     if (Shift) Shift->Pose(WheelAngle, SteerAngle);
     UpdateBoostVisuals(DeltaSeconds, bBoosting);
@@ -1318,8 +1324,8 @@ void APaddleCar::ResetPresentation()
     WheelAngle = SteerAngle = 0.0;
     SupersonicPull = PullbackCm = SpeedRatio = TravelRatio = ShakeStrength = 0.;
     PreviousVelocity = FVector::ZeroVector;
-    Swivel = FreeLook = FreeRate = SavedLook = FVector2D::ZeroVector;
-    bModifierHeld = bDemoView = false;
+    Swivel = FVector2D::ZeroVector;
+    bDemoView = false;
     ClearSpeedTrails();
     bCameraInitialized = false;
     CameraSide = 0.0;
@@ -1374,7 +1380,6 @@ FTransform APaddleCar::GetViewPose() const
 
 void APaddleCar::ToggleBallCamera()
 {
-    FreeLook = FreeRate = SavedLook = FVector2D::ZeroVector;
     bBallCamera = !bBallCamera;
     bSwitchPending = true;
     if (bBallCamera) BallCameraHeading = CameraOrbit.Vector();

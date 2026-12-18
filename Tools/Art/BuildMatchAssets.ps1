@@ -4,7 +4,7 @@ param(
     [Parameter(ParameterSetName='Kestrel')][switch]$Kestrel,
     [Parameter(ParameterSetName='Lineup')][switch]$Lineup,
     [Parameter(ParameterSetName='NVision74')][switch]$NVision74,
-    [string]$Blend,
+    [Parameter(ParameterSetName='Kestrel', Mandatory)][string]$Stage06,
     [ValidateRange(1024,65535)][int]$ToolsPort = 18791,
     [string]$Blender = "$env:ProgramFiles\Blender Foundation\Blender 5.3\blender.exe",
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine')
@@ -23,15 +23,14 @@ $generator = switch ($PSCmdlet.ParameterSetName) {
 if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
     throw 'Select an unused -ToolsPort other than 8000.'
 }
-$scene = @()
+$inputs = @($source)
 if ($Kestrel) {
-    if (!$Blend) { throw 'Supply the finished Kestrel Line model with -Blend.' }
-    $scene += (Resolve-Path -LiteralPath $Blend).Path
+    $inputs += (Resolve-Path -LiteralPath $Stage06).Path
 }
-& $Blender --background --factory-startup --disable-autoexec @scene --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- $source
+& $Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- @inputs
 if ($LASTEXITCODE -ne 0) { throw 'Blender export failed' }
 
-# Compile Line's graphs on first rendered use. The original shared material
+# Compile Kestrel's graphs on first rendered use. The original shared material
 # still needs a renderer when bootstrapping from an empty Match folder.
 $render = if (Test-Path -LiteralPath "$root\Content\PaddleLeague\Styles\Match\M_MatchSurface.uasset") {
     '-NullRHI'

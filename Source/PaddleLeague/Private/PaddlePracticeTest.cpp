@@ -2148,11 +2148,6 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Halfway through a 1.0 swivel"), FMath::Abs(Car->Swivel.X - 45.) < 0.01);
         Car->UpdateCameraInput(0.65f, *Paddle);
         TestTrue(TEXT("Full swivel after 1.3 seconds"), FMath::Abs(Car->Swivel.X - 90.) < 0.01);
-        P.bFreePad = true;
-        P.bFreeSmooth = false;
-        P.FreeSpeed = 20;
-        Car->UpdateCameraInput(0.65f, *Paddle);
-        TestTrue(TEXT("Free look speed is independent of swivel"), FMath::Abs(Car->FreeLook.X - 90.) < 0.01);
         SendAxis(*Player, EKeys::Gamepad_RightX, 0.f);
         return true;
     }));
@@ -2161,10 +2156,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
     {
         auto& P = Paddle->Preferences;
         Car->UpdateCameraInput(1.3f, *Paddle);
-        TestTrue(TEXT("Releasing retains free look but recenters swivel"), Car->Swivel.IsNearlyZero() && Car->FreeLook.X > 89.);
-        P.bFreeChaseOnly = true;
-        Car->UpdateCameraInput(0.1f, *Paddle);
-        TestTrue(TEXT("Chase-only free look restores automatic tracking"), Car->FreeLook.IsNearlyZero());
+        TestTrue(TEXT("Releasing the right stick recenters swivel"), Car->Swivel.IsNearlyZero());
         P.bHoldBallCam = true;
         Car->ToggleBallCamera();
         TestFalse(TEXT("Hold mode starts in chase"), Car->IsBallCameraActive());
@@ -3786,7 +3778,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
             ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
             {
                 FScreenshotRequest::RequestScreenshot(CameraRow == APaddlePlayerController::CameraPresetRow
-                    ? TEXT("CameraSettings.png") : TEXT("CameraFreeLook.png"), true, false);
+                    ? TEXT("CameraSettings.png") : TEXT("CameraStick.png"), true, false);
                 return true;
             }));
             ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.2f));
@@ -4940,10 +4932,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     && Camera.SwivelSpeed == 70 && Camera.TransitionSpeed == 15 && Camera.bInvertSwivel
                     && !Camera.bCameraShake && !Camera.bHoldBallCam && !Camera.bHoldPadBallCam);
                 TestTrue(TEXT("Respawn timing defaults"), Camera.DemoTime == 0 && Camera.PreviewTime == 25 && Camera.PreviewChangeTime == 10);
-                TestTrue(TEXT("Stick and free look defaults"), Camera.DeadZonePercent == 40 && Camera.FreeDeadZone == 10
-                    && !Camera.bFreePad && !Camera.bFreeMouse && Camera.bFreeSmooth && Camera.FreeSpeed == 70
-                    && FMath::IsNearlyEqual(Camera.FreeLookRate(Camera.FreeAcceleration), 5.8)
-                    && FMath::IsNearlyEqual(Camera.FreeLookRate(Camera.FreeDeceleration), 10.8));
+                TestEqual(TEXT("Default stick dead zone"), Camera.DeadZonePercent, 40);
             };
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
@@ -4955,11 +4944,11 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
             TestEqual(TEXT("Legacy preset distance"), Player->Preferences.Distance, 260);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
-            TestTrue(TEXT("Modern enables keyboard hold and mouse free look"), Player->Preferences.Distance == 290
-                && Player->Preferences.bHoldBallCam && !Player->Preferences.bHoldPadBallCam && Player->Preferences.bFreeMouse);
+            TestTrue(TEXT("Modern enables keyboard hold only"), Player->Preferences.Distance == 290
+                && Player->Preferences.bHoldBallCam && !Player->Preferences.bHoldPadBallCam);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
             TestTrue(TEXT("Custom keeps the last framing"), Player->Preferences.CameraPresetIndex() == INDEX_NONE && Player->Preferences.Distance == 290);
-            Player->AdjustPreference(FPlayer::FreePadRow, 1);
+            Player->AdjustPreference(FPlayer::InvertRow, 1);
             Player->ActivateMenuRow(FPlayer::ControlCount);
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::DistanceRow, 1);
@@ -4970,9 +4959,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->AdjustPreference(FPlayer::AngleRow, -1);
             Player->AdjustPreference(FPlayer::SwivelRow, 1);
             Player->AdjustPreference(FPlayer::TransitionRow, 1);
-            Player->AdjustPreference(FPlayer::FreePadRow, 1);
-            Player->AdjustPreference(FPlayer::FreeAccelerationRow, 1);
-            Player->AdjustPreference(FPlayer::FreeDecelerationRow, -1);
+            Player->AdjustPreference(FPlayer::InvertRow, 1);
             Player->AdjustPreference(FPlayer::DemoRow, 1);
             TestEqual(TEXT("Edited preset is custom"), Player->Preferences.CameraPresetIndex(), INDEX_NONE);
             FMinimalViewInfo View;
@@ -4989,9 +4976,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 const auto& P = Reloaded->GetPreferences();
                 TestTrue(TEXT("Camera framing persists"), P.Distance == 280 && P.FieldOfView == 109 && P.CameraHeight == 110 && P.CameraAngle == -4);
                 TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 38 && P.BallCamStiffness == 45
-                    && P.TransitionSpeed == 16 && P.SwivelSpeed == 71 && P.bFreePad && P.DemoTime == 5
-                    && FMath::IsNearlyEqual(P.FreeLookRate(P.FreeAcceleration), 6.0)
-                    && FMath::IsNearlyEqual(P.FreeLookRate(P.FreeDeceleration), 10.6));
+                    && P.TransitionSpeed == 16 && P.SwivelSpeed == 71 && !P.bInvertSwivel && P.DemoTime == 5);
                 TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
                 TestEqual(TEXT("A remapped boost button is loaded on startup"),
@@ -7307,7 +7292,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Preview keeps equipped vehicle"), P->EquippedModel(), SavedModel);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, World, P, Car, Game, SavedModel, Original, Slot, ShiftIndex, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
-            Last = -1., Timeout = 0]() mutable
+            Last = -1., Timeout = 0, WalkYaw = 0.]() mutable
         {
             if (++Timeout > 4000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
             if (Stage == 0)
@@ -7365,8 +7350,13 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 break;
             case 6:
                 SendKey(*P,EKeys::S,IE_Released);
+                WalkYaw = P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw;
+                SendAxis(*P, EKeys::Gamepad_RightX, 0.6f);
                 break;
             case 7:
+                SendAxis(*P, EKeys::Gamepad_RightX, 0.f);
+                TestTrue(TEXT("Right stick orbits SHIFT-01 while walking"),
+                    FRotator::NormalizeAxis(P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw - WalkYaw) > 25.);
                 Capture(TEXT("ShiftFront"));
                 Start = Car->GetActorLocation();
                 TapKey(*P,EKeys::T);

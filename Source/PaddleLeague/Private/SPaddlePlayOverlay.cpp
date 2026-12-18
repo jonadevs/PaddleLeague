@@ -117,7 +117,7 @@ namespace
         void Meter(EPaddleBoostMeter Type, int32 Value, bool bFast);
         void FocusBall(Vec Center, float Radius, float Gap, bool bOutline);
         void BallCam(const APaddlePlayerController& Player, bool bTracking, float Age);
-        void Shortcuts(const APaddlePlayerController& Player, const APaddleCar* Car, bool bPause);
+        void Shortcuts(const APaddlePlayerController& Player, bool bPause);
         void Pause(const APaddlePlayerController& Player, int32 Goals);
     };
 
@@ -431,7 +431,7 @@ namespace
         if (!Hold) Label(Hint+Vec(W+10,0),TEXT("TO TOGGLE"),13,White,0,false,true);
     }
 
-    void FPainter::Shortcuts(const APaddlePlayerController& Player, const APaddleCar* Car, bool bPause)
+    void FPainter::Shortcuts(const APaddlePlayerController& Player, bool bPause)
     {
         Vec P = bPause ? L.Origin+Vec(895,250) : Vec(41,36);
         if (!bPause)
@@ -441,7 +441,6 @@ namespace
         for (const auto& Entry : PaddleFreePlay::Shortcuts())
         {
             const bool Pad = Player.UsesMenuGamepad() && !Player.IsBoundToControl(Entry.Pad);
-            const bool Center = Pad && Entry.Action == PaddleFreePlay::EAction::Possession && Car && Car->HasFreeLookOffset();
             if (!Pad) Key(P,Entry.Keyboard.GetDisplayName().ToString(),30);
             else if (Entry.Pad == EKeys::Gamepad_FaceButton_Right) Key(P, Player.UsesPlayStation() ? TEXT("O") : TEXT("B"),26,true);
             else
@@ -455,7 +454,7 @@ namespace
                 Box(P+D*8-Vec(5,5),{10,10},Ice);
                 Stroke(P+D*8,{Side*3-D,D*2,-Side*3-D},Navy,2);
             }
-            Label(P+Vec(bPause ? 34 : 24,0),Center ? TEXT("Center view") : Entry.Label,bPause ? 16 : 12,White);
+            Label(P+Vec(bPause ? 34 : 24,0),Entry.Label,bPause ? 16 : 12,White);
             if (Entry.Action != PaddleFreePlay::EAction::Defend)
                 Box(P+Vec(-15,bPause ? 24 : 18),{bPause ? 325.f : 190.f,1},Rule);
             P.Y += bPause ? 49 : 35;
@@ -555,7 +554,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (Mode==EPaddleOverlay::Pause)
     {
         Paint.Pause(*Player,Game ? Game->GetGoalsScored() : 0);
-        Paint.Shortcuts(*Player,Car,true);
+        Paint.Shortcuts(*Player,true);
         return Paint.Layer;
     }
     if (!Player->GetHUD() || !Player->GetHUD()->bShowHUD) return Layer;
@@ -636,7 +635,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Game && !Player->IsInDuel())
     {
-        if (Pref.bShowBallControls) Paint.Shortcuts(*Player,Car,false);
+        if (Pref.bShowBallControls) Paint.Shortcuts(*Player,false);
         const float Alpha = Game->GoalAnnouncementOpacity();
         if (Alpha > 0)
         {

@@ -63,21 +63,34 @@ def pbr_material():
     return material
 
 
-def line_material(glass=False):
-    name = "M_KestrelGlass" if glass else "M_KestrelLine"
+def kestrel_texture(part, key):
+    name = f"T_Kestrel_{part}_{key}"
+    task = ue.AssetImportTask()
+    task.filename = str(project / "Saved" / "Art" / "Match" / (name + ".png"))
+    task.destination_path = folder
+    task.replace_existing = True
+    task.automated = True
+    tools.import_asset_tasks([task])
+    tex, = [obj for obj in task.get_objects() if isinstance(obj, ue.Texture2D)]
+    compression = ue.TextureCompressionSettings
+    tex.set_editor_properties(dict(srgb=False, flip_green_channel=False,
+        compression_settings=compression.TC_NORMALMAP if key == "NormalDX" else compression.TC_MASKS))
+    if tex.get_name() != name or not assets.save_loaded_asset(tex, only_if_is_dirty=False):
+        raise RuntimeError(name)
+    return tex
+
+
+def kestrel_material(part):
+    glass = part == "Glass"
+    name = "M_KestrelLine" if part == "Body" else "M_Kestrel" + part
     path = f"{folder}/{name}"
     if assets.does_asset_exist(path):
         material = assets.load_asset(path)
         graph.delete_all_material_expressions(material)
     else:
         material = tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew())
-    material.set_editor_property("two_sided", not glass)
-    if glass:
-        material.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
-        material.set_editor_property("translucency_lighting_mode",
-                                     ue.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
-    else:
-        material.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_CLEAR_COAT)
+    material.set_editor_properties(dict(two_sided=not glass, blend_mode=ue.BlendMode.BLEND_OPAQUE,
+                                        shading_model=ue.MaterialShadingModel.MSM_CLEAR_COAT))
 
     def node(cls, x, y, **params):
         obj = graph.create_material_expression(material, cls, x, y)
@@ -112,32 +125,42 @@ float horizon = exp2(-95 * (R.z - .16) * (R.z - .16));
 float strip = abs(dot(R, normalize(float3(.16,.18,1)))) - .73;
 float sky = .19 + .37*saturate(R.z) + .93*horizon + 1.5*exp2(-420*strip*strip);
 """
-    if glass:
-        output(node(ue.MaterialExpressionConstant3Vector, -450, -450,
-                    constant=ue.LinearColor(.009,.013,.019,1)), prop.MP_BASE_COLOR)
-        output(node(ue.MaterialExpressionConstant, -450, -230, r=.14), prop.MP_ROUGHNESS)
-        output(custom(40, "return .912 + .085 * Edge;", True, Edge=fresnel), prop.MP_OPACITY)
-        output(custom(360, cards + "return sky*(.013+.062*Edge)*float3(.92,.97,1);",
-                      R=reflection, Edge=fresnel), prop.MP_EMISSIVE_COLOR)
-    else:
-        uv, rg, br, me, team = [node(ue.MaterialExpressionTextureCoordinate, -1400, 155*k-700,
-                                     coordinate_index=k) for k in (0,2,3,4,5)]
+    # Keep narrow trim and lamp pixels on flat face attributes, even in small mips.
+    # Tangent normals and local occlusion use the matching Stage 06 UV0 atlas.
+    sampler = ue.MaterialSamplerType
+    normal = node(ue.MaterialExpressionTextureSample, -1080, 1230,
+                  texture=kestrel_texture(part, "NormalDX"), sampler_type=sampler.SAMPLERTYPE_NORMAL)
+    orm = node(ue.MaterialExpressionTextureSample, -1080, 1550,
+               texture=kestrel_texture(part, "ORM"), sampler_type=sampler.SAMPLERTYPE_MASKS)
+    output(custom(1240, "return normalize(lerp(float3(0,0,1), Detail, Strength));", Detail=normal,
+                  Strength=node(ue.MaterialExpressionConstant, -1050, 1110, r=.55 if part == "Body" else .8)),
+           prop.MP_NORMAL)
+    output(custom(1550, "return Mask.r;", True, Mask=orm), prop.MP_AMBIENT_OCCLUSION)
+    uv, rg, br, me, team = [node(ue.MaterialExpressionTextureCoordinate, -1400, 155*k-700,
+                                 coordinate_index=k) for k in (0,2,3,4,5)]
+    if part == "Body":
         tint = node(ue.MaterialExpressionVectorParameter, -1400, -950, parameter_name="Color",
                     default_value=ue.LinearColor(.003,.034,.323,1))
         base = custom(-680, """
-float2 p = UV * 560;
+float2 p = UV * 1500;
 float fade = saturate(1.0 - max(fwidth(p.x), fwidth(p.y)) * .38);
 float grain = frac(52.982 * frac(dot(floor(p), float2(.06711056,.00583715)))) - .5;
 float3 color = float3(RG,BR.x);
-float3 metal = lerp(color * float3(1.10,1.28,1.31), color * float3(1,.64,.21), saturate(Tint.r*1.6));
-float3 paint = (metal + Tint.rgb * float3(1.02,1.12,.56)) * Team.x * (1 + grain * fade * .29);
+float3 metal = lerp(color, color * float3(1,.52,.16), saturate(Tint.r*1.6));
+float3 paint = (metal + Tint.rgb * float3(.95,1.15,.62)) * Team.x * (1 + grain * fade * .085);
 return Team.x > .01 ? paint : color;
 """, UV=uv, RG=rg, BR=br, Team=team, Tint=tint)
-        output(base, prop.MP_BASE_COLOR)
-        output(custom(-290, "return Data.x;", True, Data=me), prop.MP_METALLIC)
-        output(custom(-115, "return Data.y;", True, Data=br), prop.MP_ROUGHNESS)
-        output(custom(60, "return Data.y;", True, Data=team), prop.MP_CUSTOM_DATA0)
-        output(node(ue.MaterialExpressionConstant, -435, 235, r=.105), prop.MP_CUSTOM_DATA1)
+    else:
+        base = custom(-680, "return float3(RG,BR.x);", RG=rg, BR=br)
+    output(base, prop.MP_BASE_COLOR)
+    output(custom(-290, "return Data.x;", True, Data=me), prop.MP_METALLIC)
+    output(custom(-115, "return Data.y;", True, Data=br), prop.MP_ROUGHNESS)
+    output(custom(60, "return Data.y;", True, Data=team), prop.MP_CUSTOM_DATA0)
+    output(node(ue.MaterialExpressionConstant, -435, 235, r=.155 if glass else .105), prop.MP_CUSTOM_DATA1)
+    if glass:
+        output(custom(360, cards + "return sky*(.013+.062*Edge)*float3(.92,.97,1);",
+                      R=reflection, Edge=fresnel), prop.MP_EMISSIVE_COLOR)
+    else:
         output(custom(420, cards + """
 float3 spec = Albedo * ME.x * .58 + (.033 + .17*Edge) * Coat.y;
 spec += .05 * ME.x * float3(.75,.91,1.2);
@@ -150,18 +173,19 @@ return Albedo * ME.y + sky * spec * saturate(1.32 - 2*BR.y);
     return material
 
 
-def line_lods(mesh, size):
+def kestrel_lods(mesh, size):
     # The commandlet loads this editor module after subsystem initialization.
     # These mesh operations are stateless and only touch the supplied asset.
     editor = ue.get_default_object(ue.StaticMeshEditorSubsystem)
     build = editor.get_lod_build_settings(mesh, 0)
-    build.set_editor_properties(dict(recompute_normals=False, recompute_tangents=False, generate_lightmap_u_vs=False))
+    build.set_editor_properties(dict(recompute_normals=False, recompute_tangents=False, generate_lightmap_u_vs=False,
+                                     use_full_precision_u_vs=True))
     editor.set_lod_build_settings(mesh, 0, build)
     options = ue.StaticMeshReductionOptions()
     settings = []
     # Keep circular tyre profiles even on the smallest opponents.
     levels = [(1., 1.), (.34, .54 * size), (.085, .20 * size)]
-    if mesh.get_name() != "SM_KestrelWheel":
+    if mesh.get_name() not in ("SM_KestrelWheel", "SM_KestrelBrake"):
         levels.append((.035, .07 * size))
     for fraction, screen in levels:
         lod = ue.StaticMeshReductionSettings()
@@ -203,7 +227,7 @@ def import_mesh(name, size, material, lod_scale=None):
         raise RuntimeError(f"Check scale, axes and data channels on {name}")
     mesh.set_material(0, material)
     if lod_scale:
-        line_lods(mesh, lod_scale)
+        kestrel_lods(mesh, lod_scale)
     if not assets.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(f"Cannot save {name}")
 
@@ -219,13 +243,16 @@ elif "-CarLineup" in flags:
     import_mesh("SM_Manta", (208.82, 108.86, 58.99), mat)
     import_mesh("SM_MantaWheel", (50, 18.5, 50), mat)
 elif "-Kestrel" in flags:
-    line = line_material()
-    window = line_material(True)
+    body = kestrel_material("Body")
+    glass = kestrel_material("Glass")
+    wheel = kestrel_material("Wheel")
+    outlet = kestrel_material("Outlet")
     if "-MaterialsOnly" not in flags:
-        import_mesh("SM_Kestrel", (218.47, 97.06, 60.8), line, 1.)
-        import_mesh("SM_KestrelGlass", (149, 76, 20), window, .69)
-        import_mesh("SM_KestrelWheel", (42, 16.44, 42), line, .25)
-        import_mesh("SM_KestrelOutlet", (6.28, 19.11, 4), line, .09)
+        import_mesh("SM_Kestrel", (222.88, 96.37, 61.2), body, 1.)
+        import_mesh("SM_KestrelGlass", (146.05, 78.40, 22.06), glass, .69)
+        import_mesh("SM_KestrelWheel", (41.93, 16.94, 41.95), wheel, .25)
+        import_mesh("SM_KestrelBrake", (31.83, 9.86, 31.91), body, .20)
+        import_mesh("SM_KestrelOutlet", (10.67, 18.08, 3.71), outlet, .09)
 else:
     import_mesh("SM_ModernRally", (183.91, 131.22, 58.55), mat)
     import_mesh("SM_RallyWheel", (50, 18.5, 50), mat)

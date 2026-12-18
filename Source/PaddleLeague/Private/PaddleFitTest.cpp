@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Count.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -368,6 +369,34 @@ bool FPaddleFitCurrentTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Active layout follows the equipped car"), Car->GetVisualLayout().bKestrel, Model.Layout.bKestrel);
     TestEqual(TEXT("Active width follows the equipped car"), Car->GetVisualLayout().BodyBounds.HalfWidth,
         Model.Layout.BodyBounds.HalfWidth);
+    if (Model.Layout.bKestrel)
+    {
+        // Missing separate pieces can leave the overall body bounds unchanged.
+        const auto Instances = [&Parts](FName Name) -> int32
+        {
+            return Algo::CountIf(Parts, [Name](const UStaticMeshComponent* Part)
+            {
+                return !Part->ComponentHasTag(TEXT("PaddleInk")) && Part->GetStaticMesh()
+                    && Part->GetStaticMesh()->GetFName() == Name;
+            });
+        };
+        TestEqual(TEXT("Kestrel glazing"), Instances(TEXT("SM_KestrelGlass")), 1);
+        TestEqual(TEXT("Kestrel outlets"), Instances(TEXT("SM_KestrelOutlet")), 2);
+        TestEqual(TEXT("Kestrel wheels"), Instances(TEXT("SM_KestrelWheel")), 4);
+        TestEqual(TEXT("Kestrel fixed brakes"), Instances(TEXT("SM_KestrelBrake")), 4);
+        for (const USceneComponent* Hub : Car->GetWheelHubs())
+        {
+            const auto Bracket = Hub->GetAttachChildren().FindByPredicate([](const USceneComponent* Child)
+            {
+                return Child->ComponentHasTag(TEXT("PaddleBrake"));
+            });
+            if (TestTrue(TEXT("Each hub carries a brake bracket"), Bracket != nullptr))
+            {
+                TestTrue(TEXT("Brake remains upright as the hub turns"),
+                    (*Bracket)->GetUpVector().Equals(Car->GetActorUpVector(), .001));
+            }
+        }
+    }
     FPaddleFitReport CarReport, BallReport;
     PaddleFit::CheckCar(*Car, CarReport);
     PaddleFit::CheckBall(*Ball, BallReport);

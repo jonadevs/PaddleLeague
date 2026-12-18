@@ -126,7 +126,6 @@ public:
     double GetBallCamGlide() const { return GlideAngle; }
     FVector GetBallCamGlideSide() const { return GlideSide; }
     bool IsLookingBack() const { return bRearView; }
-    bool HasFreeLookOffset() const { return !FreeLook.IsNearlyZero(); }
     // On at least three wheels, as the reference counts it.
     bool IsDriving() const { return bOnGround; }
     // The handbrake's analog value, 0..1: rises over 0.2 s while held and falls over 0.5 s.
@@ -421,11 +420,7 @@ private:
     bool bRearView = false;
     bool bGamepadCameraHeld = false;
     bool bKeyboardCameraHeld = false;
-    bool bModifierHeld = false;
     FVector2D Swivel = FVector2D::ZeroVector;
-    FVector2D FreeLook = FVector2D::ZeroVector;
-    FVector2D FreeRate = FVector2D::ZeroVector;
-    FVector2D SavedLook = FVector2D::ZeroVector;
     FVector PreviousVelocity = FVector::ZeroVector;
     double ShakeStrength = 0.;
     double SpeedRatio = 0.;

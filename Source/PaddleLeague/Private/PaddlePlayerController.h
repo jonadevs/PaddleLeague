@@ -68,26 +68,6 @@ struct FPaddleCameraSettings
     UPROPERTY()
     int32 PreviewChangeTime = 10;
     UPROPERTY()
-    bool bFreePad = false;
-    UPROPERTY()
-    bool bFreeMouse = false;
-    UPROPERTY()
-    bool bFreeChaseOnly = false;
-    UPROPERTY()
-    bool bFreeSmooth = true;
-    UPROPERTY()
-    int32 FreeSpeed = 70;
-    // Keep the 0..100 scale of saved sliders. Half ticks allow 0.20 steps in the actual response rate.
-    static constexpr double FreeLookRate(float Ticks) { return 4.0 + 0.4 * Ticks; }
-    UPROPERTY()
-    float FreeAcceleration = 4.5f; // 5.80
-    UPROPERTY()
-    float FreeDeceleration = 17.f; // 10.80
-    UPROPERTY()
-    int32 FreeDeadZone = 10;
-    UPROPERTY()
-    int32 MouseDeadZone = 0;
-    UPROPERTY()
     bool bCenterDot = false;
     UPROPERTY()
     int32 DeadZonePercent = 40;
@@ -225,15 +205,6 @@ public:
         DemoRow,
         PreviewRow,
         PreviewChangeRow,
-        FreePadRow,
-        FreeMouseRow,
-        FreeChaseRow,
-        FreeSmoothRow,
-        FreeSpeedRow,
-        FreeAccelerationRow,
-        FreeDecelerationRow,
-        FreeDeadZoneRow,
-        MouseDeadZoneRow,
         DotRow,
         DeadZoneRow,
         DisplayModeRow,

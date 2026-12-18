@@ -6,6 +6,58 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ## Open work
 
+### Playtest 18 December · P1 · Settings and controls
+
+- [ ] **Bindings follow the active device, with Main and Backup columns.** Today the binding panel stays on whichever of **Keyboard**, **Alternate key**, **Controller** and **Alt button** was last picked. Only Space or an undocumented right-stick click cycles them. Show one table per device instead: each action row has a **Main** and a **Backup** slot side by side. The table switches to Keyboard or Controller from the last real input (`bMenuGamepad` in `PaddlePlayerController.cpp`). Don't switch during capture or on stick noise under the dead zone. Keep a visible device chip that the mouse can still click. Use the existing slots in `Bindings` and `KeyboardBindings`, so saves stay compatible. Move left and right between the columns, with shown prompts for change, clear and restore. Drop the four device buttons in `SPaddleControlsMenu.cpp`. Update the Share and Swap conflict prompts, the README [Settings](README.md#settings) text and the menu tests in `PaddlePracticeTest.cpp`.
+- [ ] **Six clearly named Settings tabs.** "Aerial & camera" holds air controls and the camera buttons, while camera settings sit under "View & stick". Rearrange the rows into the following tabs:
+  - **Controls:** all 15 bindings in one table, using the item above.
+  - **Camera:** Preset to Center dot, plus both ball camera modes.
+  - **Controller:** steering and aerial sensitivity, stick response, dead zone and the live stick test.
+  - **Video:** display mode to Grass, without the HUD rows.
+  - **Interface:** boost meter, ball cam indicator, flip and reset notices, teammate rows and kickoff assignment.
+  - **Audio.**
+
+  Use smaller rows so every tab except Video fits without scrolling at 1080p. Video should need at most one short scroll. Keep the details panel on the right. Reorder `EPreferenceRow` and `PreferenceLabel`, update `SectionCount`, shoulder-button cycling, pointer tests and restore-defaults scope per tab. Each tab should restore only its own rows. Check 16:9, 16:10, ultrawide and the in-match overlay.
+
+### Playtest 18 December · P1 · Driving and camera feel
+
+- [ ] **Changing turn direction feels slow compared with RL.** The wheel model already applies RocketSim's steer-angle curve instantly (`UpdateWheels` in `PaddleCar.cpp`). Look for the lag elsewhere:
+  - **Measure.** Add a reference test that reverses from full left to full right at 500, 1000, 1500 and 2300 cm/s, with and without powerslide. Record the time until the yaw rate crosses zero and reaches 90% of its new value. Compare against pinned RocketSim with the same inputs and ticks.
+  - **Check the input path.** Look at keyboard axis smoothing, the frame-to-physics sampling delay, the 40% default stick dead zone and the Per axis response at full deflection.
+  - **Check the inputs to the solve.** Look at chassis inertia, angular damping and the lateral friction impulse.
+  - **Check car cam.** Its 0.16 s × (1 − stiffness) yaw lag can make a quick reversal look slow even when the car turns fast.
+
+  Fix the first real difference and record the numbers in [the physics comparison](Planung/PhysicsComparison.md). Its "yaw-rate target" rows describe the older steering model, so update them too.
+- [ ] **Camera jumps on wall dashes and wave dashes.** Several camera states switch on `bOnGround`, which flickers during short hops. Each switch blends toward a new target:
+  - the wall-view blend `State.Bank`;
+  - the ground versus air orbit rules;
+  - the wall factor in `BoomDistance`;
+  - surface-up filtering (`CameraUp`, `CameraNose`);
+  - `GlideSurface` in ball cam.
+
+  Script a wall dash and a wave dash on floor, wall and bank in `PaddleCameraMotionTest.cpp` and record per-frame camera position and rotation jerk in both cameras. Then let the camera treat a short hop off the same surface (about 0.25 s, within a few centimetres of it) as still in contact. Physics stays unchanged. Keep real takeoffs and wall exits responsive, and recheck `Camera.WallView`.
+- [ ] **Ball cam that tracks the ball sideways but holds its pitch.** This replaces the older aim, which kept the ball exactly at screen centre. Keep yaw on the ball as today. Hold the camera pitch at the player's Angle setting while the ball stays inside a vertical band of the frame. Tilt only when the ball would leave that band or rise above a set height. Then ease so the ball sits at the band's edge. A small bounce should no longer move the camera. Change `CalcCamera` in `PaddleCar.cpp` (aim and `BallCamTilt`) and keep the overhead and swing handling. Do not re-enable the triangle solve or the floor slide.
+  - **Reference.** A community port of RL's camera script reports that pitch holds the Angle setting near level, then eases in past a threshold and follows about 80% of the ball's pitch ([RocketLeagueMinecraft PR #5](https://github.com/lewistardif/RocketLeagueMinecraft/pull/5)). This is unverified. Before tuning, measure the band edges and follow ratio from RL footage: ball screen height against car-to-ball elevation on low bounces, lobs and overhead passes. Get clips or frame captures from Jona, since agents can't watch video.
+  - **Tests.** Update `Control.BallCamAndPickup`, `Camera.WallView` and [RLFeelResearch](Planung/RLFeelResearch.md#2-ball-cam-confusing-swings-far-from-the-car-near-walls).
+
+### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
+
+- [ ] **Unlimited boost in Free Play.** Make it on by default, with a saved toggle in the Free Play pause menu. Pass it through `ConfigureMatch`'s infinite-boost flag, which LAN lobbies already use. Show the meter as full or unlimited. Tutorial, training challenges and duels keep their own boost rules, and so do resets, respawn previews and SHIFT-01 transforms.
+- [ ] **SHIFT-01: run and skate on separate buttons.** Today holding Boost sprints and deploys the calf wheels after 0.5 s.
+  - **Controller.** Run on the Accelerate binding (R2 / RT) and skate on Boost (R1 / RB).
+  - **Keyboard.** Skate on Boost (Left Shift). Run on Powerslide (Left Ctrl by default), because W both accelerates and walks forward.
+  - **Rules.** Both follow remapped bindings. Skating starts on the press without the 0.5 s wait, but still needs about 8 m/s to grip steep walls.
+  - **Code.** Add a run flag next to `bBoost` in the step controls (`PaddleShift.cpp`, `StepWalker`). Bump the network protocol, since peers must agree.
+  - **Update.** Change on-screen hints, the tutorial, the README [SHIFT-01](README.md#shift-01) controls and `Practice.Shift01`.
+- [ ] **Hear other players' engines, boost, jumps and flips.** Online, the other players' driving, boost and flips are silent. Bots are silent too, except for ball hits and demolitions. The mixer has one set of car inputs, for the local car only (`FPaddleSoundInputs` in `PaddleAudio.h`). Give up to three other cars a quiet voice each:
+  - engine and boost, driven by speed, throttle and boost from the replicated frame;
+  - one-shots for jump, dodge and landing, triggered from replicated events;
+  - the same `PaddleSound::Fade` and `Pan`.
+
+  Check the guest receives the throttle, boost and jump states it needs. Cover bots and online cars, keep the local car on top in the mix, and measure the audio thread cost with three extra cars. Extend the headphone check under [Camera and sound](#camera-and-sound) to opponents' engines.
+- [ ] **Nametags stay fixed above each car.** `PlaceNameplate` in `SPaddlePlayOverlay.cpp` moves each tag to dodge the ball, the scoreboard and other tags, which makes it jump. Anchor each tag a fixed height above its car instead and clamp it only at screen edges. When the ball is closer to the camera than the car and overlaps the tag, fade the tag so it reads as behind the ball. Fade a tag under the scoreboard rather than moving it. Then rewrite the nametag check under [Multiplayer](#multiplayer) for the new rule.
+- [ ] **Show how far the ball is over the goal line.** Tint the part of the ball beyond the goal plane in the goal's team colour while it is inside the goal mouth. The whole ball is tinted when the goal counts, matching the scoring rule in `PaddleGameMode.cpp`. Use a procedural spherical-cap overlay mesh or a material mask. Follow each map's own scoring line for Standard, Raised Goals and Split Goals. Keep the tint visible in replays, on every ball skin and on both peers, and check the cost at 4K Performance.
+
 ### Friends playtest · P1 · Controls and visibility
 
 The [controller playtests](#controls-and-windows-release) cover alternate and shared bindings, court navigation and stick tuning. See [multiplayer](#multiplayer) for post-goal driving, nametags and SHIFT-01, and [camera checks](#camera-and-sound) for ledges, roof landings and goal floors.
@@ -19,7 +71,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Give opponent engines and boost a quiet layer with the same [distance fade and pan](Source/PaddleLeague/Private/PaddleAudio.h). Bot cars make no engine or boost sound yet, so only their ball hits and demolitions are heard.
 
 <a name="10-choose-a-visual-style"></a>
 

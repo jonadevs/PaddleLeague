@@ -51,6 +51,7 @@
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
 #include "PaddleAudio.h"
+#include "PaddleScript.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
 #include "PaddleDrillPreview.h"
@@ -1420,68 +1421,76 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
     }
 
     const bool bOriginalCamera = Car->IsBallCameraActive();
+    // Wall aerial, scripted by physics step so every render rate plays the same run. The ball drops past the
+    // wall while the car drives up it, and the car jumps once the ball is 4.5 m above it: a timing taken from
+    // the moving ball, with nothing reset mid-jump.
     for (double Approach : {783., 817., 900.})
     {
+        const auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 840;
+        Script->Setup = [Approach](APaddleGameMode&, APaddleCar& Driver, APaddleCar*, APaddleBall& StepBall)
+        {
+            Driver.PlaceInStep(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 1133, APaddleCar::RideHeight)));
+            if (PaddlePhysics::FBody* Body = Driver.GetStepBody()) Body->SetV(FVector(0, Approach, 0));
+            StepBall.ResetInStep(FVector(0, APaddleArena::HalfWidth - 170, 1600));
+        };
+        const auto JumpStep = MakeShared<int64>(-1);
+        // Throttle up the wall; hold jump for 0.22 s; then nose down toward the pitch until level or 0.95 s.
+        Script->Player = [JumpStep, Level = int64(-1)](int64 Step, const FPaddleTraceRow* Last) mutable
+        {
+            FPaddleControls Controls;
+            int64& Jump = *JumpStep;
+            if (Jump < 0 && Last && Last->Car.bOnGround && Last->Car.Rotation.GetUpVector().Y < -0.9
+                && Last->BallPosition.Z - Last->Car.Position.Z < 450.0) Jump = Step;
+            if (Jump < 0) { Controls.Throttle = 1; return Controls; }
+            if (Step < Jump + 26) { Controls.bJumpHeld = true; return Controls; }
+            if (Level < 0 && Last && (Last->Car.Rotation.GetUpVector().Z > 0.92 || Step > Jump + 114)) Level = Step;
+            if (Level < 0) { Controls.Throttle = 1; Controls.Pitch = -1; }
+            return Controls;
+        };
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-            [=, this, Began = -1.0, Jump = -1.0, Peak = 0.0, Touch = -1.0, bTouched = false, bPitch = false, bLevel = false]() mutable
+            [=, this, bStarted = false, bBank = false, bFollow = false, Began = 0.0]() mutable
             {
-                const double Now = World->GetTimeSeconds();
-                if (Began < 0.0)
+                if (!bStarted)
                 {
-                    Began = Now;
                     // End any celebration from the preceding straight shot before staging a new run.
                     Game->ResetPractice(*Car);
-                    Car->ResetTo(FTransform(FRotator(0, 90, 0), FVector(0, APaddleArena::HalfWidth - 1133, APaddleCar::RideHeight)));
-                    Ball->ResetTo(FVector(0, APaddleArena::HalfWidth - 847, APaddleBall::Radius + 1));
-                    Car->Launch(FVector(0, Approach, 0));
                     if (!bOriginalCamera) TapKey(*Player, EKeys::V);
-                    SendKey(*Player, EKeys::W, IE_Pressed);
+                    Game->RunScript(Script);
+                    bStarted = true;
+                    Began = FPlatformTime::Seconds();
                     return false;
                 }
-                const FVector B = Ball->GetActorLocation();
-                const FVector C = Car->GetActorLocation();
-                if (Jump < 0.0) Peak = FMath::Max(Peak, B.Z);
-                if (C.Z > 357 && Jump < 0.0)
+                if (!Script->bDone)
                 {
-                    Jump = Now;
-                    TestTrue(TEXT("Car jumps from the wall"), Car->IsDriving() && Car->GetActorUpVector().Y < -0.90);
-                    // How the pushed ball rolls up the bank changes a little with the frame rate (the physics step
-                    // follows it), and the fixed jump height turns that into a hit or a miss. Give the aerial the
-                    // same pass every time: the ball just above and off the wall, rising, where the runs that
-                    // connected had it. The climb itself is still checked through the ball's peak.
-                    Ball->ResetTo(C + FVector(0, -107, 180));
-                    Ball->Launch(FVector(0, -13, 533));
-                    SendKey(*Player, EKeys::W, IE_Released);
-                    SendKey(*Player, EKeys::E, IE_Pressed);
-                    Capture(TEXT("Bank.png"));
+                    if (!bBank && *JumpStep >= 0) { bBank = true; Capture(TEXT("Bank.png")); }
+                    if (!bFollow && *JumpStep >= 0 && Script->Step > *JumpStep + 26) { bFollow = true; Capture(TEXT("Follow.png")); }
+                    if (FPlatformTime::Seconds() - Began < 120.0) return false;
+                    AddError(TEXT("The wall aerial script never finished"));
+                    return true;
                 }
-                if (Jump > 0.0 && !bTouched && !Car->IsDriving() && Ball->GetLastCarHitTime() > Jump)
-                {
-                    Touch = Ball->GetLastCarHitTime() - Jump;
-                    bTouched = true;
-                }
-                if (Jump > 0.0 && Now - Jump > 0.22 && !bPitch)
-                {
-                    bPitch = true;
-                    SendKey(*Player, EKeys::E, IE_Released);
-                    SendKey(*Player, EKeys::W, IE_Pressed);
-                    Capture(TEXT("Follow.png"));
-                }
-                if (bPitch && !bLevel && (Car->GetActorUpVector().Z > 0.92 || Now - Jump > 0.95))
-                {
-                    bLevel = true;
-                    SendKey(*Player, EKeys::W, IE_Released);
-                }
-                const bool bLanded = bLevel && C.Z < APaddleCar::RideHeight + 9 && Car->IsDriving() && Car->GetActorUpVector().Z > 0.95;
-                if (!bLanded && Now - Began < 6.6) return false;
-                AddInfo(FString::Printf(TEXT("Ball touch at %.0f after jump %.3f, ball peak %.0f car Z %.0f up %.2f"),
-                    Approach, Touch, Peak, C.Z, Car->GetActorUpVector().Z));
-                SendKey(*Player, EKeys::W, IE_Released);
                 if (!bOriginalCamera) TapKey(*Player, EKeys::V);
-                // A faster push lifts the ball into the curve of the bank rather than rolling it up, so it climbs less far.
-                TestTrue(TEXT("Car follows the ball up the wall"), Peak > 250 && Jump > 0);
-                TestTrue(TEXT("Aerial follow-up connects"), bTouched && Touch < 0.42);
-                TestTrue(TEXT("Landed wheels down after the follow-up"), bLanded);
+                const auto& Rows = Script->Trace;
+                const int32 Jump = int32(*JumpStep);
+                int32 Touch = -1, Land = -1;
+                for (int32 I = FMath::Max(Jump + 1, 1); Jump >= 0 && I < Rows.Num(); ++I)
+                {
+                    const bool bHit = (Rows[I].BallVelocity - Rows[I - 1].BallVelocity).Size() > 150.0
+                        && FVector::Dist(Rows[I].BallPosition, Rows[I].Car.Position) < 260.0;
+                    if (Touch < 0 && bHit) Touch = I;
+                    if (Land < 0 && I > Jump + 30 && Rows[I].Car.bOnGround && Rows[I].Car.Rotation.GetUpVector().Z > 0.95
+                        && Rows[I].Car.Position.Z < APaddleCar::RestMassHeight + 15) Land = I;
+                }
+                const FPaddleTraceRow& At = Rows[FMath::Max(Jump, 0)];
+                const FVector Exit = Touch >= 0 && Touch + 3 < Rows.Num() ? Rows[Touch + 3].BallVelocity : FVector::ZeroVector;
+                AddInfo(FString::Printf(TEXT("Wall aerial at %.0f: jump at step %d from %.0f cm, touch %.3f s later, exit %s, landed at step %d"),
+                    Approach, Jump, At.Car.Position.Z, Touch < 0 ? -1.0 : (Touch - Jump) * PaddlePhysics::StepSeconds, *Exit.ToCompactString(), Land));
+                TestTrue(TEXT("Car jumps from the wall, high up"), Jump >= 0 && At.Car.bOnGround
+                    && At.Car.Rotation.GetUpVector().Y < -0.9 && At.Car.Position.Z > 357);
+                TestTrue(TEXT("Aerial touch in the air within 0.42 s"), Touch > Jump && !Rows[FMath::Max(Touch, 0)].Car.bOnGround
+                    && (Touch - Jump) * PaddlePhysics::StepSeconds < 0.42);
+                TestTrue(TEXT("The touch knocks the ball off the wall"), Exit.Y < -1000);
+                TestTrue(TEXT("Landed wheels down after the follow-up"), Land > 0);
                 Game->ResetPractice(*Car);
                 return true;
             }));

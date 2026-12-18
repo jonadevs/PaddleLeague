@@ -28,9 +28,9 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 
-### Test tools and documentation
+### Test tools
 
-- [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
+- [ ] Fix `PaddleLeague.Practice.Shift01` at fixed 240 FPS. It times out on its own and in the practice suite, and did so before 18 December too (checked on `c893e52`). It passes at 60 FPS.
 
 ## Tests still needed
 

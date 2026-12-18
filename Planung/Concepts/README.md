@@ -4,7 +4,7 @@
 
 15 December 2026 · [Visual plan](../VisualStyles.md)
 
-**Approved direction** — Modern Rally with the sportier body, the white composite ball, both outdoor styles and the refined menu. Where the studies differ, use the revisions below. Follow the [chassis and wheel dimensions](../VisualStyles.md#23-car-and-ball-fit-checks) when modelling the car. The [implementation plan](../VisualStyles.md#4-phased-plan) includes one in-engine comparison after change 08.
+**Approved direction** — Modern Rally with the sportier body, the white composite ball, both outdoor styles and the Touring menu. Where the studies differ, use the revisions below. Follow the [chassis and wheel dimensions](../VisualStyles.md#23-car-and-ball-fit-checks) when modelling the car. The [implementation plan](../VisualStyles.md#4-phased-plan) includes one in-engine comparison after change 08.
 
 **Saved for later** — C · Electric is a [future car idea](../../TODO.md#after-the-list). Keep the two designs distinct.
 
@@ -18,7 +18,9 @@ The sportier version keeps the short spoiler and vertical lights. Smaller window
 
 ### Pitch-side menu
 
-Keep the four actions, angled title, line icons and blue selection bar.
+Touring keeps the parked car and pitch visible through a pine gradient. Use the cream Lobster wordmark and centered Montserrat labels for Free Play, Play 1v1, Settings, Online, Garage and Quit. A solid honey fill marks the active action. Outline the full selected settings row and use long tracks with white circular thumbs for volume.
+
+Run PaddleLeague.Menu.Views with -MenuScreens to review Home, HomeSettings, Audio and the other screens in the current build. The earlier image below documents the car and scene composition.
 
 ![Revised pitch-side menu with the sportier car and Free Play selected](Stadium-menu-sport.png)
 

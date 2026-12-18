@@ -334,6 +334,7 @@ public:
     int32 GetMenuSection() const { return MenuSection; }
     const FString& GetMenuFeedback() const { return MenuFeedback; }
     void SelectMenuSection(int32 Section);
+    void SelectMenuRow(int32 Row);
     void ActivateMenuRow(int32 Row);
     void ClearSelectedBinding();
     void SwitchMode();
@@ -464,7 +465,6 @@ private:
     void RequestExit(EExit Destination);
     void ToggleControlsMenu();
     void SetMenuVisible(bool bVisible);
-    void SelectMenuRow(int32 Row);
     void HandleMenuInput(const FInputKeyEventArgs& Args);
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);

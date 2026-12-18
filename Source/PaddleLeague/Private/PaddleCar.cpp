@@ -7,7 +7,6 @@
 
 #include "Camera/CameraTypes.h"
 #include "DrawDebugHelpers.h"
-#include "Engine/Engine.h"
 #include "Components/BoxComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -364,9 +363,6 @@ void APaddleCar::Tick(float DeltaSeconds)
     if (bBike && bBikeOverlay && !IsOut())
     {
         DrawDebugBox(GetWorld(), GetActorLocation(), BodyExtent(), GetActorQuat(), FColor::Cyan, false, 0, 0, 1.4f);
-        if (GEngine) GEngine->AddOnScreenDebugMessage(78243, 0.1f, FColor::Cyan,
-            FString::Printf(TEXT("Bike   %+.1f deg   %.0f cm/s   %s   %d/4 probes"), LeanDegrees(),
-                Velocity.Size(), bOnGround ? TEXT("Ground") : TEXT("Air"), WheelContacts));
     }
     const double ForwardSpeed = FVector::DotProduct(Velocity, GetActorForwardVector());
     WheelAngle = FMath::UnwindDegrees(WheelAngle - FMath::RadiansToDegrees(ForwardSpeed * DeltaSeconds / ShownWheelRadius()));

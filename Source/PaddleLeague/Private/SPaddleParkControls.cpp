@@ -1,8 +1,7 @@
 #include "SPaddleParkControls.h"
 
 #include "PaddlePlayerController.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Input/SSlider.h"
+#include "PaddleTouring.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -15,11 +14,7 @@ void SPaddleParkControls::Construct(const FArguments& Args)
     const bool bLobby = Player->InLobby();
     const bool bPause = Player->IsFreePlayPaused();
     const bool bHost = Player->HasAuthority();
-    const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
-    const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(255,190,67));
-    const FLinearColor Navy(.003f,.016f,.043f,.96f), Surface(.026f,.064f,.12f), Muted(.48f,.64f,.78f);
-    const auto White = FCoreStyle::Get().GetBrush("WhiteBrush");
-    const auto Font = [](int32 Size) { return FCoreStyle::GetDefaultFontStyle("Bold",Size); };
+    using namespace Touring;
     const auto Read = [Player] { return Player.IsValid() ? Player->GetParkSettings() : FPaddleParkSettings{}; };
     const auto Rows = SNew(SVerticalBox);
     const auto Columns = SNew(SHorizontalBox);
@@ -29,7 +24,7 @@ void SPaddleParkControls::Construct(const FArguments& Args)
         [
             SNew(SHorizontalBox)
             + SHorizontalBox::Slot().VAlign(VAlign_Center)
-            [ SNew(STextBlock).Font(Font(16)).ColorAndOpacity(Ice).Text(FText::FromString(TEXT("RESHUFFLE"))) ]
+            [ SNew(STextBlock).Font(Title(20)).ColorAndOpacity(Cream).Text(FText::FromString(TEXT("Reshuffle"))) ]
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Muted).Text_Lambda([Player]
@@ -48,18 +43,18 @@ void SPaddleParkControls::Construct(const FArguments& Args)
         const auto Selected = [Player,I] { return Player.IsValid() && Player->ParkSelection() == I; };
         const auto Auto = [Read,I] { return I != 2 && Read().Randomness == 100; };
         const int32 Steps = FPaddleParkSettings::MaxStep(I);
-        const auto Row = SNew(SBorder).BorderImage(White).Padding(14,7)
-            .BorderBackgroundColor_Lambda([=]{ return Selected() ? FLinearColor(.038f,.14f,.22f) : Surface; })
+        const auto Row = SNew(SBorder).BorderImage_Lambda([=]{ return Selected() ? &Focus : &Tile; }).Padding(14,7)
+            .BorderBackgroundColor_Lambda([=]{ return Selected() ? FLinearColor::White : Surface; })
             [
                 SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight()
                 [
                     SNew(SHorizontalBox)
                     + SHorizontalBox::Slot()
-                    [ SNew(STextBlock).Font(Font(13)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(Labels[I])) ]
+                    [ SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Cream).Text(FText::FromString(Labels[I])) ]
                     + SHorizontalBox::Slot().AutoWidth()
                     [
-                        SNew(STextBlock).Font(Font(13)).ColorAndOpacity_Lambda([=]{ return FSlateColor(Selected() ? Amber : Ice); })
+                        SNew(STextBlock).Font(Font(13)).ColorAndOpacity_Lambda([=]{ return FSlateColor(Selected() ? Honey : Cream); })
                         .Text_Lambda([=]
                         {
                             const auto S = Read();
@@ -73,14 +68,12 @@ void SPaddleParkControls::Construct(const FArguments& Args)
                 [
                     SNew(SBox).HeightOverride(22)
                     [
-                        SNew(SSlider).IsFocusable(false).StepSize(1.f / Steps)
+                        SNew(STrack).IsFocusable(false).StepSize(1.f / Steps)
                         .Locked_Lambda([=]{ return !bHost || Auto(); })
                         .OnMouseCaptureBegin_Lambda([Player]
                         {
                             if (Player.IsValid()) Player->UseMenuPointer();
                         })
-                        .SliderBarColor(Muted)
-                        .SliderHandleColor_Lambda([=]{ return Auto() ? Muted : Selected() ? Amber : Ice; })
                         .Value_Lambda([=]{ return float(Read().Step(I)) / Steps; })
                         .OnValueChanged_Lambda([=](float Value)
                         {
@@ -102,7 +95,7 @@ void SPaddleParkControls::Construct(const FArguments& Args)
         ];
         if (bPause) Rows->AddSlot().AutoHeight().Padding(2,3,0,0)
         [
-            SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Amber)
+            SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Honey)
             .Text(FText::FromString(TEXT("Changes reset the car and ball.")))
         ];
     }
@@ -122,7 +115,7 @@ void SPaddleParkControls::Construct(const FArguments& Args)
             [
                 SNew(SBox).WidthOverride(bLobby ? 868 : 372)
                 [
-                    SNew(SBorder).BorderImage(White).BorderBackgroundColor(Navy).Padding(bLobby ? 0 : 16)
+                    SNew(SBorder).BorderImage(&Button).BorderBackgroundColor(Pine.CopyWithNewOpacity(.96f)).Padding(bLobby ? 0 : 16)
                     [Rows]
                 ]
             ]

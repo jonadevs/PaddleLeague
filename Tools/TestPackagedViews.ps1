@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Path $profile | Out-Null
 $log = Join-Path $profile 'Gameplay.log'
 $tests = 'Control.BallCamAndPickup','Practice.WallDriveAndCamera','Menu.Flow','Menu.FreePlayHUD','Menu.Views','Settings.Video','Settings.StyleSwitch','Style.Swap'
 $filter = ($tests | ForEach-Object { "PaddleLeague.$_" }) -join '+'
-$arguments = @('-Training','-RenderOffscreen','-unattended','-nosound','-NoGamepad','-UseFixedTimeStep','-FPS=60',
+$arguments = @('-Training','-RenderOffscreen','-unattended','-nosound','-NoGamepad','-DisablePlugins=XInputDevice','-UseFixedTimeStep','-FPS=60',
     '-ResX=1920','-ResY=1080','-ForceRes','-ControlScreens','-PaddleWallScreens','-VideoScreens','-MenuScreens',
     ('"-ExecCmds=Automation RunTests ' + $filter + '"'), '"-TestExit=Automation Test Queue Empty"',
     ('"-UserDir=' + $profile + '"'), ('"-abslog=' + $log + '"'))
@@ -30,7 +30,7 @@ foreach ($test in $tests) {
 $shots = Join-Path $profile 'Saved\Screenshots\Windows'
 foreach ($name in 'Video','FPS','Stiffness','Hood','Left','Right','Wall4','Jump4',
     'Slim','Dial','Segments','Number','Guide','PausePad','PauseKeyboard','MeterPreview',
-    'Home','Driving','Binding','Aerial','View110','View90','Stick','Court','Pause','Confirm') {
+    'Home','HomeSettings','Driving','Binding','Aerial','View110','View90','Stick','Court','Audio','Keyboard','Pause','Confirm') {
     $file = Get-Item -LiteralPath (Join-Path $shots "$name.png")
     if (!$file.Length) { throw "Empty capture $name.png" }
 }

@@ -1,33 +1,32 @@
 #include "SPaddlePlayOverlay.h"
+#include "PaddleTouring.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerState.h"
 #include "PaddleCar.h"
 #include "PaddleFreePlay.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
-#include "Styling/CoreStyle.h"
 
 extern ENGINE_API float GAverageFPS;
 
 namespace
 {
-    const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
-    const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(255,176,116));
-    const FLinearColor Panel(.003f,.014f,.037f,.95f);
-    const FLinearColor Navy(.003f,.016f,.043f);
-    const FLinearColor White = FLinearColor::White;
+    using Touring::Honey;
+    using Touring::Cream;
+    using Touring::Pine;
+    using Touring::TeamBlue;
+    const auto Orange = Touring::TeamOrange;
+    const auto Panel = Pine.CopyWithNewOpacity(.95f);
     const FLinearColor Rule(1,1,1,.26f);
-    const FSlateRoundedBoxBrush KeyOutline(FLinearColor::Transparent, 6.f, White, 1.6f);
-    const FSlateRoundedBoxBrush Round(White);
-    const FSlateRoundedBoxBrush Circle(FLinearColor::Transparent, 13.f, White, 1.6f);
-    const FSlateRoundedBoxBrush ActiveKey(FLinearColor::Transparent, 6.f, Navy, 1.6f);
-    const FSlateRoundedBoxBrush ActiveCircle(FLinearColor::Transparent, 13.f, Navy, 1.6f);
+    const FSlateRoundedBoxBrush KeyOutline(FLinearColor::Transparent, 6.f, Cream, 1.6f);
+    const FSlateRoundedBoxBrush Round(Cream);
+    const FSlateRoundedBoxBrush Circle(FLinearColor::Transparent, 13.f, Cream, 1.6f);
+    const FSlateRoundedBoxBrush ActiveKey(FLinearColor::Transparent, 6.f, Pine, 1.6f);
+    const FSlateRoundedBoxBrush ActiveCircle(FLinearColor::Transparent, 13.f, Pine, 1.6f);
     using Vec = FVector2f;
 
     struct FLayout
@@ -77,7 +76,7 @@ namespace
         {
             if (Size.X <= 0 || Size.Y <= 0) return;
             FSlateDrawElement::MakeBox(Out,++Layer,Geo(P,Size,Shear),
-                Brush ? Brush : FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,Color*Tint);
+                Brush ? Brush : &Touring::Tile,ESlateDrawEffect::None,Color*Tint);
         }
 
         void Stroke(Vec P, TArray<Vec> Points, FLinearColor Color, float Width = 2)
@@ -87,10 +86,10 @@ namespace
         }
 
         // Anchor at the vertical middle of the text. Align 0, .5 and 1 are left, centre and right.
-        void Label(Vec P, const FString& Text, int32 Pt, FLinearColor Color, float Align=0, bool Italic=true, bool Shadow=false)
+        void Label(Vec P, const FString& Text, int32 Pt, FLinearColor Color, float Align=0, bool Bold=true, bool Shadow=false)
         {
-            const auto Font = FCoreStyle::GetDefaultFontStyle(Italic ? TEXT("BoldItalic") : TEXT("Bold"),Pt);
-            const Vec Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text,Font));
+            const auto Font = Touring::Font(Pt,Bold);
+            const Vec Size = Touring::Measure(Text,Font);
             P -= Vec(Size.X*Align,Size.Y*.5f);
             if (Shadow) FSlateDrawElement::MakeText(Out,++Layer,Geo(P+Vec(1,2),Size),Text,Font,
                 ESlateDrawEffect::None,FLinearColor(0,0,.01f,.75f)*Tint);
@@ -99,20 +98,21 @@ namespace
 
         float Width(const FString& Text, int32 Pt) const
         {
-            const auto Font = FCoreStyle::GetDefaultFontStyle(TEXT("BoldItalic"),Pt);
-            return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text,Font).X;
+            const auto Font = Touring::Font(Pt);
+            return Touring::Measure(Text,Font).X;
         }
 
-        void Key(Vec P, const FString& Text, float W, bool bRound=false, FLinearColor Ink=White)
+        void Key(Vec P, const FString& Text, float W, bool bRound=false, FLinearColor Ink=Cream)
         {
-            const auto* Outline = Ink == Navy ? (bRound ? &ActiveCircle : &ActiveKey) : (bRound ? &Circle : &KeyOutline);
+            const auto* Outline = Ink == Pine ? (bRound ? &ActiveCircle : &ActiveKey) : (bRound ? &Circle : &KeyOutline);
+            if (!bRound) W = FMath::Max(W,Touring::Measure(Text,Touring::Font(13,false)).X+12);
             Box(P-Vec(W/2,13),{W,26},FLinearColor::Transparent,0,Outline);
             Label(P,Text,13,Ink,.5f,false);
         }
 
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
-        void MatchStats(const FPaddleMatchHUD& Match, bool Finished);
+        void MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop);
         void MatchDetails(const FPaddleMatchHUD& Match);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
@@ -130,20 +130,31 @@ namespace
         const FString Clock = FString::Printf(TEXT("%s%d:%02d"), Score.bOvertime ? TEXT("+") : TEXT(""),
             Seconds / 60, Seconds % 60);
         const Vec C(L.Size.X*.5f,54);
-        const float Half = FMath::Max(62.f, Width(Clock,26)*.5f + 16);
+        // MakeText does not shape monospaced text like STextBlock. Give each
+        // digit a fixed cell so the scoreboard stays still as the clock ticks.
+        constexpr float Digit = 25.f;
+        constexpr float Colon = 12.f;
+        const float ClockWidth = (Clock.Len()-1)*Digit + Colon;
+        const float Half = ClockWidth*.5f + 18;
         const float Side = FMath::Max(Score.Blue,Score.Orange) >= 10 ? 148 : 128;
-        Box(C-Vec(Half+Side,30),{2*(Half+Side),60},Panel,-.34f);
-        Label(C,Clock,26,!Score.bOvertime && Seconds <= 10 ? Orange : White,.5f);
+        Box(C-Vec(Half+Side,30),{2*(Half+Side),60},Panel);
+        float Offset = -ClockWidth*.5f;
+        for (const TCHAR Ch : Clock)
+        {
+            const float Cell = Ch == ':' ? Colon : Digit;
+            Label(C+Vec(Offset+Cell*.5f,0),FString::Chr(Ch),26,!Score.bOvertime && Seconds <= 10 ? Orange : Cream,.5f);
+            Offset += Cell;
+        }
         for (const int Sign : {-1,1})
         {
             const bool Blue = Sign < 0;
             const bool Local = Blue != Match.bOrange;
-            const FLinearColor Team = Blue ? Ice : Orange;
+            const FLinearColor Team = Blue ? TeamBlue : Orange;
             const float X = Sign*(Half+Side);
-            Box(C+Vec(X+Sign*9-3,-30),{6,60},Team,-.34f);
-            Box(C+Vec(Sign*Half,-20),{1.5f,40},Rule,-.34f);
+            Box(C+Vec(X+Sign*9-3,-30),{6,60},Team);
+            Box(C+Vec(Sign*Half,-20),{1.5f,40},Rule);
             const FString Points = FString::FromInt(Blue ? Score.Blue : Score.Orange);
-            Label(C+Vec(Sign*(Half+Side*.26f),0),Points,Points.Len()>2 ? 24 : 32,White,.5f);
+            Label(C+Vec(Sign*(Half+Side*.26f),0),Points,Points.Len()>2 ? 24 : 32,Cream,.5f);
             Label(C+Vec(Sign*(Half+Side-37),0),Match.bDoubles ? (Local ? TEXT("US") : TEXT("THEM")) :
                 Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
                 15,Team,.5f);
@@ -162,7 +173,7 @@ namespace
                 if (!Lobby.Occupied(Seat) || int32(Lobby.Players[Seat].bOrange) != Team) continue;
                 const auto& Driver = Lobby.Players[Seat];
                 const Vec P = Top + Vec(0,Row++ * 25);
-                const auto Color = Team ? Orange : Ice;
+                const auto Color = Team ? Orange : TeamBlue;
                 Box(P,{243,24},Panel);
                 Box(P,{3,24},Color);
                 FString Name = Driver.Name;
@@ -176,7 +187,7 @@ namespace
                 Label(P+Vec(11,12),Name + Suffix,11,Color);
                 const FString Value = !Seat ? TEXT("HOST") : Driver.Ping < 0 ? TEXT("...") :
                     FString::Printf(TEXT("%d ms"),Driver.Ping);
-                Label(P+Vec(233,12),Value,11,White,1);
+                Label(P+Vec(233,12),Value,11,Cream,1);
             }
     }
 
@@ -188,7 +199,7 @@ namespace
         {
             const bool Goal = Match.Notice == ENotice::Goal;
             const bool Strong = Goal || Match.Notice == ENotice::Go;
-            const auto Accent = (Goal && !Match.Score.bBlueScored) || Match.Notice == ENotice::LastBall ? Orange : Ice;
+            const auto Accent = Goal ? (Match.Score.bBlueScored ? TeamBlue : Orange) : Match.Notice == ENotice::LastBall ? Orange : Honey;
             int32 Pt = Strong ? 23 : 15;
             while (Pt > 12 && Width(Match.Message,Pt) > 592) --Pt;
             FString Detail;
@@ -204,14 +215,13 @@ namespace
             const Vec P((L.Size.X-W)*.5f,94-9*(1-Match.Opacity));
             const auto SavedTint = Tint;
             Tint.A *= Match.Opacity;
-            Box(P,{W,H},Strong ? Accent : Panel,-.34f);
-            if (Strong) Box(P-Vec(11,0),{5,H},Accent,-.34f);
-            Label(P+Vec(W,H)*.5f,Match.Message,Pt,Strong ? Navy : Accent,.5f);
             if (Goal)
             {
-                Box(P+Vec(-14,H),{W,32},Panel,-.34f);
-                Label(P+Vec(W*.5f-14,H+16),Detail,14,White,.5f);
+                Box(P+Vec(0,H-8),{W,42},Panel);
+                Label(P+Vec(W*.5f,H+17),Detail,14,Cream,.5f);
             }
+            Box(P,{W,H},Strong ? Accent : Panel);
+            Label(P+Vec(W,H)*.5f,Match.Message,Pt,Strong ? Pine : Accent,.5f);
             Tint = SavedTint;
         }
 
@@ -240,17 +250,16 @@ namespace
                 if (Alpha <= 0) continue;
             }
             Placed.Emplace(P,P+Vec(W,27));
-            const auto Team = Driver.bOrange ? Orange : Ice;
+            const auto Team = Driver.bOrange ? Orange : TeamBlue;
             const auto SavedTint = Tint;
             Tint.A *= Alpha;
-            Box(P,{W,25},Panel,-.34f);
-            Box(P+Vec(-4,24),{W,2.5f},Team,-.34f);
+            Box(P,{W,25},Panel);
             Label(P+Vec(W*.5f,12),Driver.Name,12,Team,.5f);
             Tint = SavedTint;
         }
     }
 
-    void FPainter::MatchStats(const FPaddleMatchHUD& Match, bool Finished)
+    void FPainter::MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop)
     {
         const auto& Score = Match.Score;
         const auto& Stats = Score.Stats;
@@ -258,46 +267,58 @@ namespace
         const uint8 All = (1 << Count) - 1;
         const uint8 Winners = Score.Blue > Score.Orange ? All ^ Match.OrangeSeats : Match.OrangeSeats;
         const uint8 Mvp = Finished ? Stats.MvpMask(Winners) : 0;
-        const float Height = 140 + Count*54;
-        const Vec O = L.Origin + Vec(Finished ? 504 : 284,360-Height*.5f);
-        Box(O,{712,Height},Panel);
-        Label(O+Vec(21,32),TEXT("MATCH STATS"),21,White);
-        const TCHAR* Headings[] = {TEXT("POINTS"),TEXT("GOALS"),TEXT("ASSISTS"),TEXT("SAVES"),TEXT("SHOTS")};
-        for (int32 I=0; I<UE_ARRAY_COUNT(Headings); ++I)
-            Label(O+Vec(320+I*86,33),Headings[I],11,White,.5f,false);
+        // Keep the action column clear at full time. In play, leave room for
+        // goal credits above the table and the boost meter below it.
+        constexpr float TableWidth = 740;
+        constexpr float TeamHeight = 34;
+        constexpr float RowHeight = 49;
+        constexpr float Header = 68;
+        const float Height = Header + 2*TeamHeight + Count*RowHeight + 14;
+        const float Top = (L.Size.Y - Height)*.5f;
+        const Vec O(Finished ? L.Origin.X + 482 : (L.Size.X - TableWidth)*.5f,
+            Finished ? Top : FMath::Max(Top,SidebarTop));
+        Box(O,{TableWidth,Height},Pine.CopyWithNewOpacity(.97f),0,&Touring::Button);
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(135,33),TEXT("Match stats"),Touring::Title(27),Cream*Tint,238);
 
-        float Y = 62;
+        constexpr float ColumnWidth = 88;
+        const auto Column = [](int32 I) { return 331.f + I*ColumnWidth; };
+        const TCHAR* Headings[] = {TEXT("Points"),TEXT("Goals"),TEXT("Assists"),TEXT("Saves"),TEXT("Shots")};
+        for (int32 I=0; I<UE_ARRAY_COUNT(Headings); ++I)
+            Label(O+Vec(Column(I),36),Headings[I],13,I ? Cream : Honey,.5f);
+
+        float Y = Header;
         for (int32 Team=0; Team<2; ++Team)
         {
-            const auto Color = Team ? Orange : Ice;
-            Box(O+Vec(0,Y),{712,29},Color.CopyWithNewOpacity(.15f));
-            Label(O+Vec(21,Y+14),Team ? TEXT("ORANGE") : TEXT("BLUE"),13,Color);
-            Y += 29;
+            const auto Color = Team ? Orange : TeamBlue;
+            Box(O+Vec(12,Y),{TableWidth-24,TeamHeight},Color.CopyWithNewOpacity(.14f));
+            Label(O+Vec(26,Y+TeamHeight*.5f),Team ? TEXT("Orange") : TEXT("Blue"),14,Color);
+            Y += TeamHeight;
             for (int32 Seat=0; Seat<Count; ++Seat)
             {
                 if (int32(!!(Match.OrangeSeats & (1 << Seat))) != Team) continue;
-                const Vec Row = O+Vec(0,Y);
-                Box(Row,{4,53},Color);
+                const Vec Row = O+Vec(0,Y+RowHeight*.5f);
                 const bool Star = (Mvp & (1 << Seat)) != 0;
                 const FString Suffix = Match.bOnline && Seat == Match.LocalSeat ? TEXT(" (you)") : TEXT("");
                 FString Name = Match.Names[Seat];
-                const float Limit = Star ? 187 : 245;
+                const float Limit = Star ? 188 : 248;
                 if (Width(Name+Suffix,15) > Limit)
                 {
-                    while (!Name.IsEmpty() && Width(Name+TEXT("...")+Suffix,15) > Limit) Name.LeftChopInline(1);
-                    Name += TEXT("...");
+                    while (!Name.IsEmpty() && Width(Name+TEXT("…")+Suffix,15) > Limit) Name.LeftChopInline(1);
+                    Name += TEXT("…");
                 }
-                Label(Row+Vec(21,27),Name+Suffix,15,White);
+                Label(Row+Vec(26,0),Name+Suffix,15,Cream);
                 if (Star)
                 {
-                    Box(Row+Vec(219,15),{49,24},Color,-.25f);
-                    Label(Row+Vec(244,27),TEXT("MVP"),12,Navy,.5f);
+                    Box(Row+Vec(222,-13),{56,26},Honey);
+                    Label(Row+Vec(250,0),TEXT("MVP"),12,Pine,.5f);
                 }
                 const auto& S = Stats.Players[Seat];
                 const int32 Values[] = {S.Points(),S.Goals,S.Assists,S.Saves,S.Shots};
+                static_assert(UE_ARRAY_COUNT(Values) == UE_ARRAY_COUNT(Headings));
                 for (int32 I=0; I<UE_ARRAY_COUNT(Values); ++I)
-                    Label(Row+Vec(320+I*86,27),FString::FromInt(Values[I]),I ? 16 : 19,I ? White : Color,.5f);
-                Y += 54;
+                    Touring::Label(G,Out,Layer,L.Scale,Row+Vec(Column(I),0),FString::FromInt(Values[I]),
+                        Touring::Font(I ? 15 : 18), (I ? Cream : Honey)*Tint,ColumnWidth-8);
+                Y += RowHeight;
             }
         }
     }
@@ -307,12 +328,13 @@ namespace
         const bool Win = (Match.Score.Blue > Match.Score.Orange) != Match.bOrange;
         const Vec O = L.Origin;
         FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},L.Size),
-            {FSlateGradientStop(Vec{0,0},Navy),FSlateGradientStop(Vec{O.X+300,0},{.003f,.016f,.043f,.88f}),
-             FSlateGradientStop(Vec{O.X+930,0},{.003f,.016f,.043f,.12f})},Orient_Vertical);
-        const FString First = Win || Match.bOnline ? TEXT("YOU") : TEXT("BOT");
-        Label(O+Vec(74,215),First,62,White);
-        Label(O+Vec(94+Width(First,62),215),Win ? TEXT("WIN") : Match.bOnline ? TEXT("LOSE") : TEXT("WINS"),
-            62,Win ? Ice : Orange);
+            {FSlateGradientStop(Vec{0,0},Pine),FSlateGradientStop(Vec{O.X+300,0},Pine.CopyWithNewOpacity(.88f)),
+             FSlateGradientStop(Vec{O.X+930,0},Pine.CopyWithNewOpacity(.12f))},Orient_Vertical);
+        const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
+        const bool TallDiagnostics = State && State->bShowNetwork && !State->HasAuthority();
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(242,TallDiagnostics ? 246 : 206),
+            Win ? TEXT("You win") : Match.bOnline ? TEXT("You lose") : TEXT("Bot wins"),
+            Touring::Title(TallDiagnostics ? 38 : 62),(Win ? Honey : Cream)*Tint,420);
 
         const bool Pad = Player.UsesMenuGamepad();
         const bool Sony = Pad && Player.UsesPlayStation();
@@ -321,18 +343,13 @@ namespace
                                 bool Active, bool Face=true)
         {
             const Vec P = O+Vec(76,312+68*Row++);
-            const auto Ink = Active ? Navy : White;
-            if (Active)
-            {
-                Box(P,{332,62},Ice,-.34f);
-                Box(P-Vec(12,0),{5,62},Ice,-.34f);
-            }
-            else Box(P+Vec(0,64),{332,1},Rule);
+            const auto Ink = Active ? Pine : Cream;
+            if (Active) Box(P,{332,62},Honey,0,&Touring::Button);
             const FString Hint = Active ? (Sony ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter")) :
                 Sony ? PS : Pad ? Xbox : Shortcut;
-            const bool RoundKey = Pad && Face && !Sony;
+            const bool RoundKey = Pad && (Active || Face) && !Sony;
             if (!Hint.IsEmpty()) Key(P+Vec(57,31),Hint,RoundKey ? 26 : FMath::Max(38,Hint.Len()*10+16),RoundKey,Ink);
-            Label(P+Vec(116,31),Name,21,Ink);
+            Touring::Label(G,Out,Layer,L.Scale,P+Vec(213,31),Name,Touring::Font(20),Ink*Tint,210);
         };
         const int32 Choice = Player.GetResultChoice();
         Action(TEXT("Rematch"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
@@ -341,12 +358,11 @@ namespace
             Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
         Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),Choice == 3,false);
         Action(Match.bOnline ? TEXT("Leave Match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
-        const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
         const bool Choosing = State && State->Lobby.Players.ContainsByPredicate(
             [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
         if (Choosing || Match.bVotedLobby || Match.bVotedRematch)
-            Label(O+Vec(78,282),Choosing ? TEXT("Choosing car…") :
-                Match.bVotedLobby ? TEXT("Voted for lobby") : TEXT("Voted for rematch"),16,Ice);
+            Label(O+Vec(78,TallDiagnostics ? 291 : 282),Choosing ? TEXT("Choosing car…") :
+                Match.bVotedLobby ? TEXT("Voted for lobby") : TEXT("Voted for rematch"),16,Honey);
     }
 
     void FPainter::Network(const APaddleLanState& Lan, const APaddlePlayerController& Player)
@@ -367,33 +383,33 @@ namespace
         const auto* Link = Remote ? Remote->GetNetConnection() : nullptr;
         const auto* State = Car ? Car->GetPlayerState() : nullptr;
         const Vec O(26,24);
-        Box(O,{276,Host ? 96.f : 192.f},Panel);
-        Box(O,{4,Host ? 96.f : 192.f},Ice);
-        Label(O+Vec(17,19),TEXT("NETWORK"),13,White);
-        Label(O+Vec(260,19),Host ? (Lan.Lobby.bDoubles ? TEXT("HIGHEST PING") : TEXT("HOST")) : TEXT("GUEST"),12,Ice,1);
-        Box(O+Vec(16,36),{244,1},Rule);
+        Box(O,{324,Host ? 96.f : 192.f},Panel);
+        Box(O,{4,Host ? 96.f : 192.f},Honey);
+        Label(O+Vec(17,19),TEXT("NETWORK"),13,Cream);
+        Label(O+Vec(308,19),Host ? (Lan.Lobby.bDoubles ? TEXT("HIGHEST PING") : TEXT("HOST")) : TEXT("GUEST"),12,Honey,1);
+        Box(O+Vec(16,36),{292,1},Rule);
         if (Link)
         {
             const double Ping = State ? State->GetPingInMilliseconds() : 0.;
-            Label(O+Vec(17,53),FString::Printf(TEXT("Ping  %.0f ms    Jitter  %.0f ms"),Ping,Link->GetAverageJitterInMS()),12,White);
-            Label(O+Vec(17,77),FString::Printf(TEXT("Incoming loss  %.1f%%"),100.*Link->GetInLossPercentage().GetAvgLossPercentage()),12,White);
+            Label(O+Vec(17,53),FString::Printf(TEXT("Ping  %.0f ms    Jitter  %.0f ms"),Ping,Link->GetAverageJitterInMS()),12,Cream);
+            Label(O+Vec(17,77),FString::Printf(TEXT("Incoming loss  %.1f%%"),100.*Link->GetInLossPercentage().GetAvgLossPercentage()),12,Cream);
         }
-        else Label(O+Vec(17,53),TEXT("Waiting for connection"),12,White);
+        else Label(O+Vec(17,53),TEXT("Waiting for connection"),12,Cream);
         if (!Host)
         {
-            Label(O+Vec(17,101),FString::Printf(TEXT("Last update  %d ms ago"),Lan.UpdateGapMs),12,Lan.UpdateGapMs>=250 ? Orange : White);
-            Label(O+Vec(17,125),FString::Printf(TEXT("Car  %.1f cm    Ball  %.1f cm"),Lan.CarCorrectionCm,Lan.BallCorrectionCm),12,White);
+            Label(O+Vec(17,101),FString::Printf(TEXT("Last update  %d ms ago"),Lan.UpdateGapMs),12,Lan.UpdateGapMs>=250 ? Orange : Cream);
+            Label(O+Vec(17,125),FString::Printf(TEXT("Car  %.1f cm    Ball  %.1f cm"),Lan.CarCorrectionCm,Lan.BallCorrectionCm),12,Cream);
             const auto& Last = Lan.NetworkStats.Last;
-            Label(O+Vec(17,149),TEXT("Corrections / sec   (1 cm+)"),12,Ice);
-            Label(O+Vec(17,173),FString::Printf(TEXT("You %d    Others %d    Ball %d"),Last.Local,Last.Remote,Last.Ball),12,White);
+            Label(O+Vec(17,149),TEXT("Corrections / sec   (1 cm+)"),12,Honey);
+            Label(O+Vec(17,173),FString::Printf(TEXT("You %d    Others %d    Ball %d"),Last.Local,Last.Remote,Last.Ball),12,Cream);
         }
     }
 
     void FPainter::Meter(EPaddleBoostMeter Type, int32 Value, bool bFast)
     {
-        const FLinearColor Charge = Value == 0 ? FLinearColor(.62f,.76f,.83f) :
-            Value <= 15 ? FLinearColor::FromSRGBColor(FColor(255,187,116)) : Ice;
-        const FLinearColor Track(.68f,.82f,.95f,.34f);
+        const FLinearColor Charge = Value == 0 ? Touring::Muted :
+            Value <= 15 ? FLinearColor::FromSRGBColor(FColor(255,152,112)) : Honey;
+        const FLinearColor Track = Cream.CopyWithNewOpacity(.34f);
         const FString Number = FString::FromInt(Value);
         const Vec End = L.Size-Vec(34,28);
         const auto Bolt = [&](Vec P, float S)
@@ -406,7 +422,7 @@ namespace
         {
             const Vec C = End - Vec(53,56);
             Speed = C-Vec(84,-27);
-            Box(C-Vec(57,57),{114,114},{.002f,.01f,.025f,.51f},0,&Round);
+            Box(C-Vec(57,57),{114,114},Pine.CopyWithNewOpacity(.51f),0,&Round);
             auto Point = [](float Fraction, float Radius)
             {
                 const float Angle = UE_PI*(.75f+Fraction*1.5f);
@@ -424,15 +440,15 @@ namespace
             Arc(1,Track);
             Arc(Value*.01f,Charge);
             for (int32 I=0; I<=10; ++I)
-                Stroke(C,{Point(.1f*I,43),Point(.1f*I,I%5 ? 40 : 37)},White,1.4f);
-            Label(C,Number,30,White,.5f,true,true);
+                Stroke(C,{Point(.1f*I,43),Point(.1f*I,I%5 ? 40 : 37)},Cream,1.4f);
+            Label(C,Number,30,Cream,.5f,true,true);
             Label(C+Vec(0,28),TEXT("BOOST"),9,Charge,.5f);
             Bolt(C+Vec(-4,41),.5f);
         }
         else
         {
             const bool bSmall = Type == EPaddleBoostMeter::NumberOnly;
-            const float Width = bSmall ? 107 : 172;
+            const float Width = bSmall ? 107 : 188;
             const Vec O = End-Vec(Width,51);
             Speed = O+Vec(-27,22);
             // A soft local shadow keeps the white digits legible on bright courts.
@@ -440,19 +456,19 @@ namespace
             {
                 const Vec Spread(5.f*I,4.f*I);
                 Box(O+Vec(6,9)-Spread,{Width-10+2*Spread.X,39+2*Spread.Y},
-                    {.002f,.01f,.025f,.09f-.006f*I},0,&Round);
+                    Pine.CopyWithNewOpacity(.09f-.006f*I),0,&Round);
             }
             if (Type == EPaddleBoostMeter::SlimBar)
             {
                 Bolt(O+Vec(15,13),.64f);
-                Label(O+Vec(34,23),TEXT("BOOST"),11,Charge);
-                Label(O+Vec(170,19),Number,28,White,1,true,true);
-                Box(O+Vec(15,43),{154,7},Track,-.34f);
-                Box(O+Vec(15,43),{1.54f*Value,7},Charge,-.34f);
+                Label(O+Vec(34,23),TEXT("Boost"),11,Charge);
+                Label(O+Vec(184,19),Number,28,Cream,1,true,true);
+                Box(O+Vec(15,43),{169,7},Track);
+                Box(O+Vec(15,43),{1.69f*Value,7},Charge);
             }
             else if (Type == EPaddleBoostMeter::RisingSegments)
             {
-                Label(O+Vec(61,33),Number,27,White,1,true,true);
+                Label(O+Vec(68,33),Number,23,Cream,1,true,true);
                 for (int32 I=0; I<10; ++I)
                 {
                     const float H = 12+I*3.1f;
@@ -464,35 +480,35 @@ namespace
             }
             else
             {
-                Bolt(O+Vec(78-23*Number.Len(),17),.82f);
-                Label(O+Vec(105,29),Number,33,White,1,true,true);
+                Bolt(O+Vec(83-Touring::Measure(Number,Touring::Font(29)).X,17),.82f);
+                Label(O+Vec(105,29),Number,29,Cream,1,true,true);
             }
         }
         if (bFast)
-            for (float Y : {0.f,11.f}) Stroke(Speed+Vec(0,Y),{{0,9},{9,0},{18,9}},{.21f,.96f,.72f},4);
+            for (float Y : {0.f,11.f}) Stroke(Speed+Vec(0,Y),{{0,9},{9,0},{18,9}},Honey,4);
     }
 
     void FPainter::FocusBall(Vec Center, float Radius, float Gap, bool bOutline)
     {
         // The same paneled ball is used inside the badge and on its own over the pitch.
         const Vec R(Radius, Radius);
-        Box(Center-R, R*2, Navy, 0, &Round);
-        Box(Center-R*.87f, R*1.74f, White, 0, &Round);
+        Box(Center-R, R*2, Pine, 0, &Round);
+        Box(Center-R*.87f, R*1.74f, Cream, 0, &Round);
         for (int32 I=0; I<5; ++I)
         {
             const float Angle = I*(2*UE_PI/5) - UE_PI*.5f;
             const Vec Ray = Vec(FMath::Cos(Angle), FMath::Sin(Angle))*Radius;
-            Stroke(Center, {Ray*.25f, Ray*.93f}, Navy, Radius*.095f);
-            Stroke(Center, {Ray*.72f, Ray*.92f}, Navy, Radius*.32f);
+            Stroke(Center, {Ray*.25f, Ray*.93f}, Pine, Radius*.095f);
+            Stroke(Center, {Ray*.72f, Ray*.92f}, Pine, Radius*.32f);
         }
-        Box(Center-R*.35f, R*.7f, Navy, 0, &Round);
+        Box(Center-R*.35f, R*.7f, Pine, 0, &Round);
         for (float X : {-1.f,1.f})
         for (float Y : {-1.f,1.f})
         {
             const Vec Corner = Center + Vec(X,Y)*(Radius + Gap);
             const Vec A(-X*Radius*.62f,0), B(0,-Y*Radius*.62f);
-            if (bOutline) Stroke(Corner, {A,Vec::ZeroVector,B}, Navy, 6);
-            Stroke(Corner, {A,Vec::ZeroVector,B}, Ice, bOutline ? 3.5f : 2.f);
+            if (bOutline) Stroke(Corner, {A,Vec::ZeroVector,B}, Pine, 6);
+            Stroke(Corner, {A,Vec::ZeroVector,B}, Honey, bOutline ? 3.5f : 2.f);
         }
     }
 
@@ -511,11 +527,11 @@ namespace
         }
 
         const Vec P = Anchor + Vec(7-16*FMath::Square(1-Enter),-70);
-        const FString Title = TEXT("BALL CAM");
-        Box(P,{Width(Title,17)+70,40},Panel,-.4f);
-        Box(P,{7,40},Ice,-.4f);
+        const FString Title = TEXT("Ball cam");
+        Box(P,{Width(Title,17)+70,40},Panel);
+        Box(P,{7,40},Honey);
         FocusBall(P+Vec(30,20),11,4,false);
-        Label(P+Vec(54,20),Title,17,White);
+        Label(P+Vec(54,20),Title,17,Cream);
 
         if (!bTracking || Age >= 2.f) return;
         const FKey KeyId = Player.GetPromptKey(EPaddleControl::BallCam);
@@ -527,9 +543,9 @@ namespace
         const bool RoundKey = Pad && Text.Len() == 1;
         const float W = RoundKey ? 26.f : FMath::Max(30.f,Width(Text,13)+18);
         const Vec Hint = P + Vec(0,59);
-        if (Hold) Label(Hint,TEXT("HOLD"),13,White,0,false,true);
+        if (Hold) Label(Hint,TEXT("HOLD"),13,Cream,0,false,true);
         Key(Hint+Vec((Hold ? 56.f : 0.f)+W*.5f,0),Text,W,RoundKey);
-        if (!Hold) Label(Hint+Vec(W+10,0),TEXT("TO TOGGLE"),13,White,0,false,true);
+        if (!Hold) Label(Hint+Vec(W+10,0),TEXT("TO TOGGLE"),13,Cream,0,false,true);
     }
 
     void FPainter::Shortcuts(const APaddlePlayerController& Player, bool bPause)
@@ -537,7 +553,7 @@ namespace
         Vec P = bPause ? L.Origin+Vec(895,250) : Vec(41,36);
         if (!bPause)
             FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},{288,211}),
-                {FSlateGradientStop(Vec{0,0},Navy),FSlateGradientStop(Vec{175,0},{.003f,.016f,.043f,.78f}),
+                {FSlateGradientStop(Vec{0,0},Pine),FSlateGradientStop(Vec{175,0},Pine.CopyWithNewOpacity(.78f)),
                  FSlateGradientStop(Vec{288,0},FLinearColor::Transparent)},Orient_Vertical);
         for (const auto& Entry : PaddleFreePlay::Shortcuts())
         {
@@ -547,15 +563,15 @@ namespace
             else
             {
                 Stroke(P,{{-5,-13},{5,-13},{5,-5},{13,-5},{13,5},{5,5},{5,13},{-5,13},
-                    {-5,5},{-13,5},{-13,-5},{-5,-5},{-5,-13}},White,1.5f);
+                    {-5,5},{-13,5},{-13,-5},{-5,-5},{-5,-13}},Cream,1.5f);
                 const Vec D = Entry.Pad == EKeys::Gamepad_DPad_Up ? Vec(0,-1) :
                     Entry.Pad == EKeys::Gamepad_DPad_Down ? Vec(0,1) :
                     Entry.Pad == EKeys::Gamepad_DPad_Left ? Vec(-1,0) : Vec(1,0);
                 const Vec Side(-D.Y,D.X);
-                Box(P+D*8-Vec(5,5),{10,10},Ice);
-                Stroke(P+D*8,{Side*3-D,D*2,-Side*3-D},Navy,2);
+                Box(P+D*8-Vec(5,5),{10,10},Honey);
+                Stroke(P+D*8,{Side*3-D,D*2,-Side*3-D},Pine,2);
             }
-            Label(P+Vec(bPause ? 34 : 24,0),Entry.Label,bPause ? 16 : 12,White);
+            Label(P+Vec(bPause ? 34 : 24,0),Entry.Label,bPause ? 16 : 12,Cream);
             if (Entry.Action != PaddleFreePlay::EAction::Defend)
                 Box(P+Vec(-15,bPause ? 24 : 18),{bPause ? 325.f : 190.f,1},Rule);
             P.Y += bPause ? 49 : 35;
@@ -566,58 +582,36 @@ namespace
     {
         const Vec O = L.Origin;
         FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},L.Size),
-            {FSlateGradientStop(Vec{0,0},Navy),FSlateGradientStop(Vec{O.X+370,0},{.003f,.016f,.043f,.79f}),
-             FSlateGradientStop(Vec{O.X+640,0},{.003f,.016f,.043f,.35f}),
-             FSlateGradientStop(Vec{O.X+940,0},{.003f,.016f,.043f,.79f}),FSlateGradientStop(Vec{L.Size.X,0},Navy)},Orient_Vertical);
-        Label(O+Vec(70,110),TEXT("FREE"),47,White);
-        Label(O+Vec(231,110),TEXT("PLAY"),47,Ice);
-        Label(O+Vec(74,170),TEXT("Paused"),15,Ice);
-        Box(O+Vec(156,161),{1,18},Rule);
-        Label(O+Vec(176,170),FString::Printf(TEXT("%d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,White);
+            {FSlateGradientStop(Vec{0,0},Pine),FSlateGradientStop(Vec{O.X+370,0},Pine.CopyWithNewOpacity(.79f)),
+             FSlateGradientStop(Vec{O.X+640,0},Pine.CopyWithNewOpacity(.35f)),
+             FSlateGradientStop(Vec{O.X+940,0},Pine.CopyWithNewOpacity(.79f)),FSlateGradientStop(Vec{L.Size.X,0},Pine)},Orient_Vertical);
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
+        Label(O+Vec(218,183),FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
         const TCHAR* Actions[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
         for (int32 I=0; I<3; ++I)
         {
             const Vec B = O+Button(I);
             const bool Active = Player.GetPauseChoice()==I;
-            const auto Ink = Active ? Navy : White;
-            if (Active)
-            {
-                Box(B,{308,56},Ice,-.34f);
-                Box(B-Vec(11,0),{5,56},Ice,-.34f);
-            }
-            if (I==1) Box(B+Vec(0,59),{308,1},Rule);
-            Label(B+Vec(74,28),Actions[I],21,Ink);
-            const Vec C = B+Vec(34,28);
-            if (I==0) Stroke(C,{{-7,-11},{11,0},{-7,11},{-7,-11}},Ink,3);
-            else if (I==1)
-            {
-                for (float Y : {-9.f,0.f,9.f})
-                {
-                    const float X = Y==0 ? 6 : -5;
-                    Stroke(C+Vec(0,Y),{{-13,0},{X-3,0},{X,-3},{X+3,0},{13,0}},Ink);
-                    Stroke(C+Vec(X,Y),{{-3,0},{0,3},{3,0}},Ink);
-                }
-            }
-            else Stroke(C,{{-13,-1},{0,-12},{13,-1},{10,-4},{10,11},{3,11},{3,2},{-3,2},{-3,11},{-10,11},{-10,-4}},Ink);
+            const auto Ink = Active ? Pine : Cream;
+            if (Active) Box(B,{308,56},Honey,0,&Touring::Button);
+            Label(B+Vec(154,28),Actions[I],24,Ink,.5f);
         }
-        Label(O+Vec(879,190),TEXT("Ball controls"),22,White);
-        Box(O+Vec(879,219),{325,1},Rule);
-        Box(O+Vec(879,214),{157,4},Ice);
+        Label(O+Vec(879,190),TEXT("Ball controls"),22,Cream);
         const bool Show = Player.GetPreferences().bShowBallControls;
         const Vec T = O+Button(3);
-        if (Player.GetPauseChoice()==3) Box(T-Vec(10,0),{345,44},Ice,-.3f);
-        Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==3 ? Navy : White);
-        Box(T+Vec(285,11),{40,22},Show ? FLinearColor(.03f,.25f,.37f) : FLinearColor(.12f,.18f,.23f),0,&Round);
-        Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Ice : White,0,&Round);
-        Label(T+Vec(0,66),Player.GetMenuFeedback(),13,White);
+        if (Player.GetPauseChoice()==3) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
+        Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==3 ? Pine : Cream);
+        Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
+        Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
+        Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
         Box(O+Vec(60,637),{1160,1},Rule);
         const bool Pad = Player.UsesMenuGamepad();
         const bool Sony = Pad && Player.UsesPlayStation();
-        Key(O+Vec(522,678),Sony ? TEXT("X") : Pad ? TEXT("A") : TEXT("Enter"),Pad ? 26 : 57,Pad);
-        Label(O+Vec(565,678),TEXT("Select"),16,White);
+        Key(O+Vec(498,678),Sony ? TEXT("X") : Pad ? TEXT("A") : TEXT("Enter"),Pad ? 26 : 57,Pad);
+        Label(O+Vec(548,678),TEXT("Select"),16,Cream);
         Box(O+Vec(647,664),{1,28},Rule);
-        Key(O+Vec(701,678),Sony ? TEXT("Options") : Pad ? TEXT("Menu") : TEXT("Esc"),Sony ? 80 : Pad ? 60 : 38);
-        Label(O+Vec(747,678),TEXT("Resume"),16,White);
+        Key(O+Vec(710,678),Sony ? TEXT("Options") : Pad ? TEXT("Menu") : TEXT("Esc"),Sony ? 80 : Pad ? 60 : 38);
+        Label(O+Vec(772,678),TEXT("Resume"),16,Cream);
     }
 }
 
@@ -661,24 +655,27 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (!Player->GetHUD() || !Player->GetHUD()->bShowHUD) return Layer;
     if (Pref.bShowFPS && (!Player->IsControlsMenuOpen() || Player->IsConfirmingLeave()))
     {
-        const Vec P(Paint.L.Size.X-125,24);
-        Paint.Box(P,{97,30},Panel,-.34f);
-        Paint.Label(P+Vec(49,15),FString::Printf(TEXT("%d FPS"),FMath::RoundToInt(GAverageFPS)),13,Ice,.5f);
+        const Vec P(Paint.L.Size.X-134,24);
+        Paint.Box(P,{108,30},Panel);
+        Paint.Label(P+Vec(54,15),FString::Printf(TEXT("%d FPS"),FMath::RoundToInt(GAverageFPS)),13,Honey,.5f);
     }
     if (Player->IsHome() || Player->IsGarage() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
         return Paint.Layer;
     const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
+    const bool ShowStats = Match.Score.Phase != EDuelPhase::Training &&
+        (Finished || Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left));
     if (Finished) Paint.Results(Match,*Player);
     if (Match.Score.Phase != EDuelPhase::Training)
     {
         Paint.Scoreboard(Match);
         if (!Finished) Paint.MatchDetails(Match);
-        if (Finished || Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left))
-            Paint.MatchStats(Match,Finished);
-        else if (Match.Score.Phase == EDuelPhase::Countdown)
+        if (!ShowStats && Match.Score.Phase == EDuelPhase::Countdown)
         {
-            const auto Key = !Player->UsesMenuGamepad() ? TEXT("TAB") : Player->UsesPlayStation() ? TEXT("CREATE") : TEXT("VIEW");
-            Paint.Label({Paint.L.Size.X-28,185},FString(Key)+TEXT("    Match stats"),12,White,1,true,true);
+            const auto Key = !Player->UsesMenuGamepad() ? TEXT("Tab") : Player->UsesPlayStation() ? TEXT("Create") : TEXT("View");
+            const Vec P(Paint.L.Size.X-269,174);
+            Paint.Box(P,{243,40},Panel);
+            Paint.Key(P+Vec(46,20),Key,72);
+            Paint.Label(P+Vec(94,20),TEXT("Match stats"),14,Cream);
         }
     }
     // Stack the optional diagnostics, connection warning and SHIFT-01
@@ -714,44 +711,54 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
             Paint.Label(P+Vec(17,17),Waiting,14,Orange);
         }
     }
+    if (ShowStats) Paint.MatchStats(Match,Finished,SidebarTop);
     if (!Car || Finished) return Paint.Layer;
-    if (Pref.bCenterDot)
+    if (Car->IsBikePrototype() && Car->ShowsBikeOverlay() && !Car->IsOut())
+    {
+        const FString Status = FString::Printf(TEXT("Bike    %+.1f deg    %.0f cm/s    %s    %d/4 probes"),
+            Car->LeanDegrees(),Car->GetVelocity().Size(),Car->IsDriving() ? TEXT("Ground") : TEXT("Air"),Car->GetWheelContacts());
+        const Vec Center(Paint.L.Size.X*.5f,Paint.L.Size.Y-34);
+        const Vec Size(Paint.Width(Status,13)+32,36);
+        Paint.Box(Center-Size*.5f,Size,Panel);
+        Paint.Label(Center,Status,13,Honey,.5f);
+    }
+    if (Pref.bCenterDot && !ShowStats)
     {
         const Vec C = Paint.L.Size*.5f;
         Paint.Box(C-Vec(3,3),{6,6},Panel);
-        Paint.Box(C-Vec(2,2),{4,4},White);
+        Paint.Box(C-Vec(2,2),{4,4},Cream);
     }
     if (Car->HasShift())
     {
         const bool Pad = Player->UsesMenuGamepad();
         const FString Hint = Car->ShiftHint();
-        const float W = Paint.Width(Hint,14) + 211;
+        const float W = Paint.Width(Hint,14) + 236;
         const bool Wide = W + 36 > Paint.L.Size.X * .5f - 216;
-        const Vec P(36, FMath::Max(SidebarTop, Wide && Match.Score.Phase != EDuelPhase::Training ? 158.f : 34.f));
-        Paint.Box(P,{W,44},Panel,-.18f);
-        Paint.Box(P,{4,44},Ice,-.18f);
-        Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Ice);
-        Paint.Key(P+Vec(140,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
-        Paint.Label(P+Vec(195,22),Hint,14,White);
+        const float Top = Wide && Match.Score.Phase != EDuelPhase::Training ? 182.f : 34.f;
+        const Vec P = ShowStats ? Vec((Paint.L.Size.X-W)*.5f,Paint.L.Size.Y-80) :
+            Vec(36,FMath::Max(SidebarTop,Top));
+        Paint.Box(P,{W,44},Panel);
+        Paint.Box(P,{4,44},Honey);
+        Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Honey);
+        Paint.Key(P+Vec(160,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
+        Paint.Label(P+Vec(218,22),Hint,14,Cream);
         if (Car->IsShiftActive()) return Paint.Layer;
     }
     if (!Car->IsOut() && (Pref.bFlipStatus || Pref.bResetNotice))
     {
-        const Vec P = Paint.L.Size - Vec(151, Pref.BoostMeter == EPaddleBoostMeter::ArcDial ? 179 : 128);
+        const Vec P = Paint.L.Size - Vec(110, Pref.BoostMeter == EPaddleBoostMeter::ArcDial ? 166 : 115);
         if (Pref.bFlipStatus)
         {
             const bool Ready = Car->HasFlipOrJump();
-            const auto Ink = Ready ? Ice : FLinearColor(.58f,.61f,.66f);
-            Paint.Box(P,{114,25},Panel,-.25f);
-            Paint.Box(P+Vec(9,7),{5,11},Ink,-.25f);
-            Paint.Label(P+Vec(63,12),Ready ? TEXT("FLIP READY") : TEXT("NO FLIP"),11,Ink,.5f);
+            Paint.Box(P-Vec(72,15),{144,30},Panel);
+            Paint.Label(P,Ready ? TEXT("Flip ready") : TEXT("No flip"),13,Ready ? Honey : Touring::Muted,.5f);
         }
         if (Pref.bResetNotice && Car->ResetNotice() > 0)
         {
             const float Fade = FMath::Min(1.f,Car->ResetNotice()*4.f);
-            const Vec Origin = P-Vec(26,Pref.bFlipStatus ? 36 : 5);
-            Paint.Box(Origin,{140,31},Ice.CopyWithNewOpacity(.95f*Fade),-.25f);
-            Paint.Label(Origin+Vec(70,15),TEXT("FLIP RESET"),15,Panel.CopyWithNewOpacity(Fade),.5f);
+            const Vec Center = P-Vec(0,Pref.bFlipStatus ? 38 : 0);
+            Paint.Box(Center-Vec(72,17),{144,34},Honey.CopyWithNewOpacity(.95f*Fade));
+            Paint.Label(Center,TEXT("Flip reset"),15,Pine.CopyWithNewOpacity(Fade),.5f);
         }
     }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
@@ -764,7 +771,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         if (Alpha > 0)
         {
             const Vec P(Paint.L.Size.X*.5f,42);
-            Paint.Box(P-Vec(74,20),{148,40},{.003f,.016f,.043f,.9f*Alpha},-.34f);
+            Paint.Box(P-Vec(74,20),{148,40},Pine.CopyWithNewOpacity(.9f*Alpha));
             Paint.Label(P,FString::Printf(TEXT("Goals    %d"),Game->GetGoalsScored()),17,{1,1,1,Alpha},.5f);
         }
     }

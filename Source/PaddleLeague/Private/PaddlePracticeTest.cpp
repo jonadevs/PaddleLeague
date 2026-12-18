@@ -7172,6 +7172,37 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
 }
 
 // Opt in to rendered checks. Never persist the sample camera or remap a real binding.
+// Use the last rendered geometry so the same pointer paths run at every viewport scale.
+static SWidget* FindMenuWidget(SWidget& Widget, FName Tag)
+{
+    if (Widget.GetTag() == Tag) return &Widget;
+    if (auto* Children = Widget.GetChildren())
+        for (int32 I=0; I<Children->Num(); ++I)
+            if (auto* Found = FindMenuWidget(Children->GetChildAt(I).Get(),Tag)) return Found;
+    return nullptr;
+}
+
+static bool ClickMenuWidget(const TSharedPtr<SWidget>& Menu, FName Tag, float Fraction = .5f)
+{
+    if (!Menu) return false;
+    auto* Target = FindMenuWidget(*Menu,Tag);
+    auto& Slate = FSlateApplication::Get();
+    const auto Window = Slate.FindWidgetWindow(Menu.ToSharedRef());
+    if (!Target || !Window) return false;
+    const auto& G = Target->GetCachedGeometry();
+    const auto Size = G.GetLocalSize();
+    const FVector2D Point = G.LocalToAbsolute(FVector2D(1 + Fraction*(Size.X-2),Size.Y*.5));
+    const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+    if (!Path.ContainsWidget(Target)) return false;
+    const TSet<FKey> Held = {EKeys::LeftMouseButton};
+    const TSet<FKey> Released;
+    Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
+    Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+    Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+    Slate.RoutePointerMoveEvent(FWidgetPath(),FPointerEvent(0,Point-FVector2D(1.,0.),Point,Released,EKeys::Invalid,0,{}),false);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleMenuViewsTest, "PaddleLeague.Menu.Views",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -7201,8 +7232,6 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 switch (Stage)
                 {
                 case 1:
-                    TapKey(*P, EKeys::Gamepad_DPad_Down);
-                    TapKey(*P, EKeys::Gamepad_DPad_Down);
                     TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
                     P->SelectMenuSection(0);
                     break;
@@ -7210,26 +7239,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 3:
                 {
                     TapKey(*P, EKeys::Escape);
-                    // Exercise the real Slate hit grid, including DPI and ultrawide margins.
-                    // Route events only to this viewport. No OS cursor movement or injected keys.
-                    if (!TestTrue(TEXT("Settings widget"), P->ControlsMenu.IsValid())) return true;
-                    const auto& G = P->ControlsMenu->GetCachedGeometry();
-                    const FVector2D Size(G.GetLocalSize());
-                    const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
-                    const FVector2D Point = G.LocalToAbsolute(Size*.5 + FVector2D(285-640,145-360)*Scale);
-                    auto& Slate = FSlateApplication::Get();
-                    if (const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef()))
-                    {
-                        const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
-                        const TSet<FKey> Held = {EKeys::LeftMouseButton};
-                        const TSet<FKey> Released;
-                        if (!TestTrue(TEXT("Hit test finds the settings viewport"), Path.ContainsWidget(P->ControlsMenu.Get())))
-                            return true;
-                        Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
-                        Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
-                        Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
-                        Slate.RoutePointerMoveEvent(FWidgetPath(),FPointerEvent(0,Point-FVector2D(1.,0.),Point,Released,EKeys::Invalid,0,{}),false);
-                    }
+                    TestTrue(TEXT("Hit rendered tab"),ClickMenuWidget(P->ControlsMenu,FName(TEXT("SettingsTab"),2)));
                     TestEqual(TEXT("Pointer selects Aerial & camera"),P->GetMenuSection(),1);
                     break;
                 }
@@ -7243,11 +7253,27 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 5: P->Preferences.CycleCameraPreset(1); break;
                 case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
                 case 7: P->SelectMenuRow(Player::StyleRow); break;
-                case 8: P->SelectMenuRow(Player::CrowdRow); break;
+                case 8:
+                    P->Preferences.Volume = {100,65,85,40,0};
+                    P->SelectMenuRow(Player::EffectsRow);
+                    break;
                 case 9:
+                {
+                    TGuardValue<FString> Slot(P->BindingsSlot,TEXT("TouringTest-") + FGuid::NewGuid().ToString());
+                    const FName Track(TEXT("Volume"),Player::EngineRow+1);
+                    for (int32 Percent : {0,50,100})
+                    {
+                        TestTrue(TEXT("Hit rendered slider"),ClickMenuWidget(P->ControlsMenu,Track,Percent*.01f));
+                        TestEqual(TEXT("Volume follows pointer"),P->Preferences.Volume[1],Percent);
+                        TestEqual(TEXT("Pointer selects the adjusted channel"),P->GetSelectedRow(),int32(Player::EngineRow));
+                    }
+                    UGameplayStatics::DeleteGameInSlot(P->BindingsSlot,0);
+                    P->Preferences.Volume = Original.Volume;
+                    P->ApplyAudio();
                     P->SelectDevice(Player::EDevice::Keyboard);
                     P->SelectMenuSection(0);
                     break;
+                }
                 case 10:
                     TapKey(*P, EKeys::Escape);
                     static_cast<FPaddleCameraSettings&>(P->Preferences) = FPaddleCameraSettings{};
@@ -7258,6 +7284,13 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
             }
             const bool bMeasure = Stage == 0 || Stage == 4;
             const int32 Count = bMeasure ? 100 : 36;
+            if (Stage == 0 && Frame == Count+3)
+            {
+                TapKey(*P, EKeys::Gamepad_DPad_Down);
+                TapKey(*P, EKeys::Gamepad_DPad_Down);
+            }
+            if (Stage == 0 && Frame == Count+6)
+                FScreenshotRequest::RequestScreenshot(TEXT("HomeSettings.png"), true, false);
             if (++Frame == 40) Start = FPlatformTime::Seconds();
             if (Frame == Count)
             {
@@ -7266,7 +7299,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                         Names[Stage], (FPlatformTime::Seconds()-Start)*1000./60., FPlatformMemory::GetStats().UsedPhysical / 1048576.);
                 FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"), true, false);
             }
-            if (Frame < Count + 3) return false;
+            if (Frame < Count + (Stage == 0 ? 10 : 3)) return false;
             if (Stage == 10)
             {
                 // Change only the in-memory pose, after the screenshot. The last

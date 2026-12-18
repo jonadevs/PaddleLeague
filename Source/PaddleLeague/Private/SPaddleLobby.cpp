@@ -7,7 +7,7 @@
 #include "PaddleGameMode.h"
 #include "PaddleOnline.h"
 #include "PaddlePlayerController.h"
-#include "Styling/CoreStyle.h"
+#include "PaddleTouring.h"
 
 using namespace PaddleLobbyUI;
 
@@ -296,40 +296,40 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const int32 Local = State->LocalSeat();
     const bool bPrivate = Player->IsPrivateMatch();
     const FLayout L(G, Player->ShowParkSettings());
-    const auto Geo = [&](float X, float Y, float W, float H, float Shear = 0.f)
+    using namespace Touring;
+    const auto Box = [&](float X, float Y, float W, float H, FLinearColor Color, const FSlateBrush& Brush = Touring::Button)
     {
-        return G.ToPaintGeometry(FVector2f(W,H), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale),
-            FSlateRenderTransform(FShear2D(Shear,0.f)), FVector2f(.5f,.5f));
+        const auto Geo = G.ToPaintGeometry(FVector2f(W,H), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale));
+        FSlateDrawElement::MakeBox(Out, ++Layer, Geo, &Brush, ESlateDrawEffect::None, Color);
     };
-    const auto Box = [&](float X, float Y, float W, float H, FLinearColor Color, float Shear = 0.f)
+    const auto Caption = [&](float X, float Y, const FString& Text, int32 Points, FLinearColor Color, float MaxWidth = 868.f)
     {
-        FSlateDrawElement::MakeBox(Out, ++Layer, Geo(X,Y,W,H,Shear), FCoreStyle::Get().GetBrush("WhiteBrush"),
-            ESlateDrawEffect::None, Color);
+        auto Face = Font(Points);
+        const float W = Measure(Text,Face).X;
+        if (W > MaxWidth) Face.Size = FMath::FloorToFloat(Points * MaxWidth / W);
+        const auto Geo = G.ToPaintGeometry(FVector2f(MaxWidth,Points*2), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale));
+        FSlateDrawElement::MakeText(Out, ++Layer, Geo, Text, Face, ESlateDrawEffect::None, Color);
     };
-    const auto Label = [&](float X, float Y, const FString& Text, int32 Points, FLinearColor Color, bool bItalic = false)
+    const auto Center = [&](FButton B, const FString& Text, int32 Points, FLinearColor Color)
     {
-        FSlateDrawElement::MakeText(Out, ++Layer, Geo(X,Y,600,Points*1.6f,bItalic ? -.18f : 0.f), Text,
-            FCoreStyle::GetDefaultFontStyle("Bold",Points), ESlateDrawEffect::None, Color);
+        Touring::Label(G,Out,Layer,L.Scale,L.Origin+FVector2f(B.X+B.W*.5f,B.Y+B.H*.5f),Text,Font(Points),Color,B.W-14);
     };
-    const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
-    const FLinearColor Copper = FLinearColor::FromSRGBColor(FColor(255,154,80));
-    const FLinearColor Navy(.003f,.016f,.043f), Surface(.026f,.064f,.12f), White(1,1,1), Muted(.48f,.64f,.78f);
-    const FLinearColor Mint(.24f,1,.6f);
+    const FLinearColor Mint = FLinearColor::FromSRGBColor(FColor(166,225,182));
     const FVector2f Size = FVector2f(G.GetLocalSize()) / L.Scale;
-    Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,{.002f,.01f,.025f,.46f});
-    Box(0,0,972,574+L.Extra,{.003f,.016f,.043f,.958f});
-    Box(0,0,972,4,Ice);
-    Label(52,30,FString::Printf(TEXT("%s    /    v%s"), bPrivate ? TEXT("PRIVATE MATCH") : TEXT("LOCAL NETWORK"), *UPaddleOnline::Release()),13,Ice);
-    Label(48,51,Lobby.bResuming ? TEXT("Match paused") : TEXT("Match lobby"),27,White,true);
+    Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,Pine.CopyWithNewOpacity(.46f));
+    Box(0,0,972,574+L.Extra,Pine.CopyWithNewOpacity(.96f));
+    Caption(52,23,FString::Printf(TEXT("%s    /    v%s"), bPrivate ? TEXT("Private match") : TEXT("Local network"), *UPaddleOnline::Release()),12,Honey,270);
+    Touring::Label(G,Out,Layer,L.Scale,L.Origin+FVector2f(180,73),
+        Lobby.bResuming ? TEXT("Match paused") : TEXT("Match lobby"),Title(35),Cream,264);
     if (bPrivate && bHost)
     {
-        Label(482,32,TEXT("MATCH CODE"),11,Muted);
-        Label(482,57,UPaddleOnline::Get(Player->GetWorld())->HostCode(),16,White);
+        Caption(482,32,TEXT("MATCH CODE"),11,Muted);
+        Caption(482,57,UPaddleOnline::Get(Player->GetWorld())->HostCode(),16,Cream,316);
     }
     else
     {
-        Label(663,36,bHost ? TEXT("LOCAL NETWORK") : TEXT("CONNECTED"),13,Ice);
-        Label(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for drivers"),14,White);
+        Caption(663,36,bHost ? TEXT("LOCAL NETWORK") : TEXT("CONNECTED"),13,Honey);
+        Caption(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for drivers"),14,Cream,256);
     }
 
     const bool Confirming = Lobby.CanRemove(Player->ConfirmRemove, Player->RemoveRevision) &&
@@ -337,10 +337,9 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const float X = 52 + 443*Side;
-        const auto Tone = Side ? Copper : Ice;
+        const auto Tone = Side ? TeamOrange : TeamBlue;
         Box(X,124,425,135,Side ? FLinearColor(.12f,.048f,.031f) : Surface);
-        Box(X,124,425,4,Tone);
-        Label(X+21,136,Side ? TEXT("ORANGE") : TEXT("BLUE"),13,Tone,true);
+        Caption(X+21,136,Side ? TEXT("ORANGE") : TEXT("BLUE"),13,Tone);
         int32 Row = 0;
         for (int32 Seat = 0; Seat < Lobby.Capacity(); ++Seat)
         {
@@ -350,18 +349,20 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
             const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
             const bool Manage = bHost && Seat > 0 && !Lobby.bResuming;
-            Label(X+16,Y,Title,Title.Len() > 12 ? (Manage ? 9 : 11) : Manage ? 11 : 15,Seat == Local ? White : Tone,true);
-            if (!Manage) Label(X+218,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
-            Label(X+(Manage ? 164 : 258),Y+2,P.bChoosingCar ? TEXT("Choosing car") : !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
+            Caption(X+16,Y,Title,Manage ? 12 : 14,Seat == Local ? Cream : Tone,Manage ? 140 : 186);
+            if (!Manage) Caption(X+208,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
+            Caption(X+(Manage ? 164 : 258),Y+2,P.bChoosingCar ? TEXT("Choosing car") :
+                !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),
+                10,P.bChoosingCar ? Honey : P.bReady ? Mint : Muted,90);
             if (Seat > 0)
-                Label(X+(Manage ? 263 : 354),Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted);
+                Caption(X+(Manage ? 263 : 354),Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted,64);
             if (Manage)
             {
                 const auto B = RemoveButton(Lobby,Seat);
-                const bool Focus = Player->LobbyChoice == Remove1 + Seat - 1;
+                const bool RemoveFocused = Player->LobbyChoice == Remove1 + Seat - 1;
                 const bool Confirm = Confirming && Player->ConfirmRemove == Seat;
-                Box(B.X,B.Y,B.W,B.H,Confirm ? Copper : Focus ? Ice : Navy);
-                Label(B.X+11,B.Y+7,Confirm ? TEXT("Confirm") : TEXT("Remove"),11,Focus ? Navy : White);
+                Box(B.X,B.Y,B.W,B.H,Confirm ? TeamOrange : RemoveFocused ? Honey : Pine);
+                Center(B,Confirm ? TEXT("Confirm") : TEXT("Remove"),11,RemoveFocused || Confirm ? Pine : Cream);
             }
             ++Row;
         }
@@ -369,10 +370,10 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         {
             const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
             const FString Waiting = bHost ? FString::Printf(TEXT("Seat reserved   %d s"),State->ReservedSeconds) : TEXT("Reconnecting...");
-            Label(X+21,Y,Lobby.bResuming ? Waiting : TEXT("Waiting for player"),15,Muted,true);
+            Caption(X+21,Y,Lobby.bResuming ? Waiting : TEXT("Waiting for player"),15,Muted);
         }
     }
-    Label(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
+    Caption(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
     const bool bReady = Lobby.Players.IsValidIndex(Local) && Lobby.Players[Local].bReady;
     const bool bWaiting = Lobby.bResuming && Lobby.Count() < Lobby.Capacity();
     const FString Captions[] = {bReady ? TEXT("Unready") : bWaiting ? TEXT("Waiting...") : TEXT("Ready up"),
@@ -392,21 +393,16 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         const bool bEnabled = Player->LobbyRowEnabled(I);
         const bool bFocus = bEnabled && Player->LobbyChoice == I;
         const bool bOption = I >= Arena && I <= Boost;
-        const float Tilt = bOption ? 0.f : -.22f;
-        Box(B.X,B.Y,B.W,B.H,bFocus ? Ice : Surface,Tilt);
-        if (I == Format)
+        const bool Field = bOption || I == Format;
+        if (Field && bFocus) Box(B.X,B.Y,B.W,B.H,Touring::Focus.GetTint(FWidgetStyle()),Touring::Focus);
+        else Box(B.X,B.Y,B.W,B.H,bFocus ? Honey : Surface);
+        if (Field)
         {
-            Label(B.X+15,B.Y+3,TEXT("FORMAT"),10,bFocus ? Navy : Muted);
-            Label(B.X+15,B.Y+19,Captions[I],19,bFocus ? Navy : White,true);
-            if (bEnabled) Label(B.X+94,B.Y+13,TEXT(">"),18,bFocus ? Navy : Ice);
-            continue;
+            Caption(B.X+14,B.Y+(bOption ? 9 : 3),bOption ? Fields[I-Arena] : TEXT("FORMAT"),10,bFocus ? Honey : Muted);
+            if (bEnabled) Center({B.X+B.W-34,B.Y,34,B.H},TEXT("›"),18,Honey);
+            Caption(B.X+14,B.Y+(bOption ? 33 : 20),Captions[I],16,bEnabled ? Cream : Muted,B.W-48);
         }
-        if (bOption)
-        {
-            Label(B.X+18,B.Y+9,Fields[I-Arena],11,bFocus ? Navy : Muted);
-            if (bEnabled) Label(B.X+B.W-34,B.Y+23,TEXT(">"),18,bFocus ? Navy : Ice);
-        }
-        Label(B.X+18,B.Y+(bOption ? 31 : I == Copy ? 10 : 14),Captions[I],bOption ? 16 : I == Copy ? 13 : 15,bFocus ? Navy : bEnabled ? White : Muted,!bOption);
+        else Center(B,Captions[I],I == Copy ? 13 : 16,bFocus ? Pine : bEnabled ? Cream : Muted);
     }
     const int32 Seconds = State->Score.bOvertime ? FMath::FloorToInt(State->Score.Clock) : FMath::CeilToInt(State->Score.Clock);
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),
@@ -418,13 +414,13 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bResuming ? Resume :
         Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d players    Invite friends to fill the open seats."),Lobby.Count(),Lobby.Capacity()) :
         bReady ? TEXT("Waiting for other players to ready up.") : TEXT("Kickoff starts when everyone is ready.");
-    Label(52,397+L.Extra,Status,14,bReady ? Mint : White);
-    Label(52,529+L.Extra,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
+    Caption(52,397+L.Extra,Status,14,bReady ? Mint : Cream);
+    Caption(52,529+L.Extra,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
         Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
         TEXT("Arrows    Navigate       Enter    Select       Esc    Focus Leave"),12,Muted);
     if (bHost && L.Extra > 0)
-        Label(744,529+L.Extra,Player->UsesMenuGamepad() ?
+        Caption(744,529+L.Extra,Player->UsesMenuGamepad() ?
             (Player->UsesPlayStation() ? TEXT("Triangle    Obstacles") : TEXT("Y    Obstacles")) :
-            TEXT("Tab    Obstacles"),12,Ice);
+            TEXT("Tab    Obstacles"),12,Honey);
     return Layer;
 }

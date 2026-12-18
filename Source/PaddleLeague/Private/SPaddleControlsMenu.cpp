@@ -1,5 +1,6 @@
 #include "SPaddleControlsMenu.h"
 #include "SPaddlePlayOverlay.h"
+#include "PaddleTouring.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -14,10 +15,8 @@
 #include "PaddleBoost.h"
 #include "PaddleOnline.h"
 #include "PaddleCar.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -37,30 +36,26 @@ namespace
     constexpr int32 SwitchModeAction = -1;
     constexpr int32 HomeAction = -2;
     constexpr int32 ClearAction = -3;
-    const FLinearColor White = FLinearColor::White;
-    const FLinearColor Navy(.003f,.016f,.043f);
-    const FLinearColor Ice = FLinearColor::FromSRGBColor(FColor(133,233,255));
-    const FLinearColor Muted(.56f,.71f,.82f);
-    const FLinearColor Surface(.025f,.065f,.12f);
-    const FSlateRoundedBoxBrush PromptOutline(FLinearColor::Transparent, 7.f, White, 1.6f);
-    const FSlateColorBrush Solid(White);
-    const FSlateColorBrush Scrim(FLinearColor(.002f,.014f,.039f,.73f));
-    const FSlateColorBrush Fallback(FLinearColor(.002f,.011f,.027f,.83f));
+    using Touring::Cream;
+    using Touring::Honey;
+    using Touring::Pine;
+    using Touring::Muted;
+    using Touring::Surface;
+    using Touring::Font;
+    const FSlateRoundedBoxBrush PromptOutline(FLinearColor::Transparent, 7.f, Cream, 1.6f);
+    const FSlateRoundedBoxBrush DarkPrompt(FLinearColor::Transparent, 7.f, Pine, 1.6f);
+    const FSlateColorBrush Solid(Cream);
+    const FSlateColorBrush Scrim(Pine.CopyWithNewOpacity(.69f));
+    const FSlateColorBrush Fallback(Pine.CopyWithNewOpacity(.88f));
     const FSlateColorBrush Divider(FLinearColor(1,1,1,.28f));
-    const FSlateRoundedBoxBrush Thumb(Ice,4);
+    const FSlateRoundedBoxBrush Thumb(Honey,4);
     const FScrollBarStyle ScrollStyle = FScrollBarStyle().SetVerticalBackgroundImage(Divider)
         .SetNormalThumbImage(Thumb).SetHoveredThumbImage(Thumb).SetDraggedThumbImage(Thumb);
     const FButtonStyle QuietButton = FButtonStyle()
         .SetNormal(FSlateColorBrush(FLinearColor::Transparent))
-        .SetHovered(FSlateColorBrush(FLinearColor(1,1,1,.09f)))
-        .SetPressed(FSlateColorBrush(FLinearColor(1,1,1,.17f)))
+        .SetHovered(FSlateRoundedBoxBrush(Honey.CopyWithNewOpacity(.12f),12.f))
+        .SetPressed(FSlateRoundedBoxBrush(Honey.CopyWithNewOpacity(.23f),12.f))
         .SetNormalPadding(FMargin(0)).SetPressedPadding(FMargin(0));
-
-    FSlateFontInfo Font(int32 Size, bool bBold, bool bItalic = false)
-    {
-        return FCoreStyle::GetDefaultFontStyle(bItalic ? (bBold ? TEXT("BoldItalic") : TEXT("Italic"))
-            : (bBold ? TEXT("Bold") : TEXT("Regular")), Size);
-    }
 
     TSharedRef<SWidget> Rule(const FSlateBrush& Brush = Divider)
     {
@@ -99,19 +94,19 @@ namespace
             const auto Line = [&](TArray<FVector2f> Points, bool bActive = false)
             {
                 FSlateDrawElement::MakeLines(Out,++Layer,G.ToPaintGeometry(),MoveTemp(Points),
-                    ESlateDrawEffect::None,(bActive ? Ice : Muted) * Tint,true,bActive ? 5.f : 2.f);
+                    ESlateDrawEffect::None,(bActive ? Honey : Muted) * Tint,true,bActive ? 5.f : 2.f);
             };
-            static const FSlateRoundedBoxBrush Button(White);
+            static const FSlateRoundedBoxBrush Button(Cream);
             const auto Key = [&](FVector2f Center, FVector2f Size, const FKey& Id, const TCHAR* Label)
             {
                 const bool bActive = Id == Input;
                 FSlateDrawElement::MakeBox(Out,++Layer,Geo(Center-Size*.5f,Size),&Button,
-                    ESlateDrawEffect::None,(bActive ? Ice : FLinearColor(.07f,.145f,.22f))*Tint);
+                    ESlateDrawEffect::None,(bActive ? Honey : Surface)*Tint);
                 if (!*Label) return;
                 const auto Face = Font(11,true);
                 const FVector2f Extent(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label,Face));
                 FSlateDrawElement::MakeText(Out,++Layer,Geo(Center-Extent*.5f,Extent),FString(Label),Face,
-                    ESlateDrawEffect::None,(bActive ? Navy : White)*Tint);
+                    ESlateDrawEffect::None,(bActive ? Pine : Cream)*Tint);
             };
 
             if (Owner->BindingDevice != FPlayer::EDevice::Gamepad)
@@ -222,7 +217,7 @@ namespace
             TEXT("Render scale"),
             TEXT("Frame rate limit"),
             TEXT("VSync"),
-            TEXT("Menu & background limit"),
+            TEXT("Menu & idle FPS"),
             TEXT("Show FPS"),
             TEXT("Boost meter"),
             TEXT("Ball cam indicator"),
@@ -241,7 +236,7 @@ namespace
     TSharedRef<SWidget> Prompt(const TCHAR* Label, TWeakObjectPtr<FPlayer> Owner = nullptr, const TCHAR* Sony = nullptr)
     {
         return SNew(SBorder).BorderImage(&PromptOutline).Padding(FMargin(7,2))
-            [SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(White).Text_Lambda([Label, Owner, Sony]
+            [SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(Cream).Text_Lambda([Label, Owner, Sony]
             { return FText::FromString(Sony && Owner.IsValid() && Owner->UsesPlayStation() ? Sony : Label); })];
     }
 
@@ -267,9 +262,10 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     }
     const bool bHome = Player->IsHome();
     TSharedRef<SCanvas> Page = SNew(SCanvas);
-    Page->AddSlot().Position(FVector2D(54,30)).Size(FVector2D(410,76))
+    Page->AddSlot().Position(FVector2D(54,12)).Size(FVector2D(1172,98))
     [
-        SNew(STextBlock).Text(FText::FromString(TEXT("SETTINGS"))).Font(Font(47,true,true)).ColorAndOpacity(White)
+        SNew(SBox).HAlign(bHome ? HAlign_Center : HAlign_Left).VAlign(VAlign_Center)
+        [SNew(STextBlock).Text(FText::FromString(TEXT("Settings"))).Font(Touring::Title(53)).ColorAndOpacity(Cream)]
     ];
     if (!bHome)
     {
@@ -280,15 +276,15 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(1172,52))
     [
         SNew(SHorizontalBox)
-        + SHorizontalBox::Slot().AutoWidth()[MakeTab(TEXT("Driving"),0)]
-        + SHorizontalBox::Slot().AutoWidth()[MakeTab(TEXT("Aerial & camera"),1)]
-        + SHorizontalBox::Slot().AutoWidth()[MakeTab(TEXT("View & stick"),2)]
-        + SHorizontalBox::Slot().AutoWidth()[MakeTab(TEXT("Video"),3)]
-        + SHorizontalBox::Slot().AutoWidth()[MakeTab(TEXT("Audio"),4)]
+        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Driving"),0)]
+        + SHorizontalBox::Slot().FillWidth(1.90f)[MakeTab(TEXT("Aerial & camera"),1)]
+        + SHorizontalBox::Slot().FillWidth(1.55f)[MakeTab(TEXT("View & stick"),2)]
+        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Video"),3)]
+        + SHorizontalBox::Slot().FillWidth(1.00f)[MakeTab(TEXT("Audio"),4)]
     ];
-    Page->AddSlot().Position(FVector2D(54,174)).Size(FVector2D(1172,1))[Rule()];
 
-    Page->AddSlot().Position(FVector2D(42,204)).Size(FVector2D(555,324))
+    Page->AddSlot().Position(FVector2D(42,204))
+        .Size_Lambda([this]{ return FVector2D(Player.IsValid() && Player->GetMenuSection() == 4 ? 1196 : 555,324); })
     [
         SNew(SWidgetSwitcher).WidgetIndex_Lambda([this]{ return Player.IsValid() ? Player->GetMenuSection() : 0; })
         + SWidgetSwitcher::Slot()[MakeTable(0,FPlayer::DrivingCount)]
@@ -301,9 +297,9 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     Page->AddSlot().Position(FVector2D(634,550)).Size(FVector2D(592,80))
     [
         SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetStatus).WrapTextAt(592)
-        .Font(Font(15,false,true)).ColorAndOpacity_Lambda([this]
+        .Font(Font(15,false)).ColorAndOpacity_Lambda([this]
         {
-            return FSlateColor(Player.IsValid() && !Player->GetMenuFeedback().IsEmpty() ? Ice : White);
+            return FSlateColor(Player.IsValid() && !Player->GetMenuFeedback().IsEmpty() ? Honey : Cream);
         })
     ];
     Page->AddSlot().Position(FVector2D(54,552)).Size(FVector2D(540,48))
@@ -339,7 +335,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
                 ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14,0,0,0)
                 [
-                    SNew(STextBlock).Font(Font(16,true,true)).ColorAndOpacity(White)
+                    SNew(STextBlock).Font(Font(16,true)).ColorAndOpacity(Cream)
                     .Text_Lambda([this]
                     {
                         return FText::FromString(Player.IsValid() && Player->IsCapturingBinding() ? TEXT("Cancel") : TEXT("Tabs"));
@@ -365,7 +361,7 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
         ]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(18,12)
         [
-            SNew(STextBlock).ColorAndOpacity(White).Font(Font(13,true))
+            SNew(STextBlock).ColorAndOpacity(Cream).Font(Font(13,true))
             .Text_Lambda([this]
             {
                 return Player.IsValid() && Player->GetPreferences().bShowFPS
@@ -438,23 +434,18 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTab(const TCHAR* Title, int32 Secti
 {
     const auto Current = [this,Section]{ return Player.IsValid() && Player->GetMenuSection() == Section; };
     return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
+        .Tag(FName(TEXT("SettingsTab"),Section+1))
         .OnClicked_Lambda([this,Section]
         {
             if (Player.IsValid() && !Player->IsCapturingBinding()) Player->SelectMenuSection(Section);
             return FReply::Handled();
         })
         [
-            SNew(SOverlay)
-            + SOverlay::Slot().VAlign(VAlign_Center).Padding(22,0,22,10)
+            SNew(SBorder).BorderImage(&Touring::Button).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0)
+            .BorderBackgroundColor_Lambda([Current]{ return Current() ? Honey.CopyWithNewOpacity(.18f) : FLinearColor::Transparent; })
             [
-                SNew(STextBlock).Text(FText::FromString(Title)).Font(Font(19,true,true))
-                .ColorAndOpacity_Lambda([Current]{ return FSlateColor(Current() ? Ice : White); })
-            ]
-            + SOverlay::Slot().VAlign(VAlign_Bottom).Padding(6,0)
-            [
-                SNew(SBox).HeightOverride(5)
-                [SNew(SImage).Image(&Solid).ColorAndOpacity_Lambda([Current]
-                    { return FSlateColor(Current() ? Ice : FLinearColor::Transparent); })]
+                SNew(STextBlock).Text(FText::FromString(Title)).Font(Font(19))
+                .ColorAndOpacity_Lambda([Current]{ return FSlateColor(Current() ? Honey : Cream); })
             ]
         ];
 }
@@ -488,7 +479,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
     const FString Name = bBinding ? FPlayer::GetControlLabel(static_cast<EPaddleControl>(Row)) : PreferenceLabel(Row);
     const auto Focused = [this,Row]{ return Player.IsValid() && (Player->IsLeaveFocused() ? Row == SwitchModeAction : Player->GetSelectedRow() == Row); };
     const auto Locked = [this,Row]{ return Row == FPlayer::ResolutionRow && Player.IsValid() && Player->IsResolutionFixed(); };
-    const auto Ink = [Focused,Locked]{ return FSlateColor(Focused() ? Navy : Locked() ? Muted : White); };
+    const auto Ink = [Locked]{ return FSlateColor(Locked() ? Muted : Cream); };
     const auto Click = [this,Row](int32 Direction)
     {
         if (Player.IsValid() && !Player->IsCapturingBinding())
@@ -514,43 +505,61 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             }));
         return SNew(SBox).WidthOverride(42)[Button.ToSharedRef()];
     };
-    const auto BarColor = [this,Row,Focused]
-    {
-        if (Focused()) return FSlateColor(Ice);
-        const auto* Widget = Rows.Find(Row);
-        return FSlateColor(Widget && (*Widget)->IsHovered() ? FLinearColor(.3f,.8f,1,.12f) : FLinearColor::Transparent);
-    };
-    TSharedPtr<SWidget> VolumeSlider;
+    const auto Highlight = SNew(SImage)
+        .Image_Lambda([Focused]{ return Focused() ? &Touring::Focus : &Touring::Button; })
+        .ColorAndOpacity_Lambda([this,Row,Focused]
+        {
+            if (Focused()) return FSlateColor(FLinearColor::White);
+            const auto* Widget = Rows.Find(Row);
+            return FSlateColor(Widget && (*Widget)->IsHovered() ? Honey.CopyWithNewOpacity(.09f) : FLinearColor::Transparent);
+        }).Visibility(EVisibility::HitTestInvisible);
+
     if (Row >= FPlayer::MasterRow)
     {
-        VolumeSlider = SNew(SBox).WidthOverride(122).VAlign(VAlign_Center)
+        return SNew(SBox).HeightOverride(64)
         [
-            SNew(SSlider).IsFocusable(false).StepSize(.01f)
-            .SliderBarColor_Lambda([Focused]{ return Focused() ? Navy : Muted; })
-            .SliderHandleColor_Lambda([Focused]{ return Focused() ? Navy : Ice; })
-            .Value_Lambda([this, Row] { return Player.IsValid() ? .01f * Player->GetPreferences().Volume[Row-FPlayer::MasterRow] : 0.f; })
-            .OnValueChanged_Lambda([this, Row](float Value)
-            {
-                if (Player.IsValid()) Player->SetVolume(Row, FMath::RoundToInt(Value * 100));
-            })
+            SNew(SOverlay)
+            + SOverlay::Slot().Padding(12,2)[Highlight]
+            + SOverlay::Slot().Padding(40,0).VAlign(VAlign_Center)
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                [
+                    SNew(SBox).WidthOverride(292)
+                    [
+                        SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).HAlign(HAlign_Left)
+                        .OnClicked_Lambda([this,Row]
+                        {
+                            if (Player.IsValid()) Player->SelectMenuRow(Row);
+                            return FReply::Handled();
+                        })
+                        [SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(22)).ColorAndOpacity(Cream)]
+                    ]
+                ]
+                + SHorizontalBox::Slot().FillWidth(1)
+                [
+                    SNew(SBox).HeightOverride(46)
+                    [
+                        SNew(Touring::STrack).Tag(FName(TEXT("Volume"),Row+1)).IsFocusable(false).StepSize(.01f)
+                        .Value_Lambda([this, Row] { return Player.IsValid() ? .01f * Player->GetPreferences().Volume[Row-FPlayer::MasterRow] : 0.f; })
+                        .OnValueChanged_Lambda([this, Row](float Value)
+                        {
+                            if (Player.IsValid()) Player->SetVolume(Row, FMath::RoundToInt(Value * 100));
+                        })
+                    ]
+                ]
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                [
+                    SNew(SBox).WidthOverride(128).HAlign(HAlign_Right)
+                    [SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetValue,Row).Font(Touring::Numeric(22)).ColorAndOpacity(Cream)]
+                ]
+            ]
         ];
     }
-    const FSlateRenderTransform Slant(FShear2D(-.36f,0));
     return SNew(SBox).HeightOverride(54)
     [
         SNew(SOverlay)
-        + SOverlay::Slot().VAlign(VAlign_Bottom).Padding(25,0,24,0)[SNew(SBox).HeightOverride(1)[Rule()]]
-        + SOverlay::Slot().Padding(22,1,11,1)
-        [
-            SNew(SImage).Image(&Solid).ColorAndOpacity_Lambda(BarColor).RenderTransform(Slant)
-            .RenderTransformPivot(FVector2D(.5,.5)).Visibility(EVisibility::HitTestInvisible)
-        ]
-        + SOverlay::Slot().HAlign(HAlign_Left).Padding(11,1,0,1)
-        [
-            SNew(SBox).WidthOverride(6)
-            [SNew(SImage).Image(&Solid).ColorAndOpacity_Lambda(BarColor).RenderTransform(Slant)
-                .RenderTransformPivot(FVector2D(.5,.5)).Visibility(EVisibility::HitTestInvisible)]
-        ]
+        + SOverlay::Slot().Padding(12,1)[Highlight]
         + SOverlay::Slot().Padding(12,1)
         [
             SNew(SHorizontalBox)
@@ -558,8 +567,8 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             [
                 SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(FMargin(21,0,2,0))
                 .HAlign(HAlign_Left).VAlign(VAlign_Center).OnClicked_Lambda([Click]{ return Click(0); })
-                [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(18,true,true))
-                    .ColorAndOpacity_Lambda(Ink).WrapTextAt(Row >= FPlayer::FirstVideo ? 210.f : 259.f))]
+                [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(18,true))
+                    .ColorAndOpacity_Lambda(Ink).WrapTextAt(Row >= FPlayer::FirstVideo ? 240.f : 280.f))]
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
@@ -567,13 +576,12 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
                 [
                     SNew(SHorizontalBox)
                     + SHorizontalBox::Slot().AutoWidth()[bBinding ? SNullWidget::NullWidget : Arrow(-1)]
-                    + SHorizontalBox::Slot().AutoWidth()[VolumeSlider ? VolumeSlider.ToSharedRef() : SNullWidget::NullWidget]
                     + SHorizontalBox::Slot().FillWidth(1)
                     [
                         SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
                         .OnClicked_Lambda([Click]{ return Click(0); }).HAlign(HAlign_Center).VAlign(VAlign_Center)
                         [Fit(SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetValue,Row)
-                            .Font(Font(18,true,true)).ColorAndOpacity_Lambda(Ink))]
+                            .Font(Font(18,true)).ColorAndOpacity_Lambda(Ink))]
                     ]
                     + SHorizontalBox::Slot().AutoWidth()[bBinding ? SNullWidget::NullWidget : Arrow(1)]
                 ]
@@ -653,7 +661,10 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
 
 TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
 {
-    auto Panel = SNew(SCanvas);
+    auto Panel = SNew(SCanvas).Visibility_Lambda([this]
+    {
+        return Player.IsValid() && Player->GetMenuSection() == 4 ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+    });
     Panel->AddSlot().Size(FVector2D(592,333))[Rule(Fallback)];
     Panel->AddSlot().Size(FVector2D(592,333))
     [
@@ -675,12 +686,9 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
             ]
             + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,12,0,0)
             [
-                SNew(STextBlock).Font(Font(20,true,true)).ColorAndOpacity(Ice).Text_Lambda([this]
+                SNew(STextBlock).Font(Font(20,true)).ColorAndOpacity(Honey).Text_Lambda([this]
                 {
                     if (!Player.IsValid()) return FText::GetEmpty();
-                    if (Player->GetMenuSection() == 4)
-                        return FText::FromString(Player->GetSelectedRow() >= FPlayer::MasterRow ?
-                            FString(PreferenceLabel(Player->GetSelectedRow())) + TEXT("   ") + GetValue(Player->GetSelectedRow()).ToString() : TEXT("Audio"));
                     if (Player->GetMenuSection() >= 2)
                     {
                         // During the first layout pass the preview has not been requested yet.
@@ -700,27 +708,6 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
             || Player->GetSelectedRow() == FPlayer::BallCamIndicatorRow)
             ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
     ];
-    // Show the selected channel at a glance, independently of master gain.
-    auto Meter = SNew(SHorizontalBox);
-    for (int32 I = 0; I < 20; ++I)
-    {
-        Meter->AddSlot().FillWidth(1).Padding(2,0).VAlign(VAlign_Bottom)
-        [
-            SNew(SBox).HeightOverride(12 + 4 * I)
-            [
-                SNew(SImage).Image(&Solid).ColorAndOpacity_Lambda([this,I]
-                {
-                    const int32 Index = Player.IsValid() ? Player->GetSelectedRow() - FPlayer::MasterRow : -1;
-                    return FSlateColor(Index >= 0 && Player->GetPreferences().Volume[Index] > I * 5 ? Ice : Surface);
-                })
-            ]
-        ];
-    }
-    Panel->AddSlot().Position(FVector2D(104,68)).Size(FVector2D(384,92))
-    [
-        SNew(SBox).Visibility_Lambda([this]{ return Player.IsValid() && Player->GetSelectedRow() >= FPlayer::MasterRow ?
-            EVisibility::HitTestInvisible : EVisibility::Collapsed; })[Meter]
-    ];
     using Device = FPlayer::EDevice;
     const auto DeviceButton = [this](Device Id, const TCHAR* Title)
     {
@@ -731,10 +718,10 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
                 return FReply::Handled();
             })
             [
-                SNew(STextBlock).Font(Font(16,true,true)).Text(FText::FromString(Title))
+                SNew(STextBlock).Font(Font(16,true)).Text(FText::FromString(Title))
                 .ColorAndOpacity_Lambda([this,Id]
                 {
-                    return FSlateColor(Player.IsValid() && Player->BindingDevice == Id ? Ice : Muted);
+                    return FSlateColor(Player.IsValid() && Player->BindingDevice == Id ? Honey : Muted);
                 })
             ];
     };
@@ -784,21 +771,28 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeAction(const TCHAR* Title, int32 Ro
             return FReply::Handled();
         })
         [
-            SNew(SBorder).BorderImage(&Solid).Padding(FMargin(14,0)).VAlign(VAlign_Center).HAlign(HAlign_Center)
-            .BorderBackgroundColor_Lambda([Active]{ return Active() ? Ice : FLinearColor::Transparent; })
+            SNew(SBorder).BorderImage(&Touring::Button).Padding(FMargin(14,0)).VAlign(VAlign_Center).HAlign(HAlign_Center)
+            .BorderBackgroundColor_Lambda([Active]{ return Active() ? Honey : FLinearColor::Transparent; })
             [
-                SNew(SHorizontalBox)
-                + SHorizontalBox::Slot().AutoWidth().Padding(0,0,12,0).VAlign(VAlign_Center)
+                Fit(SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().Padding(0,0,Row > FPlayer::ControlCount ? 12 : 0,0).VAlign(VAlign_Center)
                 [
-                    SNew(SWidgetSwitcher).WidgetIndex_Lambda([this]{return Player.IsValid() && Player->UsesMenuGamepad() ? 1 : 0;})
-                    .Visibility_Lambda([Row,Active]{ return Row > FPlayer::ControlCount && !Active() ? EVisibility::Visible : EVisibility::Collapsed; })
-                    + SWidgetSwitcher::Slot()[Prompt(TEXT("Esc"))]
-                    + SWidgetSwitcher::Slot()[Prompt(TEXT("B"),Player,TEXT("Circle"))]
+                    SNew(SBorder).BorderImage_Lambda([Active]{ return Active() ? &DarkPrompt : &PromptOutline; }).Padding(FMargin(7,2))
+                    .Visibility(Row > FPlayer::ControlCount ? EVisibility::Visible : EVisibility::Collapsed)
+                    [
+                        SNew(STextBlock).Font(Font(13))
+                        .ColorAndOpacity_Lambda([Active]{ return FSlateColor(Active() ? Pine : Cream); })
+                        .Text_Lambda([this]
+                        {
+                            if (!Player.IsValid() || !Player->UsesMenuGamepad()) return FText::FromString(TEXT("Esc"));
+                            return FText::FromString(Player->UsesPlayStation() ? TEXT("Circle") : TEXT("B"));
+                        })
+                    ]
                 ]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                 [
-                SNew(STextBlock).Font(Font(Row > FPlayer::ControlCount ? 16 : 14,true,true))
-                .ColorAndOpacity_Lambda([Active]{ return FSlateColor(Active() ? Navy : White); })
+                SNew(STextBlock).Font(Font(Row > FPlayer::ControlCount ? 16 : 14,true))
+                .ColorAndOpacity_Lambda([Active]{ return FSlateColor(Active() ? Pine : Cream); })
                 .Text_Lambda([this,Title,Row]
                 {
                     const bool Pad = Player.IsValid() && Player->UsesMenuGamepad();
@@ -809,7 +803,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeAction(const TCHAR* Title, int32 Ro
                     if (Row == SwitchModeAction && Pad) Key = Sony ? TEXT("Share    ") : TEXT("View    ");
                     return FText::FromString(Key + Title);
                 })
-                ]
+                ])
             ]
         ];
 }
@@ -824,7 +818,7 @@ FText SPaddleControlsMenu::GetStatus() const
     const int32 Row = Player->GetSelectedRow();
     if (Row == FPlayer::ControlCount)
     {
-        if (Player->GetMenuSection() == 4) return FText::FromString(TEXT("Reset all four volumes."));
+        if (Player->GetMenuSection() == 4) return FText::FromString(TEXT("Reset all five volumes."));
         if (Player->GetMenuSection() < 2) return FText::FromString(Player->BindingDevice == FPlayer::EDevice::Gamepad ? TEXT("Reset controller bindings.") : TEXT("Reset primary and alternate keyboard bindings."));
         return FText::FromString(Player->GetMenuSection() == 2 ? TEXT("Reset camera and stick settings only.")
             : TEXT("Reset display settings and this court’s graphics."));
@@ -873,7 +867,7 @@ namespace
                 return Origin + FVector2f(Index == VehicleTab ? 0 : 151, -77);
             if (Index == PreviousCar || Index == NextCar)
                 return Origin + FVector2f(Index == PreviousCar ? 0 : 338, 0);
-            return Origin + FVector2f(0, 137 + 66 * Index);
+            return Origin + FVector2f(37, 137 + 66 * Index);
         }
     };
 }
@@ -920,7 +914,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        const float Height = I == APaddlePlayerController::MapRow ? 46.f : bConfirm ? 58.f : Layout.Step - 8;
+        const float Height = I == APaddlePlayerController::MapRow ? 46.f : bConfirm ? 58.f : Layout.Step - 4;
         if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
@@ -948,7 +942,7 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
             const FHomeLayout Layout(G, *Player.Get());
             const FVector2f Cursor = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Layout.Scale;
             const float X = Cursor.X - Layout.Button(Pressed, false).X;
-            Player->CycleHomeMap(X >= 50 && X < 108 ? -1 : 1);
+            Player->CycleHomeMap(X < 110 ? -1 : 1);
         }
         else Player->ChooseHome(Pressed);
     }
@@ -1002,44 +996,44 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bConfirm = Player->IsConfirmingLeave();
     const FHomeLayout Layout(G, *Player.Get());
     const auto O = Layout.Origin;
-    const auto Geo = [&](FVector2f Pos, FVector2f Size, float Shear = 0.f)
+    const auto Geo = [&](FVector2f Pos, FVector2f Size)
     {
-        return G.ToPaintGeometry(Size, FSlateLayoutTransform(Layout.Scale, Pos * Layout.Scale),
-            FSlateRenderTransform(FShear2D(Shear, 0.f)), FVector2f(.5f, .5f));
+        return G.ToPaintGeometry(Size,FSlateLayoutTransform(Layout.Scale,Pos*Layout.Scale));
     };
-    const auto Box = [&](FVector2f Pos, FVector2f Size, FLinearColor Color, float Shear = 0.f)
+    const auto Box = [&](FVector2f Pos, FVector2f Size, FLinearColor Color)
     {
-        FSlateDrawElement::MakeBox(Out, ++Layer, Geo(Pos, Size, Shear), FCoreStyle::Get().GetBrush("WhiteBrush"),
-            ESlateDrawEffect::None, Color);
+        FSlateDrawElement::MakeBox(Out,++Layer,Geo(Pos,Size),&Touring::Button,ESlateDrawEffect::None,Color);
     };
-    const auto Label = [&](FVector2f Pos, const TCHAR* Text, int32 Points, FLinearColor Color, float Shear)
+    const auto TextAt = [&](FVector2f Center, const FString& Text, int32 Pt, FLinearColor Color, float Width, bool Script = false)
     {
-        FSlateDrawElement::MakeText(Out, ++Layer, Geo(Pos, {510, float(Points * 1.55)}, Shear),
-            FString(Text), Font(Points, true), ESlateDrawEffect::None, Color);
+        Touring::Label(G,Out,Layer,Layout.Scale,Center,Text,Script ? Touring::Title(Pt) : Font(Pt),Color,Width);
     };
     const int32 Active = Player->GetHomeChoice();
+    const auto Action = [&](FVector2f P, FVector2f Size, int32 Index, const FString& Text, int32 Pt)
+    {
+        const bool Selected = Index == Active;
+        if (Selected) Box(P,Size,Pressed == Index ? Cream : Honey);
+        TextAt(P+Size*.5f,Text,Pt,Selected ? Pine : Cream,Size.X-28);
+    };
     if (bConfirm)
     {
         Layer = SCompoundWidget::OnPaint(Args,G,Clip,Out,Layer,Style,bEnabled);
-        Box({0,0}, Layout.Size, {.002f,.005f,.016f,.65f});
-        Box(O, {504,200}, Navy);
-        Box(O, {504,4}, Ice);
-        Label(O + FVector2f(34,30), Player->IsConfirmingQuit() ? TEXT("Quit Paddle League?") :
-            Player->IsLan() && Player->HasAuthority() ? TEXT("End match for everyone?") : TEXT("Leave this match?"), 24, White, -.18f);
-        for (int32 I = 0; I < 2; ++I)
-        {
-            const auto B = Layout.Button(I, true);
-            Box(B, {216,58}, Active == I ? Ice : Surface, -.28f);
-            Label(B + FVector2f(I ? 43 : 82, 12), I ? (Player->IsConfirmingQuit() ? TEXT("Quit game") : TEXT("Leave match")) : TEXT("Stay"),
-                16, Active == I ? Navy : White, -.18f);
-        }
+        Box({0,0},Layout.Size,Pine.CopyWithNewOpacity(.55f));
+        Box(O,{504,200},Pine);
+        const bool Quit = Player->IsConfirmingQuit();
+        const bool EndMatch = Player->IsLan() && Player->HasAuthority();
+        TextAt(O+FVector2f(252,52),Quit ? TEXT("Quit Paddle League?") :
+            EndMatch ? TEXT("End match for everyone?") : TEXT("Leave this match?"),32,Cream,450,true);
+        Action(Layout.Button(0,true),{216,58},0,TEXT("Stay"),19);
+        Action(Layout.Button(1,true),{216,58},1,Quit ? TEXT("Quit game") : EndMatch ? TEXT("End match") : TEXT("Leave match"),19);
         return Layer;
     }
 
-    FSlateDrawElement::MakeGradient(Out, ++Layer, Geo({0,0}, {670, Layout.Size.Y}),
-        {FSlateGradientStop(FVector2f(0,0), Navy),
-         FSlateGradientStop(FVector2f(210,0), {.003f,.016f,.043f,.90f}),
-         FSlateGradientStop(FVector2f(670,0), {.003f,.016f,.043f,0})}, Orient_Vertical);
+    const FLinearColor Shade(.002f,.009f,.009f);
+    FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},{730,Layout.Size.Y}),
+        {FSlateGradientStop(FVector2f(0,0),Shade.CopyWithNewOpacity(.97f)),
+         FSlateGradientStop(FVector2f(300,0),Shade.CopyWithNewOpacity(.86f)),
+         FSlateGradientStop(FVector2f(730,0),Shade.CopyWithNewOpacity(0))},Orient_Vertical);
     if (Player->IsGarage())
     {
         const auto Models = PaddleSkins::Models();
@@ -1049,83 +1043,47 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         const int32 Count = bBoost ? Effects.Num() : Models.Num();
         const bool bEquipped = Index == (bBoost ? Player->EquippedBoost() : Player->EquippedModel());
         const bool bPad = Player->UsesMenuGamepad();
-        Label(O + FVector2f(6,-215), TEXT("GARAGE"), 57, White, -.28f);
-        Box(O + FVector2f(0,-121), {94,5}, Ice, -.32f);
-        Box(O + FVector2f(101,-121), {11,5}, Ice, -.32f);
-        Box(O + FVector2f(119,-121), {5,5}, Ice, -.32f);
+        const bool Sony = bPad && Player->UsesPlayStation();
+        TextAt(O+FVector2f(195,-151),TEXT("Garage"),72,Cream,390,true);
         for (int32 Tab : {VehicleTab, BoostTab})
         {
-            const auto B = Layout.GarageButton(Tab);
-            const bool bActive = (Tab == BoostTab) == bBoost;
-            const bool bHot = !bPad && (Pressed == Tab || Hovered == Tab);
-            Box(B, {144,46}, bActive ? Ice : Surface, -.16f);
-            Label(B + FVector2f(Tab == BoostTab ? 39 : 28, 11), Tab == BoostTab ? TEXT("BOOST") : TEXT("VEHICLE"),
-                14, bActive ? Navy : bHot ? Ice : White, -.12f);
-            if (bHot && !bActive) Box(B + FVector2f(-3,43), {144,3}, Ice);
+            const FVector2f B = Layout.GarageButton(Tab);
+            const bool Current = (Tab == BoostTab) == bBoost;
+            const bool Hot = !bPad && (Pressed == Tab || Hovered == Tab);
+            Box(B,{144,46},Current ? Honey.CopyWithNewOpacity(.22f) : Hot ? Surface : Pine.CopyWithNewOpacity(.55f));
+            TextAt(B+FVector2f(72,23),Tab == BoostTab ? TEXT("Boost") : TEXT("Vehicle"),18,Current ? Honey : Cream,132);
         }
-        Label(O + FVector2f(311,-65), bPad ? (Player->UsesPlayStation() ? TEXT("L1 / R1") : TEXT("LB / RB")) : TEXT("TAB"), 13, Ice, 0);
-        Label(O + FVector2f(311,95), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Count), 13, White, 0);
-        const FString Name(bBoost ? Effects[Index].Label : Models[Index].Label);
-        const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-        // Leave padding between the name and both browse arrows.
-        const float NaturalWidth = Measure->Measure(Name, Font(26,true)).X;
-        const int32 NameSize = NaturalWidth > 270.f ? FMath::FloorToInt(26.f * 270.f / NaturalWidth) : 26;
-        const float Width = NameSize == 26 ? NaturalWidth : Measure->Measure(Name, Font(NameSize,true)).X;
-        Label(O + FVector2f((390 - Width) * .5f, 8 + (26 - NameSize) * .75f), *Name, NameSize, White, -.18f);
-        for (int32 I : {PreviousCar, NextCar})
+        TextAt(O+FVector2f(346,-54),Sony ? TEXT("L1 / R1") : bPad ? TEXT("LB / RB") : TEXT("Tab"),14,Muted,87);
+        TextAt(O+FVector2f(195,29),bBoost ? Effects[Index].Label : Models[Index].Label,26,Cream,272);
+        for (int32 I : {PreviousCar,NextCar})
         {
             const FVector2f B = Layout.GarageButton(I);
-            const bool bHot = !bPad && (Pressed == I || Hovered == I);
-            const float Sign = I == PreviousCar ? -1.f : 1.f;
-            Box(B, {52,58}, bHot ? Ice : Surface, -.16f);
-            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B, {52,58}),
-                TArray<FVector2f>{{26-4*Sign,18},{26+6*Sign,29},{26-4*Sign,40}},
-                ESlateDrawEffect::None, bHot ? Navy : Ice, true, 3.f);
+            const bool Hot = !bPad && (Pressed == I || Hovered == I);
+            Box(B,{52,58},Hot ? Honey : Surface);
+            TextAt(B+FVector2f(26,27),I == PreviousCar ? TEXT("‹") : TEXT("›"),30,Hot ? Pine : Cream,36);
         }
-        const float Span = 394.f / Count;
-        for (int32 I = 0; I < Count; ++I)
+        const FString Status = FString::Printf(TEXT("%02d / %02d    ·    %s"),Index+1,Count,
+            bEquipped ? TEXT("Equipped") : TEXT("Equips on exit"));
+        TextAt(O+FVector2f(195,91),Status,16,bEquipped ? Honey : Cream,390);
+        Action(Layout.GarageButton(0),{316,58},0,TEXT("Done"),24);
+        TextAt(O+FVector2f(195,224),Sony ? TEXT("Cross / Circle") : bPad ? TEXT("A / B") : TEXT("Enter / Esc"),14,Muted,390);
+
+        FString Message = Player->GetMenuFeedback();
+        if (Message.IsEmpty())
         {
-            const FLinearColor Tint = bBoost ? FLinearColor::FromSRGBColor(Effects[I].Light) : Ice;
-            Box(O + FVector2f(I * Span, 77), {Span - 4, I == Index ? 5.f : 3.f}, I == Index ? Tint : Surface);
+            if (bBoost) Message = FString::Printf(TEXT("Vehicle    ·    %s"), Models[Player->PreviewModel()].Label);
+            else if (Models[Index].IsShift()) Message = bPad ? TEXT("Click both sticks to transform") : TEXT("Press T to transform");
+            else if (Models[Index].IsBike()) Message = TEXT("Offline only   /   Kestrel online");
+            else Message = FString::Printf(TEXT("Boost    ·    %s"), Effects[Player->PreviewBoost()].Label);
         }
-        if (bEquipped)
-        {
-            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(O + FVector2f(0,99), {22,18}),
-                TArray<FVector2f>{{1,8},{7,14},{20,1}}, ESlateDrawEffect::None, Ice, true, 3.f);
-            Label(O + FVector2f(30,95), TEXT("EQUIPPED"), 13, Ice, 0);
-        }
-        else Label(O + FVector2f(0,95), TEXT("EQUIPS ON EXIT"), 13, Muted, 0);
-        for (int32 I = 0; I < Player->HomeRows(); ++I)
-        {
-            const FVector2f B = Layout.GarageButton(I);
-            const auto Color = I == Active ? Navy : White;
-            Box(B, {316,58}, I == Active ? Ice : Surface, -.32f);
-            Label(B + FVector2f(24,11), TEXT("Done"), 20, Color, -.18f);
-            const bool Sony = bPad && Player->UsesPlayStation();
-            const TCHAR* Key = Sony ? TEXT("Cross / Circle") : bPad ? TEXT("A / B") : TEXT("Enter / Esc");
-            Label(B + FVector2f(bPad && !Sony ? 241 : 160,18), Key, 13, I == Active ? Navy : Ice, 0);
-        }
-        if (!Player->GetMenuFeedback().IsEmpty())
-            Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);
-        else if (bBoost)
-            Label(O + FVector2f(0,277), *FString::Printf(TEXT("Vehicle   /   %s"), Models[Player->PreviewModel()].Label), 13, Ice, 0);
-        else if (Models[Index].IsShift())
-            Label(O + FVector2f(0,277), bPad ? TEXT("Click both sticks to transform") : TEXT("Press T to transform"), 13, Ice, 0);
-        else if (Models[Index].IsBike())
-            Label(O + FVector2f(0,277), TEXT("Offline only   /   Kestrel online"), 13, Ice, 0);
-        else Label(O + FVector2f(0,277), *FString::Printf(TEXT("Boost   /   %s"), Effects[Player->PreviewBoost()].Label), 13, Ice, 0);
-        const FVector2f Hints(O.X, Layout.Size.Y - 82);
-        Label(Hints, bPad ? TEXT("D-pad") : TEXT("Left / Right"), 14, Ice, 0);
-        Label(Hints + FVector2f(bPad ? 70 : 111,0), TEXT("Browse"), 14, White, 0);
-        Box(Hints + FVector2f(204,0), {1,24}, Muted);
-        Label(Hints + FVector2f(228,0), bPad ? TEXT("RS") : TEXT("Drag"), 14, Ice, 0);
-        Label(Hints + FVector2f(bPad ? 264 : 284,0), TEXT("Orbit"), 14, White, 0);
+        TextAt(O+FVector2f(195,290),Message,15,Honey,390);
+        TextAt(O+FVector2f(195,377),bPad ? TEXT("D-pad   Browse      RS   Orbit") :
+            TEXT("Left / Right   Browse      Drag   Orbit"),14,Cream,398);
         return Layer;
     }
-    Label(O + FVector2f(8,-234), TEXT("PADDLE"), 66, White, -.32f);
-    Label(O + FVector2f(0,-166), TEXT("LEAGUE"), 66, Ice, -.32f);
-    Box(O + FVector2f(-12,-200), {40,4}, White, -.32f);
-    Box(O + FVector2f(328,-105), {39,4}, Ice, -.32f);
+    const FVector2f Axis = O + FVector2f(158,0);
+    TextAt(Axis+FVector2f(0,-201),TEXT("Paddle"),76,Cream,348,true);
+    TextAt(Axis+FVector2f(0,-128),TEXT("League"),76,Cream,348,true);
 
     const bool bOnline = Player->IsOnlineMenu();
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
@@ -1139,7 +1097,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Main[1] = TEXT("Bike vs Car");
         Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
         Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
-        Label(O + FVector2f(0,375), TEXT("Hold Powerslide and steer to lean"), 15, Ice, -.10f);
+        TextAt(Axis+FVector2f(0,378),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
     }
     static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
@@ -1147,133 +1105,37 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const auto Titles = Player->IsLanRecovery() ? Lan : bOnline ? Private : Main;
     if (Player->IsLanRecovery() && Online)
     {
-        Label(O + FVector2f(3,-39), TEXT("LAN   /   1V1 + 2V2"), 15, Ice, -.12f);
-        Box(O + FVector2f(0,148), {524,44}, Navy);
-        Label(O + FVector2f(10,159), *Online->Feedback(), 13, Ice, 0);
+        TextAt(Axis+FVector2f(0,-37),TEXT("LAN   /   1v1 + 2v2"),16,Muted,316);
+        TextAt(O+FVector2f(242,178),Online ? Online->Feedback() : FString(),15,Honey,484);
     }
     else if (bOnline)
     {
-        Label(O + FVector2f(3,-39), *FString::Printf(TEXT("PRIVATE   /   1V1 + 2V2   /   v%s"), *UPaddleOnline::Release()), 15, Ice, -.12f);
-        Label(O + FVector2f(0,211), TEXT("MATCH CODE"), 13, White, 0);
+        TextAt(Axis+FVector2f(0,-37),TEXT("Private   /   1v1 + 2v2"),16,Muted,316);
+        TextAt(Axis+FVector2f(0,216),TEXT("Match code"),15,Cream,316);
         const FString Code = UPaddleOnline::Format(Player->JoinCode());
-        Box(O + FVector2f(0,238), {418,50}, Navy);
-        Box(O + FVector2f(0,238), {3,50}, Active == 1 ? Ice : Muted);
-        Label(O + FVector2f(14,250), Code.IsEmpty() ? TEXT("Type code or paste") : *Code, 15, Code.IsEmpty() ? Muted : White, 0);
-        Box(O + FVector2f(338,244), {74,38}, Surface);
-        Label(O + FVector2f(350,253), TEXT("Paste"), 14, Ice, 0);
+        Box(O+FVector2f(0,238),{415,50},Active == 1 ? Surface : Pine);
+        TextAt(O+FVector2f(168,263),Code.IsEmpty() ? TEXT("Type code or paste") : Code,16,Code.IsEmpty() ? Muted : Cream,310);
+        Box(O+FVector2f(331,244),{78,38},Surface);
+        TextAt(O+FVector2f(370,263),TEXT("Paste"),14,Honey,70);
         const FString Feedback = Online ? Online->Feedback() : FString();
-        if (!Feedback.IsEmpty())
-        {
-            Box(O + FVector2f(0,296), {524,44}, Navy);
-            Label(O + FVector2f(10,307), *Feedback, 13, Ice, 0);
-        }
-        else Label(O + FVector2f(0,304), TEXT("The host shares a code once the court opens."), 13, White, 0);
+        TextAt(O+FVector2f(242,324),Feedback.IsEmpty() ? TEXT("The host shares a code once the court opens.") :
+            Feedback,14,Feedback.IsEmpty() ? Cream : Honey,484);
     }
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
-        const auto B = Layout.Button(I, false);
-        const bool bSelected = I == Active;
-        const auto Color = bSelected ? Navy : White;
-        if (I == APaddlePlayerController::MapRow)
+        const auto B = Layout.Button(I,false);
+        if (I == FPlayer::MapRow)
         {
-            Box(B, {316,46}, bSelected ? Ice : Surface, -.32f);
-            Label(B + FVector2f(18,11), TEXT("MAP"), 13, bSelected ? Navy : Ice, -.12f);
-            const auto Map = Player->GetSelectedMap();
-            Label(B + FVector2f(Map == EPaddleMap::RaisedGoals ? 117 : Map == EPaddleMap::SplitGoals ? 129 : 139,9), PaddleMap::Name(Map), 17, Color, -.15f);
-            for (float Sign : {-1.f,1.f})
-            {
-                const float X = 185 + Sign * 109;
-                FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B, {316,46}),
-                    TArray<FVector2f>{{X,16},{X+Sign*6,23},{X,30}}, ESlateDrawEffect::None, Color, true, 2.f);
-            }
-            continue;
+            const bool Selected = I == Active;
+            if (Selected) Box(B,{316,46},Honey);
+            const auto Ink = Selected ? Pine : Cream;
+            TextAt(B+FVector2f(66,23),TEXT("Map"),18,Ink,78);
+            TextAt(B+FVector2f(198,23),PaddleMap::Name(Player->GetSelectedMap()),18,Ink,160);
+            TextAt(B+FVector2f(16,22),TEXT("‹"),19,Selected ? Pine : Muted,18);
+            TextAt(B+FVector2f(300,22),TEXT("›"),19,Selected ? Pine : Muted,18);
         }
-        const float Height = Layout.Step - 8;
-        if (bSelected)
-        {
-            Box(B, {316,Height}, Ice, -.39f);
-            Box(B - FVector2f(14,0), {5,Height}, {.02f,.91f,1.f}, -.39f);
-        }
-        if (I + 1 < (bOnline ? Player->HomeRows() : APaddlePlayerController::MapRow)) Box(B + FVector2f(0,Height+4), {289,1}, {1,1,1,.25f});
-        Label(B + FVector2f(74,Height*.5f-22), Titles[I], 22, Color, -.20f);
-        const auto Stroke = [&](TArray<FVector2f> Points, float Width = 3.f)
-        {
-            FSlateDrawElement::MakeLines(Out, ++Layer, Geo(B + FVector2f(33,Height*.5f), {310,58}),
-                MoveTemp(Points), ESlateDrawEffect::None, Color, true, Width);
-        };
-        if (bSelected)
-        {
-            for (float X : {237.f, 250.f}) Stroke({{X,-9},{X+9,0},{X,9}}, 4);
-        }
-        if (bOnline)
-        {
-            const int32 Icon = Player->IsLanRecovery() ? I + 1 : I;
-            if (Icon == 0) { Stroke({{-12,0},{12,0}}); Stroke({{0,-12},{0,12}}); }
-            if (Icon == 1) { Stroke({{-14,0},{8,0}}); Stroke({{0,-9},{9,0},{0,9}}); }
-            if (Icon == 2) { Stroke({{12,0},{-10,0}}); Stroke({{0,-10},{-10,0},{0,10}}); }
-            continue;
-        }
-        if (I == 0) Stroke({{-8,-12},{12,0},{-8,12},{-8,-12}}, 4);
-        if (I == 1)
-        {
-            for (float S : {-1.f,1.f})
-            {
-                Stroke({{-7*S,14},{9*S,-14},{22*S,-6},{16*S,4},{3*S,-4}}, 2);
-                Stroke({{6*S,-9},{19*S,-1}}, 2);
-                Stroke({{15*S,-10},{10*S,0}}, 2);
-            }
-        }
-        if (I == 2)
-        {
-            for (float Y : {-11.f,0.f,11.f})
-            {
-                const float X = Y == 0 ? 6 : -6;
-                Stroke({{-17,Y},{X-4,Y}}, 2);
-                Stroke({{X+4,Y},{17,Y}}, 2);
-                Stroke({{X-4,Y},{X,Y-4},{X+4,Y},{X,Y+4},{X-4,Y}}, 2);
-            }
-        }
-        if (bBike && I == 3)
-        {
-            Stroke({{-13,-10},{13,-10},{13,10},{-13,10},{-13,-10}}, 2);
-            Stroke({{-5,6},{5,-6}});
-            continue;
-        }
-        if (bBike && I == 4)
-        {
-            for (float X : {-12.f,0.f,12.f}) Stroke({{X-4,-9},{X+4,0},{X-4,9}});
-            continue;
-        }
-        if (I == 3)
-        {
-            for (float Radius : {5.f, 11.f, 17.f})
-            {
-                TArray<FVector2f> Wave;
-                for (int J = -8; J <= 8; ++J)
-                    Wave.Emplace(Radius * FMath::Sin(.13f * J), 8 - Radius * FMath::Cos(.13f * J));
-                Stroke(MoveTemp(Wave));
-            }
-        }
-        if (I == FPlayer::GarageRow)
-        {
-            Stroke({{-16,11},{-16,0},{-11,-4},{-7,-12},{7,-12},{11,-4},{16,0},{16,11},{-16,11}}, 2);
-            Stroke({{-11,-4},{11,-4}}, 2);
-            Stroke({{-12,3},{-6,3}});
-            Stroke({{6,3},{12,3}});
-            for (float S : {-1.f,1.f}) Stroke({{S*12,11},{S*12,15}}, 5);
-        }
-        if (I == FPlayer::GarageRow + 1)
-        {
-            TArray<FVector2f> Arc;
-            for (int32 J = 0; J <= 28; ++J)
-            {
-                const float A = .62f + J * (UE_TWO_PI - 1.24f) / 28;
-                Arc.Emplace(13 * FMath::Sin(A), -13 * FMath::Cos(A));
-            }
-            Stroke(MoveTemp(Arc));
-            Stroke({{0,-16},{0,-1}});
-        }
+        else Action(B,{316,Layout.Step-4},I,Titles[I],27);
     }
-    if (ReturnFade > 0) Box({0,0}, Layout.Size, {.003f,.016f,.043f,ReturnFade});
+    if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
     return Layer;
 }

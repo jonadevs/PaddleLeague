@@ -1,0 +1,10 @@
+Touring typefaces
+-----------------
+Lobster-Regular.ttf
+https://github.com/google/fonts/tree/main/ofl/lobster
+License in lobster-OFL.txt
+
+Montserrat-ExtraBold.ttf and Montserrat-SemiBold.ttf
+https://github.com/JulietaUla/Montserrat/tree/master/fonts/ttf
+Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+License in montserrat-OFL.txt

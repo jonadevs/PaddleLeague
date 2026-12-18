@@ -17,6 +17,15 @@ Run [PlayBike.cmd](../PlayBike.cmd) from the project root after building PaddleL
 - Does giving up powerslide feel worthwhile? Compare saves, changes of direction and recovering from a bad touch with the car.
 - Keep an eye on side landings, the wall-to-ceiling transition, demolitions and respawns. A bot match is a handling check. Balance against another person still needs a networked version.
 
+## Deciding after the playtest
+
+The prototype asks one question: can you reach sideways for a ball while holding your line, then use that skill to beat a car in a duel?
+
+- Keep manual lean if players can change a touch on purpose without changing their approach.
+- If manual lean feels awkward, try automatic lean alone before adding more controls.
+- If contacts feel wrong, check the F3 collision box before changing the handling.
+- Leave finished art, a rider, special trails, wheelies, new modes and bike AI until the handling has earned another pass.
+
 ## Repeating the checks
 
 Use `-game -Training -BikePrototype -UseFixedTimeStep -FPS=120` with `-ExecCmds="Automation RunTests PaddleLeague.Bike"` and `-TestExit="Automation Test Queue Empty"`. Add `-NullRHI` for physics only or `-BikeScreens -RenderOffscreen` for screenshots. With the prototype flag omitted, the bike test equips the bike through the Garage and checks that switching back restores the car hitbox. Run the existing reference, practice and duel filters with that flag omitted too.

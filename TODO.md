@@ -168,6 +168,7 @@ These priorities reflect the game review. They suggest what to explore first and
 ### Medium-high priority · Arcade and custom games
 
 - [ ] **Arcade menu.** Feature Raised Goals, Split Goals and Reshuffle together. Explain what changes in each layout and keep Standard easy to find for competitive play.
+- [ ] **More arcade layouts.** The [map studies](Planung/Concepts/MapStudies/README.md#status) sketch 14 unbuilt ideas, such as a goal you can drive behind, an hourglass pitch, a bowl-shaped crater and a low-ceilinged cage. Prototype one at a time and keep kickoff routes, boost pads and respawns clear, as Reshuffle does.
 - [ ] **Custom rules.** Let hosts save presets for gravity, game speed, ball size, weight and bounce, boost regeneration, jumps, demolition rules and respawn time. Offer first-to-score targets alongside timed matches.
 
 ### Medium priority · Teamwork and player identity

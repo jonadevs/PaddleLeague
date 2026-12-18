@@ -40,6 +40,7 @@ The [runner](../../Tools/CaptureStyle.ps1) defaults to Classic. Use `-Style Stad
 .\Tools\CompareStylePerformance.ps1 -List                   # every run found, with mode, resolution and scale
 .\Tools\CompareStylePerformance.ps1                         # newest run against the committed Classic baseline of its mode
 .\Tools\CompareStylePerformance.ps1 -Against Previous       # newest run against the run before it with the same settings
+.\Tools\CompareStylePerformance.ps1 -Mode Fullscreen -Against Previous   # newest fullscreen run, even if an offscreen run is newer
 .\Tools\CompareStylePerformance.ps1 -Run <id> -Against <id> -Markdown -Html
 ```
 
@@ -51,6 +52,7 @@ The [comparison](../../Tools/CompareStylePerformance.ps1) reads `Saved/StyleFram
   - before, after, change and percentage for each;
   - the 5.00 ms (200 FPS) and 16.67 ms (60 FPS) budgets.
 - **Meaningful change:** a change counts when it is at least 3% and 0.15 ms (`-ThresholdPercent`, `-MinMs`). Regressions are red, improvements green.
+- **Mode:** without `-Run`, it judges the newest run of any mode. `-Mode Fullscreen`, `Offscreen` or `Profile` picks the newest run of that mode instead. [ValidateProject.ps1](../../Tools/ValidateProject.ps1) uses `-Mode Fullscreen`, so offscreen results never stand in for a fullscreen check.
 - **Refusals:** it refuses to compare different capture modes, resolutions or render scales. `-AllowMismatch` shows them anyway, with every row labelled NOT COMPARABLE.
 - **Data problems:** missing views, unreadable numbers, missing GPU times, impossible medians and runs whose views disagree on settings are listed.
 - **Reports:** `-Markdown` and `-Html` write reports to `Saved/PerformanceReports`. The HTML has inline charts and needs no internet.
@@ -59,7 +61,7 @@ The [comparison](../../Tools/CompareStylePerformance.ps1) reads `Saved/StyleFram
   - 1: nothing to compare;
   - 2: compared with data problems;
   - 3: a meaningful FPS, frame or GPU regression, with `-FailOnRegression` only.
-- **Self-test:** `.\Tools\TestCompareStylePerformance.ps1` runs 17 synthetic cases.
+- **Self-test:** `.\Tools\TestCompareStylePerformance.ps1` runs 19 synthetic cases.
 
 ## Environment
 

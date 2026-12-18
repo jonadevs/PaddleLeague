@@ -6,6 +6,9 @@ param(
     [switch]$Render,
     [ref]$RunDirectory,
     [switch]$Doubles,
+    [ValidateRange(0,400)][int[]]$GuestRttMs,
+    [ValidateRange(0,3600)][int]$SoakSeconds = 0,
+    [ValidateSet('None','Remove','Mismatch')][string]$LobbyTest = 'None',
     [switch]$PrivateLoopback,
     [switch]$RaisedGoals,
     [switch]$SplitGoals,
@@ -22,6 +25,16 @@ param(
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
+if ($LobbyTest -ne 'None') {
+    if ($Doubles -or $Reconnect -or $GuestExit -or $Jump -ne 'Single' -or $RaisedGoals -or $SplitGoals -or $Reshuffle) {
+        throw 'Lobby checks run separately from match scenarios.'
+    }
+    $PrivateLoopback = $true
+}
+if ($SoakSeconds -and (!$Doubles -or $SoakSeconds -lt 15)) { throw 'Soak requires -Doubles and at least 15 seconds.' }
+if ($GuestRttMs -and (!$Doubles -or $GuestRttMs.Count -ne 3 -or $RoundTripMs)) {
+    throw 'Set three guest RTTs with -Doubles instead of -RoundTripMs.'
+}
 if ($Doubles) {
     if ($RaisedGoals -or $Reshuffle -or $GuestExit -or $SeatAction -ne 'Resume' -or $Jump -ne 'Single' -or $Port -gt 65531) {
         throw 'Doubles tests Standard or Split Goals, rematch and resume. Reserve the port and four following ports.'
@@ -34,7 +47,15 @@ if (($RaisedGoals -and $Reshuffle) -or ($SplitGoals -and ($RaisedGoals -or $Resh
 if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
 if (!$Reconnect -and $SeatAction -ne 'Resume') { throw 'Use -Reconnect to test the reserved seat.' }
 if ($DropJumpBurst -and $Jump -eq 'Single') { throw 'DropJumpBurst requires -Jump Double or -Jump Flip.' }
-if (2 * $JitterMs -gt $RoundTripMs) { throw 'Per-peer jitter cannot exceed half the round-trip delay.' }
+$lowest = if ($GuestRttMs) { ($GuestRttMs | Measure-Object -Minimum).Minimum } else { $RoundTripMs }
+if (2 * $JitterMs -gt $lowest) { throw 'Per-peer jitter cannot exceed half the lowest round-trip delay.' }
+# Unreal delays outgoing packets. The host has one shared delay. Add the
+# remaining part of each round trip on the corresponding guest process.
+$delays = @{Blue = [int][math]::Ceiling($lowest / 2)}
+for ($i = 1; $i -lt $sides.Count; ++$i) {
+    $target = if ($GuestRttMs) { $GuestRttMs[$i-1] } else { $RoundTripMs }
+    $delays[$sides[$i]] = $target - $delays.Blue
+}
 $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
 $run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Port-$PID")
@@ -50,6 +71,9 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
+    if ($SoakSeconds) { $options += " -LanSoakSeconds=$SoakSeconds" }
+    if ($LobbyTest -eq 'Remove') { $options += ' -TestRemove' }
+    if ($LobbyTest -eq 'Mismatch' -and $Side -ne 'Blue') { $options += ' -TestOldBuild' }
     if ($Reconnect) { $options += ' -TestReconnect' }
     if ($SeatAction -eq 'Expire') { $options += ' -TestSeatExpiry' }
     if ($SeatAction -eq 'Release') { $options += ' -TestSeatRelease' }
@@ -64,9 +88,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
         $options += ' -PrivateLoopback'
         if ($Side -eq 'Blue') { $options += ' -PrivateHost' }
     }
-    # Unreal delays outgoing packets. Split the target delay across the two peers.
-    $lag = [math]::Floor($RoundTripMs / 2)
-    if ($Side -eq 'Blue') { $lag = $RoundTripMs - $lag }
+    $lag = $delays[$Side]
     if ($lag) { $options += " -PktLag=$lag -LanTestRtt=$RoundTripMs" }
     if ($JitterMs) { $options += " -PktLagVariance=$JitterMs" }
     if ($LossPercent) { $options += " -PktLoss=$LossPercent" }
@@ -86,9 +108,9 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
         $env:UE_SKIP_UBT_SDK_SETUP = $priorSetup
     }
 }
-function Wait-LanEvent($Process, [string]$Side, [string]$Event) {
+function Wait-LanEvent($Process, [string]$Side, [string]$Event, [int]$Seconds = 90) {
     $log = "$run\$Side.log"
-    $until = (Get-Date).AddSeconds(90)
+    $until = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $until) {
         if ((Test-Path $log) -and (Select-String -Quiet -SimpleMatch $Event $log)) { return }
         if ($Process.HasExited) { break }
@@ -104,12 +126,27 @@ try {
     if ($Doubles) { Wait-LanEvent $players.Blue Blue 'LAN TEST doubles open' }
     foreach ($side in $sides[1..($sides.Count - 1)]) {
         $players[$side] = Start-LanPlayer $side "127.0.0.1:$Port"
+        if ($LobbyTest -eq 'Mismatch') { break }
         if ($PrivateLoopback) { Wait-LanEvent $players[$side] $side 'Private match guest connected' }
         Wait-LanEvent $players[$side] $side 'LAN guest ready'
     }
+    if ($LobbyTest -ne 'None') {
+        $event = if ($LobbyTest -eq 'Remove') { 'removal' } else { 'mismatch' }
+        Wait-LanEvent $players.Orange Orange "LAN TEST $event returned to menu"
+        if ($LobbyTest -eq 'Remove') { Wait-LanEvent $players.Blue Blue 'LAN TEST removal released seat' }
+        if (!$players.Orange.WaitForExit(30000) -or $players.Orange.ExitCode) { throw 'Guest failed to exit cleanly' }
+        if (Select-String -Quiet -Pattern 'Fatal error:|Error: LAN TEST|Ensure condition failed|Guest reconnect scheduled' -Path "$run\*.log") {
+            throw "Unexpected error or retry during $event"
+        }
+        if ($LobbyTest -eq 'Mismatch' -and (Select-String -Quiet -SimpleMatch 'LAN guest ready' "$run\Orange.log")) {
+            throw 'Mismatched guest entered the lobby'
+        }
+        Write-Host "Lobby check passed ($event)"
+        return
+    }
     foreach ($side in $sides) {
         $role = if ($side -eq 'Blue') { 'host' } else { 'guest' }
-        Wait-LanEvent $players[$side] $side "LAN TEST $role passed"
+        Wait-LanEvent $players[$side] $side "LAN TEST $role passed" (120 + $SoakSeconds)
         if (!$players[$side].WaitForExit(30000) -or $players[$side].ExitCode -ne 0) { throw "$side failed to exit cleanly" }
     }
     foreach ($side in $sides) {
@@ -176,7 +213,7 @@ try {
             }
         }
         if ($errors.Count) { throw "Errors in $log" }
-        if ($RoundTripMs -ge 2 -and !(Select-String -Quiet -SimpleMatch 'PktLag set to' -Path $log)) { throw "Delay unavailable in $log" }
+        if ($delays[$side] -and !(Select-String -Quiet -Pattern ("PktLag set to " + $delays[$side] + '\b') -Path $log)) { throw "Delay unavailable in $log" }
         if ($JitterMs -and !(Select-String -Quiet -SimpleMatch "PktLagVariance set to $JitterMs" -Path $log)) { throw "Jitter unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
         if ($Render -and (!$Doubles -or $side -eq 'Blue') -and !(Get-ChildItem -LiteralPath "$run\$side" -Recurse -Filter LanLobby.png -File)) {
@@ -201,6 +238,11 @@ try {
         }
         if ($role -eq 'host' -and $Doubles -and @($samples.guest_seat | Sort-Object -Unique).Count -ne 3) {
             throw 'Doubles trace missing a guest link'
+        }
+        if ($SoakSeconds) {
+            $done = Select-String -Path $log -Pattern 'LAN TEST soak complete ([\d.]+) s, pings'
+            if (!$done -or [double]$done.Matches[0].Groups[1].Value -lt ($SoakSeconds - 1)) { throw "Incomplete soak for $side" }
+            if (($samples | Measure-Object elapsed_s -Maximum).Maximum -lt $SoakSeconds) { throw "Short trace for $side" }
         }
         (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
     }

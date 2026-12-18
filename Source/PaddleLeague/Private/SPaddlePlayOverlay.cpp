@@ -111,6 +111,7 @@ namespace
         }
 
         void Scoreboard(const FPaddleMatchHUD& Match);
+        void PlayerPings(const APaddleLanState& Lan);
         void MatchDetails(const FPaddleMatchHUD& Match);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
@@ -148,6 +149,36 @@ namespace
         }
     }
 
+    void FPainter::PlayerPings(const APaddleLanState& Lan)
+    {
+        const auto& Lobby = Lan.Lobby;
+        const int32 Local = Lan.LocalSeat();
+        const Vec Top(L.Size.X-269,65);
+        int32 Row = 0;
+        for (int32 Team = 0; Team < 2; ++Team)
+            for (int32 Seat = 0; Seat < Lobby.Capacity(); ++Seat)
+            {
+                if (!Lobby.Occupied(Seat) || int32(Lobby.Players[Seat].bOrange) != Team) continue;
+                const auto& Driver = Lobby.Players[Seat];
+                const Vec P = Top + Vec(0,Row++ * 25);
+                const auto Color = Team ? Orange : Ice;
+                Box(P,{243,24},Panel);
+                Box(P,{3,24},Color);
+                FString Name = Driver.Name;
+                const FString Suffix = Seat == Local ? TEXT(" (you)") : TEXT("");
+                if (Width(Name + Suffix,11) > 155)
+                {
+                    while (!Name.IsEmpty() && Width(Name + TEXT("...") + Suffix,11) > 155)
+                        Name.LeftChopInline(1);
+                    Name += TEXT("...");
+                }
+                Label(P+Vec(11,12),Name + Suffix,11,Color);
+                const FString Value = !Seat ? TEXT("HOST") : Driver.Ping < 0 ? TEXT("...") :
+                    FString::Printf(TEXT("%d ms"),Driver.Ping);
+                Label(P+Vec(233,12),Value,11,White,1);
+            }
+    }
+
     void FPainter::MatchDetails(const FPaddleMatchHUD& Match)
     {
         using ENotice = FPaddleMatchHUD::ENotice;
@@ -181,6 +212,7 @@ namespace
                 { return Other.Intersect(FBox2f(P-Vec(10,2), P+Vec(W+10,29))); }))
                 P.Y -= 32;
             if (P.Y < 8) continue;
+            if (Match.bOnline && P.X+W > L.Size.X-275 && P.Y < (Match.bDoubles ? 170 : 120)) continue;
             if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < 225+W*.5f && P.Y < (ShowNotice ? 150 : 92)) continue;
             float Alpha = 1.f;
             if (Match.BallRadius > 0)
@@ -568,20 +600,27 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     }
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {
+        if (Match.Score.Phase != EDuelPhase::Training) Paint.PlayerPings(*Lan);
         if (Lan->bShowNetwork) Paint.Network(*Lan,*Player);
         const bool Host = Lan->HasAuthority();
-        bool GuestStalled = false;
+        int32 StalledSeat = INDEX_NONE;
         if (Host)
             for (int32 I = 1; I < Lan->Lobby.Capacity(); ++I)
-                GuestStalled |= Lan->Cars[I] && Lan->Cars[I]->RemoteStalled(Player->GetWorld()->GetTimeSeconds());
-        const bool Stalled = Host ? GuestStalled
+                if (Lan->Cars[I] && Lan->Lobby.Occupied(I) && Lan->Cars[I]->RemoteStalled(Player->GetWorld()->GetTimeSeconds()))
+                {
+                    StalledSeat = I;
+                    break;
+                }
+        const bool Stalled = Host ? StalledSeat != INDEX_NONE
                                   : Lan->UpdateGapMs >= 250;
         if (!Finished && Stalled)
         {
-            const Vec P(26,Lan->bShowNetwork ? 180 : 24);
-            Paint.Box(P,{276,34},Panel);
+            const Vec P(26,Lan->bShowNetwork ? (Host ? 128 : 224) : 24);
+            const FString Waiting = Host ? FString::Printf(TEXT("Waiting for %s"), *Lan->Lobby.Players[StalledSeat].Name) :
+                FString::Printf(TEXT("No host update for %.1f s"),Lan->UpdateGapMs * .001);
+            Paint.Box(P,{FMath::Max(276.f,Paint.Width(Waiting,14)+34.f),34},Panel);
             Paint.Box(P,{4,34},Orange);
-            Paint.Label(P+Vec(17,17),Host ? TEXT("Waiting for guest input") : TEXT("Waiting for host update"),14,Orange);
+            Paint.Label(P+Vec(17,17),Waiting,14,Orange);
         }
     }
     if (!Car || Finished) return Paint.Layer;

@@ -1,4 +1,5 @@
 #include "PaddleOnline.h"
+#include "Misc/NetworkVersion.h"
 
 #include "PaddleEpic.h"
 #include "PaddlePlayerController.h"
@@ -120,6 +121,10 @@ void UPaddleOnline::BeginPrivate(bool bCreate, const FString& Input)
         && FParse::Value(Args, TEXT("multihome="), Bind) && Bind == TEXT("127.0.0.1"))
     {
         bTest = true;
+        // Unreal loads the configured release after module startup. Override only
+        // for the isolated guest, immediately before its loopback handshake.
+        if (!bHost && FParse::Param(Args, TEXT("TestOldBuild")))
+            FNetworkVersion::SetProjectVersion(TEXT("0.9.1"));
         Travel({});
         return;
     }
@@ -240,6 +245,18 @@ void UPaddleOnline::WaitForGuestExit()
     if (!CloseAt) CloseAt = FPlatformTime::Seconds() + 2.;
 }
 
+FString UPaddleOnline::Release()
+{
+    return FNetworkVersion::GetProjectVersion();
+}
+
+void UPaddleOnline::RemovedFromLobby()
+{
+    Leave();
+    Message = TEXT("The host removed you from the lobby.");
+    UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true);
+}
+
 void UPaddleOnline::HostClosed()
 {
     Leave();
@@ -294,9 +311,11 @@ bool UPaddleOnline::Tick(float Delta)
         }
     }
     else if (Deadline && Now >= Deadline)
-        Fail(TEXT("Connection timed out. Is the host still online?"), true);
+        Fail(bHost ? TEXT("Room creation timed out. Try hosting again.") :
+            TEXT("Host timed out. Check the code and try again."), true);
     else if (bTravel && Epic && !Epic->Connected())
-        Fail(TEXT("Private match disconnected. Check the host."), true);
+        Fail(bHost ? TEXT("Lost the online service. Open a new room.") :
+            TEXT("Lost the room. Ask the host for a new code."), true);
     return true;
 }
 
@@ -315,10 +334,15 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     if (FPaddleReconnect::IsMismatch(Error) || bUpgrade)
     {
         UE_LOG(LogTemp, Display, TEXT("Match version mismatch"));
-        return Fail(TEXT("Version mismatch. Use the same build on all PCs."));
+        Recovery = {};
+        return Fail(FString::Printf(TEXT("Version mismatch. You have %s. Update all PCs."), *Release()));
     }
     // UE can follow the host's terminal failure message with ConnectionLost.
     // Forget the previous endpoint before the second notification arrives.
+    if (Reason.Contains(TEXT("Removed by host"))) return RemovedFromLobby();
+    if (Reason.Contains(TEXT("Host is closing"))) return HostClosed();
+    if (Reason.Contains(TEXT("current code")))
+        return Fail(TEXT("Room unavailable. Ask the host for the current code."));
     if (Error == ENetworkFailure::FailureReceived && Recovery.HasTarget() && !Deadline)
         return HostClosed();
     if (Reason.Contains(TEXT("Seat reserved")))
@@ -327,7 +351,7 @@ void UPaddleOnline::NetworkError(UWorld* World, UNetDriver* Driver, ENetworkFail
     if (Recovery.Attempts && Reason.Contains(TEXT("Match is full")))
         return Fail(TEXT("Waiting for the previous connection to close."), true);
     if (Error == ENetworkFailure::FailureReceived || Reason.Contains(TEXT("Match is full")))
-        return Fail(Reason.Contains(TEXT("Match is full")) ? TEXT("Match full. Wait for a free slot.")
+        return Fail(Reason.Contains(TEXT("Match is full")) ? TEXT("Room full. Ask the host to check 1v1 or 2v2.")
             : TEXT("The host refused this connection. Check the room."));
     const bool bTransient = Error == ENetworkFailure::ConnectionLost ||
         Error == ENetworkFailure::ConnectionTimeout || Error == ENetworkFailure::PendingConnectionFailure;

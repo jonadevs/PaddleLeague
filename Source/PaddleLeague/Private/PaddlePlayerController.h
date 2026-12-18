@@ -279,13 +279,18 @@ public:
     void ServerGuestLeaving();
     UFUNCTION(Client, Reliable)
     void ClientEndConnection(bool bHostClosed);
+    UFUNCTION(Client, Reliable)
+    void ClientRemovedFromLobby();
     UFUNCTION(Server, Reliable)
     void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     void ShowLobby(bool bShow);
     bool InLobby() const { return bLobbyOpen; }
     void ChooseLobby(int32 Row);
     bool LobbyRowEnabled(int32 Row) const;
-    void FocusLobby(int32 Row) { if (LobbyRowEnabled(Row)) LobbyChoice = Row; }
+    void FocusLobby(int32 Row);
+    int32 ConfirmRemove = INDEX_NONE;
+    uint32 RemoveRevision = 0;
+    double ConfirmUntil = 0.;
     int32 LobbyChoice = 0;
     bool bEditingName = false;
     FString NameDraft;

@@ -30,6 +30,8 @@ public:
     const FString& PreviousCode() const { return Recovery.PrivateCode; }
     void RetryLan();
     void HostClosed();
+    void RemovedFromLobby();
+    static FString Release();
     void WaitForGuestExit();
     bool IsClosing() const { return CloseAt != 0; }
     bool IsPrivate() const { return bTravel; }

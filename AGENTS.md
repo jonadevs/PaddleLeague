@@ -58,6 +58,26 @@ if ((git rev-parse HEAD) -ne $base) { throw 'Unexpected worktree revision' }
 - Check free space before large builds or packaging. Coordinate heavy jobs
   during playtests. Stop only processes you started for this task.
 
+## Keep the backlog current
+
+**Review [TODO.md](TODO.md) before handing off or merging any change.**
+Check all three sections against the diff and actual test results, even
+when the feature was never listed. Commit backlog updates alongside the
+change on the same branch. Leave the file alone if nothing is affected.
+
+- **Open work** — Remove completed items. For partial work, describe only
+  what remains. Add concrete follow-ups and update affected counts or links.
+- **Tests still needed** — Keep or add specific checks that remain unverified.
+  Remove a check only when it passed or no longer applies. Keep hands-on
+  playtests open until someone confirms the result.
+- **Future ideas** — Remove implemented ideas. Move any remaining work or
+  testing to the appropriate section. Keep proposals separate from commitments.
+
+After the final fetch before publishing, recheck the backlog against the
+combined changes. Preserve other contributors' updates and avoid duplicates.
+In the handoff, say what changed in `TODO.md` or briefly explain why no
+update was needed.
+
 ## Handoff and cleanup
 
 Git branches, stashes and repository configuration are shared. Leave other

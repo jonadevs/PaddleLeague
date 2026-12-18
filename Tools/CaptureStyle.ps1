@@ -1,7 +1,8 @@
 # Run after building PaddleLeagueEditor Win64 Development. Each invocation launches a fresh process.
+# ClubReview cycles through every venue, starting with -Style, using matched chase, goal and wall views.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Review','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
+    [ValidateSet('Screens','Probe','Fit','Review','ClubReview','GoalReview','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater','Cove','Glasshouse','PocketLeague','Soundcheck','BlueHour','Kiln','PaperValley','NightMail','Totality')]
     [string]$Style = 'Classic',
@@ -37,9 +38,13 @@ if ($Mode -eq 'WallRun') {
     $test += 'Samples'
     $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
     $Lighting = $true
-} elseif ($Mode -in 'Screens','Probe','Fit','Review') {
+} elseif ($Mode -eq 'GoalReview') {
+    $test += 'Samples'
+    $options = '-StyleScreens','-GoalShowFilm','-RenderOffscreen','-ResX=1920','-ResY=1080','-UseFixedTimeStep','-FPS=30'
+} elseif ($Mode -in 'Screens','Probe','Fit','Review','ClubReview') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
+    if ($Mode -eq 'ClubReview') { $options += '-ClubReview' }
     if ($Mode -eq 'Review') {
         $options += '-StyleReview'
         if ($Style -eq 'Breakwater') { $options += '-CoastReview' }
@@ -66,7 +71,7 @@ if ($CarReview) {
     $options += '-CarReview'
 }
 if ($Kestrel) {
-    if ($Mode -notin 'Screens','Fit','Review') { throw 'Use -Kestrel with Screens, Fit or Review.' }
+    if ($Mode -notin 'Screens','Fit','Review','ClubReview') { throw 'Use -Kestrel with Screens, Fit, Review or ClubReview.' }
     $options += '-Kestrel'
 }
 if ($Lighting) {
@@ -91,24 +96,27 @@ if ($DevelopmentDir) {
     $profile = Join-Path $saved 'StyleRuns\Development'
     $log = Join-Path $profile "Saved\Logs\$logName"
 }
-Write-Output "Running $test ($Style, $Mode). Log: $log"
 $arguments = @('-NoGamepad','-Unattended','-NoSound','-nosplash',"-PaddleStyle=$Style",'-ForceRes') + $options
 if ($DevelopmentDir) {
     if (!$Preset) { throw 'Packaged timing requires -Preset.' }
     $binary = Join-Path $DevelopmentDir 'PaddleLeague\Binaries\Win64\PaddleLeague.exe'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $log) | Out-Null
     $arguments += @("`"-ExecCmds=$commands`"", '"-TestExit=Automation Test Queue Empty"', "`"-UserDir=$profile`"", "`"-abslog=$log`"")
+    Write-Output "Running $test ($Style, $Mode). Log: $log"
     $game = Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     $code = $game.ExitCode
 } else {
     if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
         throw 'Select an unused -ToolsPort other than 8000.'
     }
-    if ($CarReview) {
+    if ($CarReview -or $Mode -in 'ClubReview','GoalReview') {
         $profile = Join-Path $saved "CarReview-$PID"
+        if ($Mode -eq 'ClubReview') { $profile = Join-Path $saved "ClubReview-$PID" }
+        if ($Mode -eq 'GoalReview') { $profile = Join-Path $saved "GoalReview-$Style-$PID" }
         $log = Join-Path $profile "Saved\Logs\$logName"
         $arguments += "-UserDir=$profile"
     }
+    Write-Output "Running $test ($Style, $Mode). Log: $log"
     & $editor $project -game "-ModelContextProtocolPort=$ToolsPort" @arguments "-ExecCmds=$commands" '-TestExit=Automation Test Queue Empty' "-Log=$logName"
     $code = $LASTEXITCODE
 }

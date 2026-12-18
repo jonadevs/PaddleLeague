@@ -80,6 +80,9 @@ bool APaddleArena::ApplyLayout(TObjectPtr<APaddleArena>& Active, FPaddleCourtQue
 
     APaddleArena* Next = Spawn(*Active->GetWorld(), Map, Seed, Settings);
     if (!Next) return false;
+    // Offline previews can cross several layouts before Back. All maps share
+    // pad positions. Keep cooldowns and pickup locks until a committed kickoff.
+    if (Active->GetWorld()->IsPaused()) Next->BoostPads = Active->BoostPads;
     if (!BuildStyle(Next))
     {
         Next->Destroy();

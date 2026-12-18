@@ -105,6 +105,12 @@ protected:
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
     virtual void BuildGoal(double Side, const FPaddleGoal& Goal, const FLinearColor& Accent);
+    // Classic retains the old wire enclosure as a fallback for missing cooked assets.
+    UPROPERTY()
+    TObjectPtr<UMaterialInstanceDynamic> ClubGlass;
+
+    TSharedPtr<struct FPaddleGoalShow> GoalShow;
+
     // The cable lid across the playable ceiling.
     void BuildCableLid();
 
@@ -139,10 +145,14 @@ protected:
         double PostDepth = 24.0;
         double RailWidth = 12.0;
         double RailDepth = 18.0;
+        bool bGoalNet = false;
         bool bEndPost = false;
         bool bTopRail = false;
     };
     void AddCablePanel(FCableSpec Spec);
+    void AddClubPanels(const FCableSpec& Spec);
+    void AddMotorTrim(double Side, const FPaddleGoal& Goal, int32 Section, int32 Patch, const FLinearColor& Accent);
+    void AddMotorBacking(double Side, const FPaddleGoal& Goal, const FLinearColor& Accent);
     // A wall panel from P to Q at the cable plane, from Low to High in height.
     void AddCableWall(const FVector2D& P, const FVector2D& Q, double Low, double High, const FLinearColor& Rail, bool bEndPost);
 
@@ -173,6 +183,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleStyleSwapTest;
+    friend class FPaddleGoalShowTest;
 #endif
     void BuildPads();
     void AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, const FRotator& Rotation, bool bShadow);

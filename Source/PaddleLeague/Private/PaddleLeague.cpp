@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // The score snapshot now includes per-seat totals and goal attribution.
-        FNetworkVersion::SetGameNetworkProtocolVersion(9);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(9);
+        // Career adds a match ID and personal goal speeds to the replicated score.
+        FNetworkVersion::SetGameNetworkProtocolVersion(11);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(11);
     }
 };
 

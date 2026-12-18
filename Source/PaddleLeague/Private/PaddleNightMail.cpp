@@ -1,4 +1,5 @@
 #include "PaddleVenue.h"
+#include "PaddleGoalProps.h"
 
 void PaddleVenue::FScene::NightMail()
 {
@@ -52,6 +53,21 @@ void PaddleVenue::FScene::NightMail()
         Box(P+97*S*Z,V(287,10,197)*S,Linen);
         Box(P+S*V(71,45,99),V(77,47,202)*S,Red);
     };
+    // Raised parcel chute and open receiving bin at the glazed end.
+    using namespace MailChute;
+    Beam(Entry,Exit,839,Metal,83);
+    for (double D : {-1.,1.})
+    {
+        const V Lip = 397*D*X+100*Z;
+        Beam(Entry+Lip,Exit+Lip,53,Red,145);
+        Beam(Entry+397*D*X,Entry+397*D*X-(Entry.Z+40)*Z,75,Iron);
+        Box(Bin+480*D*X+350*Z,{77,1480,839},Oak);
+        Box(Bin+480*D*X+784*Z,{103,1514,82},Red);
+        Box(Bin+714*D*Y+350*Z,{928,71,838},Walnut);
+    }
+    Box(Entry-600*Y+320*Z,{860,565,879},Iron);
+    Box(Entry-600*Y+740*Z,{930,635,108},Red);
+
     // Dock scales, the work bench and rows of sorting pigeonholes.
     for (double D : {-1.,1.})
     {

@@ -5,7 +5,9 @@
 #include "GameFramework/SaveGame.h"
 #include "InputCoreTypes.h"
 #include "PaddleGraphics.h"
+#include "PaddleChallenges.h"
 #include "PaddleLobby.h"
+#include "PaddleQuickChat.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -142,6 +144,8 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     static constexpr int32 NoStyleChosen = -1;
     UPROPERTY()
     int32 VisualStyle = NoStyleChosen;
+    UPROPERTY()
+    EPaddleMap OfflineMap = EPaddleMap::Standard;
     // Graphics quality, one entry per style in EPaddleVisualStyle order. Each style
     // keeps its own preset and overrides. Older saves have no entries and load as Quality for every style.
     UPROPERTY()
@@ -188,7 +192,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 15;
+    static constexpr int32 VideoCount = 14;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -220,7 +224,6 @@ public:
         BallCamIndicatorRow,
         FlipStatusRow,
         ResetNoticeRow,
-        StyleRow,
         QualityRow,
         EnvironmentRow,
         GrassRow,
@@ -271,8 +274,21 @@ public:
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
-    static constexpr int32 MapRow = 6;
-    int32 HomeRows() const { return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
+    static constexpr int32 TutorialRow = 5;
+    static constexpr int32 ChallengesRow = 6;
+    static constexpr int32 CareerRow = 7;
+    static constexpr int32 QuitRow = 8;
+    static constexpr int32 MapRow = 9;
+    static constexpr int32 ChallengeBackRow = int32(EPaddleDrill::None);
+    void RecordCareerResult();
+    void CloseCareer();
+    class UPaddleCareerSave* GetCareer();
+    bool IsChallengeMenu() const { return bChallengeMenu; }
+    int32 HomeRows() const
+    {
+        if (bChallengeMenu) return ChallengeBackRow + 1;
+        return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1;
+    }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
@@ -287,9 +303,17 @@ public:
     void SetParkStep(int32 Row, int32 Step);
     int32 ParkSelection() const;
     bool HandleParkInput(FKey Key, int32& Choice, int32 First);
-    void CycleHomeMap(int32 Direction);
+    class UTexture2D* CourtThumbnail(EPaddleVisualStyle Style);
+    bool IsPickingCourt() const { return bPickingCourt; }
+    bool CourtResetsPlay() const;
+    int32 CourtFocus() const { return CourtChoice; }
+    void FocusCourt(int32 Choice) { CourtChoice = Choice; }
+    void ChooseCourt(int32 Choice);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    const PaddleChat::FChat& GetQuickChat() const { return Chat; }
+    UFUNCTION(Client, Reliable)
+    void ClientQuickChat(uint8 Seat, uint8 Id, uint32 Revision);
     UFUNCTION(Server, Reliable)
     void ServerTransform();
     UFUNCTION(Server, Reliable)
@@ -309,6 +333,12 @@ public:
     uint32 RemoveRevision = 0;
     double ConfirmUntil = 0.;
     int32 LobbyChoice = 0;
+    // Local draft. Browsing never changes the replicated lobby.
+    int32 LobbyOption = INDEX_NONE;
+    int32 FirstLobbyOption = 0;
+    uint32 OptionRevision = 0;
+    void HighlightLobbyOption(int32 Index);
+    void CloseLobbyOptions(bool bConfirm);
     bool bEditingName = false;
     FString NameDraft;
     void TypeName(TCHAR C);
@@ -322,6 +352,8 @@ public:
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
     int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
     void ShowHome();
+    bool InGuidedPractice() const;
+    void ShowLessonResult();
     void RequestHome();
     void HighlightHome(int32 Choice);
     void ChooseHome(int32 Choice);
@@ -367,7 +399,9 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class APaddleLanState;
     bool bTestControllerInput = false;
+    friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
+    friend class FPaddleCareerMenuTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;
     friend class FPaddleBikeTest;
@@ -393,9 +427,16 @@ private:
 
     enum class EExit : uint8 { None, Training, Home, Quit };
     EExit PendingExit = EExit::None;
+    bool bChallengeMenu = false;
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
     bool bLobbyOpen = false;
+    PaddleChat::FChat Chat;
+    PaddleChat::FLimit HostChatLimit;
+    bool bMenuStickInput = false;
+    bool QuickChatInput(const FInputKeyEventArgs& Args);
+    UFUNCTION(Server, Reliable)
+    void ServerQuickChat(uint8 Id, uint32 Revision);
     bool bLeaveFocused = false;
     int32 ResultChoice = 0;
     bool ResultsActive() const;
@@ -407,6 +448,10 @@ private:
     bool Navigating() const;
     void LobbyInput(FKey Key);
     bool bHome = false;
+    UPROPERTY(Transient)
+    TObjectPtr<class UPaddleCareerSave> Career;
+    TSharedPtr<class SPaddleCareer> CareerMenu;
+    FGuid LastCareerResult;
     bool bGarage = false;
     int32 EquippedIndex = 0;
     int32 PreviewIndex = 0;
@@ -498,6 +543,18 @@ private:
     bool bControlsMenuOpen = false;
     bool bFreePlayPause = false;
     int32 PauseChoice = 0;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<class UTexture2D>> CourtImages;
+    bool bPickingCourt = false;
+    int32 CourtChoice = 0;
+    EPaddleMap OriginalMap = EPaddleMap::Standard;
+    EPaddleVisualStyle OriginalScenery = EPaddleVisualStyle::Stadium;
+    FPaddleParkSettings OriginalPark;
+    uint32 ParkSeed = 0;
+    void OpenCourtPicker();
+    void HandleCourtInput(FKey Key);
+    bool PreviewSelection(EPaddleMap Map, EPaddleVisualStyle Scenery, const FPaddleParkSettings& Park);
+    void CloseCourtPicker(bool bApply, bool bPlay);
     void BackFromSettings();
     bool bCapturingBinding = false;
 };

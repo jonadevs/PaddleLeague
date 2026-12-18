@@ -37,10 +37,16 @@
 #include "PaddleCar.h"
 #include "PaddleBoost.h"
 #include "PaddleCourtGeometry.h"
+#include "PaddleCourtPicker.h"
 #include "PaddleCourtStyle.h"
+#include "PaddleClubFinish.h"
+#include "PaddleGoalShow.h"
 #include "PaddleStadiumMaterials.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
+#include "PaddleCareer.h"
+#include "PaddleLan.h"
+#include "SPaddleCareer.h"
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
 #include "ProceduralMeshComponent.h"
@@ -1479,6 +1485,7 @@ bool FPaddleBallPlayTest::RunTest(const FString& Parameters)
         {
             TapKey(*Player, EKeys::Escape);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
             Capture(TEXT("Settings.png"));
@@ -1608,6 +1615,8 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     Game->StartDuel();
     APaddleCar* Bot = Game->GetBot();
     if (!TestNotNull(TEXT("Bot is present"), Bot)) return false;
+    const auto* Career = CastChecked<APaddlePlayerController>(Player)->GetCareer();
+    const int32 PreviousBots = Career->Current().Tables[3].Games();
     // The first physics step of the match puts the car on one of the reference's five kickoff spots, picked by
     // the match seed.
     const auto OnKickoffSpot = [](const APaddleCar& Kicker, double Tolerance)
@@ -1776,6 +1785,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Extra:
                 if (Age < 0.35) return false;
+                TestEqual(TEXT("One completed win before rematch"), Career->Current().Tables[3].Games(), PreviousBots + 1);
                 TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
                     && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);
@@ -1806,6 +1816,9 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Training:
                 if (Age < 0.25) return false;
+                TestTrue(TEXT("Rematch recorded separately including overtime"), Career->Current().Tables[3].Games() == PreviousBots + 2
+                    && Career->Current().Tables[3].Recent.Num() >= 2 && Career->Current().Tables[3].Recent[0].bOvertime
+                    && !Career->Current().Tables[3].Recent[0].Won() && Career->Current().Tables[3].Recent[1].Won());
                 TapKey(*Player, EKeys::Escape);
                 TapKey(*Player, EKeys::Gamepad_Special_Left);
                 TestTrue(TEXT("Menu restores separate training"), !Game->IsDuel() && !Game->GetBot() && !World->IsPaused());
@@ -2289,6 +2302,7 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
         {
             TapKey(*Player, EKeys::Escape);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             CastChecked<APaddlePlayerController>(Player)->SelectMenuSection(2);
@@ -3618,6 +3632,7 @@ bool FPaddleVideoTest::RunTest(const FString& Parameters)
     if (bLive) TestEqual(TEXT("Live gameplay limit"), GEngine->GetMaxFPS(), 200.f);
     TapKey(*Player, EKeys::Escape);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     if (bLive) TestEqual(TEXT("Live menu limit"), GEngine->GetMaxFPS(), 60.f);
     Player->SelectMenuSection(2);
@@ -3868,6 +3883,45 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     const auto Slot = P->BindingsSlot;
     const int32 Row = P->SelectedRow, Section = P->MenuSection;
     P->BindingsSlot = TEXT("PaddleOverlayTest-") + FGuid::NewGuid().ToString();
+    // Exercise both entry points and the save boundary with a private test slot.
+    const auto Map = P->GetSelectedMap();
+    const auto Venue = P->GetActiveVisualStyle();
+    const auto Seed = Game->GetArena()->GetLayoutSeed();
+    const auto Park = P->GetParkSettings();
+    TapKey(*P,EKeys::Escape);
+    TapKey(*P,EKeys::Down);
+    TapKey(*P,EKeys::Enter);
+    TestTrue(TEXT("Change court keeps Free Play paused"),P->IsPickingCourt() && World->IsPaused());
+    P->ChooseCourt(int32(EPaddleMap::Reshuffle));
+    P->SetParkStep(2, 8);
+    P->ChooseCourt(PaddlePicker::Random);
+    TestTrue(TEXT("Random picks different scenery"),P->GetActiveVisualStyle() != Venue);
+    TapKey(*P,EKeys::Escape);
+    TestTrue(TEXT("Back restores the full court"),P->IsFreePlayPaused() && !P->IsPickingCourt()
+        && P->GetSelectedMap() == Map && P->GetActiveVisualStyle() == Venue && P->GetParkSettings() == Park
+        && Game->GetArena()->GetLayoutSeed() == Seed && !UGameplayStatics::DoesSaveGameExist(P->BindingsSlot,0));
+    const auto CarPose = P->GetPawn()->GetActorTransform();
+    const auto BallPose = Game->GetBall()->GetActorTransform();
+    TapKey(*P,EKeys::Gamepad_FaceButton_Left);
+    const auto Other = Venue == EPaddleVisualStyle::Cove ? EPaddleVisualStyle::Stadium : EPaddleVisualStyle::Cove;
+    P->ChooseCourt(PaddlePicker::Scenery + int32(Other));
+    TestFalse(TEXT("Scenery alone keeps the layout"),P->CourtResetsPlay());
+    TapKey(*P,EKeys::Gamepad_FaceButton_Left);
+    TestTrue(TEXT("Resume in place with new scenery"),!World->IsPaused() && P->GetActiveVisualStyle() == Other
+        && CarPose.Equals(P->GetPawn()->GetActorTransform()) && BallPose.Equals(Game->GetBall()->GetActorTransform()));
+    TapKey(*P,EKeys::Escape);
+    TapKey(*P,EKeys::C);
+    TapKey(*P,EKeys::Gamepad_RightShoulder);
+    TestTrue(TEXT("Different geometry warns about kickoff"),P->CourtResetsPlay());
+    TapKey(*P,EKeys::C);
+    const auto* SavedCourt = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(P->BindingsSlot,0));
+    TestTrue(TEXT("Both choices saved"),SavedCourt && SavedCourt->Preferences.OfflineMap == PaddleMap::Cycle(Map)
+        && SavedCourt->Preferences.VisualStyle == int32(Other));
+    TapKey(*P,EKeys::Escape);
+    TapKey(*P,EKeys::C);
+    P->ChooseCourt(int32(Map));
+    P->ChooseCourt(PaddlePicker::Scenery + int32(Venue));
+    TapKey(*P,EKeys::C);
     P->Preferences.bShowBallControls = false;
     P->Preferences.BoostMeter = EPaddleBoostMeter::RisingSegments;
     using EIndicator = EPaddleBallCamIndicator;
@@ -3882,6 +3936,7 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
     TestTrue(TEXT("Guide can be pinned"),P->Preferences.bShowBallControls);
     TapKey(*P,EKeys::Left);
+    TapKey(*P,EKeys::Down);
     TapKey(*P,EKeys::Down);
     TapKey(*P,EKeys::Enter);
     TestTrue(TEXT("Settings keeps practice paused"),World->IsPaused() && P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
@@ -3965,12 +4020,12 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
                     const auto& G = P->ControlsMenu->GetCachedGeometry();
                     const FVector2D Size(G.GetLocalSize());
                     const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
-                    const FVector2D Point = G.LocalToAbsolute(Size*.5 + FVector2D(210-640,345-360)*Scale);
+                    const FVector2D Point = G.LocalToAbsolute(Size*.5 + FVector2D(210-640,407-360)*Scale);
                     const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
                     const TSet<FKey> Held = {EKeys::LeftMouseButton};
                     const TSet<FKey> Released;
                     Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
-                    TestEqual(TEXT("Hover focuses Settings"),P->GetPauseChoice(),1);
+                    TestEqual(TEXT("Hover focuses Settings"),P->GetPauseChoice(),2);
                     Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
                     Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
                     TestTrue(TEXT("Click opens Settings"),P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
@@ -4075,10 +4130,326 @@ bool FPaddleParkLayoutTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Map tests exercise the real Apply and Play actions without replacing a player's profile.
+void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice)
+{
+    TGuardValue<FString> Slot(Player.BindingsSlot,TEXT("CourtTest-") + FGuid::NewGuid().ToString());
+    const auto Original = Player.Preferences;
+    Player.ChooseCourt(Choice);
+    Player.Preferences = Original;
+    UGameplayStatics::DeleteGameInSlot(Player.BindingsSlot,0);
+}
+
 static void SelectPracticeMap(APaddlePlayerController& Player, EPaddleMap Wanted)
 {
-    for (int32 I = 0; I < int32(EPaddleMap::Count) && Player.GetSelectedMap() != Wanted; ++I)
-        Player.ChooseHome(APaddlePlayerController::MapRow);
+    Player.ChooseHome(APaddlePlayerController::MapRow);
+    Player.ChooseCourt(int32(Wanted));
+    CommitPracticeCourt(Player,PaddlePicker::Apply);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleChallengeTest, "PaddleLeague.Practice.Challenges",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleChallengeTest::RunTest(const FString& Parameters)
+{
+    using D = EPaddleDrill;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    const auto Slot = TEXT("TrainingTest-") + FGuid::NewGuid().ToString();
+    const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("ControlScreens"));
+    P->ShowHome();
+    SelectPracticeMap(*P,EPaddleMap::Reshuffle);
+    auto Seed = Game->GetArena()->GetLayoutSeed();
+    P->ChooseHome(APaddlePlayerController::ChallengesRow);
+    TapKey(*P,EKeys::C);
+    TestFalse(TEXT("Court picker stays closed in challenges"),P->IsPickingCourt());
+    TestTrue(TEXT("Drill picker hides park settings"),P->IsChallengeMenu() && !P->ShowParkSettings());
+    // Exercise a real save and reload without ever writing a player's records.
+    Game->Challenges.LoadRecords(Slot);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Stage=0,Frame=0,Start=0.,Index=0,Jump=false,
+        Next=.0,Press=false]() mutable
+    {
+        auto& Run = Game->Challenges;
+        const double Now = World->GetTimeSeconds();
+        const double Age = Now - Start;
+        const auto Go = [&](int32 Step) { Stage=Step; Frame=0; Start=Now; Jump=Press=false; Next=0.; };
+        const auto Capture = [&](const TCHAR* Name) { if (Screens) FScreenshotRequest::RequestScreenshot(Name,true,false); };
+        const auto Key = [&](EPaddleControl C, EInputEvent E) { SendKey(*P,P->GetPromptKey(C),E); };
+        using C = EPaddleControl;
+        ++Frame;
+        if (Frame > 5000 || (Stage != 0 && Age > 15.))
+        {
+            AddError(FString::Printf(TEXT("Drill %d timed out during stage %d"),Index,Stage));
+            P->ShowHome();
+            Go(5);
+        }
+        switch (Stage)
+        {
+        case 0:
+            if (Frame==6) Capture(TEXT("DrillPicker.png"));
+            if (Frame<12) break;
+            TapKey(*P,EKeys::Enter);
+            Go(1);
+            break;
+        case 1:
+            if (P->IsHome() || Age < .35) break;
+            if ((Run.Active==D::Carry || Run.Active==D::Flick) && Age < 5.) break;
+            TestTrue(TEXT("Standard and ready until input"),P->GetSelectedMap()==EPaddleMap::Standard &&
+                Run.Active==D(Index) && !Run.Finished && Run.Remaining==12.);
+            TapKey(*P,EKeys::Four);
+            TestTrue(TEXT("Ball launch shortcut blocked"), Game->GetBall()->GetVelocity().Z < 50);
+            if (Index==0) Capture(TEXT("DrillShot.png"));
+            Key(C::Accelerate,IE_Pressed);
+            if (Run.Active==D::Aerial || Run.Active==D::Save) Key(C::Boost,IE_Pressed);
+            Go(2);
+            break;
+        case 2:
+            if (Run.Finished)
+            {
+                AddInfo(FString::Printf(TEXT("Drill %d score %d"),Index,Run.Score));
+                TestTrue(TEXT("Paused on completion"),P->IsFreePlayPaused());
+                if (Index <= int32(D::Flick))
+                    TestTrue(TEXT("Scored from scripted inputs"), Run.Score>0 && Run.NewBest && !Run.SaveFailed);
+                else
+                    TestTrue(TEXT("Driving straight cannot earn an advanced trick"), !Run.Score && !Run.Best(Run.Active));
+                Go(3);
+                break;
+            }
+            if (Age >= Next && Age < 3.5 && FParse::Param(FCommandLine::Get(),TEXT("DrillTrace")))
+            {
+                AddInfo(FString::Printf(TEXT("Drill %d %.2f car %s ball %s velocity %s"),Index,Age,*Car->GetActorLocation().ToCompactString(),
+                    *Game->GetBall()->GetActorLocation().ToCompactString(),*Game->GetBall()->GetVelocity().ToCompactString()));
+                Next=Age+.1;
+            }
+            if (Run.Active==D::Aerial && Age>.58 && !Jump)
+            {
+                Key(C::Accelerate,IE_Released);
+                Key(C::Jump,IE_Pressed);
+                Jump=true;
+            }
+            if (Run.Active==D::Flick && Age>.10 && !Jump)
+            {
+                TapKey(*P,P->GetPromptKey(C::Jump));
+                Jump=true;
+            }
+            if (Run.Active==D::Flick && Age>.16 && !Press)
+            {
+                TapKey(*P,P->GetPromptKey(C::Jump));
+                Press=true;
+            }
+            break;
+        case 3:
+            if (Frame==20 && Index==0) Capture(TEXT("DrillResult.png"));
+            if (Frame<26) break;
+            if (Index==0)
+            {
+                FPaddleChallenges Reload;
+                Reload.LoadRecords(Slot);
+                TestEqual(TEXT("Personal best survives reload"),Reload.Best(D::Shot),Run.Score);
+                P->ChoosePause(0);
+                TestTrue(TEXT("Retry resets the attempt"),!Run.Finished && !Run.Score && Run.Best(D::Shot)>0);
+                TapKey(*P,EKeys::Escape);
+                P->ChoosePause(2);
+                TestTrue(TEXT("Restored park and picker"),P->IsChallengeMenu() && P->GetSelectedMap()==EPaddleMap::Reshuffle &&
+                    Seed==Game->GetArena()->GetLayoutSeed());
+                P->ChooseHome(1);
+            }
+            else if (Index==int32(D::None)-1)
+            {
+                P->ChoosePause(2);
+                Go(4);
+                break;
+            }
+            else P->ChoosePause(3);
+            ++Index;
+            Go(1);
+            break;
+        case 4:
+            if (Frame==6) Capture(TEXT("DrillRecords.png"));
+            if (Frame<12) break;
+            Go(5);
+            break;
+        case 5:
+            TestEqual(TEXT("Free Play goals unaffected"), Game->GetGoalsScored(),Goals);
+            if (P->IsChallengeMenu()) TapKey(*P,EKeys::Escape);
+            TestFalse(TEXT("Back closes picker"),P->IsChallengeMenu());
+            UGameplayStatics::DeleteGameInSlot(Slot,0);
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTutorialTest, "PaddleLeague.Practice.Tutorial",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleTutorialTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
+    const auto Seed = Game->GetArena()->GetLayoutSeed();
+    const auto Park = P->GetParkSettings();
+    const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
+    P->HighlightHome(APaddlePlayerController::TutorialRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Stage=0, Frame=0, Start=0., Held=false]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        const double Age = Now-Start;
+        const auto Step = Game->GetLesson();
+        const auto Key = [&](EPaddleControl C, EInputEvent E) { SendKey(*P,P->GetPromptKey(C),E); };
+        const auto NextStage = [&] { ++Stage; Frame=0; Start=Now; };
+        const auto Capture = [&](const TCHAR* Name) { if (Screens) FScreenshotRequest::RequestScreenshot(Name,true,false); };
+        if (Stage != 12 && (++Frame > 3000 || (Stage > 0 && Age > 9.)))
+        {
+            AddError(FString::Printf(TEXT("Tutorial stalled in stage %d, lesson %d"), Stage, int32(Step)));
+            P->ShowHome();
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        using C = EPaddleControl;
+        using L = EPaddleLesson;
+        switch (Stage)
+        {
+        case 0:
+            if (Frame == 4) Capture(TEXT("TutorialMenu.png"));
+            if (Frame < 8) break;
+            TapKey(*P,EKeys::Enter);
+            TestTrue(TEXT("Tutorial starts on Standard"), Game->InTutorial() && P->GetSelectedMap()==EPaddleMap::Standard);
+            NextStage();
+            break;
+        case 1:
+            if (P->IsHome() || Age < .3) break;
+            Capture(TEXT("TutorialDrive.png"));
+            Key(C::Accelerate,IE_Pressed);
+            Key(C::SteerLeft,IE_Pressed);
+            NextStage();
+            break;
+        case 2:
+            if (Step==L::Steer) break;
+            Key(C::Accelerate,IE_Released);
+            Key(C::SteerLeft,IE_Released);
+            if (!Car->IsBallCameraActive()) Key(C::BallCam,IE_Pressed);
+            NextStage();
+            break;
+        case 3:
+            if (Step != L::Boost) break;
+            Key(C::BallCam,IE_Released);
+            Key(C::Boost,IE_Pressed);
+            NextStage();
+            break;
+        case 4:
+            if (Step != L::Jump) break;
+            Key(C::Boost,IE_Released);
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 5:
+            if (Step != L::Flip || Age < .15) break;
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 6:
+            if (Age < 1.6 || !Car->IsDriving()) break;
+            TestTrue(TEXT("Neutral double jump is not a flip"),Step==L::Flip);
+            TapKey(*P,EKeys::Escape);
+            TestTrue(TEXT("Tutorial pauses"),P->IsFreePlayPaused());
+            TapKey(*P,EKeys::C);
+            TestFalse(TEXT("Tutorial keeps its lesson court"),P->IsPickingCourt());
+            P->ChoosePause(3);
+            TestTrue(TEXT("Retry stays on the lesson"), Game->GetLesson()==L::Flip && !World->IsPaused());
+            NextStage();
+            break;
+        case 7:
+            if (Age < .3) break;
+            Key(C::PitchDown,IE_Pressed);
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 8:
+            if (Age < .15) break;
+            TapKey(*P,P->GetPromptKey(C::Jump));
+            NextStage();
+            break;
+        case 9:
+            if (Age > .24 && !Held) { Key(C::PitchDown,IE_Released); Held=true; }
+            if (Step != L::Goal || Car->IsSettling()) break;
+            Held=false;
+            TapKey(*P,P->GetPromptKey(C::ResetPractice));
+            NextStage();
+            break;
+        case 10:
+            if (Age < .35) break;
+            if (Game->LessonScored())
+            {
+                TestTrue(TEXT("First goal pauses"), P->IsFreePlayPaused());
+                Held=false;
+                Key(C::Accelerate,IE_Released);
+                NextStage();
+            }
+            else if (!Held) { Key(C::Accelerate,IE_Pressed); Held=true; }
+            break;
+        case 11:
+            if (Frame == 24) Capture(TEXT("TutorialGoal.png"));
+            if (Frame == 30)
+            {
+                P->ChoosePause(0);
+                TestTrue(TEXT("Bonus uses Raised Goals"),P->GetSelectedMap()==EPaddleMap::RaisedGoals);
+            }
+            if (Age < .3) break;
+            if (!Game->LessonScored())
+            {
+                if (Held) break;
+                Held=true;
+                Key(C::Accelerate,IE_Pressed);
+                Key(C::Boost,IE_Pressed);
+                break;
+            }
+            Key(C::Accelerate,IE_Released);
+            Key(C::Boost,IE_Released);
+            TestTrue(TEXT("Scored from a real wall return"),Game->ReboundReady() && P->IsFreePlayPaused());
+            NextStage();
+            break;
+        case 12:
+            if (++Frame == 24) Capture(TEXT("TutorialComplete.png"));
+            if (Frame < 30) break;
+            if (!P->IsHome()) P->ChoosePause(0);
+            TestTrue(TEXT("Finish restores original park"),P->IsHome() && !Game->InTutorial() &&
+                P->GetSelectedMap()==EPaddleMap::Reshuffle && Game->GetArena()->GetLayoutSeed()==Seed && P->GetParkSettings()==Park);
+            TestEqual(TEXT("Separate Free Play goals"),Game->GetGoalsScored(),Goals);
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(APaddlePlayerController::TutorialRow);
+            NextStage();
+            break;
+        case 13:
+            if (P->IsHome() || Age < .2) break;
+            TestTrue(TEXT("Restart begins with steering"), Step==L::Steer);
+            TapKey(*P,EKeys::Escape);
+            P->ChoosePause(2);
+            TestTrue(TEXT("Early exit restores the map"), P->IsHome() && !Game->InTutorial() && P->GetSelectedMap()==Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleParkTest, "PaddleLeague.Practice.Reshuffle",
@@ -4096,7 +4467,8 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     const int32 Goals = Game->GetGoalsScored();
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
-    SelectPracticeMap(*Player, EPaddleMap::Reshuffle);
+    TapKey(*Player, EKeys::Enter);
+    Player->ChooseCourt(int32(EPaddleMap::Reshuffle));
     TestTrue(TEXT("Select Reshuffle"), Player->GetSelectedMap() == EPaddleMap::Reshuffle);
     const uint32 Seed = Game->GetArena()->GetLayoutSeed();
     const auto OriginalSettings = Player->GetParkSettings();
@@ -4119,8 +4491,8 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
                 const FVector2D Size(G.GetLocalSize());
                 const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
                 // Press at the left of the size track, then drag to the right end.
-                const auto Point = [&](double X) { return G.LocalToAbsolute(Size*.5 + FVector2D(X-640,279-360)*Scale); };
-                const auto A = Point(897.), B = Point(1199.);
+                const auto Point = [&](double X) { return G.LocalToAbsolute(Size*.5 + FVector2D(X-640,591-360)*Scale); };
+                const auto A = Point(62.), B = Point(220.);
                 const auto Path = Slate.LocateWindowUnderMouse(A,{Window.ToSharedRef()});
                 const TSet<FKey> Held = {EKeys::LeftMouseButton};
                 Slate.RoutePointerDownEvent(Path,FPointerEvent(0,A,A,Held,EKeys::LeftMouseButton,0,{}));
@@ -4133,7 +4505,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
             if (Frame == 8) FScreenshotRequest::RequestScreenshot(TEXT("ReshuffleMenu.png"), true, false);
             return false;
         }
-        Player->ChooseHome(0);
+        CommitPracticeCourt(*Player,PaddlePicker::Play);
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .3));
@@ -4142,6 +4514,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         if (++Frame == 1)
         {
             TapKey(*Player, EKeys::Gamepad_Special_Right);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -4156,7 +4529,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         }
         Player->SetParkStep(2, 0);
         TestTrue(TEXT("Auto keeps the manual values"), Player->GetParkSettings().Size == 110 && Player->GetParkSettings().Count == 10);
-        Player->ChoosePause(0);
+        CommitPracticeCourt(*Player,PaddlePicker::Play);
         return true;
     }));
     ACameraActor* ParkCamera = nullptr;
@@ -4299,17 +4672,18 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     const auto Original = Player->GetSelectedMap();
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
-    TestEqual(TEXT("Map above Free Play"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
-    if (Original == EPaddleMap::Standard) TapKey(*Player, EKeys::Gamepad_DPad_Right);
-    else SelectPracticeMap(*Player, EPaddleMap::RaisedGoals);
+    TestEqual(TEXT("Up wraps to the court card"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
+    TapKey(*Player, EKeys::Enter);
+    if (Original == EPaddleMap::Standard) TapKey(*Player, EKeys::Gamepad_RightShoulder);
+    else Player->ChooseCourt(int32(EPaddleMap::RaisedGoals));
     TestTrue(TEXT("Raised map keeps the venue"), Player->GetSelectedMap() == EPaddleMap::RaisedGoals && Player->GetActiveVisualStyle() == Style);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame = 0]() mutable
     {
         if (++Frame == 8 && FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
             FScreenshotRequest::RequestScreenshot(TEXT("RaisedMenu.png"), true, false);
         if (Frame < 12) return false;
-        TapKey(*Player, EKeys::Down);
-        TestEqual(TEXT("Down returns to Free Play"), Player->GetHomeChoice(), 0);
+        CommitPracticeCourt(*Player,PaddlePicker::Apply);
+        TestEqual(TEXT("Apply returns to Free Play"), Player->GetHomeChoice(), 0);
         Player->ChooseHome(0);
         return true;
     }));
@@ -4450,8 +4824,7 @@ bool FPaddleSplitGoalsTest::RunTest(const FString& Parameters)
     int32 Goals = Game->GetGoalsScored();
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
-    if (Original == EPaddleMap::Standard) TapKey(*Player, EKeys::Left);
-    else SelectPracticeMap(*Player, EPaddleMap::SplitGoals);
+    SelectPracticeMap(*Player, EPaddleMap::SplitGoals);
     TestTrue(TEXT("Split Goals keeps the venue"), Player->GetSelectedMap() == EPaddleMap::SplitGoals
         && Player->GetActiveVisualStyle() == Style);
     Player->ChooseHome(0);
@@ -4713,6 +5086,7 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
     TapKey(*P, EKeys::Escape);
     TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Down);
     TapKey(*P, EKeys::Enter);
     P->SelectMenuSection(0);
     P->ActivateMenuRow(FPlayer::ControlCount);
@@ -4813,6 +5187,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
 
     TapKey(*Player, EKeys::Gamepad_Special_Right);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -4895,6 +5270,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
 
             TapKey(*Player, EKeys::Escape);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Enter);
@@ -5777,6 +6153,8 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     }
     TArray<UMeshComponent*> WatchedParts;
     if (Watched != INDEX_NONE) Fade.GetPatchParts(Watched, WatchedParts);
+    auto* Original = WatchedParts.IsEmpty() ? nullptr : WatchedParts[0]->GetMaterial(0);
+    const bool bGlass = Original && WatchedParts[0]->ComponentHasTag(TEXT("ClubPanel"));
     for (int32 Frame = 0; Frame < 18; ++Frame) Fade.Update(Inside, Centre, 1.0 / 60.0);
     if (Watched != INDEX_NONE && WatchedParts.Num() > 0)
     {
@@ -5784,6 +6162,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         FLinearColor Shown = FLinearColor::Black;
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
         if (Material) Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Shown);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass retains its grid shader while fading"), Material == Original && !Data.IsEmpty());
+            Shown.A = Data.IsEmpty() ? -1.f : 1.f - Data[0];
+        }
         AddInfo(FString::Printf(TEXT("After 0.3 s inside: opacity %.3f, material %s alpha %.3f"), Partial,
             Material ? *Material->GetName() : TEXT("none"), Shown.A));
         TestTrue(TEXT("Opacity returns gradually"), Partial > 0.2 && Partial < 0.8);
@@ -5795,7 +6179,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     if (WatchedParts.Num() > 0)
     {
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
-        TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass restores its original visibility"), Material == Original && !Data.IsEmpty() && Data[0] == 0.f);
+        }
+        else TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
     }
 
     // Inside the court nothing fades, wherever the camera and targets are, so nothing shimmers at a distance.
@@ -5848,6 +6237,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
     int32 LidPatches = 0, OversizedLidPatches = 0, CeilingMarks = 0;
+    int32 ClubPanels = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
     {
@@ -5877,6 +6267,12 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
             if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(Part))
             {
                 ++Cables;
+                if (Mesh->ComponentHasTag(TEXT("ClubPanel")))
+                {
+                    ++ClubPanels;
+                    TestTrue(TEXT("Clear panels use a single translucent section"), Mesh->GetNumSections() == 1
+                        && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetBlendMode() == BLEND_Translucent);
+                }
                 if (FMath::IsNearlyEqual(Fade.GetPatchFrame(Patch).GetLocation().Z, PaddleCourtGeometry::LidHeight, .01))
                 {
                     ++LidPatches;
@@ -5893,6 +6289,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
+    TestTrue(TEXT("Every venue has clear walls and ceiling"), ClubPanels > 200 && ClubPanels >= LidPatches);
     TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
     TestTrue(TEXT("Ceiling is split into local cable patches"), LidPatches > 0);
     TestEqual(TEXT("Ceiling has side, team and distance markings"), CeilingMarks, 4);
@@ -5918,8 +6315,11 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible());
         TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
+    const bool bSplit = Arena->GetMap() == EPaddleMap::SplitGoals;
+    const int32 ExpectedShapes = bSplit ? 53 : Arena->HasRaisedGoals() ? 38 : 34;
+    const uint32 ExpectedBounds = bSplit ? 1581818762u : Arena->HasRaisedGoals() ? 2298272471u : 4190115579u;
     TestTrue(FString::Printf(TEXT("Rounded court collision bounds (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
-        Shapes == 34 && Fingerprint == 4190115579u);
+        Shapes == ExpectedShapes && Fingerprint == ExpectedBounds);
 
     // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
     const auto Covered = [&](const FVector& Point)
@@ -5948,12 +6348,6 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         {TEXT("far end wall"), FVector(-Mouth - 5, -2333, 1733)},
         {TEXT("corner face"), FVector(CornerX + 3, CornerY + 3, 1500)},
         {TEXT("opposite corner"), FVector(-CornerX - 3, CornerY + 3, 900)},
-        {TEXT("above the goal"), FVector(Mouth + 5, 0, 1333)},
-        {TEXT("goal back"), FVector(Back + 5, 0, 500)},
-        {TEXT("goal back, other end"), FVector(-Back - 5, 533, 467)},
-        {TEXT("goal side"), FVector(Mouth + 400, APaddleArena::GoalHalfWidth + 15, 333)},
-        {TEXT("goal side, other"), FVector(-Mouth - 400, -APaddleArena::GoalHalfWidth - 15, 333)},
-        {TEXT("goal roof"), FVector(Mouth + 400, 0, APaddleArena::GoalHeight + 5)},
         {TEXT("ceiling centre"), FVector(0, 0, APaddleArena::RoofHeight + 8)},
         {TEXT("ceiling corner"), FVector(4667, 3333, APaddleArena::RoofHeight + 8)},
         {TEXT("ceiling by the end"), FVector(-5000, 0, APaddleArena::RoofHeight + 8)},
@@ -5962,15 +6356,34 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     {
         TestTrue(FString::Printf(TEXT("Cables cover the %s"), Spot.Key), Covered(Spot.Value));
     }
-    // And no cable where the court is open: the middle of the pitch, the goal mouth and the corners' outsides.
+    // Sample all two or four pockets relative to their actual mouths.
+    const auto Goal = APaddleArena::GoalAt(Arena->GetMap(), 1.);
+    for (double End : {-1., 1.})
+    {
+        for (int32 Index = 0; Index < (bSplit ? 2 : 1); ++Index)
+        {
+            const double Y = Index == 0 ? Goal.CenterY : -Goal.CenterY;
+            const double Top = Goal.Base + APaddleArena::GoalHeight;
+            const double Mid = Goal.Base + 333.;
+            const FString Label = FString::Printf(TEXT("Goal at %.0f, %.0f "), End * Mouth, Y);
+            TestTrue(Label + TEXT("has a panel above it"), Covered(FVector(End * (Mouth + 5), Y, Top + 200)));
+            TestTrue(Label + TEXT("has a net back"), Covered(FVector(End * (Back + 5), Y, Mid)));
+            TestTrue(Label + TEXT("has a net roof"), Covered(FVector(End * (Mouth + 400), Y, Top + 5)));
+            for (double Side : {-1., 1.})
+            {
+                TestTrue(Label + TEXT("has side netting"),
+                    Covered(FVector(End * (Mouth + 400), Y + Side * (Goal.HalfWidth + 15), Mid)));
+            }
+            TestFalse(Label + TEXT("stays open"), Covered(FVector(End * Mouth, Y, Mid)));
+        }
+    }
     TestFalse(TEXT("No cables across the pitch"), Covered(FVector(0, 0, 1000)));
-    TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 333)));
     TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 600, Diagonal * 0.5 + 600, 1000)));
 
     // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows. The
     // style measures the camera's room as its view margin.
     const TArray<FVector> Edge = {FVector(600, APaddleArena::HalfWidth, 1500), FVector(600, -APaddleArena::HalfWidth, 1500),
-        FVector(Back, 0, 500), FVector(-Back, 0, 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
+        FVector(Back, Goal.CenterY, Goal.Base + 500), FVector(-Back, -Goal.CenterY, Goal.Base + 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
         FVector(0, 0, APaddleArena::RoofHeight), FVector(0, 0, 0)};
     for (const FVector& Point : Edge)
     {
@@ -5993,11 +6406,13 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
 
     // Behind the goal, and over the ceiling: only a small patch near the sight lines fades, then returns.
     struct FView { const TCHAR* Name; FVector Eye; TArray<FPaddleSightFade::FTarget> Targets; int32 MostFaded; };
+    const FVector Offset(0, Goal.CenterY, Goal.Base);
+    const double Post = Goal.HalfWidth;
     const TArray<FView> Views = {
-        {TEXT("behind the post"), FVector(Mouth + 200, 980, 300),
-            {{FVector(Mouth - 200, 860, 300), 40.0, 70.0}}, 5},
-        {TEXT("behind the goal"), FVector(Back + 350, 300, 700),
-            {{FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
+        {TEXT("behind the post"), Offset + FVector(Mouth + 200, Post + 87, 300),
+            {{Offset + FVector(Mouth - 200, Post - 33, 300), 40.0, 70.0}}, 5},
+        {TEXT("behind the goal"), Offset + FVector(Back + 350, 300, 700),
+            {{Offset + FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {Offset + FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
         {TEXT("above the ceiling"), FVector(600, 200, APaddleArena::RoofHeight + 300),
             {{FVector(700, 0, APaddleArena::RoofHeight - 100), 40.0, 70.0}, {FVector(900, 100, 2300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 6},
         {TEXT("outside a corner"), FVector(Diagonal * 0.5 + 330, Diagonal * 0.5 + 330, 1200),
@@ -6978,6 +7393,150 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGoalShowTest, "PaddleLeague.Style.GoalShow",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Game || !Game->GetStyle() || !Game->GetArena()) return false;
+    const auto Original = Game->GetStyle()->GetStyle();
+    const auto Detail = Game->GetStyle()->GetDetail();
+    const auto Map = Game->GetArena()->GetMap();
+    const int32 Goals = Game->GetGoalsScored();
+    using E = EPaddleVisualStyle;
+    for (int32 Index=0; Index<int32(E::Count); ++Index)
+    {
+        const auto Venue = E(Index);
+        if (!TestTrue(TEXT("Load court"),Game->SetVisualStyle(Venue,Detail))) break;
+        auto Show = Game->GetStyle()->GoalShow;
+        if (!TestTrue(TEXT("Every venue has a celebration"),Show.IsValid())) break;
+        TArray<UProceduralMeshComponent*> Features;
+        switch (Venue)
+        {
+        case E::Soundcheck: Features.Add(Show->Stage.Get()); break;
+        case E::BlueHour: Features.Append({Show->Fish.Get(),Show->Fins.Get()}); break;
+        case E::Breakwater: Features.Append({Show->Swell.Get(),Show->Foam.Get(),Show->Spray.Get()}); break;
+        case E::Kiln:
+            TestEqual(TEXT("Three kiln doors"),Show->Fires.Num(),3);
+            for (const auto& Fire : Show->Fires) Features.Append({Fire.Mouth.Get(),Fire.Sparks.Get()});
+            break;
+        case E::Totality:
+            TestEqual(TEXT("Three moving dishes"),Show->Dishes.Num(),3);
+            TestTrue(TEXT("Live sky"),Show->Eclipse.IsValid());
+            break;
+        case E::AlpineDusk:
+            TestTrue(TEXT("Alpine sky"),Show->Aurora.IsValid());
+            break;
+        default:
+            TestTrue(TEXT("Venue has moving scenery"),!Show->Scenery.IsEmpty());
+            for (const auto& Pair : Show->Scenery)
+            {
+                auto* Mesh = Pair.Value.Get();
+                if (!TestNotNull(TEXT("Scenery mesh"),Mesh)) return false;
+                TestFalse(TEXT("Scenery is visual only"),Mesh->IsCollisionEnabled());
+                // The brass shutters stay in the gallery between goals.
+                if (Venue!=E::Glasshouse || !Mesh->IsVisible()) Features.Add(Mesh);
+            }
+            TestTrue(TEXT("Transient effects"),!Features.IsEmpty());
+            break;
+        }
+        if (Features.Contains(nullptr)) { AddError(TEXT("Missing venue animation")); break; }
+        for (auto* Feature : Features)
+        {
+            TestFalse(TEXT("No new collider"),Feature->IsCollisionEnabled());
+            TestFalse(TEXT("Hidden at kickoff"),Feature->IsVisible());
+        }
+        // Track the actual mesh vertices as well as visibility. A component
+        // can be visible even when all of its triangles are collapsed.
+        const auto Pose = [&]()
+        {
+            TArray<FVector> Vertices;
+            for (const auto& Pair : Show->Scenery)
+            {
+                if (!Pair.Value->IsVisible()) continue;
+                if (const auto* Section = Pair.Value->GetProcMeshSection(0))
+                    for (const auto& Vertex : Section->ProcVertexBuffer) Vertices.Add(Vertex.Position);
+            }
+            return Vertices;
+        };
+        const auto RestPose = Pose();
+        const auto Read = [&](UMaterialInstanceDynamic* Material, FName Parameter)
+        {
+            FLinearColor Value = FLinearColor::Black;
+            TestTrue(TEXT("Live material parameter"),Material && Material->GetVectorParameterValue(
+                FHashedMaterialParameterInfo(Parameter),Value));
+            return Value;
+        };
+        for (double End : {-1.,1.})
+        for (double Direction : {-1.,1.})
+        {
+            const auto Goal = APaddleArena::GoalAt(Map,Direction);
+            const FVector Hit(End*5240.,Goal.CenterY+Direction*160.,Goal.Base+240.);
+            Show->Sample(.24,Hit);
+            const auto EarlyPose = Pose();
+            if (Venue==E::Kiln)
+            {
+                for (int32 I=0; I<Show->Fires.Num(); ++I)
+                    TestEqual(TEXT("Nearest door ignites first"),Show->Fires[I].Mouth->IsVisible(),I==(End>0. ? 2 : 0));
+            }
+            else if (Venue==E::AlpineDusk)
+                TestTrue(TEXT("Aurora follows scoring team"),Read(Show->Aurora.Get(),TEXT("Aurora")).B==End);
+            else if (Venue==E::Totality)
+                TestTrue(TEXT("Corona flares"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R>.9f);
+            else for (auto* Feature : Features) TestTrue(TEXT("Venue joins in"),Feature->IsVisible());
+            const auto Pulse = Read(Show->Glass.Get(),TEXT("GoalWave"));
+            TestTrue(TEXT("Pulse begins at the scoring end"),Pulse.R==End*APaddleArena::HalfLength && Pulse.G==Hit.Y);
+            int32 Ripples = 0, Lit = 0;
+            for (const auto& Net : Show->Nets)
+            {
+                const auto Wave = Read(Net.Material.Get(),TEXT("NetImpact"));
+                if (FMath::Abs(Wave.B)<2.f) continue;
+                ++Ripples;
+                TestTrue(TEXT("Ripple follows the entry across the net"),
+                    Wave.R==Direction*160. && Wave.G<0.f && Wave.B*End>3.f && Net.End==End && Net.Opening.CenterY==Goal.CenterY);
+            }
+            TestEqual(TEXT("One opening ripples"),Ripples,1);
+            for (const auto& Lamp : Show->Lamps)
+            {
+                if (Read(Lamp.Material.Get(),TEXT("Color")).Equals(Lamp.Rest)) continue;
+                ++Lit;
+                TestTrue(TEXT("Light confined to the scored pocket"),Lamp.End==End && Lamp.Opening.CenterY==Goal.CenterY);
+            }
+            TestTrue(TEXT("Scoring lights surge"),Lit>0);
+            Show->Sample(.65,Hit);
+            if (!Show->Scenery.IsEmpty())
+            {
+                const auto PeakPose = Pose();
+                TestTrue(TEXT("Scenery moves"),!PeakPose.IsEmpty() && PeakPose!=EarlyPose);
+                TestEqual(TEXT("Animation preserves vertex count"),PeakPose.Num(),EarlyPose.Num());
+            }
+            for (auto* Feature : Features) TestTrue(TEXT("All layers active"),Feature->IsVisible());
+            for (const auto& Dish : Show->Dishes)
+            {
+                const auto Hub = Dish.Pivot->GetRelativeLocation();
+                const auto Aim = (FVector(End*APaddleArena::HalfLength,0.,0.)-Hub).GetSafeNormal2D();
+                const auto Axis = Dish.Pivot->GetRelativeRotation().RotateVector(Dish.Axis);
+                TestTrue(TEXT("Bowl tracks the scored end"),Axis.GetSafeNormal2D().Dot(Aim)>.99);
+            }
+            Show->Sample(1.6,Hit);
+            TestTrue(TEXT("Scenery returns to its starting pose"),Pose()==RestPose);
+            for (auto* Feature : Features) TestFalse(TEXT("Settled before kickoff"),Feature->IsVisible());
+            for (const auto& Dish : Show->Dishes)
+                TestTrue(TEXT("Dish returns to its mount angle"),Dish.Pivot->GetRelativeRotation().IsNearlyZero());
+            if (Venue==E::AlpineDusk) TestEqual(TEXT("Aurora settles"),Read(Show->Aurora.Get(),TEXT("Aurora")).R,0.f);
+            if (Venue==E::Totality) TestEqual(TEXT("Corona settles"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R,0.f);
+            TestTrue(TEXT("Glass is clear again"),Read(Show->Glass.Get(),TEXT("GoalWave")).R==0.f);
+            for (const auto& Lamp : Show->Lamps)
+                TestTrue(TEXT("Original lamp colour restored"),Read(Lamp.Material.Get(),TEXT("Color")).Equals(Lamp.Rest));
+        }
+    }
+    TestTrue(TEXT("Restore venue"),Game->SetVisualStyle(Original,Detail));
+    TestEqual(TEXT("Sampling never awards a goal"),Game->GetGoalsScored(),Goals);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStyleSwitchTest, "PaddleLeague.Settings.StyleSwitch",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -7002,9 +7561,35 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
     const auto Pose = Player->GetPawn()->GetActorTransform();
     for (int32 I = 0; I < PaddleGraphics::StyleCount; ++I)
     {
-        Player->AdjustPreference(FPlayer::StyleRow, 1);
+        Player->SelectStyle(EPaddleVisualStyle((int32(Player->GetActiveVisualStyle()) + 1) % PaddleGraphics::StyleCount));
         const auto Active = Player->GetActiveVisualStyle();
         TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % PaddleGraphics::StyleCount);
+        // Verify the live panels, not just the setting. During a paused swap a
+        // material shared by the old court must not leak its finish into the new one.
+        TArray<UProceduralMeshComponent*> Pieces;
+        Game->GetStyle()->GetComponents(Pieces);
+        const auto Finish = PaddleClub::Finish(Active);
+        int32 Panels = 0, Backings = 0;
+        bool bFinishMatches = true;
+        for (auto* Piece : Pieces)
+        {
+            auto* Material = Piece->GetMaterial(0);
+            if (!Material) continue;
+            FLinearColor Profile;
+            if (Piece->ComponentHasTag(TEXT("ClubPanel")))
+            {
+                ++Panels;
+                bFinishMatches &= Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Fittings")),Profile)
+                    && Profile.R == float(Finish.Joint) && Profile.G == Finish.ThreadWidth;
+            }
+            else if (Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("CordProfile")),Profile))
+            {
+                ++Backings;
+                bFinishMatches &= Profile.R == Finish.ThreadWidth;
+            }
+        }
+        TestTrue(FString::Printf(TEXT("%s has matching glass and goal threads"),PaddleStyle::GetName(Active)),
+            Panels > 200 && Backings == (Game->GetArena()->GetMap()==EPaddleMap::SplitGoals ? 4 : 2) && bFinishMatches);
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
         {
             if (Outdoor->IsScenic())
@@ -7154,7 +7739,7 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
         && Player->Preferences.GetGraphics(OriginalStyle).Preset == Saved.GetGraphics(OriginalStyle).Preset);
     AddExpectedMessage(TEXT("Couldn't load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
     APaddleCourtStyle::ForcedMissingAsset = FSoftObjectPath(TEXT("/Game/PaddleLeague/Styles/Missing.Missing"));
-    Player->AdjustPreference(FPlayer::StyleRow, 1);
+    Player->SelectStyle(EPaddleVisualStyle((int32(Player->GetActiveVisualStyle()) + 1) % PaddleGraphics::StyleCount));
     APaddleCourtStyle::ForcedMissingAsset.Reset();
     Player->LoadSettings();
     TestTrue(TEXT("Missing assets keep the selected and saved court"), Player->GetActiveVisualStyle() == OriginalStyle
@@ -7215,6 +7800,45 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
     if (!P || !Game || !P->GetPawn()) return false;
     const FPaddlePreferences Original = P->Preferences;
     P->ShowHome();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([this, P, Frame=0, Venue=P->GetActiveVisualStyle()]() mutable
+    {
+        const auto Click = [P](double X, double Y)
+        {
+            auto& Slate = FSlateApplication::Get();
+            const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef());
+            if (!Window.IsValid()) return;
+            const auto& G = P->ControlsMenu->GetCachedGeometry();
+            const FVector2D Size(G.GetLocalSize());
+            const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+            const auto Point = G.LocalToAbsolute(Size*.5 + FVector2D(X-640,Y-360)*Scale);
+            const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+            const TSet<FKey> Held = {EKeys::LeftMouseButton};
+            Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+            Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,TSet<FKey>{},EKeys::LeftMouseButton,0,{}));
+        };
+        if (++Frame == 8)
+        {
+            Click(220,660);
+            if (!TestTrue(TEXT("Court card opens the picker"), P->IsPickingCourt())) return true;
+            for (int32 I=0; I<PaddleGraphics::StyleCount; ++I)
+                TestNotNull(PaddleStyle::GetName(EPaddleVisualStyle(I)), P->CourtThumbnail(EPaddleVisualStyle(I)));
+        }
+        if (Frame == 14)
+        {
+            Click(960,250);
+            TestTrue(TEXT("Thumbnail selects Cove"), P->GetActiveVisualStyle() == EPaddleVisualStyle::Cove);
+        }
+        if (Frame == 28)
+        {
+            TestNotNull(TEXT("Live court preview"), P->MenuCapture.Get());
+            FScreenshotRequest::RequestScreenshot(TEXT("CourtPicker.png"),true,false);
+        }
+        if (Frame < 32) return false;
+        Click(110,670);
+        TestTrue(TEXT("Back discards the preview"), !P->IsPickingCourt() && P->GetActiveVisualStyle() == Venue);
+        P->HighlightHome(0);
+        return true;
+    }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, World, Game, P, Original, Stage = 0, Frame = 0, Start = 0., Captures = 0, Wait = 0]() mutable
         {
@@ -7252,7 +7876,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                     break;
                 case 5: P->Preferences.CycleCameraPreset(1); break;
                 case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
-                case 7: P->SelectMenuRow(Player::StyleRow); break;
+                case 7: P->SelectMenuRow(Player::QualityRow); break;
                 case 8:
                     P->Preferences.Volume = {100,65,85,40,0};
                     P->SelectMenuRow(Player::EffectsRow);
@@ -7945,6 +8569,97 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
             }
             }
         }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleCareerMenuTest, "PaddleLeague.Menu.Career",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleCareerMenuTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    if (!P || !P->GetPawn()) return false;
+    P->ShowHome();
+    const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("CareerScreens"));
+    const TStrongObjectPtr<UPaddleCareerSave> Original(P->Career.Get());
+    // Run twice with -CareerRestart=1 then 2 in a shared test UserDir to exercise a real restart.
+    int32 Restart = 0;
+    FParse::Value(FCommandLine::Get(), TEXT("CareerRestart="), Restart);
+    const FString Slot = Restart ? TEXT("PaddleCareerRestartTest") : TEXT("");
+    if (Restart == 1) UGameplayStatics::DeleteGameInSlot(Slot, 0);
+    P->Career = UPaddleCareerSave::Load(Slot);
+    P->HighlightHome(APaddlePlayerController::CareerRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([this, P, Original, Screens, Restart, Frame = 0]() mutable
+    {
+        const int32 Wait = Screens ? 50 : 2;
+        ++Frame;
+        if (Screens && Frame == Wait) FScreenshotRequest::RequestScreenshot(TEXT("CareerHome.png"), true, false);
+        if (Frame == Wait + 4)
+        {
+            TapKey(*P, EKeys::Enter);
+            TestTrue(TEXT("Open Career from home"), P->CareerMenu.IsValid());
+            TapKey(*P, EKeys::C);
+            TestFalse(TEXT("Court shortcut stays in Career"), P->IsPickingCourt());
+        }
+        if (Screens && Restart != 2 && Frame == Wait + 9) FScreenshotRequest::RequestScreenshot(TEXT("CareerEmpty.png"), true, false);
+        if (Frame == Wait + 13 && Restart != 2 && P->CareerMenu)
+        {
+            auto* Save = P->GetCareer();
+            TapKey(*P, EKeys::Up);
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Enter);
+            for (TCHAR C : FString(TEXT("Morgan")))
+                P->CareerMenu->OnKeyChar(FGeometry(), FCharacterEvent(C, FModifierKeysState(), 0u, false));
+            TapKey(*P, EKeys::Enter);
+            TapKey(*P, EKeys::Down);
+            for (int32 I = 0; I < 9; ++I)
+            {
+                FPaddleLobby Lobby;
+                Lobby.bDoubles = I % 2 == 0;
+                for (int32 J = 0; J < Lobby.Capacity(); ++J) Lobby.Connect(J);
+                FPaddleScore Score;
+                Score.Phase = EDuelPhase::Finished;
+                Score.Stats.MatchId = FGuid::NewGuid();
+                Score.Blue = 2 + I % 3;
+                Score.Orange = I % 4 == 2 ? Score.Blue + 1 : 1;
+                Score.bOvertime = I == 6;
+                auto& S = Score.Stats.Players[0];
+                S.Goals = 1 + I % 2;
+                S.Saves = I % 3;
+                S.Shots = 3 + I % 4;
+                S.Assists = Lobby.bDoubles ? 1 : 0;
+                S.FastestKmh = 103 + I;
+                Save->Record(Score, 0, I == 5 ? nullptr : &Lobby, static_cast<EPaddleMap>(I % 4));
+            }
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Left);
+        }
+        if (Screens && Frame == Wait + 20) FScreenshotRequest::RequestScreenshot(TEXT("Career.png"), true, false);
+        if (Frame < Wait + 25) return false;
+        const auto& Active = P->GetCareer()->Current();
+        TestTrue(TEXT("Active player and history"), Active.Name == TEXT("Morgan") &&
+            Active.Tables[0].Games() == 9 && Active.Tables[0].Recent.Num() == 9 &&
+            Active.Tables[0].Totals.FastestKmh == 111 && Active.Tables[2].Wins == 3);
+        TapKey(*P, EKeys::Up);
+        TapKey(*P, EKeys::Enter);
+        TestEqual(TEXT("Switch profiles"), P->GetCareer()->Active, 0);
+        TapKey(*P, EKeys::Right);
+        TapKey(*P, EKeys::Enter);
+        TapKey(*P, EKeys::Escape);
+        TestTrue(TEXT("Cancel rename stays in Career"), P->CareerMenu.IsValid());
+        TapKey(*P, EKeys::Left);
+        TapKey(*P, EKeys::Enter);
+        TestEqual(TEXT("Restore selected player"), P->GetCareer()->Active, 1);
+        TapKey(*P, EKeys::Escape);
+        TestTrue(TEXT("Return to Career row"), !P->CareerMenu && P->GetHomeChoice() == APaddlePlayerController::CareerRow);
+        if (Restart == 2) UGameplayStatics::DeleteGameInSlot(P->Career->Slot, 0);
+        P->Career = Original.Get();
+        P->ChooseHome(0);
+        P->FinishEntry();
+        return true;
+    }));
     return true;
 }
 

@@ -4,9 +4,9 @@
 
 // Visual styles (TODO.md item 10, Planung/VisualStyles.md).
 //
-// A style changes only what is drawn: the court art, the enclosure, the scenery, lighting, sky and post-process,
-// and the car and ball skins. Boost pad visuals, collision, physics, timers, camera rules, input, HUD and
-// audio never depend on it. APaddleArena owns every collision shape; the active APaddleCourtStyle is a separate
+// A style selects the court art, skins and an optional goal celebration sound.
+// Boost pad visuals, collision, physics, timers, camera rules, input, HUD and
+// gameplay audio cues never depend on it. APaddleArena owns every collision shape; the active APaddleCourtStyle is a separate
 // visual-only actor the game mode spawns and can swap at any time, even while the world is paused.
 enum class EPaddleVisualStyle : uint8
 {
@@ -29,6 +29,10 @@ enum class EPaddleVisualStyle : uint8
 namespace PaddleStyle
 {
     const TCHAR* GetName(EPaddleVisualStyle Style);
+    constexpr bool HasGoalShow(EPaddleVisualStyle Style)
+    {
+        return Style < EPaddleVisualStyle::Count;
+    }
     // Accept display names with or without spaces, ignoring case. Alpine is a legacy alias.
     bool Parse(const FString& Text, EPaddleVisualStyle& OutStyle);
 }

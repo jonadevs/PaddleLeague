@@ -25,7 +25,10 @@ public:
     FReply OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent&) override;
     FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
     FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
-    void Tick(const FGeometry&, double, float) override { Invalidate(EInvalidateWidgetReason::Paint); }
+    FReply OnMouseWheel(const FGeometry&, const FPointerEvent&) override;
+    void Tick(const FGeometry&, double, float) override;
 private:
     TWeakObjectPtr<APaddlePlayerController> Player;
+    TMap<FString, TSharedPtr<class FDeferredCleanupSlateBrush>> Previews;
+    TSharedPtr<class FDeferredCleanupSlateBrush> Preview;
 };

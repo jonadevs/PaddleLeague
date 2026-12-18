@@ -1,5 +1,8 @@
 #include "SPaddleLobby.h"
 
+#include "Slate/DeferredCleanupSlateBrush.h"
+#include "ImageUtils.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputKeyEventArgs.h"
@@ -13,13 +16,67 @@ using namespace PaddleLobbyUI;
 
 namespace
 {
-    struct FButton { float X, Y, W, H; };
+    struct FButton
+    {
+        float X, Y, W, H;
+        bool Contains(FVector2f P) const { return P.X >= X && P.X < X+W && P.Y >= Y && P.Y < Y+H; }
+    };
     constexpr FButton Buttons[] = {
         {52,445,160,62}, {224,445,197,62}, {433,445,162,62},
         {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
         {817,44,103,44}, {812,445,108,62}, {337,42,126,56}, {607,445,193,62}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Remove1);
+
+    constexpr int32 VisibleOptions = 6;
+
+    EPaddleLobbyAction Setting(int32 Row)
+    {
+        using A = EPaddleLobbyAction;
+        switch (Row)
+        {
+        case Format: return A::Format;
+        case Arena: return A::Arena;
+        case Map: return A::Map;
+        case Duration: return A::Duration;
+        case Boost: return A::Boost;
+        default: checkNoEntry(); return A::Format;
+        }
+    }
+
+    bool IsSetting(int32 Row) { return Row == Format || (Row >= Arena && Row <= Boost); }
+
+    struct FOptionsLayout
+    {
+        FButton Panel;
+        int32 First, Rows;
+        bool bPreview;
+
+        explicit FOptionsLayout(const APaddlePlayerController& PC)
+        {
+            const auto Field = Buttons[PC.LobbyChoice];
+            bPreview = PC.LobbyChoice == Arena || PC.LobbyChoice == Map;
+            First = PC.FirstLobbyOption;
+            Rows = FMath::Min(VisibleOptions, FPaddleLobby::OptionCount(Setting(PC.LobbyChoice)));
+            // Open the illustrated lists above the row to keep the controls and footer in view.
+            Panel = bPreview ? FButton{Field.X, 26, 644, 270}
+                : FButton{Field.X, Field.Y + Field.H + 8, Field.W, 16.f + 40 * Rows};
+        }
+
+        FButton Item(int32 I) const
+        {
+            return {Panel.X+8, Panel.Y+(bPreview ? 15 : 8)+40*I, bPreview ? 226.f : Panel.W-16, 40};
+        }
+
+        int32 Hit(FVector2f P) const
+        {
+            for (int32 I = 0; I < Rows; ++I)
+            {
+                if (Item(I).Contains(P)) return First+I;
+            }
+            return INDEX_NONE;
+        }
+    };
 
     FButton RemoveButton(const FPaddleLobby& Lobby, int32 Seat)
     {
@@ -47,15 +104,19 @@ namespace
             if (B.Y == 445) B.Y += Extra;
             return B;
         }
+        FVector2f Point(const FGeometry& G, const FPointerEvent& E) const
+        {
+            return FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale - Origin;
+        }
         int32 Hit(const FGeometry& G, const FPointerEvent& E, const APaddlePlayerController& Player) const
         {
-            const FVector2f Mouse = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale - Origin;
+            const FVector2f Mouse = Point(G,E);
             const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
             for (int32 I = 0; I < Count; ++I)
             {
                 if (I >= Remove1 && (!State || !Player.LobbyRowEnabled(I))) continue;
                 const auto B = I < Remove1 ? Button(I) : RemoveButton(State->Lobby, I - Remove1 + 1);
-                if (Mouse.X >= B.X && Mouse.X < B.X+B.W && Mouse.Y >= B.Y && Mouse.Y < B.Y+B.H) return I;
+                if (B.Contains(Mouse)) return I;
             }
             return INDEX_NONE;
         }
@@ -68,8 +129,10 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     if (bShow && bControlsMenuOpen) ToggleControlsMenu();
     PendingExit = EExit::None;
     bLobbyOpen = bShow;
+    if (bShow) Chat.LeaveMatch();
     if (bGarage && !bHome) CloseGarage();
     LobbyChoice = Ready;
+    LobbyOption = INDEX_NONE;
     ConfirmRemove = INDEX_NONE;
     bEditingName = false;
     NameDraft.Reset();
@@ -81,7 +144,7 @@ void APaddlePlayerController::ShowLobby(bool bShow)
 
 void APaddlePlayerController::FocusLobby(int32 Row)
 {
-    if (!LobbyRowEnabled(Row)) return;
+    if (LobbyOption != INDEX_NONE || !LobbyRowEnabled(Row)) return;
     if (LobbyChoice != Row) ConfirmRemove = INDEX_NONE;
     LobbyChoice = Row;
 }
@@ -112,7 +175,7 @@ void APaddlePlayerController::TypeName(TCHAR C)
 void APaddlePlayerController::ChooseLobby(int32 Row)
 {
     auto* State = GetWorld()->GetGameState<APaddleLanState>();
-    if (!State || !LobbyRowEnabled(Row)) return;
+    if (LobbyOption != INDEX_NONE || !State || !LobbyRowEnabled(Row)) return;
     PlayMenuConfirm();
     if (Row == Leave) return LeaveNetworkMatch();
     FPaddleLobby& Lobby = State->Lobby;
@@ -146,6 +209,13 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
         }
         return;
     }
+    if (IsSetting(Row))
+    {
+        OptionRevision = Lobby.Revision;
+        FirstLobbyOption = 0;
+        HighlightLobbyOption(Lobby.CurrentOption(Setting(Row)));
+        return;
+    }
     using A = EPaddleLobbyAction;
     A Action;
     switch (Row)
@@ -155,11 +225,6 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
         Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
         break;
     case Team: Action = Lobby.bResuming ? A::Release : A::SwapTeams; break;
-    case Format: Action = A::Format; break;
-    case Arena: Action = A::Arena; break;
-    case Map: Action = A::Map; break;
-    case Duration: Action = A::Duration; break;
-    case Boost: Action = A::Boost; break;
     case Name:
         bEditingName = true;
         return;
@@ -172,8 +237,35 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     ServerLobbyAction(Action, Lobby.Revision, {});
 }
 
+void APaddlePlayerController::HighlightLobbyOption(int32 Index)
+{
+    const int32 Num = FPaddleLobby::OptionCount(Setting(LobbyChoice));
+    LobbyOption = FMath::Clamp(Index, 0, Num - 1);
+    FirstLobbyOption = FMath::Clamp(FirstLobbyOption, LobbyOption - VisibleOptions + 1, LobbyOption);
+}
+
+void APaddlePlayerController::CloseLobbyOptions(bool bConfirm)
+{
+    const int32 Selected = LobbyOption;
+    LobbyOption = INDEX_NONE;
+    if (!LobbyRowEnabled(LobbyChoice)) return FocusLobby(Ready);
+    if (!bConfirm || Selected == INDEX_NONE) return;
+    PlayMenuConfirm();
+    // Only the listen host can choose settings. Submit one exact value against the opening revision.
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
+        Game->LobbyAction(this, Setting(LobbyChoice), OptionRevision, {}, Selected);
+}
+
 void APaddlePlayerController::LobbyInput(FKey Key)
 {
+    if (LobbyOption != INDEX_NONE)
+    {
+        if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up) HighlightLobbyOption(LobbyOption - 1);
+        if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down) HighlightLobbyOption(LobbyOption + 1);
+        if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) CloseLobbyOptions(true);
+        if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) CloseLobbyOptions(false);
+        return;
+    }
     if (bEditingName)
     {
         if (Key == EKeys::BackSpace && !NameDraft.IsEmpty()) NameDraft.LeftChopInline(1);
@@ -251,6 +343,29 @@ void SPaddleLobby::Construct(const FArguments& InArgs)
     SetCanTick(true);
 }
 
+void SPaddleLobby::Tick(const FGeometry&, double, float)
+{
+    Invalidate(EInvalidateWidgetReason::Paint);
+    Preview.Reset();
+    if (!Player.IsValid() || Player->LobbyOption == INDEX_NONE) return;
+    const auto* State = Player->GetWorld()->GetGameState<APaddleLanState>();
+    const int32 Row = Player->LobbyChoice;
+    if (!State || Player->OptionRevision != State->Lobby.Revision || !Player->LobbyRowEnabled(Row))
+        return Player->CloseLobbyOptions(false);
+    if ((Row != Arena && Row != Map) || !FApp::CanEverRender()) return;
+
+    // Load only highlighted stills. The widget owns them until the lobby closes.
+    const FString Id = FPaddleLobby::OptionLabel(Setting(Row), Player->LobbyOption).Replace(TEXT(" "), TEXT(""));
+    if (!Previews.Contains(Id))
+    {
+        auto& Brush = Previews.Add(Id);
+        const FString Path = FPaths::ProjectContentDir()/TEXT("PaddleLeague/LobbyPreviews")/(Id + TEXT(".png"));
+        if (auto* Image = FImageUtils::ImportFileAsTexture2D(Path))
+            Brush = FDeferredCleanupSlateBrush::CreateBrush(Image);
+    }
+    Preview = Previews[Id];
+}
+
 FReply SPaddleLobby::OnKeyDown(const FGeometry&, const FKeyEvent& E)
 {
     if (Player.IsValid()) Player->InputKey(FInputKeyEventArgs(nullptr, E.GetInputDeviceId(), E.GetKey(),
@@ -274,14 +389,55 @@ FReply SPaddleLobby::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEv
 FReply SPaddleLobby::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
     if (Player.IsValid() && !Player->bEditingName && !E.GetCursorDelta().IsNearlyZero())
-        Player->FocusLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E,*Player));
+    {
+        const FLayout L(G, Player->ShowParkSettings());
+        if (Player->LobbyOption != INDEX_NONE)
+        {
+            const int32 Index = FOptionsLayout(*Player).Hit(L.Point(G,E));
+            if (Index != INDEX_NONE) Player->HighlightLobbyOption(Index);
+        }
+        else Player->FocusLobby(L.Hit(G,E,*Player));
+    }
+    return FReply::Handled();
+}
+
+FReply SPaddleLobby::OnMouseWheel(const FGeometry& G, const FPointerEvent& E)
+{
+    if (Player.IsValid() && Player->LobbyOption != INDEX_NONE && E.GetWheelDelta() != 0)
+    {
+        const int32 Step = E.GetWheelDelta() < 0 ? 1 : -1;
+        const FOptionsLayout Menu(*Player);
+        const int32 Hover = Menu.Hit(FLayout(G, Player->ShowParkSettings()).Point(G,E));
+        const int32 Num = FPaddleLobby::OptionCount(Setting(Player->LobbyChoice));
+        if (Hover == INDEX_NONE) Player->HighlightLobbyOption(Player->LobbyOption + Step);
+        else
+        {
+            // Scroll the list under the pointer so a click always selects the highlighted row.
+            Player->FirstLobbyOption = FMath::Clamp(Menu.First + Step, 0, Num - Menu.Rows);
+            Player->HighlightLobbyOption(Hover + Player->FirstLobbyOption - Menu.First);
+        }
+    }
     return FReply::Handled();
 }
 
 FReply SPaddleLobby::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
-    if (Player.IsValid() && E.GetEffectingButton() == EKeys::LeftMouseButton)
-        Player->ChooseLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E,*Player));
+    if (!Player.IsValid()) return FReply::Handled();
+    const FLayout L(G, Player->ShowParkSettings());
+    if (Player->LobbyOption != INDEX_NONE)
+    {
+        if (E.GetEffectingButton() == EKeys::RightMouseButton) Player->CloseLobbyOptions(false);
+        else if (E.GetEffectingButton() == EKeys::LeftMouseButton)
+        {
+            const FOptionsLayout Menu(*Player);
+            const FVector2f P = L.Point(G,E);
+            const int32 Index = Menu.Hit(P);
+            if (Index == INDEX_NONE && Menu.Panel.Contains(P)) return FReply::Handled();
+            if (Index != INDEX_NONE) Player->HighlightLobbyOption(Index);
+            Player->CloseLobbyOptions(Index != INDEX_NONE);
+        }
+    }
+    else if (E.GetEffectingButton() == EKeys::LeftMouseButton) Player->ChooseLobby(L.Hit(G,E,*Player));
     return FReply::Handled();
 }
 
@@ -315,6 +471,12 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Touring::Label(G,Out,Layer,L.Scale,L.Origin+FVector2f(B.X+B.W*.5f,B.Y+B.H*.5f),Text,Font(Points),Color,B.W-14);
     };
     const FLinearColor Mint = FLinearColor::FromSRGBColor(FColor(166,225,182));
+    const auto Mark = [&](float X, float Y, FVector2f A, FVector2f B, FVector2f C, FLinearColor Color)
+    {
+        const auto Geo = G.ToPaintGeometry(FVector2f(20,20), FSlateLayoutTransform(L.Scale, (L.Origin + FVector2f(X,Y))*L.Scale));
+        FSlateDrawElement::MakeLines(Out, ++Layer, Geo, TArray<FVector2f>{A,B,C}, ESlateDrawEffect::None, Color, true, 2.6f);
+    };
+    const bool bPicking = Player->LobbyOption != INDEX_NONE;
     const FVector2f Size = FVector2f(G.GetLocalSize()) / L.Scale;
     Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,Pine.CopyWithNewOpacity(.46f));
     Box(0,0,972,574+L.Extra,Pine.CopyWithNewOpacity(.96f));
@@ -386,23 +548,34 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
     static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
-    for (int32 I = 0; I < Remove1; ++I)
+    const auto PaintControl = [&](int32 I)
     {
-        if (I == Copy && !(bPrivate && bHost)) continue;
+        if (I == Copy && !(bPrivate && bHost)) return;
         const auto B = L.Button(I);
         const bool bEnabled = Player->LobbyRowEnabled(I);
         const bool bFocus = bEnabled && Player->LobbyChoice == I;
         const bool bOption = I >= Arena && I <= Boost;
-        const bool Field = bOption || I == Format;
+        const bool Field = IsSetting(I);
         if (Field && bFocus) Box(B.X,B.Y,B.W,B.H,Touring::Focus.GetTint(FWidgetStyle()),Touring::Focus);
         else Box(B.X,B.Y,B.W,B.H,bFocus ? Honey : Surface);
         if (Field)
         {
             Caption(B.X+14,B.Y+(bOption ? 9 : 3),bOption ? Fields[I-Arena] : TEXT("FORMAT"),10,bFocus ? Honey : Muted);
-            if (bEnabled) Center({B.X+B.W-34,B.Y,34,B.H},TEXT("›"),18,Honey);
+            if (bEnabled)
+            {
+                const float Sign = bFocus && bPicking ? -1.f : 1.f;
+                Mark(B.X+B.W-31, B.Y+B.H*.5f-10, {3,10-3*Sign},{10,10+3*Sign},{17,10-3*Sign},Honey);
+            }
             Caption(B.X+14,B.Y+(bOption ? 33 : 20),Captions[I],16,bEnabled ? Cream : Muted,B.W-48);
         }
         else Center(B,Captions[I],I == Copy ? 13 : 16,bFocus ? Pine : bEnabled ? Cream : Muted);
+    };
+    for (int32 I = 0; I < Remove1; ++I)
+        if (!bPicking || I != Player->LobbyChoice) PaintControl(I);
+    if (bPicking)
+    {
+        Box(0,0,972,574+L.Extra,Pine.CopyWithNewOpacity(.60f));
+        PaintControl(Player->LobbyChoice);
     }
     const int32 Seconds = State->Score.bOvertime ? FMath::FloorToInt(State->Score.Clock) : FMath::CeilToInt(State->Score.Clock);
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),
@@ -414,10 +587,59 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bResuming ? Resume :
         Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d players    Invite friends to fill the open seats."),Lobby.Count(),Lobby.Capacity()) :
         bReady ? TEXT("Waiting for other players to ready up.") : TEXT("Kickoff starts when everyone is ready.");
+    const bool Pad = Player->UsesMenuGamepad(), PS = Pad && Player->UsesPlayStation();
+    if (bPicking)
+    {
+        const FOptionsLayout Menu(*Player);
+        const auto Action = Setting(Player->LobbyChoice);
+        const int32 Current = Lobby.CurrentOption(Action);
+        const int32 Highlight = Player->LobbyOption;
+        const int32 Num = FPaddleLobby::OptionCount(Action);
+        const auto Panel = Menu.Panel;
+        Box(Panel.X-3, Panel.Y-3, Panel.W+6, Panel.H+6, Honey);
+        Box(Panel.X, Panel.Y, Panel.W, Panel.H, Pine);
+        for (int32 I = 0; I < Menu.Rows; ++I)
+        {
+            const auto B = Menu.Item(I);
+            const int32 Index = I+Menu.First;
+            const bool Selected = Index == Highlight;
+            if (Selected) Box(B.X,B.Y,B.W,B.H,Honey,Tile);
+            Caption(B.X+10,B.Y+7,FPaddleLobby::OptionLabel(Action,Index),15,Selected ? Pine : Cream,B.W-46);
+            if (Index == Current)
+                Mark(B.X+B.W-29,B.Y+10,{2,10},{8,16},{18,4},Selected ? Pine : Mint);
+        }
+        if (Menu.bPreview)
+        {
+            const float X = Panel.X+246, Y = Panel.Y+12;
+            if (Preview) Box(X,Y,384,216,FLinearColor::White,*Preview->GetSlateBrush());
+            else Center({X,Y,384,216},TEXT("Preview unavailable"),14,Muted);
+            if (Num > Menu.Rows)
+            {
+                Box(X-8,Y+3,4,240,Surface);
+                Box(X-8,Y+3+240.f*Menu.First/Num,4,240.f*Menu.Rows/Num,Honey);
+            }
+            const TCHAR* Layouts[] = {TEXT("One goal at each end"),TEXT("Elevated goal openings"),
+                TEXT("New obstacles after each goal"),TEXT("Two goals at each end")};
+            static_assert(UE_ARRAY_COUNT(Layouts) == int32(EPaddleMap::Count));
+            const FString Title = Action == EPaddleLobbyAction::Map ? FString(Layouts[Highlight]) :
+                FPaddleLobby::OptionLabel(Action,Highlight);
+            Caption(X,Y+223,Title,13,Cream,303);
+            Center({X+304,Y+216,80,40},FString::Printf(TEXT("%d / %d"),Highlight+1,Num),12,Honey);
+        }
+        const bool Changed = Highlight != Current;
+        Caption(52,397+L.Extra,Changed ? TEXT("Changing this setting clears all ready votes.") :
+            TEXT("Current selection"),14,Changed ? Honey : Muted,445);
+        Caption(52,529+L.Extra,PS ? TEXT("D-pad    Browse       Cross    Confirm       Circle    Cancel") :
+            Pad ? TEXT("D-pad    Browse       A    Confirm       B    Cancel") :
+            TEXT("Arrows or wheel    Browse       Enter    Confirm       Esc    Cancel"),12,Muted);
+        return Layer;
+    }
     Caption(52,397+L.Extra,Status,14,bReady ? Mint : Cream);
-    Caption(52,529+L.Extra,Player->UsesMenuGamepad() && Player->UsesPlayStation() ? TEXT("D-pad    Navigate       Cross    Select       Circle    Focus Leave") :
-        Player->UsesMenuGamepad() ? TEXT("D-pad    Navigate       A    Select       B    Focus Leave") :
-        TEXT("Arrows    Navigate       Enter    Select       Esc    Focus Leave"),12,Muted);
+    const bool Options = IsSetting(Player->LobbyChoice) && Player->LobbyRowEnabled(Player->LobbyChoice);
+    const FString Help = FString::Printf(TEXT("%s    Navigate       %s    %s       %s    Focus Leave"),
+        Pad ? TEXT("D-pad") : TEXT("Arrows"), PS ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter"),
+        Options ? TEXT("View options") : TEXT("Select"), PS ? TEXT("Circle") : Pad ? TEXT("B") : TEXT("Esc"));
+    Caption(52,529+L.Extra,Help,12,Muted,680);
     if (bHost && L.Extra > 0)
         Caption(744,529+L.Extra,Player->UsesMenuGamepad() ?
             (Player->UsesPlayStation() ? TEXT("Triangle    Obstacles") : TEXT("Y    Obstacles")) :

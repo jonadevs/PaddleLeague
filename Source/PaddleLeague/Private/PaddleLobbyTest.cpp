@@ -3,6 +3,47 @@
 #include "PaddleStyle.h"
 #include "Misc/AutomationTest.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOptionsTest, "PaddleLeague.Online.LobbyOptions",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleOptionsTest::RunTest(const FString& Parameters)
+{
+    using A = EPaddleLobbyAction;
+    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost})
+    {
+        FPaddleLobby Lobby;
+        Lobby.Connect(0);
+        Lobby.Connect(1);
+        const uint32 Seen = Lobby.Revision;
+        Lobby.Apply(1, A::Loaded, Seen);
+        Lobby.Apply(1, A::Ready, Seen);
+        const int32 Count = Lobby.OptionCount(Action);
+        const int32 Current = Lobby.CurrentOption(Action);
+        const int32 Target = Count - 1;
+        TestFalse(TEXT("Reject a guest selection"), Lobby.Apply(1, Action, Seen, {}, Target));
+        TestFalse(TEXT("Reject stale selection"), Lobby.Apply(0, Action, Seen-1, {}, Target));
+        TestFalse(TEXT("Reject missing option"), Lobby.Apply(0, Action, Seen));
+        TestFalse(TEXT("Reject past end"), Lobby.Apply(0, Action, Seen, {}, Count));
+        TestFalse(TEXT("Reselect is a no-op"), Lobby.Apply(0, Action, Seen, {}, Current));
+        TestTrue(TEXT("Preserve vote and court"), Lobby.Revision == Seen && Lobby.Players[1].bReady &&
+            Lobby.Players[1].bLoaded && Lobby.CurrentOption(Action) == Current);
+        TestTrue(TEXT("Select last directly"), Lobby.Apply(0, Action, Seen, {}, Target) &&
+            Lobby.Revision == Seen+1 && Lobby.CurrentOption(Action) == Target && !Lobby.Players[1].bReady);
+        for (int32 I = 0; I < Count; ++I)
+        {
+            const FString Label = Lobby.OptionLabel(Action,I);
+            TestFalse(TEXT("Every option has a label"), Label.IsEmpty());
+            if (Action == A::Arena || Action == A::Map)
+            {
+                const FString Path = FPaths::ProjectContentDir()/TEXT("PaddleLeague/LobbyPreviews")/
+                    (Label.Replace(TEXT(" "), TEXT("")) + TEXT(".png"));
+                TestTrue(*Path, IFileManager::Get().FileSize(*Path) > 1024);
+            }
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRemoveTest, "PaddleLeague.Online.LobbyRemoval",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -33,7 +74,7 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     using A = EPaddleLobbyAction;
     FPaddleLobby Lobby;
     Lobby.Connect(0);
-    auto Act = [&](int32 I, A Action){ return Lobby.Apply(I, Action, Lobby.Revision); };
+    auto Act = [&](int32 I, A Action, int32 Option = INDEX_NONE){ return Lobby.Apply(I, Action, Lobby.Revision, {}, Option); };
     Act(0, A::Loaded);
     Act(0, A::Ready);
     TestFalse(TEXT("No solo kickoff"), Lobby.CanStart());
@@ -41,16 +82,16 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Lobby.Connect(2);
     TestEqual(TEXT("Two seats"), Lobby.Players.Num(), 2);
     TestFalse(TEXT("Cannot mark ready before loading"), Act(1, A::Ready));
-    TestFalse(TEXT("Guest cannot change arena"), Act(1, A::Arena));
+    TestFalse(TEXT("Guest cannot change arena"), Act(1, A::Arena, 1));
     TestTrue(TEXT("Standard is the default"), Lobby.Map == EPaddleMap::Standard);
-    TestFalse(TEXT("Guest cannot change map"), Act(1, A::Map));
-    TestFalse(TEXT("Guest cannot change duration"), Act(1, A::Duration));
-    TestFalse(TEXT("Guest cannot change boost"), Act(1, A::Boost));
+    TestFalse(TEXT("Guest cannot change map"), Act(1, A::Map, 1));
+    TestFalse(TEXT("Guest cannot change duration"), Act(1, A::Duration, 2));
+    TestFalse(TEXT("Guest cannot change boost"), Act(1, A::Boost, 1));
     Act(0, A::Loaded);
     Act(1, A::Loaded);
     Lobby.bResuming = true;
-    TestFalse(TEXT("Host cannot change score context"), Act(0, A::Duration) || Act(0, A::Map) ||
-        Act(0, A::Boost) || Act(0, A::Arena));
+    TestFalse(TEXT("Host cannot change score context"), Act(0, A::Duration, 2) || Act(0, A::Map, 1) ||
+        Act(0, A::Boost, 1) || Act(0, A::Arena, 1));
     TestFalse(TEXT("Resume keeps sides"), Act(0, A::SwapTeams) || Act(1, A::SwapTeams));
     TestTrue(TEXT("Both can ready on resume"), Act(0, A::Ready) && Act(1, A::Ready) && Lobby.CanStart());
     Act(1, A::Unready);
@@ -71,15 +112,15 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Unsupported models use a normal car"), Act(1, A::BrowseCar) &&
         Lobby.Apply(1, A::EquipCar, Lobby.Revision, TEXT("Bike")) && Lobby.Players[1].CarModel == TEXT("Kestrel"));
     const uint32 Standard = Lobby.Revision;
-    TestTrue(TEXT("Host selects Raised Goals"), Act(0, A::Map) && Lobby.Map == EPaddleMap::RaisedGoals);
+    TestTrue(TEXT("Host selects Raised Goals"), Act(0, A::Map, int32(EPaddleMap::RaisedGoals)) && Lobby.Map == EPaddleMap::RaisedGoals);
     TestTrue(TEXT("New map requires both drivers to load and vote again"),
         !Lobby.CanStart() && !Lobby.Players[0].bReady && !Lobby.Players[1].bReady &&
         !Lobby.Players[0].bLoaded && !Lobby.Players[1].bLoaded && !Act(0, A::Ready));
     TestFalse(TEXT("Old map load cannot unlock ready"), Lobby.Apply(1, A::Loaded, Standard));
-    TestTrue(TEXT("Host selects Reshuffle"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Reshuffle);
-    TestTrue(TEXT("Host selects Split Goals"), Act(0, A::Map) && Lobby.Map == EPaddleMap::SplitGoals);
-    TestTrue(TEXT("Host can return to Standard"), Act(0, A::Map) && Lobby.Map == EPaddleMap::Standard);
-    Act(0, A::Map);
+    TestTrue(TEXT("Host selects Reshuffle"), Act(0, A::Map, int32(EPaddleMap::Reshuffle)) && Lobby.Map == EPaddleMap::Reshuffle);
+    TestTrue(TEXT("Host selects Split Goals"), Act(0, A::Map, int32(EPaddleMap::SplitGoals)) && Lobby.Map == EPaddleMap::SplitGoals);
+    TestTrue(TEXT("Host can return to Standard"), Act(0, A::Map, int32(EPaddleMap::Standard)) && Lobby.Map == EPaddleMap::Standard);
+    Act(0, A::Map, 1);
     Act(0, A::Loaded);
     Act(1, A::Loaded);
     Act(0, A::Ready);
@@ -93,9 +134,9 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Reject delayed vote"), Lobby.Apply(1, A::Ready, Old));
     TestFalse(TEXT("No blank names"), Lobby.Apply(0, A::Rename, Lobby.Revision, TEXT(" \n ")));
     TestEqual(TEXT("Sanitize names"), FPaddleLobby::CleanName(TEXT(" Sam\n!  ")), FString(TEXT("Sam")));
-    Act(0, A::Duration);
-    Act(0, A::Boost);
-    Act(0, A::Arena);
+    Act(0, A::Duration, 2);
+    Act(0, A::Boost, 1);
+    Act(0, A::Arena, 1);
     Lobby.DisconnectGuest();
     Lobby.Connect(1);
     TestTrue(TEXT("Replacement inherits open side and settings"), !Lobby.Players[1].bOrange &&
@@ -108,13 +149,12 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
         Lobby.Apply(0, A::EquipCar, Lobby.Revision, TEXT("ModernRally")) && Lobby.Players[1].bChoosingCar &&
         Lobby.Apply(1, A::EquipCar, Lobby.Revision, TEXT("Shift01")) &&
         Lobby.Players[0].CarModel == TEXT("ModernRally") && Lobby.Players[1].CarModel == TEXT("Shift01"));
-    Act(0, A::Arena);
-    TestTrue(TEXT("Host can select Breakwater without changing layout"), Act(0, A::Arena)
+    TestTrue(TEXT("Host can select Breakwater without changing layout"), Act(0, A::Arena, int32(EPaddleVisualStyle::Breakwater))
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Breakwater) && Lobby.Map == EPaddleMap::RaisedGoals);
     for (uint8 Venue = uint8(EPaddleVisualStyle::Cove); Venue < uint8(EPaddleVisualStyle::Count); ++Venue)
-        TestTrue(TEXT("Venue changes keep the selected map"), Act(0, A::Arena)
+        TestTrue(TEXT("Venue changes keep the selected map"), Act(0, A::Arena, Venue)
             && Lobby.Arena == Venue && Lobby.Map == EPaddleMap::RaisedGoals);
-    TestTrue(TEXT("Arena wraps to Stadium"), Act(0, A::Arena)
+    TestTrue(TEXT("Host returns to Stadium"), Act(0, A::Arena, 0)
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Stadium));
     return true;
 }
@@ -127,11 +167,11 @@ bool FPaddleDoublesTest::RunTest(const FString& Parameters)
     FPaddleLobby Lobby;
     Lobby.Connect(0);
     Lobby.Connect(1);
-    auto Act = [&](int32 I, A Action){ return Lobby.Apply(I, Action, Lobby.Revision); };
-    TestFalse(TEXT("Only host opens extras"), Act(1, A::Format));
-    TestTrue(TEXT("Host opens extras"), Act(0, A::Format) && Lobby.Capacity() == 4);
+    auto Act = [&](int32 I, A Action, int32 Option = INDEX_NONE){ return Lobby.Apply(I, Action, Lobby.Revision, {}, Option); };
+    TestFalse(TEXT("Only host opens extras"), Act(1, A::Format, 1));
+    TestTrue(TEXT("Host opens extras"), Act(0, A::Format, 1) && Lobby.Capacity() == 4);
     Lobby.Connect(2);
-    TestFalse(TEXT("No shrinking an occupied room"), Act(0, A::Format));
+    TestFalse(TEXT("No shrinking an occupied room"), Act(0, A::Format, 0));
     Lobby.Connect(3);
     Lobby.Connect(4);
     TestEqual(TEXT("Only four seats"), Lobby.Count(), 4);
@@ -152,11 +192,11 @@ bool FPaddleDoublesTest::RunTest(const FString& Parameters)
     Lobby.Connect(1);
     TestTrue(TEXT("Replacement balances teams"), Lobby.Players[1].bOrange);
     Lobby.bResuming = true;
-    TestFalse(TEXT("No rule changes on resume"), Act(0, A::Format) || Act(3, A::SwapTeams));
+    TestFalse(TEXT("No rule changes on resume"), Act(0, A::Format, 0) || Act(3, A::SwapTeams));
     Lobby.bResuming = false;
     Lobby.DisconnectGuest(3);
     Lobby.DisconnectGuest(2);
-    TestTrue(TEXT("Return to 1v1"), Act(0, A::Format) && Lobby.Capacity() == 2 &&
+    TestTrue(TEXT("Return to 1v1"), Act(0, A::Format, 0) && Lobby.Capacity() == 2 &&
         Lobby.Players[0].bOrange != Lobby.Players[1].bOrange);
     return true;
 }

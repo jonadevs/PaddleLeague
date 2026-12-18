@@ -17,6 +17,8 @@ struct FPaddlePlayerStats
     int32 Saves = 0;
     UPROPERTY()
     int32 Shots = 0;
+    UPROPERTY()
+    int32 FastestKmh = 0;
 
     int32 Points() const { return 100 * Goals + 50 * (Assists + Saves) + 10 * Shots; }
 };
@@ -29,6 +31,8 @@ struct FPaddleMatchStats
 
     UPROPERTY()
     FPaddlePlayerStats Players[4];
+    UPROPERTY()
+    FGuid MatchId;
     UPROPERTY()
     int32 Scorer = INDEX_NONE;
     UPROPERTY()

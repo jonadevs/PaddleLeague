@@ -410,6 +410,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     LastBallVz = VerticalSpeed;
     if (IsBallScored(Location, Arena->GetMap()))
     {
+        GoalCrossing = Location;
         bBlueScored = Location.X > 0;
         MatchTracker.Goal(bBlueScored, RuleSteps * PaddlePhysics::StepSeconds, FVector(Body->V()).Size());
         if (bBlueScored) ++BlueGoals;
@@ -417,7 +418,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         Car.PlayGoal();
         Phase = EDuelPhase::Goal;
         bReshuffleAfterGoal = Arena->GetMap() == EPaddleMap::Reshuffle;
-        PhaseSteps = PaddlePhysics::StepsFor(1.75);
+        PhaseSteps = PaddlePhysics::StepsFor(GoalSeconds);
         AddEvent(FString::Printf(TEXT("goal %s %d-%d at %s"), bBlueScored ? TEXT("player") : TEXT("bot"),
             BlueGoals, OrangeGoals, *Location.ToCompactString()));
     }
@@ -475,12 +476,6 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    EPaddleMap Map = EPaddleMap::Standard;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
-    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
-
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
     FPaddlePreferences Startup;
@@ -500,6 +495,12 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
                 Wanted = static_cast<EPaddleVisualStyle>(Startup.VisualStyle);
         }
     }
+    EPaddleMap Map = bLan ? EPaddleMap::Standard : Startup.OfflineMap;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
+    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
+
     FString Requested;
     if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) && !PaddleStyle::Parse(Requested, Wanted))
     {
@@ -643,7 +644,8 @@ bool APaddleGameMode::RemoveLobbyGuest(APlayerController* Sender, int32 Target, 
     return true;
 }
 
-void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
+void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision,
+    const FString& Text, int32 Option)
 {
     auto* State = GetGameState<APaddleLanState>();
     if (!bLan || !State || !Sender || !Sender->GetPawn()) return;
@@ -670,7 +672,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
         return;
     }
-    if (!State->Lobby.Apply(Index, Action, Revision, Text)) return;
+    if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
     State->ForceNetUpdate();
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {
@@ -820,6 +822,7 @@ void APaddleGameMode::StartDuel()
     const auto* State = GetGameState<APaddleLanState>();
     Clock = State ? State->Lobby.Minutes * 60. : 300.;
     MatchTracker = {};
+    MatchTracker.Stats.MatchId = FGuid::NewGuid();
     bOvertime = false;
     BlueGoals = OrangeGoals = 0;
     GoalAnnouncementUntil = 0;
@@ -831,6 +834,7 @@ void APaddleGameMode::StartDuel()
 void APaddleGameMode::ReturnToTraining()
 {
     if (bLan) return;
+    EndGuidedPractice();
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
@@ -984,11 +988,29 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         return;
     }
     // The match rules run inside the physics step (StepDuel).
+    if (Phase == EDuelPhase::Finished)
+        if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
+            Player->RecordCareerResult();
     if (IsDuel()) return;
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
-    if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap()))
+    const bool bScored = bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap());
+    if (InGuidedPractice())
     {
+        if (!Car || !bBallReady || Car->IsSettling()) return;
+        if (!bScored && (IsOutsideArena(Ball->GetActorLocation()) || IsOutsideArena(Car->GetActorLocation())))
+            ResetPractice(*Car);
+        else if (InTutorial()) TickTutorial(*Car, bScored);
+        else if (Challenges.Tick(*Car, *Ball, bScored, GetWorld()->GetTimeSeconds()))
+        {
+            if (Challenges.Score) Car->PlayGoal();
+            if (auto* Player = Cast<APaddlePlayerController>(Car->GetController())) Player->ShowLessonResult();
+        }
+        return;
+    }
+    if (bScored)
+    {
+        GoalCrossing = Ball->GetActorLocation();
         ++GoalsScored;
         RegeneratePark();
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
@@ -1012,6 +1034,14 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     }
 }
 
+double APaddleGameMode::GoalAge() const
+{
+    if (Phase == EDuelPhase::Goal) return GoalSeconds - GetPhaseTime();
+    if (Phase == EDuelPhase::Training && GoalAnnouncementUntil > 0.)
+        return GetWorld()->GetTimeSeconds() - (GoalAnnouncementUntil - 1.5);
+    return -1.;
+}
+
 float APaddleGameMode::GoalAnnouncementOpacity() const
 {
     return FMath::Clamp((GoalAnnouncementUntil - GetWorld()->GetTimeSeconds()) / .35, 0., 1.);
@@ -1020,8 +1050,19 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    if (Challenges.InProgress() && IsValid(Ball))
+    {
+        Challenges.Reset(Car, *Ball);
+        ResetBoostPads();
+        return;
+    }
+    bLessonScored = bFeedStarted = bRebounded = bSawFlip = false;
     Car.ResetTo(CarStart);
-    if (IsValid(Ball))
+    if (Lesson == EPaddleLesson::Rebound)
+    {
+        Ball->ResetTo(FVector(3800, 0, BallStart.Z));
+    }
+    else if (IsValid(Ball))
     {
         Ball->ResetTo(BallStart);
     }

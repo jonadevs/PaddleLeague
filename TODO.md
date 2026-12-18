@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.12.0 Career playtest](README.md#career). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -17,7 +17,6 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Arena graphics
 
-- [ ] Reduce shimmer and breaks in distant enclosure cables at shallow camera angles.
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 - [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
@@ -27,11 +26,15 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 - [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
 - [ ] Add `PaddleLeague.Fit` to the focused checks in [ValidateProject.ps1](Tools/ValidateProject.ps1).
 - [ ] Run [CompareStylePerformance.ps1](Tools/CompareStylePerformance.ps1) on the latest fullscreen capture during validation. Keep offscreen results separate.
-- [ ] Update the [Mac review instructions](README.md#on-a-mac-with-the-editor-module-built) and `Settings.StyleSwitch` notes in the README to match the [13 arena styles](Source/PaddleLeague/Private/PaddleStyle.h) and 39 style and preset combinations.
 
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
+- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all five host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
+
+- [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
 - [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
@@ -43,12 +46,16 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Controls and Windows release
 
+- [ ] Playtest [Change court](README.md#court-selection) with a physical controller and mouse. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
 - [ ] Follow the [hardware checks](Planung/PlaytestPolish.md) with physical DualShock 4, DualSense and Xbox controllers over USB and Bluetooth. Test hot-plugging, held inputs on disconnect, triggers, prompts and duplicate input with controller mapping software.
 - [ ] Remap primary and alternate keyboard keys and controller bindings. Check conflicts, cancellation, Free Play shortcuts, old saves, restart and restored defaults in solo play and both network roles.
 - [ ] Playtest [Touring](Planung/Concepts/README.md#pitch-side-menu) with a controller. From the lobby and match results, open Change Car, switch between Vehicle and Boost, and confirm the preview with Done or Back. Check the focus on return, the host’s end-match warning and the readability of both flip cues above each boost meter.
 - [ ] Run the [Shipping build](README.md#package-a-windows-build) with the editor closed. Check first launch and a migrated profile, Garage and menu focus, orbit, Esc/Back, leave confirmation, re-entry into both modes, fullscreen Alt+Tab, saved display and arena choices after restart, and Quit.
 
 ### Driving and ball control
+
+- [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.
+- [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.
 
 - [ ] Compare mirrored roof starts at rest and at speed, including 1 cm offsets and diagonals. Try a catch, S-turn, hood pickup and flick. Record drift and separation times at native scale. Treat the [older measurements](Planung/RoofDribbleMeasurements.md) as historical.
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
@@ -72,8 +79,10 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Graphics and performance
 
-- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
+- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
+- [ ] Score at both ends in [all 13 venues](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Check the net ripple, glass pulse and sound from both cameras. Use the [venue guide](README.md#goal-celebrations) to check each animation. Compare the Classic cords, the Alpine skyline and the visibility of the ball against bright effects on each preset. Check a host and guest with different venue settings and verify the effects settle before kickoff.
+- [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
 - [ ] On two PCs, save different car and boost pairings with Done and Back. Restart and join a match. Verify both players see the same car bodies and each sees their own boost choice on every car.
@@ -100,11 +109,41 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use
 
 ## Future ideas
 
+These priorities reflect the game review. They suggest what to explore first and carry no release dates.
+
+### Very high priority · Learning and solo play
+
+- [ ] **Bot difficulty.** Offer Rookie, Amateur, Pro and All-Star opponents. Vary reaction time, positioning and boost management. Teach stronger bots to flip into shots, follow wall rebounds and contest aerials at both ends, especially on Raised Goals.
+- [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.
+
+### High priority · Match highlights, progress and multiplayer
+
+- [ ] **Instant goal replays.** Show the last 5–8 seconds from a ball-following camera, slow down the decisive touch and show scorer, assist and speed. Let players skip the replay or save a favourite goal.
+- [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
+- [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
+- [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.
+- [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
+
+### Medium-high priority · Arcade and custom games
+
+- [ ] **Arcade menu.** Feature Raised Goals, Split Goals and Reshuffle together. Explain what changes in each layout and keep Standard easy to find for competitive play.
+- [ ] **Custom rules.** Let hosts save presets for gravity, game speed, ball size, weight and bounce, boost regeneration, jumps, demolition rules and respawn time. Offer first-to-score targets alongside timed matches.
+
+### Medium priority · Teamwork and player identity
+
+- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
+- [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
+- [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.
+
+### Later · Expanded play options
+
+- [ ] Offer local split-screen for players sharing a PC.
+- [ ] Record and replay complete matches.
+- [ ] Explore leaderboards, ranked divisions and seasons once casual play has enough active players.
+- [ ] Explore larger formats such as 3v3.
+
 ### Modes and vehicles
 
-- [ ] Record and replay complete matches.
-- [ ] Explore leaderboards and ranked play.
-- [ ] Explore team sizes beyond 1v1 and 2v2.
 - [ ] Bring Bike to multiplayer and balance it against human car drivers.
 - [ ] Replace the bike’s placeholder shell with a model that makes shoulder contact easy to judge.
 
@@ -125,15 +164,9 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use
 
 The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reactions to goals. Keep the action clear of the pitch and let it settle before kickoff.
 
-- [ ] **Soundcheck** — Move the level meters and add an instrument to the victory riff after each goal.
-- [ ] **Blue Hour** — Let the whale call as a shoal passes the scoring team’s windows.
-- [ ] **Kiln** — Light the kiln doors in sequence down the terraces.
-- [ ] **Paper Valley** — Unfold another layer of landscape after each goal.
-- [ ] **Night Mail** — Drop a team-coloured parcel down a chute and send the van away at full time.
-- [ ] **Totality** — Turn the dishes toward the scoring end and brighten the corona.
-- [ ] **Breakwater** — Break a wave against the rocks at the scoring end.
-- [ ] **Glasshouse** — Open the brass vents and stir the leaves along the gallery.
-- [ ] **Pocket League** — Add a train carriage in the scorer’s colour and replay the goal order at the final whistle.
+- [ ] **Soundcheck** — Build on the four-note victory riff by adding an instrument after each goal.
+- [ ] **Night Mail** — Send the delivery van away at full time.
+- [ ] **Pocket League** — Replay the goal order with a train of team-coloured carriages at the final whistle.
 
 ### Graphics and audio options
 

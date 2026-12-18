@@ -289,7 +289,12 @@ void APaddleCar::Tick(float DeltaSeconds)
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
-    if (bLocal) UpdateCameraInput(DeltaSeconds, *Player);
+    if (bLocal)
+    {
+        if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
+            CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+        UpdateCameraInput(DeltaSeconds, *Player);
+    }
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -337,7 +342,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     const bool bMatch = !Mode || Mode->IsDuel() || Mode->IsLan();
     const bool bReadInput = bLocal && !Player->InLobby() && !Player->IsControlsMenuOpen() && !Player->IsGarage();
     if (Shift && !bBot && bMatch) Shift->MatchTick(DeltaSeconds, bReadInput ? Player : nullptr);
-    else if (bReadInput && HasShift()) Shift->Tick(DeltaSeconds, *Player);
+    else if (bReadInput && HasShift() && !Mode->InGuidedPractice()) Shift->Tick(DeltaSeconds, *Player);
     if (bReadInput && !Mode) Player->SendLanControls(Controls, DeltaSeconds);
     if (Shift && !bMatch && (Shift->Active() || Shift->bBraking))
     {

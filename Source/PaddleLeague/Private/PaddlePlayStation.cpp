@@ -191,7 +191,12 @@ namespace
                     SDL_SetJoystickVirtualButton(Stick, SDL_GAMEPAD_BUTTON_START, false);
                     SDL_SetJoystickVirtualAxis(Stick, SDL_GAMEPAD_AXIS_LEFTY, 29000);
                     Poll();
-                    Test.TestEqual(TEXT("Stick down selects settings"), Owner->GetPauseChoice(), 1);
+                    Test.TestEqual(TEXT("Stick down selects Change court"), Owner->GetPauseChoice(), 1);
+                    SDL_SetJoystickVirtualAxis(Stick, SDL_GAMEPAD_AXIS_LEFTY, 0);
+                    Poll();
+                    SDL_SetJoystickVirtualAxis(Stick, SDL_GAMEPAD_AXIS_LEFTY, 29000);
+                    Poll();
+                    Test.TestEqual(TEXT("Next flick selects settings"), Owner->GetPauseChoice(), 2);
                     SDL_SetJoystickVirtualButton(Stick, SDL_GAMEPAD_BUTTON_SOUTH, true);
                     Poll();
                     Test.TestTrue(TEXT("Cross enters settings"), Owner->IsControlsMenuOpen() && !Owner->IsFreePlayPaused());

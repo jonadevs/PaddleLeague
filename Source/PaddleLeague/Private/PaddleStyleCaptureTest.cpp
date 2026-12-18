@@ -79,6 +79,21 @@ namespace PaddleBaseline
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
+        if (!bTiming && FParse::Param(FCommandLine::Get(),TEXT("GoalShowFilm")))
+        {
+            // Frame the goal alongside its venue reaction. Show the kiln terrace
+            // from across the pitch and the radio dishes against the eclipse.
+            const FVector Shot(3510,-275,210);
+            if (Venue==EPaddleVisualStyle::Kiln)
+                return {{TEXT("Celebration"),Start,Shot,{440,3660,520},{2510,-3980,820}}};
+            if (Venue==EPaddleVisualStyle::Glasshouse)
+                return {{TEXT("Celebration"),Start,Shot,{440,3660,520},{2430,-3980,1290}}};
+            if (Venue==EPaddleVisualStyle::AlpineDusk)
+                return {{TEXT("Celebration"),Start,Shot,{490,-130,240},{6500,0,1510}}};
+            if (Venue==EPaddleVisualStyle::Totality)
+                return {{TEXT("Celebration"),Start,Shot,{-870,120,480},{6850,-420,1770}}};
+            return {{TEXT("Celebration"),Start,Shot,{1160,-130,240},{6500,0,710}}};
+        }
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
         const FVector Wheel = Start + FVector(Driver.ShownAxleX(1.), -Driver.ShownTrackHalf(),
             Driver.ShownWheelRadius() - H);
@@ -123,6 +138,15 @@ namespace PaddleBaseline
         const FPose Wall{TEXT("Wall"), {2000, Side-H, 627}, {2360, Side-R, 693},
             {1693, Side-233, 727}, {2360, Side-R, 693}, true};
         const bool bLighting = FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"));
+        // Lobby stills use a higher sideline view for scenery and a shared end-on view for goal layouts.
+        if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("LobbyPreviews")))
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("ClubReview")))
+                return {{TEXT("Venue"), {-1850,-1100,H}, {0,0,R}, {-3720,-2910,1220}, {900,300,840}}};
+            if (FParse::Param(FCommandLine::Get(), TEXT("Reshuffle")))
+                return {{TEXT("Layout"), Start, {0,0,R}, {-4560,0,1800}, {400,0,45}}};
+            return {{TEXT("Layout"), {3210,-520,H}, {4210,950,R}, {2180,0,550}, {5120,0,520}}};
+        }
         if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals")))
         {
             return {Kickoff,
@@ -135,6 +159,10 @@ namespace PaddleBaseline
                 {TEXT("GoalFront"), {3600,-420,H}, {4800,390,950}, {2810,0,375}, {5120,0,830}},
                 {TEXT("GoalAngle"), {-3890,250,H}, {-4940,-240,320}, {-3110,-1860,550}, {-5120,-130,765}}};
         }
+        const FPose Front{TEXT("GoalFront"), {3990,-390,H}, {4820,520,R}, {3710,0,182}, {5120,0,316}};
+        const FPose Angle{TEXT("GoalAngle"), {-4240,480,H}, {-4970,-640,R}, {-4430,-1530,290}, {-5180,-440,363}};
+        if (!bTiming && FParse::Param(FCommandLine::Get(),TEXT("ClubReview")))
+            return {{TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}}, Front, Angle, Wall};
         if (bTiming && !bLighting)
         {
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
@@ -178,12 +206,14 @@ namespace PaddleBaseline
                 const FVector Target = Venue == EPaddleVisualStyle::Totality ? FVector(0,-1950,1280)
                     : Venue == EPaddleVisualStyle::Kiln || Venue == EPaddleVisualStyle::PaperValley ? FVector(0,-500,730)
                     : FVector(0,1180,245);
-                return {Kickoff,
+                TArray<FPose> Views = {Kickoff,
                     {TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}},
                     {TEXT("Gallery"), Start, {0,0,R}, {-1860,-1500,410}, {2200,-6500,625}},
                     {TEXT("Reverse"), Start, {0,0,R}, {1510,0,460}, {-8000,0,450}},
                     {TEXT("Balcony"), Start, {0,0,R}, {-1500,1380,425}, {4100,6420,520}},
                     {TEXT("Overview"), Start, {0,0,R}, Balcony, Target}};
+                Views.Append({Front,Angle,Wall});
+                return Views;
             }
             if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
             {
@@ -207,8 +237,7 @@ namespace PaddleBaseline
                 Shots.Add({Sign>0 ? TEXT("NorthBank") : TEXT("SouthBank"), Start, {0,0,R},
                     Pad+FVector(-295,-Sign*405,155),Pad+FVector(90,Sign*145,86)});
             }
-            Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
-            Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
+            Shots.Append({Front,Angle});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});
             // Drive the real pickup state for matched views. Move the car back
             // behind the camera before capture, well inside the recharge time.
@@ -259,7 +288,13 @@ namespace PaddleBaseline
         const bool bTiming;
         const bool bShadowRun = FParse::Param(FCommandLine::Get(), TEXT("StyleShadowRun"));
         const TArray<FPose> Views;
-        const FString Style;
+        FString Style;
+        const bool bClubReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("ClubReview"));
+        const EPaddleVisualStyle FirstVenue = Game.GetStyle()->GetStyle();
+        const FPaddleGraphicsDetail FirstDetail = Game.GetStyle()->GetDetail();
+        int32 CapturedVenues = 0;
+        const bool bGoalFilm = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("GoalShowFilm"));
+        int32 InitialGoals = 0;
         const FString Run = FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8);
         const FString Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") / Run;
         int32 Index = 0;
@@ -315,6 +350,8 @@ namespace PaddleBaseline
         bool Finish(const TCHAR* Error = nullptr)
         {
             if (Error) Test.AddError(Error);
+            if (bClubReview && Game.GetStyle()->GetStyle()!=FirstVenue && !Game.SetVisualStyle(FirstVenue,FirstDetail))
+                Test.AddError(TEXT("Could not restore venue after club review"));
             if (OriginalLevels.IsSet()) Scalability::SetQualityLevels(OriginalLevels.GetValue());
             if (OriginalDetail.IsSet()) Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
             if (Repainted.IsValid()) Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(false));
@@ -457,7 +494,7 @@ namespace PaddleBaseline
                     Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(true));
                 }
                 Entered = Now;
-                if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
+                if (bClubReview || FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
                 {
                     // Start each still review at the opening pose, independent of
                     // shader compilation and automation startup time.
@@ -495,7 +532,12 @@ namespace PaddleBaseline
                     Car.BoostFX->Draw();
                 }
             }
-            Game.GetBall()->ResetTo(Pose.Ball);
+            if (!bGoalFilm || SettleFrames<60) Game.GetBall()->ResetTo(Pose.Ball);
+            if (bGoalFilm && SettleFrames==59)
+            {
+                InitialGoals = Game.GetGoalsScored();
+                Game.GetBall()->Launch(FVector(3600.,0.,250.));
+            }
 
             ++SettleFrames;
             if (bTiming ? Now - Entered < 2.0 : SettleFrames < 60) return false;
@@ -513,7 +555,9 @@ namespace PaddleBaseline
             static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
             static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
             const bool WhaleReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview"));
-            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) : WhaleReview ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
+            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) :
+                FParse::Param(FCommandLine::Get(), TEXT("LobbyPreviews")) ? FIntPoint(640,360) :
+                (WhaleReview || bGoalFilm) ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
             if (Size != Target || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
             {
                 Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));
@@ -565,6 +609,21 @@ namespace PaddleBaseline
                     return false;
                 }
             }
+            else if (bGoalFilm)
+            {
+                const int32 FilmFrame = SettleFrames-60;
+                if (!FApp::UseFixedTimeStep() || !FMath::IsNearlyEqual(FApp::GetFixedDeltaTime(),1./30.,1.e-6))
+                    return Finish(TEXT("Goal review requires a fixed 30 fps step"));
+                if (FilmFrame>0 && (GFrameCounter!=PreviousFrame+1 || FScreenshotRequest::IsScreenshotRequested()
+                    || IFileManager::Get().FileSize(*PendingImage)<=0))
+                    return Finish(TEXT("Missing frame in goal review"));
+                if (FilmFrame==78)
+                    return Finish(Game.GetGoalsScored()==InitialGoals+1 ? nullptr : TEXT("Expected one Free Play goal"));
+                PreviousFrame = GFrameCounter;
+                PendingImage = Folder / FString::Printf(TEXT("Goal_%04d.png"),FilmFrame);
+                FScreenshotRequest::RequestScreenshot(PendingImage,false,false);
+                return false;
+            }
             else if (WhaleReview)
             {
                 auto* Hour = Cast<APaddleBlueHour>(Game.GetStyle());
@@ -603,6 +662,15 @@ namespace PaddleBaseline
             }
             Entered = 0;
             if (++Index < Views.Num()) return false;
+            if (bClubReview && ++CapturedVenues < int32(EPaddleVisualStyle::Count))
+            {
+                const auto Next = EPaddleVisualStyle((int32(FirstVenue)+CapturedVenues)%int32(EPaddleVisualStyle::Count));
+                if (!Game.SetVisualStyle(Next,FirstDetail) || Game.GetStyle()->GetStyle()!=Next)
+                    return Finish(TEXT("Failed to load venue during club review"));
+                Style = FString(PaddleStyle::GetName(Next)).Replace(TEXT(" "), TEXT(""));
+                Index = 0;
+                return false;
+            }
             if (bTiming && !WriteTimes()) return Finish(TEXT("Could not save StyleFrames.csv"));
             return Finish();
         }

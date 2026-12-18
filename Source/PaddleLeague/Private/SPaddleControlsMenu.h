@@ -57,6 +57,11 @@ public:
 
 private:
     TWeakObjectPtr<APaddlePlayerController> Player;
+    TArray<FSlateBrush> Thumbnails;
+    FSlateBrush CourtPreview;
+    void LoadThumbnails();
+    int32 HitCourt(const FGeometry& G, const FPointerEvent& E) const;
+    int32 PaintCourt(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer) const;
     int32 Hit(const FGeometry& Geometry, const FPointerEvent& Event) const;
     int32 Pressed = INDEX_NONE;
     int32 Hovered = INDEX_NONE;

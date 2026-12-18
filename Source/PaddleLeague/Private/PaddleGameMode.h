@@ -7,6 +7,7 @@
 #include "PaddleLobby.h"
 #include "PaddleMatchStats.h"
 #include "PaddleReconnect.h"
+#include "PaddleChallenges.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
@@ -35,6 +36,8 @@ struct FPaddleMatchTrace
     TArray<double> States;
 };
 
+enum class EPaddleLesson : uint8 { Off, Steer, Camera, Boost, Jump, Flip, Goal, Rebound };
+
 UCLASS()
 class APaddleGameMode : public AGameModeBase
 {
@@ -52,10 +55,20 @@ public:
     void GuestLeaving(APlayerController* Sender);
     bool RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision);
     void LanReady(APlayerController* Sender, bool bRematch = true);
-    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
+    void SendQuickChat(APlayerController* Sender, uint8 Id, uint32 Revision);
+    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text,
+        int32 Option = INDEX_NONE);
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
+    FPaddleChallenges Challenges;
+    bool StartGuidedPractice(EPaddleDrill Drill = EPaddleDrill::None);
+    bool InGuidedPractice() const { return InTutorial() || Challenges.InProgress(); }
+    bool AdvanceTutorial();
+    EPaddleLesson GetLesson() const { return Lesson; }
+    bool InTutorial() const { return Lesson != EPaddleLesson::Off; }
+    bool LessonScored() const { return bLessonScored; }
+    bool ReboundReady() const { return bRebounded; }
     void StartDuel();
     void ReturnToTraining();
     APaddleCar* GetRivalCar() const { return Drivers[1].Get(); }
@@ -73,6 +86,9 @@ public:
     bool PlayerScoredLast() const { return bBlueScored; }
     double GetClock() const { return Clock; }
     double GetPhaseTime() const;
+    static constexpr double GoalSeconds = 1.75;
+    FVector GetGoalCrossing() const { return GoalCrossing; }
+    double GoalAge() const;
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
     bool CycleMap(int32 Direction);
@@ -128,6 +144,15 @@ private:
     friend class FPaddleRepeatableMatchTest;
 #endif
     APaddleCar* GetPlayerCar() const;
+    void TickTutorial(APaddleCar& Car, bool bScored);
+    void EndGuidedPractice();
+    EPaddleLesson Lesson = EPaddleLesson::Off;
+    EPaddleMap PreviousMap = EPaddleMap::Standard;
+    uint32 PreviousSeed = 0;
+    bool bLessonScored = false;
+    bool bFeedStarted = false;
+    bool bRebounded = false;
+    bool bSawFlip = false;
     // The match rules, once per physics step, judged from the bodies themselves.
     void StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall);
     void StepRespawn(APaddleCar& Car);
@@ -176,6 +201,7 @@ private:
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;
+    FVector GoalCrossing = FVector::ZeroVector;
 
     UPROPERTY()
     TObjectPtr<APaddleArena> Arena;

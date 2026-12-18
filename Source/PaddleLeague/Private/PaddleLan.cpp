@@ -72,6 +72,7 @@ void FPaddleScore::Capture(const APaddleGameMode& Game)
     PhaseTime = Game.GetPhaseTime();
     bOvertime = Game.IsOvertime();
     bBlueScored = Game.PlayerScoredLast();
+    if (Phase == EDuelPhase::Goal) GoalCrossing = Game.GetGoalCrossing();
 }
 
 APaddleLanState::APaddleLanState()
@@ -138,6 +139,9 @@ void APaddleLanState::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     NetworkStats.Tick(*this, DeltaSeconds);
     UpdateLobby();
+    if (Score.Phase == EDuelPhase::Finished)
+        if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
+            Player->RecordCareerResult();
     if (!HasAuthority() && ClientArena && Lobby.Map == EPaddleMap::Reshuffle)
         ClientArena->RefreshObstacles(Lobby.LayoutSeed, ClientCourt, Lobby.Park);
 #if WITH_DEV_AUTOMATION_TESTS

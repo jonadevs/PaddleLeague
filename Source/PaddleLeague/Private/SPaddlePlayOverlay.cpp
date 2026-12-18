@@ -44,16 +44,17 @@ namespace
         }
     };
 
-    Vec Button(int32 I) { return I == 3 ? Vec(879,474) : Vec(64,255+62*I); }
+    Vec Button(int32 I, int32 Side) { return I == Side ? Vec(879,474) : Vec(64,255+62*I); }
 
-    int32 Hit(const FGeometry& G, const FPointerEvent& E)
+    int32 Hit(const FGeometry& G, const FPointerEvent& E, bool Learning)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
-        for (int32 I=0; I<4; ++I)
+        const int32 Side = Learning ? 3 : 4;
+        for (int32 I=0; I<=Side; ++I)
         {
-            const Vec D = P-Button(I);
-            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==3 ? 325 : 308) && D.Y < (I==3 ? 44 : 56)) return I;
+            const Vec D = P-Button(I,Side);
+            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==Side ? 325 : 308) && D.Y < (I==Side ? 44 : 56)) return I;
         }
         return INDEX_NONE;
     }
@@ -112,6 +113,7 @@ namespace
 
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
+        float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop);
         void MatchDetails(const FPaddleMatchHUD& Match);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
@@ -120,7 +122,9 @@ namespace
         void FocusBall(Vec Center, float Radius, float Gap, bool bOutline);
         void BallCam(const APaddlePlayerController& Player, bool bTracking, float Age);
         void Shortcuts(const APaddlePlayerController& Player, bool bPause);
-        void Pause(const APaddlePlayerController& Player, int32 Goals);
+        void ChallengeCard(const APaddlePlayerController& Player, const FPaddleChallenges& Run, bool Paused);
+        void LessonCard(const APaddlePlayerController& Player, const APaddleGameMode& Game, bool Paused);
+        void Pause(const APaddlePlayerController& Player, const APaddleGameMode* Game);
     };
 
     void FPainter::Scoreboard(const FPaddleMatchHUD& Match)
@@ -159,6 +163,103 @@ namespace
                 Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
                 15,Team,.5f);
         }
+    }
+
+    float FPainter::QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top)
+    {
+        const auto& Chat = Player.GetQuickChat();
+        const int32 Local = Lan.LocalSeat();
+        if (!Lan.Lobby.Occupied(Local)) return Top;
+        const double Now = FPlatformTime::Seconds();
+        const bool Final = Lan.Score.Phase == EDuelPhase::Finished;
+        const bool Open = Chat.Open(Now,Final);
+        const bool Pad = Open ? Chat.Pad : Player.UsesMenuGamepad();
+        const TCHAR* Keys[] = {TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4")};
+        const TCHAR* Directions[] = {TEXT("Up"),TEXT("Right"),TEXT("Down"),TEXT("Left")};
+        const TCHAR* Groups[] = {TEXT("Team"),TEXT("Praise"),TEXT("Reply"),TEXT("Mute")};
+        const auto Shortcut = [&](int32 I) {
+            return Pad && (Final || !Player.IsBoundToControl(PaddleChat::Direction(I))) ? Directions[I] : Keys[I];
+        };
+        // The results screen has two free columns below the stats table.
+        Vec P = Final ? L.Origin+Vec(482,545) : Vec(26,Top);
+        constexpr float W = 364;
+        if (Open)
+        {
+            const auto Accent = Chat.Group == PaddleChat::Team ?
+                (Lan.Lobby.Players[Local].bOrange ? Orange : TeamBlue) : Honey;
+            const auto Scope = Chat.Group == PaddleChat::Team ? TEXT("Teammates only") :
+                Chat.Group == PaddleChat::Mute ? TEXT("Only you") : TEXT("Everyone");
+            const int32 Rows = Chat.Group == PaddleChat::Mute ?
+                (Chat.MuteAll ? 1 : Lan.Lobby.Count()) : PaddleChat::Choices;
+            const float Height = 46 + 30*Rows;
+            Box(P,{W,Height},Panel,0,&Touring::Button);
+            Label(P+Vec(16,19),Groups[Chat.Group],15,Accent);
+            Label(P+Vec(W-16,19),Scope,12,Touring::Muted,1,false);
+            const float Fraction = float((Chat.PickUntil-Now)/PaddleChat::PickSeconds);
+            Box(P+Vec(14,36),{(W-28)*Fraction,2},Accent);
+            int32 Row = 0;
+            for (int32 I=0; I<PaddleChat::Choices; ++I)
+            {
+                const FString Option = Chat.Option(Lan.Lobby,Local,I);
+                if (Option.IsEmpty()) continue;
+                const Vec R = P+Vec(0,55+30*Row++);
+                Box(R+Vec(14,-12),{66,24},Touring::Surface);
+                Label(R+Vec(47,0),Shortcut(I),12,Accent,.5f);
+                int32 Pt = 14;
+                while (Pt > 8 && Width(Option,Pt) > W-104) --Pt;
+                Label(R+Vec(92,0),Option,Pt,Cream);
+            }
+            P.Y += Height+8;
+        }
+        else if (Final || Lan.Score.Phase == EDuelPhase::Countdown)
+        {
+            Box(P,{W,Final ? 62.f : 98.f},Panel);
+            Label(P+Vec(16,17),TEXT("Quick chat"),14,Honey);
+            if (Chat.MuteAll) Label(P+Vec(W-16,17),TEXT("Muted"),12,Touring::Muted,1);
+            int32 Row = 0;
+            for (int32 I=0; I<PaddleChat::Choices; ++I)
+            {
+                if ((I == 0 && !Lan.Lobby.bDoubles) || (Final && (I==0 || I==2))) continue;
+                const Vec R = P+Vec(16+172*(Row%2),45+30*(Row/2));
+                ++Row;
+                Label(R,Shortcut(I),12,Honey);
+                Label(R+Vec(Pad ? 60 : 22,0),Groups[I],13,Cream);
+            }
+            P.Y += 106;
+        }
+        if (Final) P = L.Origin+Vec(858,545);
+        if (Now < Chat.NoticeUntil)
+        {
+            Box(P,{W,34},Panel);
+            Touring::Label(G,Out,Layer,L.Scale,P+Vec(W*.5f,17),Chat.Notice,Touring::Font(13),Honey*Tint,W-28);
+            P.Y += 39;
+        }
+        for (const auto& Line : Chat.Lines)
+        {
+            if (Now >= Line.Until || !Lan.Lobby.Occupied(Line.Seat)) continue;
+            const auto& Sender = Lan.Lobby.Players[Line.Seat];
+            const auto Color = Sender.bOrange ? Orange : TeamBlue;
+            const bool Team = Line.Id / PaddleChat::Choices == PaddleChat::Team;
+            const FString Text = PaddleChat::Phrase(Line.Id);
+            FString Name = Line.Seat == Local ? FString(TEXT("You")) : Sender.Name;
+            const float X = Team ? 70.f : 14.f;
+            const float Available = W-X-Width(Text,14)-30;
+            if (Width(Name,13) > Available)
+            {
+                while (!Name.IsEmpty() && Width(Name+TEXT("..."),13) > Available) Name.LeftChopInline(1);
+                Name += TEXT("...");
+            }
+            const float Alpha = Tint.A;
+            Tint.A *= FMath::Min(1.f,float(Line.Until-Now)*3);
+            Box(P,{W,35},Panel);
+            Box(P+Vec(1,4),{4,27},Color);
+            if (Team) Label(P+Vec(14,17),TEXT("TEAM"),10,Honey);
+            Label(P+Vec(X,17),Name,13,Color);
+            Label(P+Vec(X+Width(Name,13)+14,17),Text,14,Cream);
+            Tint.A = Alpha;
+            P.Y += 40;
+        }
+        return Final ? Top : P.Y;
     }
 
     void FPainter::PlayerPings(const APaddleLanState& Lan)
@@ -578,32 +679,166 @@ namespace
         }
     }
 
-    void FPainter::Pause(const APaddlePlayerController& Player, int32 Goals)
+    void FPainter::ChallengeCard(const APaddlePlayerController& Player, const FPaddleChallenges& Run, bool Paused)
+    {
+        const auto& Drill = FPaddleDrill::Get(Run.Active);
+        const Vec P = Paused ? L.Origin+Vec(822,195) : Vec(30,26);
+        Box(P,{408,176},Panel,0,&Touring::Button);
+        const auto Line = [&](float Y, const FString& Text, int32 Pt, FLinearColor Ink)
+        {
+            Touring::Label(G,Out,Layer,L.Scale,P+Vec(204,Y),Text,Touring::Font(Pt),Ink*Tint,380);
+        };
+        Line(22,Drill.Name,19,Cream);
+        Box(P+Vec(16,43),{376,4},Touring::Surface);
+        Box(P+Vec(16,43),{376*float(Run.Remaining/12.),4},Honey);
+        if (Run.Finished)
+        {
+            Line(72,Run.Score ? Run.Status()+TEXT("    /    ")+Drill.Value(Run.Score) : Run.Status(),20,Honey);
+            Line(104,Run.SaveFailed ? TEXT("Could not save result") : Run.NewBest ? TEXT("New personal best!") :
+                TEXT("Best    ")+Drill.Value(Run.Best(Run.Active)),15,Cream);
+            const int32 Target = Run.Score < Drill.Silver ? Drill.Silver : Drill.Gold;
+            Line(143,Run.Score > 0 && Run.Score < Drill.Gold ?
+                Drill.Medal(Target)+TEXT(" at ")+Drill.Value(Target) : FString(Drill.Tip),14,Touring::Muted);
+        }
+        else
+        {
+            Line(69,Drill.Goal,16,Honey);
+            Line(96,Drill.Tip,14,Cream);
+            Line(123,FString::Printf(TEXT("%s     /     %.1f s"),*Run.Status(),Run.Remaining),14,Honey);
+            Line(151,Paused ? TEXT("Best    ")+Drill.Value(Run.Best(Run.Active)) :
+                FString::Printf(TEXT("%s  Retry      /      %s  Pause"),*Player.PlayBindingLabel(EPaddleControl::ResetPractice),
+                    Player.UsesMenuGamepad() ? (Player.UsesPlayStation() ? TEXT("Options") : TEXT("Menu")) : TEXT("Esc")),12,Touring::Muted);
+        }
+    }
+
+    void FPainter::LessonCard(const APaddlePlayerController& Player, const APaddleGameMode& Game, bool Paused)
+    {
+        if (Game.Challenges.InProgress()) return ChallengeCard(Player,Game.Challenges,Paused);
+        using C = EPaddleControl;
+        const auto KeyName = [&](C Control) { return Player.PlayBindingLabel(Control); };
+        const auto Lesson = Game.GetLesson();
+        const int32 Step = int32(Lesson);
+        constexpr int32 Total = int32(EPaddleLesson::Rebound);
+        const bool Won = Game.LessonScored();
+        FString Title, Hint, Tip;
+        switch (Lesson)
+        {
+        case EPaddleLesson::Steer:
+            Title = TEXT("Take the wheel");
+            Hint = FString::Printf(TEXT("Hold %s to drive."), *KeyName(C::Accelerate));
+            if (Player.GetPromptKey(C::SteerLeft) == EKeys::Gamepad_LeftStick_Left &&
+                Player.GetPromptKey(C::SteerRight) == EKeys::Gamepad_LeftStick_Right)
+                Tip = TEXT("Steer with the left stick.");
+            else Tip = FString::Printf(TEXT("Steer with %s or %s."), *KeyName(C::SteerLeft), *KeyName(C::SteerRight));
+            break;
+        case EPaddleLesson::Camera:
+        {
+            const auto& Pref = Player.GetPreferences();
+            const bool Hold = Player.UsesMenuGamepad() ? Pref.bHoldPadBallCam : Pref.bHoldBallCam;
+            Title = TEXT("Find the ball");
+            Hint = FString::Printf(TEXT("%s %s to track it."), Hold ? TEXT("Hold") : TEXT("Tap"), *KeyName(C::BallCam));
+            Tip = Hold ? TEXT("Release to look ahead again.") : TEXT("Tap again to look ahead.");
+            break;
+        }
+        case EPaddleLesson::Boost:
+            Title = TEXT("Pick up speed");
+            Hint = FString::Printf(TEXT("Hold %s to boost."), *KeyName(C::Boost));
+            Tip = TEXT("Release to stop boosting.");
+            break;
+        case EPaddleLesson::Jump:
+            Title = TEXT("Leave the ground");
+            Hint = FString::Printf(TEXT("Press %s to jump."), *KeyName(C::Jump));
+            Tip = TEXT("Hold a little longer to go higher.");
+            break;
+        case EPaddleLesson::Flip:
+            Title = TEXT("Land a flip");
+            Hint = FString::Printf(TEXT("Hold %s and tap %s twice quickly."), *KeyName(C::PitchDown), *KeyName(C::Jump));
+            Tip = TEXT("Start on your wheels. Land to continue.");
+            break;
+        case EPaddleLesson::Goal:
+            Title = Won ? TEXT("First goal!") : TEXT("Your first goal");
+            Hint = Won ? TEXT("Next up, score halfway up the wall.") :
+                FString::Printf(TEXT("Drive straight with %s."), *KeyName(C::Accelerate));
+            Tip = Won ? TEXT("Choose Raised Goals to continue.") : TEXT("Hit the centre of the ball into orange.");
+            break;
+        case EPaddleLesson::Rebound:
+            Title = Won ? TEXT("Tutorial complete!") : TEXT("Raised Goals");
+            Hint = Won ? TEXT("You scored off the wall.") :
+                FString::Printf(TEXT("Hold %s and %s together."), *KeyName(C::Accelerate), *KeyName(C::Boost));
+            Tip = Won ? TEXT("Try your own shots in Free Play.") : Game.ReboundReady() ?
+                TEXT("Drive through the returning ball.") : TEXT("Stay straight for the wall rebound.");
+            break;
+        default: return;
+        }
+
+        const Vec P = Paused ? L.Origin + Vec(836,211) : Vec(30,26);
+        Box(P,{392,158},Panel,0,&Touring::Button);
+        const auto Line = [&](float Y, const FString& Text, int32 Pt, FLinearColor Ink)
+        {
+            Touring::Label(G,Out,Layer,L.Scale,P+Vec(196,Y),Text,Touring::Font(Pt),Ink*Tint,362);
+        };
+        Line(20,FString::Printf(TEXT("TUTORIAL     %d / %d"),Step,Total),12,Honey);
+        for (int32 I=0; I<Total; ++I)
+            Box(P+Vec(16+52*I,36),{48,4},I<Step ? Honey : Touring::Surface);
+        Line(61,Title,20,Cream);
+        Line(90,Hint,15,Honey);
+        Line(114,Tip,14,Cream);
+        if (!Paused)
+            Line(140,FString::Printf(TEXT("%s  Retry      /      %s  Pause"), *KeyName(C::ResetPractice),
+                Player.UsesMenuGamepad() ? (Player.UsesPlayStation() ? TEXT("Options") : TEXT("Menu")) : TEXT("Esc")),12,Touring::Muted);
+    }
+
+    void FPainter::Pause(const APaddlePlayerController& Player, const APaddleGameMode* Game)
     {
         const Vec O = L.Origin;
         FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,0},L.Size),
             {FSlateGradientStop(Vec{0,0},Pine),FSlateGradientStop(Vec{O.X+370,0},Pine.CopyWithNewOpacity(.79f)),
              FSlateGradientStop(Vec{O.X+640,0},Pine.CopyWithNewOpacity(.35f)),
              FSlateGradientStop(Vec{O.X+940,0},Pine.CopyWithNewOpacity(.79f)),FSlateGradientStop(Vec{L.Size.X,0},Pine)},Orient_Vertical);
-        Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
-        Label(O+Vec(218,183),FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
-        const TCHAR* Actions[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
-        for (int32 I=0; I<3; ++I)
+        const bool Learning = Game && Game->InGuidedPractice();
+        const bool Won = Learning && Game->LessonScored();
+        const bool Drill = Learning && Game->Challenges.InProgress();
+        const bool Result = Drill && Game->Challenges.Finished;
+        const int32 Goals = Game ? Game->GetGoalsScored() : 0;
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),Drill ? TEXT("Training") : Learning ? TEXT("Tutorial") : TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
+        Label(O+Vec(218,183),Learning ? FString(Result ? TEXT("Result") : Won ? TEXT("Goal!") : TEXT("Paused")) :
+            FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
+        const TCHAR* Practice[] = {TEXT("Resume"),TEXT("Change court"),TEXT("Settings"),TEXT("Main Menu")};
+        const TCHAR* Lesson[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
+        auto* Actions = Learning ? Lesson : Practice;
+        const int32 Side = Learning ? UE_ARRAY_COUNT(Lesson) : UE_ARRAY_COUNT(Practice);
+        if (Drill) Actions[2] = TEXT("Challenges");
+        if (Result) Actions[0] = TEXT("Retry");
+        if (Won) Actions[0] = Game->GetLesson() == EPaddleLesson::Goal ? TEXT("Raised Goals") : TEXT("Finish");
+        for (int32 I=0; I<Side; ++I)
         {
-            const Vec B = O+Button(I);
+            const Vec B = O+Button(I,Side);
             const bool Active = Player.GetPauseChoice()==I;
             const auto Ink = Active ? Pine : Cream;
             if (Active) Box(B,{308,56},Honey,0,&Touring::Button);
             Label(B+Vec(154,28),Actions[I],24,Ink,.5f);
         }
-        Label(O+Vec(879,190),TEXT("Ball controls"),22,Cream);
-        const bool Show = Player.GetPreferences().bShowBallControls;
-        const Vec T = O+Button(3);
-        if (Player.GetPauseChoice()==3) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
-        Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==3 ? Pine : Cream);
-        Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
-        Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
-        Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
+        if (Learning)
+        {
+            LessonCard(Player,*Game,true);
+            const Vec Retry = O+Button(Side,Side);
+            const bool Active = Player.GetPauseChoice()==Side;
+            if (Active) Box(Retry,{325,44},Honey,0,&Touring::Button);
+            Label(Retry+Vec(162,22),Result ? TEXT("Next drill") : Drill ? TEXT("Restart drill") : TEXT("Retry lesson"),18,Active ? Pine : Cream,.5f);
+        }
+        else
+        {
+            const TCHAR* Shortcut = !Player.UsesMenuGamepad() ? TEXT("C") : Player.UsesPlayStation() ? TEXT("Square") : TEXT("X");
+            Key(O+Vec(418,345),Shortcut,26,Player.UsesMenuGamepad() && !Player.UsesPlayStation());
+            Label(O+Vec(879,190),TEXT("Ball controls"),22,Cream);
+            const bool Show = Player.GetPreferences().bShowBallControls;
+            const Vec T = O+Button(Side,Side);
+            if (Player.GetPauseChoice()==Side) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
+            Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==Side ? Pine : Cream);
+            Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
+            Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
+            Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
+        }
         Box(O+Vec(60,637),{1160,1},Rule);
         const bool Pad = Player.UsesMenuGamepad();
         const bool Sony = Pad && Player.UsesPlayStation();
@@ -611,7 +846,7 @@ namespace
         Label(O+Vec(548,678),TEXT("Select"),16,Cream);
         Box(O+Vec(647,664),{1,28},Rule);
         Key(O+Vec(710,678),Sony ? TEXT("Options") : Pad ? TEXT("Menu") : TEXT("Esc"),Sony ? 80 : Pad ? 60 : 38);
-        Label(O+Vec(772,678),TEXT("Resume"),16,Cream);
+        Label(O+Vec(772,678),Actions[0],16,Cream);
     }
 }
 
@@ -648,8 +883,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     const auto* Game = Player->GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (Mode==EPaddleOverlay::Pause)
     {
-        Paint.Pause(*Player,Game ? Game->GetGoalsScored() : 0);
-        Paint.Shortcuts(*Player,true);
+        Paint.Pause(*Player,Game);
+        if (!Game || !Game->InGuidedPractice()) Paint.Shortcuts(*Player,true);
         return Paint.Layer;
     }
     if (!Player->GetHUD() || !Player->GetHUD()->bShowHUD) return Layer;
@@ -663,7 +898,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         return Paint.Layer;
     const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
     const bool ShowStats = Match.Score.Phase != EDuelPhase::Training &&
-        (Finished || Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left));
+        (Finished || (!Player->GetQuickChat().Open(FPlatformTime::Seconds(),false) &&
+            (Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left))));
     if (Finished) Paint.Results(Match,*Player);
     if (Match.Score.Phase != EDuelPhase::Training)
     {
@@ -711,6 +947,9 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
             Paint.Label(P+Vec(17,17),Waiting,14,Orange);
         }
     }
+    if (Match.bOnline && Match.Score.Phase != EDuelPhase::Training && (!ShowStats || Finished))
+        if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
+            SidebarTop = Paint.QuickChat(*Lan,*Player,SidebarTop);
     if (ShowStats) Paint.MatchStats(Match,Finished,SidebarTop);
     if (!Car || Finished) return Paint.Layer;
     if (Car->IsBikePrototype() && Car->ShowsBikeOverlay() && !Car->IsOut())
@@ -730,7 +969,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     }
     if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
         Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
-    if (Car->HasShift())
+    if (Car->HasShift() && (!Game || !Game->InGuidedPractice()))
     {
         const bool Pad = Player->UsesMenuGamepad();
         const FString Hint = Car->ShiftHint();
@@ -768,6 +1007,11 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
     if (Game && !Player->IsInDuel())
     {
+        if (Game->InGuidedPractice())
+        {
+            Paint.LessonCard(*Player,*Game,false);
+            return Paint.Layer;
+        }
         if (Pref.bShowBallControls) Paint.Shortcuts(*Player,false);
         const float Alpha = Game->GoalAnnouncementOpacity();
         if (Alpha > 0)
@@ -784,7 +1028,7 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
 {
     if (!Player.IsValid() || Mode != EPaddleOverlay::Pause || E.GetCursorDelta().IsNearlyZero()) return FReply::Unhandled();
     Player->UseMenuPointer();
-    const int32 I = Hit(G,E);
+    const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     if (I!=INDEX_NONE) Player->FocusPauseChoice(I);
     return FReply::Handled();
 }
@@ -792,7 +1036,7 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
 FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
     if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
-    Pressed = Hit(G,E);
+    Pressed = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     if (Player.IsValid() && Pressed!=INDEX_NONE) Player->FocusPauseChoice(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
@@ -800,7 +1044,7 @@ FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerE
 FReply SPaddlePlayOverlay::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
     if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
-    const int32 I = Hit(G,E);
+    const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     const bool Click = I!=INDEX_NONE && I==Pressed;
     Pressed = INDEX_NONE;
     if (Click && Player.IsValid()) Player->ChoosePause(I);

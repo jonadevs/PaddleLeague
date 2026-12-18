@@ -1,4 +1,5 @@
 #include "PaddleVenue.h"
+#include "PaddleGoalShow.h"
 
 #include "PaddleArena.h"
 #include "PaddleCourtStyle.h"
@@ -220,6 +221,24 @@ void APaddleOutdoorSample::BuildScenery()
                 Group->Finishes.FindRef(Pair.Key),Group==&Site ?
                 PaddleVisuals::EMeshRole::Shaded : PaddleVisuals::EMeshRole::Visual);
         }
+    }
+    for (const auto& Head : Site.Dishes)
+    {
+        auto* Pivot = NewObject<USceneComponent>(this);
+        AddInstanceComponent(Pivot);
+        Pivot->SetupAttachment(GetRootComponent());
+        Pivot->SetRelativeLocation(Head.Hub);
+        Pivot->RegisterComponent();
+        for (const auto& Part : Head.Parts)
+        {
+            auto* Mesh = PaddleScenery::Add(*this,Part.Value,ColorMaterial,FLinearColor::FromSRGBColor(Part.Key),
+                Site.Finishes.FindRef(Part.Key));
+            Mesh->SetCastShadow(true);
+            Mesh->AttachToComponent(Pivot,FAttachmentTransformRules::KeepWorldTransform);
+        }
+        auto* Beacon = PaddleVisuals::AddMesh(*this,Head.Beacon.Parts.FindChecked(Red),GlowMaterial,FLinearColor::FromSRGBColor(Red)*4.f);
+        Beacon->AttachToComponent(Pivot,FAttachmentTransformRules::KeepWorldTransform);
+        GoalShow->AddDish(*Pivot,Head.Axis,*CastChecked<UMaterialInstanceDynamic>(Beacon->GetMaterial(0)));
     }
     for (const auto& Pair : Site.People.Parts)
         Crowd.Add(PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key)));

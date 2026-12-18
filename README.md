@@ -1,10 +1,41 @@
 # Paddle League
 
-Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
+Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in the tutorial, practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+See [Career](#career) for local player profiles in 0.12.0, [Quick Chat](#quick-chat) for communication shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for earlier multiplayer changes.
+
+## Tutorial
+
+Choose **Tutorial** on the home screen. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.
+
+After scoring, choose **Raised Goals**. Accelerate and boost together without steering. The ball launches when you start moving. Meet it on its way back from the wall and score in the high opening. Choose **Finish** to return to the menu.
+
+Use **Reset practice** (R or View / Create) or pause and choose **Retry lesson** to repeat the current step. The prompts follow your bindings. Free Play ball shortcuts and SHIFT-01 transformation are disabled during lessons. **Main Menu** lets you leave early. Your previous map, Reshuffle layout and Free Play goal count carry over.
+
+Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
+
+## Training challenges
+
+Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. Choose a drill to load a fresh Standard court.
+
+Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the home screen. Free Play shortcuts and transformation are disabled during drills.
+
+| Drill | What counts | Record |
+|---|---|---|
+| Striker | Score in the orange goal | Speed at the goal line |
+| Goalkeeper | Hit the incoming shot back upfield | Clearance speed |
+| Aerial | Hit the ball at least 2 m high while airborne | Contact height |
+| Roof carry | Carry the ball forward at least 1 m in one run | Distance up to 10 m |
+| Wall ride | Drive up the side wall and hit the ball above the curve | Contact height |
+| Flick | Flip the ball forward from the roof | Release speed |
+| Double touch | Hit the far backboard, touch the rebound and score | Speed at the goal line |
+| Flip reset | Recover a spent flip with your wheels on the ball | Ball height at the reset |
+
+A successful attempt earns at least bronze. Silver and gold use the thresholds shown in the picker. Personal bests are saved locally in the `PaddleTraining` slot, separately from bindings and preferences. Leaving restores the previous map and keeps your Free Play goal count.
+
+Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots.
 
 ## SHIFT-01
 
@@ -25,29 +56,54 @@ For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120
 
 ## Split Goals
 
-Press **Up** from Free Play, then **Left** once from Standard to select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
+Open **Change court** and select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
 
 Each end has two 10 m openings, each centred 13 m from the middle of the end wall. Either goal scores one point once the whole ball crosses the line. Drive up the 16 m divider or play a rebound off it. In Free Play, **Defend shot** targets the nearer opening on the selected end. Move the ball across the pitch to practice both sides.
 
 ## Reshuffle
 
-Press **Up** from Free Play, then **Left** twice from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
+Open **Change court** and select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
 
 Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
-Select Reshuffle to tune it on the home screen, in Free Play pause, or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
+Select Reshuffle to tune it in **Change court** or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
 
 - **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
 - **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
 
-Changing a slider during Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
+Applying changed obstacle settings in Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
 In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends all drivers the same layout seed and obstacle settings. All players need the updated build.
 
 ## Multiplayer map selection
 
-In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+In the LAN or private online lobby, the host opens **Map** to preview **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the confirmed map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+
+### Quick Chat
+
+Use the same 0.12.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
+
+| First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
+|---|---|---|---|---|---|
+| 1 / Up · Team | Your team in 2v2 | I got it! | Take the shot! | Defending! | Need boost! |
+| 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
+| 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
+| 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
+
+The mute menu lists the other drivers by name. Repeat a choice to unmute. Individual mutes last through rematches and reset on return to the lobby, where another player can take the seat. Muting everyone keeps your individual choices for when you turn chat back on.
+
+Esc or an unassigned B / Circle cancels the chooser. Driving bindings take priority over D-pad shortcuts. At full time use D-pad Right for Praise or Left for Mute. Up and Down still navigate results when the chooser is closed. Free Play keeps its ball shortcuts.
+
+The host accepts only preset IDs and routes team calls by the current sides. Each player can send up to three calls in four seconds, at least 0.4 seconds apart. The three newest messages stay on screen for up to five seconds. Quick Chat uses the match connection and needs no extra service.
+
+### Career
+
+Open **Career** on the main menu. Matches count for **Player 1** immediately. Choose **Rename** to keep those results under your own name, or **+ New profile** to start a separate career. Type up to 16 characters on the keyboard. Select the profile name to cycle through local players. The game remembers the active profile in the **PaddleCareer** save slot on this device. Lobby names, Garage choices and control settings stay independent.
+
+Use Left / Right to switch between all matches, online 1v1, online 2v2 and matches against the bot. LAN and private online matches share the corresponding online table. Each view keeps lifetime totals, current and best winning streaks, the fastest goal credited to you, and the last 12 results with your team's score first. Use Page Up / Page Down or the controller shoulder buttons to browse. OT marks overtime.
+
+Only finished games count. Each rematch counts separately. Free Play, tutorials and games abandoned before the final score leave the tables unchanged. Results start with this version and stay on this PC.
 
 ### Match statistics
 
@@ -84,6 +140,8 @@ Each row covers about one second. The host records one row per guest link. Each 
 Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free ports. It runs private loopback tests at 30, 50, 100 and 150 ms target round trip with jitter and packet loss. It alternates double jumps and flips and drops both input presses in two cases. Each run checks the per-player traces and saves a summary in `Saved/LanTest`. Scripted goal and demolition setups move bodies deliberately, so use the named kickoff and jump measurements in the guest log when comparing gameplay.
 
 ### Match lobby
+
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration** or **Boost** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
 LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 
@@ -157,7 +215,7 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
+Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tutorial**, **Challenges** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
 [Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Hyundai N Vision 74](Tools/Art/README.md#hyundai-n-vision-74), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Done** or press **Back** to save the previewed car for future sessions. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. In a network game everyone sees each driver’s chosen body.
 
@@ -165,25 +223,59 @@ Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage** or **Qu
 
 **Bike** uses a narrower hitbox in Free Play and offline 1v1. Steer to bank into a turn, or hold Powerslide while steering to lean independently. The bot keeps a car. Network matches use Kestrel when Bike is equipped and preserve your choice for offline play.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all seven visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+### Court selection
 
-The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+Choose **Free Play** to start immediately. To switch courts, click the **Change court** card below Quit or choose **Change court** in the Free Play pause menu. **C** or **X / Square** opens the picker from either menu. Up from Free Play also wraps to the card.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each cue has its own switch.
+Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings. Use the arrows, D-pad or left stick to move and Enter or A / Cross to preview. The shoulder buttons switch maps directly. **Random scenery** picks another venue without changing the map.
+
+**Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the menu so you can choose **Play 1v1**. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
+
+Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+
+In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
-In **Settings → Video**, change court and graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
+In **Settings → Video**, change graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
-Choose **Cove**, **Glasshouse** or **Pocket League** under **Settings → Video → Visual style**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. [PlayVenues.cmd](PlayVenues.cmd) opens a Free Play picker after an editor build. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
+Choose **Cove**, **Glasshouse** or **Pocket League** under **Change court → Scenery**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. After an editor build, [PlayVenues.cmd](PlayVenues.cmd) opens Free Play in any of the 13 arenas. Use **1–9** for the scenery venues or **C** for Classic, **S** for Stadium, **A** for Alpine Dusk and **B** for Breakwater. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
 
-Choose **Breakwater** in **Settings → Video** to play on the headland. Look for the lighthouse to the left of the orange goal and the clubhouse on the right. Run `PlayBreakwater.cmd` after building the editor target to start directly in Free Play with a separate profile. The [four venue designs](Planung/Concepts/StandardScenery/README.md) include car views and full surroundings.
+Choose **Breakwater** in **Change court** to play on the headland. Look for the lighthouse to the left of the orange goal and the clubhouse on the right. Run `PlayBreakwater.cmd` after building the editor target to start directly in Free Play with a separate profile. The [four venue designs](Planung/Concepts/StandardScenery/README.md) include car views and full surroundings.
 
 On outdoor courts, **Environment detail** controls activity around the pitch. Low keeps the scenery still. Medium adds spectators and moving clouds, plus floodlight haze in Stadium and Alpine Dusk. High adds moving flags or windsocks, crowd motion and occasional birds. In Stadium and Breakwater, select Sparse or Dense grass to see blades bend under the tires. Medium and High environment detail also add wind and powerslide clippings.
 
+Every venue uses a Motorsport goal and clear Sports Club panels. The seams become more visible near the camera or ball. The trim, crossbar details, panel joints and netting vary by venue. Classic retains physical net cords inside the goal. The same collision surfaces and scoring rules apply everywhere.
+
+<a name="goal-celebrations"></a>
+
+**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
+
+| Key | Venue | What to watch for |
+|---|---|---|
+| C | Classic | A line of illuminated chevrons races outwards above the goal to an arcade chime. |
+| S | Stadium | Two volleys of curling streamers rise beyond the end boards to a brass fanfare. |
+| A | Alpine Dusk | An aurora ripples above the mountains as bells echo across the valley. |
+| 1 | Cove | Look out over the orange goal for gulls calling and lifting off from the quay. |
+| 2 | Glasshouse | Follow the brass shutters along either gallery as they open and send leaves swirling past the seats. |
+| 3 | Pocket League | A whistle announces a clockwork train carrying a carriage in the scoring team's colour across the orange end. |
+| 7 | Paper Valley | A crank turns as a folded mountain range and trees rise behind the goal. |
+| 8 | Night Mail | A stamped parcel in the scoring team's colour slides into the hopper behind the orange goal. |
+| 9 | Totality | The radio dishes track the scored end as the eclipse throws a ring of light across the sky. Look up and right of the orange goal. |
+| B | Breakwater | A wave breaks on the rocks behind the orange goal. The direction of the break reverses when the other team scores. |
+| 6 | Kiln | The furnace nearest the goal lights first. Follow the three bursts of sparks along the terrace. |
+| 4 | Soundcheck | Analogue needles swing and stage lights pulse to a four-note riff. |
+| 5 | Blue Hour | A shoal swims past the glass with a whale call. |
+
+For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute any venue name without spaces, such as `PaperValley`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
+
+For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
+
 ### On a Mac with the editor module built
 
-From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. The no-argument command still captures all seven styles. Pass `Classic`, `Stadium`, `AlpineDusk`, `Breakwater`, `Cove`, `Glasshouse` or `PocketLeague` to go straight to Free Play.
+From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. With no arguments the command captures all 13 styles. Pass `Classic`, `Stadium`, `AlpineDusk`, `Breakwater`, `Cove`, `Glasshouse`, `PocketLeague`, `Soundcheck`, `BlueHour`, `Kiln`, `PaperValley`, `NightMail` or `Totality` to go straight to Free Play.
 
 ## Open on Windows
 
@@ -222,7 +314,7 @@ To run the automated tests against cooked content, package Development and start
 
 Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.log`. Search it for `Test Completed`.
 
-To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It uses keyboard input to equip Modern Rally in the Garage, drive in Free Play, boost in a 1v1, enable **Show FPS** in **Settings → Video**, cycle through Classic and Alpine Dusk, then quit. On the second launch check for the FPS counter, Alpine Dusk and Modern Rally marked **Equipped**. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder.
+To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It uses keyboard input to equip Modern Rally in the Garage, drive in Free Play, boost in a 1v1, enable **Show FPS** in **Settings → Video**, preview Classic and Alpine Dusk in Change court, then quit. On the second launch check for the FPS counter, Alpine Dusk and Modern Rally marked **Equipped**. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder.
 
 With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, the preview, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
 
@@ -419,7 +511,7 @@ Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows t
 
 Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, saving and restoring. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
 
-Use `PaddleLeague.Camera` for the view during wall play. The playable boundary is a cable enclosure (side walls, corners, goal backs and sides, and the whole ceiling) with a solid recessed room 5 m beyond it; `Enclosure` checks that the cables have no collision, cover the boundary, fade locally and restore, and that the collision shapes are unchanged. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
+Use `PaddleLeague.Camera` for the view during wall play. `Enclosure` checks that the panels and nets cover the walls, corners, goal pockets and ceiling, fade locally and restore without changing collision. Classic has a solid room recessed 5 m behind the panels. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
 
 Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-free at full speed on the floor and checks that the supersonic field-of-view bonus takes 0.2 s and the softest camera extends by 114.7 cm, that the state holds for the grace period after a small dip and ends at once after hard braking, that sliding sideways and travelling backwards count, and that repeated threshold crossings never jump the camera. It also checks that the trails sit behind the car, record only on a surface, stay frozen in the air through a jump with a half turn and never join a landing to the point before takeoff, that a reset clears them, that a high ball keeps the camera on its boom and wall contact limits the pullback, and that the bot draws trails but gets no camera response. Add `-SupersonicScreens` with rendering enabled to capture the ground, wall and spin views with the HUD chevrons. The trails are recorded in `APaddleCar::UpdateSpeedTrails`, the pullback is in `CalcCamera` and the chevrons are drawn in `PaddleControlsHUD.cpp`.
 
@@ -437,6 +529,6 @@ Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car i
 
 Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` for graphics quality. They cover the presets, the per-style choice, the Grass and Environment detail overrides, repairs of bad saved data, Video → Restore defaults, the frame caps, and migration from a save written by the build before graphics settings. Run `.\Tools\TestGraphicsRestarts.ps1` to check that the choices survive two real restarts. The model lives in `PaddleGraphics.h`.
 
-Add `-Training` to skip the menu. Use `-PaddleStyle=Classic`, `-PaddleStyle=Stadium`, `-PaddleStyle=AlpineDusk`, `-PaddleStyle=Breakwater`, `-PaddleStyle=Cove`, `-PaddleStyle=Glasshouse` or `-PaddleStyle=PocketLeague` to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the 21 style and preset combinations, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
+Add `-Training` to skip the menu. Use `-PaddleStyle=BlueHour` or any of the other [venue names](#on-a-mac-with-the-editor-module-built) without spaces to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the 39 style and preset combinations, glass and goal finishes, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
 
 The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The stereo mixer is in `PaddleAudio.cpp`. Its 44.1 kHz mono PCM recordings are staged from `Audio/`. See [recording credits and CC0 sources](Audio/Sources.txt).

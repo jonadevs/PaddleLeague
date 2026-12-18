@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Mac editor preview. Run with no arguments for all seven capture sets.
+# Mac editor preview. Run with no arguments for all 13 capture sets.
 set -eu
 project="${0:A:h:h}"
 engine="${UE_ENGINE:-/Users/Shared/Epic Games/UE_5.9/Engine}"
@@ -30,7 +30,7 @@ if [[ ${1:-} == Checks || ${1:-} == Playtest ]]; then
                 { print -u2 "Missing or failed $test. See $log"; exit 1; }
         done
     done
-    print "All 42 functional checks passed."
+    print "All 78 functional checks passed."
     if [[ $1 == Playtest ]]; then
         shift
         exec "$project/Tools/ReviewOutdoor.command" Home "$@"

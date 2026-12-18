@@ -60,7 +60,7 @@ public static class PaddleSmokeInput {
 }
 '@
 [PaddleSmokeInput]::SetProcessDPIAware() | Out-Null
-$keys = @{ Enter = 0x0D; M = 0x4D; Up = 0x26; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; Esc = 0x1B; W = 0x57; Shift = 0xA0 }
+$keys = @{ Enter = 0x0D; C = 0x43; M = 0x4D; Up = 0x26; Tab = 0x09; Down = 0x28; Right = 0x27; Left = 0x25; Esc = 0x1B; W = 0x57; Shift = 0xA0 }
 
 function Save-Shot([string]$Name) {
     $w = [PaddleSmokeInput]::GetSystemMetrics(0); $h = [PaddleSmokeInput]::GetSystemMetrics(1)
@@ -171,14 +171,16 @@ try {
         'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
         'tap:Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
-        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'shot:ballcam', 'tap:Down,Down,Down,Right', 'wait:1500', 'shot:classic', 'tap:Right', 'wait:1500', 'shot:alpine',
-        'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'shot:home-alpine', 'tap:Up,Up', 'quit:menu')
+        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'shot:ballcam',
+        'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'tap:C', 'wait:600', 'shot:courts',
+        'tap:Right,Enter', 'wait:1500', 'shot:classic', 'tap:Right,Enter', 'wait:1500', 'shot:alpine',
+        'tap:C', 'wait:1000', 'tap:Esc,M', 'wait:800', 'shot:home-alpine', 'tap:Up,Up', 'quit:menu')
     if (!(Test-Path -LiteralPath (Join-Path $userDir 'Saved\SaveGames\PaddleControllerBindings.sav'))) {
         throw 'No settings save in the test profile. Check the input and -UserDir.'
     }
     # A fresh launch must show the FPS counter and Modern Rally in the Garage.
-    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Enter', 'wait:700',
-        'shot:garage-kept', 'tap:Enter,Down', 'quit:menu')
+    Invoke-Session 'restart' @('wait:1500', 'shot:fps-kept', 'tap:Up,Up,Up,Up,Up,Enter', 'wait:700',
+        'shot:garage-kept', 'tap:Enter,Down,Down,Down', 'quit:menu')
 } finally {
     Stop-Game
 }

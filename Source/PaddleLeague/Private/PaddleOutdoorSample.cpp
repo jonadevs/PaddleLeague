@@ -1,4 +1,5 @@
 #include "PaddleCourtStyle.h"
+#include "PaddleGoalShow.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -191,6 +192,7 @@ namespace
 #if WITH_EDITOR
 #include "PaddleStadiumSurfaces.inl"
 #include "PaddleScenerySurfaces.inl"
+#include "PaddleClubSurfaces.inl"
 #endif
 
 UMaterialInterface* PaddleStadium::Material(EFinish Finish)
@@ -206,6 +208,33 @@ UMaterialInterface* PaddleStadium::Material(EFinish Finish)
 #endif
     }
     return Entry.Get();
+}
+
+UMaterialInterface* PaddleScenery::ClubGlassMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<ClubGlassSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_ClubGlass")));
+#endif
+}
+
+UMaterialInterface* PaddleScenery::ClubBankMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<ClubBankSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_ClubBank")));
+#endif
+}
+
+UMaterialInterface* PaddleScenery::MotorNetMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<MotorNetSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_MotorNet")));
+#endif
 }
 
 UMaterialInterface* PaddleScenery::WhaleMaterial()
@@ -433,9 +462,28 @@ namespace
             float4 land = Texture2DSample(Horizon, HorizonSampler, SkyUV);
             float2 uv = SkyUV - float2(Clock * Drift.x, 0.);
             float4 bank = Texture2DSample(Clouds, CloudsSampler, uv);
-            return lerp(land.rgb, bank.rgb, land.a * bank.a) * 1.28;
+            float3 sky = lerp(land.rgb, bank.rgb, land.a * bank.a) * 1.28;
+            // Keep the curtains behind the painted ridges and clouds. Use
+            // integer harmonics so the folds meet across the east meridian.
+            if (Curtain.x > 0. && land.a > 0.)
+            {
+                float a = SkyUV.x * 6.2831853;
+                float t = Curtain.y;
+                float h = 1.5707963 - SkyUV.y * 1.8325957;
+                float x = sin(a*5.+t*3.) + .42*sin(a*12.-t*4.) + .23*sin(a*23.+t);
+                float y = h - .18 - .057*x - .07*t;
+                float rays = .78 + .14*sin(214.*a+x*12.) + .08*sin(731.*a+x*47.);
+                float veil = smoothstep(-.03,.024,y)*exp(-6.*abs(y))*rays;
+                float3 high = Curtain.z > 0. ? float3(.19,.28,1.4) : float3(1.3,.24,.08);
+                float3 tint = lerp(float3(.025,1.12,.64),high,smoothstep(.01,.27,y));
+                float intensity = Curtain.x * veil * land.a * (1.-.7*bank.a) * (1.-smoothstep(.72,1.1,h));
+                // Keep the green edge distinct against the warm sunset.
+                sky = lerp(sky,sky*.23+tint,saturate(intensity));
+            }
+            return sky;
         )"), {{TEXT("Horizon"), Map(TEXT("SkyMap"))}, {TEXT("Clouds"), Map(TEXT("CloudMap"))},
             {TEXT("SkyUV"), Graph.UV(0)}, {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()},
+            {TEXT("Curtain"), Graph.Parameter(TEXT("Aurora"))},
             {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
         return Graph.Finish();
     }
@@ -589,6 +637,19 @@ namespace
                 float halo = exp(-max(0.,r-.049)*(43.+ray*8.));
                 float ring = 3.4*exp(-abs(r-.049)*450.);
                 float3 corona = float3(1.,.84,.77)*(halo*.86+ring);
+                // The disk stays eclipsed as the corona throws off a fading front.
+                if (Flare.x>0. && r<.52)
+                {
+                    float theta = atan2(q.y,q.x);
+                    float d = max(0.,r-.049);
+                    float curl = theta+Flare.y*.38+sin(11.*theta-17.*d)*.054;
+                    float jets = pow(saturate(.51+.32*sin(13.*curl)+.27*sin(23.*curl+4.*Flare.y)),3.);
+                    float strands = .66+.34*sin(73.*curl+15.*d);
+                    float plume = exp(-d*(25.-17.*jets))*strands*(1.-smoothstep(.24,.45,d));
+                    float front = exp(-abs(d-.29*Flare.y-.005*sin(6.*theta))*155.)*(1.-smoothstep(.18,.95,Flare.y));
+                    float3 fire = Flare.z>0. ? float3(.19,.62,1.8) : float3(1.9,.47,.09);
+                    corona += Flare.x*(fire*(plume*(1.+3.*jets)+.45*front)+float3(2.,1.4,.85)*exp(-d*68.));
+                }
                 return lerp(float3(.003,.004,.014),paint*1.15+corona,smoothstep(.045,.049,r));
             }
             // Pocket League. Falling drops refract the apartment lights.
@@ -603,6 +664,7 @@ namespace
             float fade = max(smoothstep(.49,.74,e),smoothstep(.19,.42,-e));
             return lerp(c*1.85+drop*float3(.07,.12,.17),float3(.012,.019,.036),fade);
         )"), {{TEXT("Horizon"), Map}, {TEXT("SkyUV"), Graph.UV(0)},
+            {TEXT("Flare"),Graph.Parameter(TEXT("SolarPulse"))},
             {TEXT("Eye"), Graph.Node<UMaterialExpressionCameraPositionWS>()},
             {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()}, {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
         return Graph.Finish();
@@ -1478,6 +1540,9 @@ void APaddleOutdoorSample::BuildVenue()
     else if (IsCoast()) BuildBreakwater();
     else BuildStands();
     BuildSky();
+    if (GetStyle()==EPaddleVisualStyle::Totality) GoalShow->SetSky(*SkyInstance);
+    if (!IsScenic() && !IsCoast()) SkyInstance->SetVectorParameterValue(TEXT("Aurora"),FLinearColor::Black);
+    if (GetStyle()==EPaddleVisualStyle::AlpineDusk) GoalShow->SetAurora(*SkyInstance);
     Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
     Birds->SetVisibility(false);
     if (IsDusk())
@@ -1596,8 +1661,10 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     for (EFinish Finish : {EFinish::Metal, EFinish::Rubber, EFinish::Lens})
         Paths.Emplace(OutdoorPath(FinishName(Finish)));
     Paths.Emplace(OutdoorPath(SkyAsset()));
-    if (IsDusk() || IsCoast() || (IsScenic() && GetStyle()!=EPaddleVisualStyle::PocketLeague && GetStyle()!=EPaddleVisualStyle::Kiln))
-        Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubGlass")));
+    Paths.Emplace(OutdoorPath(TEXT("M_MotorNet")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubBank")));
     if (GetStyle()==EPaddleVisualStyle::BlueHour) Paths.Emplace(OutdoorPath(TEXT("M_Humpback")));
     if (!IsCoast() && !IsScenic()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
@@ -1635,7 +1702,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
     if (!SaveAsset(StadiumMap(false)) || !SaveAsset(StadiumMap(true))) return 1;
     for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
         if (!SaveAsset(FinishSurface(PaddleStadium::EFinish(I)))) return 1;
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface,&ScenerySurface,&HumpbackSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface,&ScenerySurface,&HumpbackSurface,&ClubGlassSurface,&MotorNetSurface,&ClubBankSurface})
         if (!SaveAsset(Make())) return 1;
     return 0;
 #else

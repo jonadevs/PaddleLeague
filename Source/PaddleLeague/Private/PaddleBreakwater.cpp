@@ -1,4 +1,5 @@
 #include "PaddleCourtStyle.h"
+#include "PaddleGoalShow.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
 #include "PaddleArena.h"
@@ -408,4 +409,84 @@ void APaddleOutdoorSample::UpdateWindsocks(double Time)
             Cloth[I%2].AddFace(D,C,B,A);
         }
     }
+}
+
+namespace
+{
+    // Use the same sea level and winding shoreline as Landscape. The swell
+    // moves landward and spills across the rocks, never through the court.
+    void Breaker(double T, double End, double EntryY, FMesh& Water, FMesh& White, FMesh& Spray)
+    {
+        const double Centre = FMath::Clamp(EntryY,-1100.,1100.);
+        const auto Crest = [&](double U, double Time)
+        {
+            const double Y = Centre+U*3180.;
+            const double Delay = .12*U*End+.047*FMath::Sin(U*9.);
+            const double Age = Time-Delay;
+            const double Fold = FMath::SmoothStep(.18,.67,Age);
+            const double Rise = FMath::SmoothStep(.02,.48,Age)*(1.-FMath::SmoothStep(.51,1.14,Age));
+            const double Ridge = .78+.11*FMath::Cos(12.*U)+.07*FMath::Sin(25.*U+Time*9.)+.045*FMath::Sin(75.*U);
+            const double Height = 2280.*Rise*Ridge*(1.-FMath::SmoothStep(.56,1.,FMath::Abs(U)));
+            return FVector(Shoreline(Y)+1770.-2020.*Fold,Y,-660.+Height);
+        };
+        constexpr int32 Steps = 112;
+        for (int32 I=0; I<Steps; ++I)
+        {
+            const auto Section = [&](int32 J, double H)
+            {
+                const double U = 2.*J/Steps-1.;
+                const FVector Peak = Crest(U,T);
+                const double Depth = Peak.Z+660.;
+                return Peak+Depth*FVector(.33*FMath::Sin(H*2.7)-.16*(1.-H),0.,H-1.);
+            };
+            for (int32 K=0; K<9; ++K)
+            {
+                const double A=K/9., B=(K+1)/9.;
+                auto& Batch = K==8 ? White : Water;
+                Batch.AddFace(Section(I,A),Section(I,B),Section(I+1,B),Section(I+1,A));
+            }
+            // Ragged foam streaming back from the lip.
+            const double Height = .79+.09*FMath::Sin(I*1.72+T*8.)+.06*FMath::Sin(I*.43);
+            const FVector Offset(-17.,0.,0.);
+            White.AddTriangle(Section(I,Height)+Offset,Section(I,.92)+Offset,Section(I+1,.92)+Offset);
+        }
+        // Ballistic fans break up into finer drops as they fall back to sea.
+        FRandomStream Stream(7201);
+        for (int32 I=0; I<490; ++I)
+        {
+            const double U = Stream.FRandRange(-.88f,.88f);
+            const double Born = .44+.12*U*End+.047*FMath::Sin(U*9.)+Stream.FRandRange(-.055f,.16f);
+            const double Age = FMath::Max(0.,T-Born);
+            const double Kick = Stream.FRandRange(820.f,3100.f);
+            const FVector Velocity(-Stream.FRandRange(80.f,790.f),U*1120.+Stream.FRandRange(-500.f,500.f),Kick);
+            const FVector P = Crest(U,Born)+Age*Velocity-Up*(4190.*Age*Age);
+            const double Size = Stream.FRandRange(5.f,27.f)*FMath::SmoothStep(0.,.04,Age)*(1.-FMath::SmoothStep(.49,.81,Age));
+            const FVector V = Velocity-Up*(8380.*Age);
+            Spray.AddBox(P,V.Rotation().Quaternion(),FVector(Size*(1.15+.00048*V.Size()),Size,Size));
+        }
+    }
+}
+
+void FPaddleGoalShow::BuildWave(APaddleCourtStyle& Court, UMaterialInterface* Glow)
+{
+    FMesh Water, White, Drops;
+    Breaker(.55,1.,0.,Water,White,Drops);
+    Swell = PaddleVisuals::AddMesh(Court,Water,Glow,FLinearColor::Black);
+    Foam = PaddleVisuals::AddMesh(Court,White,Glow,FLinearColor::Black);
+    Spray = PaddleVisuals::AddMesh(Court,Drops,Glow,FLinearColor::Black);
+    for (auto Part : {Swell,Foam,Spray}) Part->SetVisibility(false);
+}
+
+void FPaddleGoalShow::UpdateWave(double T, double End, double EntryY)
+{
+    if (!bPlaying)
+    {
+        for (auto Part : {Swell,Foam,Spray}) Part->SetVisibility(false);
+        return;
+    }
+    FMesh Water, White, Drops;
+    Breaker(T,End,EntryY,Water,White,Drops);
+    Animate(*Swell,Water,FLinearColor(.028f,.42f,.58f));
+    Animate(*Foam,White,FLinearColor(.88f,1.62f,1.82f));
+    Animate(*Spray,Drops,FLinearColor(1.58f,2.1f,2.35f));
 }

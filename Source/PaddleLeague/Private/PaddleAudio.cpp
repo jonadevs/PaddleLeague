@@ -280,13 +280,15 @@ namespace
                 Play(Bank.Goal, .95f);
                 CueVenue = Inputs->Venue.Load();
                 CuePhase = 0.;
-                CueAge = CueVenue == EPaddleVisualStyle::Soundcheck || CueVenue == EPaddleVisualStyle::BlueHour ? 0.f : 2.f;
+                CueNoise.Reset();
+                Surf = Hiss = 0.f;
+                CueAge = PaddleStyle::HasGoalShow(CueVenue) ? 0.f : 2.f;
                 Play(Bank.Cheer, .95f);
                 Dip = .65f;
             }
         }
 
-        // Leave the initial goal impact clear. Both voices decay before kickoff.
+        // Leave the initial goal impact clear. All venue voices decay before kickoff.
         float GoalCue()
         {
             CueAge += Dt;
@@ -301,6 +303,37 @@ namespace
                 CuePhase += UE_TWO_PI*Pitch*Dt;
                 return float(.17*Swell*(FMath::Sin(CuePhase) + .42*FMath::Sin(2.*CuePhase+.7*FMath::Sin(9.*T))
                     + .15*FMath::Sin(3.*CuePhase)));
+            }
+            if (CueVenue == EPaddleVisualStyle::Totality)
+            {
+                // A rising harmonic sweep opens into a sustained fifth.
+                const double Lift = FMath::SmoothStep(.0,.48,T);
+                CuePhase += UE_TWO_PI*(104.+61.*Lift)*Dt;
+                const double Ring = FMath::Sin(CuePhase)+.58*FMath::Sin(CuePhase*1.5)
+                    +.34*FMath::Sin(3.*CuePhase+.74*FMath::Sin(8.*T));
+                return float(.12*FMath::SmoothStep(0.,.16,T)*(1.-FMath::SmoothStep(.48,1.34,T))*Ring);
+            }
+            if (CueVenue == EPaddleVisualStyle::Breakwater || CueVenue == EPaddleVisualStyle::Kiln)
+            {
+                // Independent noise keeps the goal from changing later hit variations.
+                const float Noise = CueNoise.FRand()*2.f-1.f;
+                Hiss += (Noise-Hiss)*FMath::Min(1.f,14200.f*Dt);
+                Surf += (Hiss-Surf)*FMath::Min(1.f,1650.f*Dt);
+                if (CueVenue == EPaddleVisualStyle::Breakwater)
+                {
+                    const double Crash = FMath::SmoothStep(.0,.39,T)*(1.-FMath::SmoothStep(.52,1.32,T));
+                    const double Mist = FMath::SmoothStep(.25,.55,T)*(1.-FMath::SmoothStep(.58,1.35,T));
+                    return float(.76*Surf*Crash+.22*(Hiss-Surf)*Mist);
+                }
+                double Roar = 0.;
+                for (int32 I=0; I<3; ++I)
+                {
+                    const double Age = T-.245*I;
+                    if (Age<=0.) break;
+                    const double Flame = FMath::SmoothStep(0.,.037,Age)*FMath::Exp(-6.5*Age);
+                    Roar += Flame*(.83*Surf+.14*Hiss+.09*FMath::Sin(UE_TWO_PI*(106.+I*19.)*Age));
+                }
+                return float(Roar*(1.-FMath::SmoothStep(.95,1.33,T)));
             }
             // A picked major-sixth arpeggio with overlapping, damped strings.
             constexpr double Notes[] = {220.,329.63,369.99,554.37};
@@ -319,6 +352,8 @@ namespace
         EPaddleVisualStyle CueVenue = EPaddleVisualStyle::Classic;
         float CueAge = 2.f;
         double CuePhase = 0.;
+        FRandomStream CueNoise{652};
+        float Surf = 0.f, Hiss = 0.f;
         TSharedRef<FPaddleSoundInputs> Inputs;
         const FCourtSounds& Bank;
         const float Dt;
@@ -521,14 +556,15 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
         {
             TArray<uint8> Wave;
             SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16),2,48000);
-            const FString Name = Venue==EPaddleVisualStyle::Soundcheck ? TEXT("Soundcheck.wav") : TEXT("BlueHour.wav");
+            const FString Name = FString(PaddleStyle::GetName(Venue)).Replace(TEXT(" "),TEXT(""))+TEXT(".wav");
             TestTrue(TEXT("Saved goal mix"),FFileHelper::SaveArrayToFile(Wave,*(FPaths::ProjectSavedDir()/Name)));
         }
         return Samples;
     };
     const auto Plain = GoalMix(EPaddleVisualStyle::Classic,false);
     const auto Muted = GoalMix(EPaddleVisualStyle::Classic,true);
-    for (auto Venue : {EPaddleVisualStyle::Soundcheck,EPaddleVisualStyle::BlueHour})
+    for (auto Venue : {EPaddleVisualStyle::Soundcheck,EPaddleVisualStyle::BlueHour,EPaddleVisualStyle::Totality,
+        EPaddleVisualStyle::Breakwater,EPaddleVisualStyle::Kiln})
     {
         const auto Mix = GoalMix(Venue,false);
         TestTrue(TEXT("Venue voice plays after the goal"),Mix!=Plain);

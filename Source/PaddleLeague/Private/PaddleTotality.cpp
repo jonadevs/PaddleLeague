@@ -1,4 +1,5 @@
 #include "PaddleVenue.h"
+#include "PaddleGoalShow.h"
 
 void PaddleVenue::FScene::Totality()
 {
@@ -42,8 +43,12 @@ void PaddleVenue::FScene::Totality()
         const V Hub = P+.92*R*Z;
         const V Feed = Hub+R*.93*Axis;
         Lathe(P+.69*R*Z,Hub,R*.125,R*.16,Metal);
-        Lathe(Feed-.17*R*Axis,Feed,.049*R,.035*R,Rim);
-        Lights.Ball(Feed,.022*R,Red);
+        // The pedestal stays fixed while the bowl, truss and feed turn together.
+        auto& Head = Dishes.AddDefaulted_GetRef();
+        Head.Hub = Hub;
+        Head.Axis = Axis;
+        Head.Beacon.Ball(Feed,.022*R,Red);
+        Head.Lathe(Feed-.17*R*Axis,Feed,.049*R,.035*R,Rim);
         for (int I=0; I<32; ++I)
         {
             auto Dish = [&](int J,double F)
@@ -56,27 +61,27 @@ void PaddleVenue::FScene::Totality()
                 const double F = J/6., T = (J+1)/6.;
                 V A = Dish(I,F), B = Dish(I,T), Q = Dish(I+1,T), S = Dish(I+1,F);
                 {
-                    auto& M = Parts.FindOrAdd((I+J)%7==0 ? Rim : Panel);
+                    auto& M = Head.Parts.FindOrAdd((I+J)%7==0 ? Rim : Panel);
                     if (J==0) M.AddTriangle(A,B,Q);
                     else M.AddFace(A,B,Q,S);
                 }
                 const V Drop = Axis*21;
                 {
-                    auto& Back = Parts.FindOrAdd(Rim);
+                    auto& Back = Head.Parts.FindOrAdd(Rim);
                     if (J==0) Back.AddTriangle(A-Drop,Q-Drop,B-Drop);
                     else Back.AddFace(S-Drop,Q-Drop,B-Drop,A-Drop);
                 }
-                Beam(A,B,12,Rim);
-                Beam(B,Q,J==5 ? 41 : 10,Rim);
+                Head.Beam(A,B,12,Rim);
+                Head.Beam(B,Q,J==5 ? 41 : 10,Rim);
             }
             if (I%2) continue;
             const V Knee = Dish(I,.72)-.147*R*Axis;
-            Beam(Hub-80*Z,Knee,35,Metal);
-            Beam(Knee,Dish(I,1.),24,Metal);
-            Beam(Knee,Dish(I+2,.72),19,Metal);
-            Beam(Knee,Dish(I,.46),23,Metal);
-            Beam(Knee,Dish(I+2,.72)-.147*R*Axis,24,Metal);
-            if (I%8==0) Beam(Dish(I,.75),Feed,27,Rim);
+            Head.Beam(Hub-80*Z,Knee,35,Metal);
+            Head.Beam(Knee,Dish(I,1.),24,Metal);
+            Head.Beam(Knee,Dish(I+2,.72),19,Metal);
+            Head.Beam(Knee,Dish(I,.46),23,Metal);
+            Head.Beam(Knee,Dish(I+2,.72)-.147*R*Axis,24,Metal);
+            if (I%8==0) Head.Beam(Dish(I,.75),Feed,27,Rim);
         }
     };
     Telescope({-1740,-9210,603},2950,{.47,.78,.61});
@@ -143,5 +148,34 @@ void PaddleVenue::FScene::Totality()
             Beam(P+R*Y,P+R*Y+224*Z,63,Metal);
             Lights.Ball(P+R*Y+212*Z,46,Glow);
         }
+    }
+}
+
+void FPaddleGoalShow::SetSky(UMaterialInstanceDynamic& Sky)
+{
+    Eclipse = &Sky;
+    Sky.SetVectorParameterValue(TEXT("SolarPulse"),FLinearColor::Black);
+}
+
+void FPaddleGoalShow::AddDish(USceneComponent& Pivot, FVector Axis, UMaterialInstanceDynamic& Beacon)
+{
+    Dishes.Add({&Pivot,Axis,&Beacon});
+}
+
+void FPaddleGoalShow::UpdateEclipse(double T, double End, FLinearColor Team)
+{
+    const float Burst = FMath::SmoothStep(.02,.23,T)*(1.-FMath::SmoothStep(.45,1.47,T));
+    Eclipse->SetVectorParameterValue(TEXT("SolarPulse"),FLinearColor(Burst,T,End));
+    for (const auto& Head : Dishes)
+    {
+        const FVector Hub = Head.Pivot->GetRelativeLocation();
+        const FVector ToGoal = FVector(End*APaddleArena::HalfLength-Hub.X,-Hub.Y,0.).GetSafeNormal();
+        // Keep the rim clear of the pedestal. Slew from the original attitude
+        // every frame so interrupted goals and rematches cannot accumulate error.
+        const FVector Aim = (ToGoal+FVector(0,0,.68)).GetSafeNormal();
+        const double Turn = FMath::SmoothStep(.04,.66,T)*(1.-FMath::SmoothStep(.83,1.49,T));
+        Head.Pivot->SetRelativeRotation(FQuat::Slerp(FQuat::Identity,FQuat::FindBetweenNormals(Head.Axis,Aim),Turn));
+        const auto Rest = FLinearColor::FromSRGBColor(PaddleVenue::Red)*4.f;
+        Head.Beacon->SetVectorParameterValue(TEXT("Color"),FMath::Lerp(Rest,Team*7.f,Burst));
     }
 }

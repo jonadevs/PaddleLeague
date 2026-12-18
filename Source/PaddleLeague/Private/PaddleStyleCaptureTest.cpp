@@ -80,7 +80,16 @@ namespace PaddleBaseline
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
         if (!bTiming && FParse::Param(FCommandLine::Get(),TEXT("GoalShowFilm")))
-            return {{TEXT("Celebration"),{1850,90,H},{3510,-275,210},{1160,-130,240},{6500,0,710}}};
+        {
+            // Frame the goal alongside its venue reaction. Show the kiln terrace
+            // from across the pitch and the radio dishes against the eclipse.
+            const FVector Shot(3510,-275,210);
+            if (Venue==EPaddleVisualStyle::Kiln)
+                return {{TEXT("Celebration"),Start,Shot,{440,3660,520},{2510,-3980,820}}};
+            if (Venue==EPaddleVisualStyle::Totality)
+                return {{TEXT("Celebration"),Start,Shot,{-870,120,480},{6850,-420,1770}}};
+            return {{TEXT("Celebration"),Start,Shot,{1160,-130,240},{6500,0,710}}};
+        }
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
         const FVector Wheel = Start + FVector(Driver.ShownAxleX(1.), -Driver.ShownTrackHalf(),
             Driver.ShownWheelRadius() - H);

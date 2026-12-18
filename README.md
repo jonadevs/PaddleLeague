@@ -214,9 +214,17 @@ On outdoor courts, **Environment detail** controls activity around the pitch. Lo
 
 Every venue uses a Motorsport goal and clear Sports Club panels. The seams become more visible near the camera or ball. The trim, crossbar details, panel joints and netting vary by venue. Classic retains physical net cords inside the goal. The same collision surfaces and scoring rules apply everywhere.
 
-**Goal celebrations** are available on Soundcheck and Blue Hour. Open [PlayVenues.cmd](PlayVenues.cmd) and choose **4** or **5**. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Soundcheck adds moving needles, stage lighting and a short riff. Blue Hour sends a shoal past the glass with a whale call. Both sounds follow the effects volume. Use matching builds in multiplayer.
+**Goal celebrations** are available in five venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
 
-For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute `BlueHour`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
+| Key | Venue | What to watch for |
+|---|---|---|
+| 9 | Totality | The radio dishes track the scored end as the eclipse throws a ring of light across the sky. Look up and right of the orange goal. |
+| B | Breakwater | A wave breaks on the rocks behind the orange goal. The direction of the break reverses when the other team scores. |
+| 6 | Kiln | The furnace nearest the goal lights first. Follow the three bursts of sparks along the terrace. |
+| 4 | Soundcheck | Analogue needles swing and stage lights pulse to a four-note riff. |
+| 5 | Blue Hour | A shoal swims past the glass with a whale call. |
+
+For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute `BlueHour`, `Totality`, `Breakwater` or `Kiln`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
 
 For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
 

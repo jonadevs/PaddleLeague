@@ -1,4 +1,20 @@
 #include "PaddleVenue.h"
+#include "PaddleCourtStyle.h"
+#include "PaddleGoalShow.h"
+#include "Components/PointLightComponent.h"
+
+namespace
+{
+    struct FKilnPlacement
+    {
+        explicit FKilnPlacement(int32 Index)
+            : Base(Index*3480.,-7340.,419.), Scale(1.-Index*.117) {}
+        FVector Base;
+        double Scale;
+        FVector Door() const { return Base+Scale*FVector(0,1370,324); }
+        FVector Stack() const { return Base+Scale*FVector(0,0,2220); }
+    };
+}
 
 void PaddleVenue::FScene::Kiln()
 {
@@ -47,8 +63,9 @@ void PaddleVenue::FScene::Kiln()
     // Wood-fired beehive kilns. The arch is a ring of individual wedge bricks.
     for (int I=-1; I<=1; ++I)
     {
-        const V P(I*3480.,-7340,419);
-        const double S = 1.-I*.117;
+        const FKilnPlacement KilnSite(I);
+        const V P = KilnSite.Base;
+        const double S = KilnSite.Scale;
         auto Tier = [&](double A,double B,double R,double T,C Tint)
         {
             Lathe(P+A*S*Z,P+B*S*Z,R*S,T*S,Tint,28);
@@ -61,7 +78,7 @@ void PaddleVenue::FScene::Kiln()
         Tier(2180,2220,255,255,Deep);
         for (int J=0; J<4; ++J)
             Tier(70+J*211,88+J*211,1279-30*J,1277-30*J,Brick);
-        const V Door = P+S*(1370*Y+324*Z);
+        const V Door = KilnSite.Door();
         Lathe(Door,Door-450*Y,521*S,521*S,Deep,24);
         // Recessed mouth, warm firebrick lining and a dark sooty crown.
         Lathe(Door,Door+6*Y,411*S,411*S,C(47,25,30),32);
@@ -198,5 +215,89 @@ void PaddleVenue::FScene::Kiln()
     {
         if (I%5 && I%5!=1) Watch({I*398.,-5516,124},Y,1.86);
         if (I%4==0) Pot({I*430.,-5050,-20},132,true);
+    }
+}
+
+namespace
+{
+    void Stoking(const FKilnPlacement& Kiln, double Age, double Heat,
+        PaddleVisuals::FMesh& Mouth, PaddleVisuals::FMesh& Sparks)
+    {
+        // A second bank of flame behind the iron grate. Shorter outer tongues
+        // follow the arch and leave the original coal bed visible as they die.
+        for (int32 J=-4; J<=4; ++J)
+        {
+            const double Phase = Age*18.+J*2.7;
+            const auto Point = [&](double U, double Side)
+            {
+                const double Width = (1.-U)*65.*(1.+.14*FMath::Sin(Phase+U*7.));
+                const double Rise = Heat*(530.-J*J*13.+43.*FMath::Cos(Phase));
+                return Kiln.Door()+Kiln.Scale*FVector(J*66.+Side*Width+U*37.*FMath::Sin(Phase+U*4.),
+                    154.+J*2.,-195.+U*Rise);
+            };
+            for (int32 K=0; K<8; ++K)
+            {
+                const double A=K*.125, B=A+.125;
+                Mouth.AddFace(Point(A,-1.),Point(B,-1.),Point(B,1.),Point(A,1.));
+            }
+        }
+        FRandomStream Random(149);
+        for (int32 I=0; I<88; ++I)
+        {
+            const double T = FMath::Max(0.,Age-Random.FRandRange(.05f,.32f));
+            const double Speed = Random.FRandRange(1500.f,4150.f);
+            const FVector Velocity(Random.FRandRange(-1350.f,1350.f),Random.FRandRange(-530.f,530.f),Speed);
+            const FVector P = Kiln.Stack()+Kiln.Scale*(PaddleVenue::Radial(I*2.4)*155.+T*Velocity+FVector(235.*T*T,0,-2530.*T*T));
+            const FVector V = Velocity+FVector(470.*T,0,-5060.*T);
+            const double Size = Random.FRandRange(6.f,18.f)*FMath::SmoothStep(0.,.04,T)*(1.-FMath::SmoothStep(.38,.76,T));
+            Sparks.AddBox(P,V.Rotation().Quaternion(),FVector(3.2*Size,Size,Size));
+        }
+    }
+}
+
+void FPaddleGoalShow::BuildFires(APaddleCourtStyle& Court, UMaterialInterface* Glow)
+{
+    for (int32 I=-1; I<=1; ++I)
+    {
+        const FKilnPlacement Kiln(I);
+        PaddleVisuals::FMesh Mouth, Sparks;
+        Stoking(Kiln,.32,1.,Mouth,Sparks);
+        auto& Fire = Fires.AddDefaulted_GetRef();
+        Fire.Mouth = PaddleVisuals::AddMesh(Court,Mouth,Glow,FLinearColor::Black);
+        Fire.Sparks = PaddleVisuals::AddMesh(Court,Sparks,Glow,FLinearColor::Black);
+        Fire.Mouth->SetVisibility(false);
+        Fire.Sparks->SetVisibility(false);
+        auto* Light = NewObject<UPointLightComponent>(&Court);
+        Court.AddInstanceComponent(Light);
+        Light->SetupAttachment(Court.GetRootComponent());
+        Light->SetRelativeLocation(Kiln.Door()+FVector(0,410,80));
+        Light->SetCastShadows(false);
+        Light->bUseInverseSquaredFalloff = false;
+        Light->SetAttenuationRadius(1540.f);
+        Light->SetLightColor(FLinearColor(1.f,.19f,.025f));
+        Light->SetIntensity(0.f);
+        Light->RegisterComponent();
+        Fire.Light = Light;
+    }
+}
+
+void FPaddleGoalShow::UpdateFires(double T, double End)
+{
+    for (int32 I=0; I<Fires.Num(); ++I)
+    {
+        const auto& Fire = Fires[I];
+        const double Age = T-.245*(End>0. ? 2-I : I);
+        const double Heat = FMath::SmoothStep(.0,.115,Age)*(1.-FMath::SmoothStep(.45,.99,Age));
+        Fire.Light->SetIntensity(Heat*(31.+3.5*FMath::Sin(35.*Age)));
+        if (Heat<=0.)
+        {
+            Fire.Mouth->SetVisibility(false);
+            Fire.Sparks->SetVisibility(false);
+            continue;
+        }
+        PaddleVisuals::FMesh Mouth, Sparks;
+        Stoking(FKilnPlacement(I-1),Age,Heat,Mouth,Sparks);
+        Animate(*Fire.Mouth,Mouth,FLinearColor(8.f,1.84f,.12f)*float(Heat));
+        Animate(*Fire.Sparks,Sparks,FLinearColor(12.f,3.8f,.42f)*float(Heat));
     }
 }

@@ -47,9 +47,16 @@ namespace PaddleVenue
         void Ball(V Center, double R, C Color) { Round(Center,V(R),Color); }
     };
 
+    struct FDish : FShapes
+    {
+        V Hub, Axis;
+        FShapes Beacon;
+    };
+
     struct FScene : FShapes
     {
         FShapes People, Lights, Unshadowed, Flames;
+        TArray<FDish> Dishes;
         void Coat(Finish Kind, std::initializer_list<C> Colors)
         {
             for (C Color : Colors)

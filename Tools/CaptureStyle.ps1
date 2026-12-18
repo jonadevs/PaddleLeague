@@ -39,7 +39,7 @@ if ($Mode -eq 'WallRun') {
     $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
     $Lighting = $true
 } elseif ($Mode -eq 'GoalReview') {
-    if ($Style -notin 'Soundcheck','BlueHour') { throw 'GoalReview requires -Style Soundcheck or BlueHour.' }
+    if ($Style -notin 'Soundcheck','BlueHour','Totality','Breakwater','Kiln') { throw 'Select a venue with a goal celebration.' }
     $test += 'Samples'
     $options = '-StyleScreens','-GoalShowFilm','-RenderOffscreen','-ResX=1920','-ResY=1080','-UseFixedTimeStep','-FPS=30'
 } elseif ($Mode -in 'Screens','Probe','Fit','Review','ClubReview') {

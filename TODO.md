@@ -99,11 +99,44 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use
 
 ## Future ideas
 
+These priorities reflect the game review. They suggest what to explore first and carry no release dates.
+
+### Very high priority · Learning and solo play
+
+- [ ] **Interactive tutorial.** Guide a new player through steering, ball camera, boost, jumping, flipping and a first goal. Follow it with a wall rebound into [Raised Goals](README.md#start-pitch-side).
+- [ ] **Training challenges.** Build on Free Play’s ball controls with shooting, saves, aerials, dribbling and wall play. Offer demonstrations, instant retries, ratings and personal bests. Add advanced drills for flicks, double touches and flip resets.
+- [ ] **Bot difficulty.** Offer Rookie, Amateur, Pro and All-Star opponents. Vary reaction time, positioning and boost management. Teach stronger bots to flip into shots, follow wall rebounds and contest aerials at both ends, especially on Raised Goals.
+- [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.
+
+### High priority · Match highlights, progress and multiplayer
+
+- [ ] **Instant goal replays.** Show the last 5–8 seconds from a ball-following camera, slow down the decisive touch and show scorer, assist and speed. Let players skip the replay or save a favourite goal.
+- [ ] **Player profiles.** Keep [match statistics](README.md#match-statistics), wins, losses, MVP awards and records such as fastest goal and longest winning streak across sessions. Separate training, offline matches and multiplayer.
+- [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
+- [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
+- [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.
+- [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
+
+### Medium-high priority · Arcade and custom games
+
+- [ ] **Arcade menu.** Feature Raised Goals, Split Goals and Reshuffle together. Explain what changes in each layout and keep Standard easy to find for competitive play.
+- [ ] **Custom rules.** Let hosts save presets for gravity, game speed, ball size, weight and bounce, boost regeneration, jumps, demolition rules and respawn time. Offer first-to-score targets alongside timed matches.
+
+### Medium priority · Teamwork and player identity
+
+- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
+- [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
+- [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.
+
+### Later · Expanded play options
+
+- [ ] Offer local split-screen for players sharing a PC.
+- [ ] Record and replay complete matches.
+- [ ] Explore leaderboards, ranked divisions and seasons once casual play has enough active players.
+- [ ] Explore larger formats such as 3v3.
+
 ### Modes and vehicles
 
-- [ ] Record and replay complete matches.
-- [ ] Explore leaderboards and ranked play.
-- [ ] Explore team sizes beyond 1v1 and 2v2.
 - [ ] Bring Bike to multiplayer and balance it against human car drivers.
 - [ ] Replace the bike’s placeholder shell with a model that makes shoulder contact easy to judge.
 

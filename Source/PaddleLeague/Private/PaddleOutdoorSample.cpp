@@ -191,6 +191,7 @@ namespace
 #if WITH_EDITOR
 #include "PaddleStadiumSurfaces.inl"
 #include "PaddleScenerySurfaces.inl"
+#include "PaddleClubSurfaces.inl"
 #endif
 
 UMaterialInterface* PaddleStadium::Material(EFinish Finish)
@@ -206,6 +207,33 @@ UMaterialInterface* PaddleStadium::Material(EFinish Finish)
 #endif
     }
     return Entry.Get();
+}
+
+UMaterialInterface* PaddleScenery::ClubGlassMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<ClubGlassSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_ClubGlass")));
+#endif
+}
+
+UMaterialInterface* PaddleScenery::ClubBankMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<ClubBankSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_ClubBank")));
+#endif
+}
+
+UMaterialInterface* PaddleScenery::MotorNetMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<MotorNetSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_MotorNet")));
+#endif
 }
 
 UMaterialInterface* PaddleScenery::WhaleMaterial()
@@ -1596,8 +1624,10 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     for (EFinish Finish : {EFinish::Metal, EFinish::Rubber, EFinish::Lens})
         Paths.Emplace(OutdoorPath(FinishName(Finish)));
     Paths.Emplace(OutdoorPath(SkyAsset()));
-    if (IsDusk() || IsCoast() || (IsScenic() && GetStyle()!=EPaddleVisualStyle::PocketLeague && GetStyle()!=EPaddleVisualStyle::Kiln))
-        Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubGlass")));
+    Paths.Emplace(OutdoorPath(TEXT("M_MotorNet")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubBank")));
     if (GetStyle()==EPaddleVisualStyle::BlueHour) Paths.Emplace(OutdoorPath(TEXT("M_Humpback")));
     if (!IsCoast() && !IsScenic()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
@@ -1635,7 +1665,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
     if (!SaveAsset(StadiumMap(false)) || !SaveAsset(StadiumMap(true))) return 1;
     for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
         if (!SaveAsset(FinishSurface(PaddleStadium::EFinish(I)))) return 1;
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface,&ScenerySurface,&HumpbackSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface,&ScenerySurface,&HumpbackSurface,&ClubGlassSurface,&MotorNetSurface,&ClubBankSurface})
         if (!SaveAsset(Make())) return 1;
     return 0;
 #else

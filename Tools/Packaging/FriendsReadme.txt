@@ -40,6 +40,12 @@ At the result, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
 Use the left stick or D-pad to move and A / Cross to confirm.
 The scoreboard shows each guest's ping to the host. Dots mean it is measuring.
+Quick Chat uses two taps within three seconds. Choose a group, then a line.
+1 / D-pad Up is Team (2v2 only), 2 / Right is Praise, 3 / Down is Reply,
+and 4 / Left opens local mute controls. Praise and Reply go to everyone.
+Try 1 then 1 for "I got it!" or 2 then 4 for "GG!" at full time.
+Use 4 then 4 to mute all incoming chat. Repeat to turn it back on.
+Custom driving controls take priority over D-pad shortcuts.
 Hold Tab or View / Create for match stats. Results show the table and MVP.
 Goals earn 100 points, assists and saves 50 each, and shots 10 each.
 The host estimates shots and saves from the ball's path. An assist requires

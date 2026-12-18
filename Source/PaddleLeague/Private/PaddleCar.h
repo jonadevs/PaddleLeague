@@ -10,6 +10,7 @@
 namespace PaddleBaseline { class FCapture; }
 struct FPaddleShift;
 class UPaddleBoostComponent;
+class UProceduralMeshComponent;
 class APaddleBall;
 class FPaddleCourtQuery;
 class UBoxComponent;
@@ -269,6 +270,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class PaddleBaseline::FCapture;
     friend class FPaddleSunburstTest;
+    friend class FPaddleAirPressureTest;
+    friend class FPaddleAirPressureReviewTest;
     friend class FPaddleControlTest;
     friend class FPaddleCameraMotionTest;
     friend class FPaddleSupersonicTest;
@@ -316,22 +319,6 @@ private:
         double Life = 0.0;
     };
 
-    struct FJumpSpark
-    {
-        FVector Location = FVector::ZeroVector;
-        FVector Velocity = FVector::ZeroVector;
-        double Life = 0.0;
-        double MaxLife = 1.0;
-        double Size = 0.0;
-        double Stretch = 1.0;
-    };
-
-    void SpawnJumpBurst(const FVector& Origin, const FVector& Normal, double Strength);
-    void UpdateJumpBurst(float DeltaSeconds);
-
-    TArray<FJumpSpark> JumpSparks;
-    TArray<FTransform> JumpSparkTransforms;
-    int32 NextJumpSpark = 0;
     TArray<FBoostEmber> Embers;
     TArray<FTransform> EmberTransforms;
     int32 NextEmber = 0;
@@ -349,13 +336,24 @@ private:
     // Results of the last step, for sound and visuals on the game thread.
     bool bBoosting = false;
     double Pedal = 0.0;
-    struct FPendingBurst
+    enum class EPressure { Takeoff, AirJump, Landing };
+    struct FPressureWave
     {
-        FVector Origin;
-        FVector Normal;
+        EPressure Kind;
+        FTransform Frame;
         double Strength;
+        double Age = 0.;
     };
-    TArray<FPendingBurst> PendingBursts;
+    void QueueSurfaceWave(const FQuat& Rotation, double Strength, EPressure Kind);
+    void UpdateAirPressure(double Dt);
+    void ClearAirPressure();
+    TArray<FPressureWave> PendingWaves;
+    TArray<FPressureWave> Waves;
+    bool bCancelSweep = false;
+    struct FSweepSample { FQuat Rotation; double Age; };
+    TArray<FSweepSample> Sweep;
+    TArray<FVector> AirVertices;
+    TArray<FVector2D> AirStates, AirStyles;
 
     // The physical state of the step, named after the reference's CarState.
     struct FWheelState
@@ -524,7 +522,7 @@ private:
     TObjectPtr<UInstancedStaticMeshComponent> BoostEmbers;
 
     UPROPERTY()
-    TObjectPtr<UInstancedStaticMeshComponent> JumpBurst;
+    TObjectPtr<UProceduralMeshComponent> AirPressure;
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> ColorMaterial;

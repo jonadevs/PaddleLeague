@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // The score snapshot now includes per-seat totals and goal attribution.
-        FNetworkVersion::SetGameNetworkProtocolVersion(9);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(9);
+        // Quick Chat adds client and server controller RPCs.
+        FNetworkVersion::SetGameNetworkProtocolVersion(10);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(10);
     }
 };
 

@@ -209,7 +209,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $root 'Content\PaddleLeague
 & $editor $project -run=PaddleMaterials -Unattended -NoSound -NoSplash -nop4 -NullRHI "-ModelContextProtocolPort=$ModelContextProtocolPort"
 if ($LASTEXITCODE -ne 0) { Stop-Package 'Outdoor material generation failed.' }
 foreach ($material in 'M_AlpineSky','M_BreakwaterSky','M_VenueSky','M_BreakwaterTurf','M_LampHaze','M_DuskPaint','M_Ink','M_CourtGrass','M_StadiumTurf','M_AlpineGranite',
-    'M_Scenery','M_Humpback','M_StadiumBank','M_StadiumMetal','M_StadiumRubber','M_StadiumTimber','M_StadiumCloth',
+    'M_Scenery','M_Humpback','M_ClubGlass','M_MotorNet','M_ClubBank','M_StadiumBank','M_StadiumMetal','M_StadiumRubber','M_StadiumTimber','M_StadiumCloth',
     'M_StadiumMeadow','M_StadiumPaint','M_StadiumLens','T_StadiumGrain','T_StadiumSockets') {
     if (!(Test-Path -LiteralPath (Join-Path $root "Content\PaddleLeague\Styles\Outdoor\$material.uasset"))) {
         Stop-Package "Outdoor material missing: $material"

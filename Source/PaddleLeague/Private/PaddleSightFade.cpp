@@ -16,7 +16,7 @@ int32 FPaddleSightFade::AddPatch(const FTransform& Frame)
     return Patches.Num() - 1;
 }
 
-void FPaddleSightFade::AddPart(int32 PatchIndex, UMeshComponent* Mesh)
+void FPaddleSightFade::AddPart(int32 PatchIndex, UMeshComponent* Mesh, bool bPanel)
 {
     if (!Mesh || !Patches.IsValidIndex(PatchIndex)) return;
     ensureMsgf(Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision,
@@ -33,6 +33,7 @@ void FPaddleSightFade::AddPart(int32 PatchIndex, UMeshComponent* Mesh)
 
     FPaddleFadePart& Part = Parts.AddDefaulted_GetRef();
     Part.Mesh = Mesh;
+    Part.bPanel = bPanel;
     for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
     {
         UMaterialInterface* Material = Mesh->GetMaterial(Slot);
@@ -133,6 +134,12 @@ void FPaddleSightFade::Show(FPatch& Patch)
         FPaddleFadePart& Part = Parts[Index];
         UMeshComponent* Mesh = Part.Mesh;
         if (!Mesh) continue;
+        if (Part.bPanel)
+        {
+            // Swapping to ordinary translucent paint would fill the clear sections of the glass.
+            Mesh->SetCustomPrimitiveDataFloat(0, float(1. - Patch.Opacity));
+            continue;
+        }
         for (int32 Slot = 0; Slot < Part.Opaque.Num(); ++Slot)
         {
             if (Wanted == EShown::Opaque)

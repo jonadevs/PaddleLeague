@@ -202,7 +202,6 @@ FPaddleCarSkin PaddleSkins::ClassicCar(bool bOrange, const FPaddleSkinAssets& As
     Skin.Layout = Model.Layout;
     Skin.Embers = FLinearColor(0.4f, 1.55f, 2.8f);
     Skin.Trails = bOrange ? FLinearColor(2.8f, 1.2f, 0.35f) : FLinearColor(0.4f, 2.6f, 2.0f);
-    Skin.JumpBurst = bOrange ? FLinearColor(2.6f, 1.1f, 0.4f) : FLinearColor(0.9f, 2.2f, 2.8f);
     Skin.BoostLight = FColor(68, 208, 255);
     if (Model.IsShift())
     {

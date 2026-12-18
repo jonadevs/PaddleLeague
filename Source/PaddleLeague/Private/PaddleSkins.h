@@ -10,7 +10,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 // Car and ball skins (Planung/VisualStyles.md 1.6). A skin is only what is drawn. The car keeps its collision
-// box, wheel hubs, effect pools (embers, trails, jump burst) and boost light; the ball keeps its sphere and its
+// box, wheel hubs, effect pools (embers, trails, air pressure) and boost light; the ball keeps its sphere and its
 // height marker meshes. A skin hangs visual-only parts under a root scene component (and the car's wheel hubs),
 // so nothing it adds welds to the simulating body: mass, centre of mass and inertia never change.
 // APaddleCar::ApplySkin and APaddleBall::ApplySkin replace the previous skin and can run at any time.
@@ -86,7 +86,6 @@ struct FPaddleCarSkin
     // Colours of the effect pools the car keeps. Raised above 1 so the effects bloom.
     FLinearColor Embers;
     FLinearColor Trails;
-    FLinearColor JumpBurst;
     FColor BoostLight;
     bool bShift = false;
     TFunction<void(FPaddleCarSkinTarget&)> Build;

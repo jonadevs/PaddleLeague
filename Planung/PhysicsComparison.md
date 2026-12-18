@@ -1,5 +1,28 @@
 # How Paddle League’s physics compare with RocketSim
 
+## Isolated car hits and ball flight
+
+18 December 2026 · Windows · baseline `7042546` · [RocketSim `c2baacb`](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) · 120 Hz physics
+
+The largest weak hit lost 23.6% of its exit speed even though the extra push matched RocketSim. The contact angle and the impulse from the physics solver accounted for the difference. On a new isolated hit, Paddle League now samples the rounded car box and the extra push at the same pose. It resolves the impact once, including friction and car recoil. Chaos still handles simultaneous contacts, pinches, sustained touches, bikes and form changes. Ball mass (30 kg), gravity, drag and the push curve are unchanged.
+
+| First touch | Before (cm/s) | After (cm/s) | RocketSim (cm/s) |
+|---|---:|---:|---:|
+| 5 · straight at 2300 cm/s | 2982.6 | 3066.0 | 3065.8 |
+| 40 · glancing, 125 cm offset | 1609.3 | 1963.4 | 1963.7 |
+| 144 · oncoming ball, 100 cm offset | 2058.3 | 2693.8 | 2693.7 |
+
+**Method.** Built RocketSim and ran the Octane with standard Soccar parameters in `THE_VOID` with a flat floor and a separate wall test. This isolates the collision from arena meshes. The comparison covers 143 shots with different approach speeds, lateral offsets, starting distances within a tick, incoming velocities, heights and rotations. The car faced +X with no inputs. For stationary ground targets, the approach speed was held until impact. Compare each simulation at its first nonzero push and ten ticks later. The thresholds are 2% speed error, 2° between 3D velocity vectors and one tick for first contact.
+
+- On the original inputs, 75 of 143 shots met both velocity thresholds before the fix and 142 after. Case 120 missed because RocketSim left a motionless airborne ball asleep while Paddle League let it fall.
+- Starting the 24 suspended targets at −0.01 cm/s vertically in **both** simulations kept them awake. All 143 shots passed at both samples. Worst speed and angle errors were 0.084% and 0.342° on impact, then 0.092% and 0.344° ten ticks later. Maximum initial spin magnitude error was 0.055 rad/s and forward car speed error was 0.195%.
+- Chaos detects contact at the predicted pose. In 128 of the 143 awake comparisons, Paddle League registered the first push one tick early (8.33 ms). The other 15 matched. No delay was added.
+- After one second of flight, ball height was 875.65 cm versus 875.57 cm in RocketSim. Spinning floor rebounds occurred at ticks 71, 263 and 376 versus 71, 264 and 379. A 4200 cm/s approach to the wall rebounded at tick 8 versus 9. Exit velocity vectors were within 2% for both signs of spin.
+
+**Regression coverage.** `PaddleLeague.Reference.Impact` retains 23 reference shots and mirrors lateral cases. It checks the first touch, car recoil, ball spin magnitude (2% or 0.15 rad/s), exit velocity and ten ticks of free flight from the measured exit. `Reference.Ball` checks the first rebound tick and exit velocities for the floor and wall. All 80 headless automation tests passed at 120 FPS on Windows. Ball, BallTouch, Impact, Pinches and RoofCarry also passed at 60 and 240 FPS. The two-player LAN check passed with 80 ms round trip, 10 ms jitter and 1% packet loss.
+
+These are simulator measurements. Retail gameplay, arena seams, simultaneous impacts and sustained carries into flicks still need direct comparison. The older source-based baseline follows.
+
 ## After the native port
 
 15 December 2026 · branch `physics/native-scale` · [RocketSim `c2baacb`](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) · Standard Soccar, Octane, 120 Hz

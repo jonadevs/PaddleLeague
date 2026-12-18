@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+See [Quick Chat](#quick-chat) for the 0.11.0 shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
 
 ## SHIFT-01
 
@@ -44,6 +44,23 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 ## Multiplayer map selection
 
 In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+
+### Quick Chat
+
+Use the same 0.11.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
+
+| First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
+|---|---|---|---|---|---|
+| 1 / Up · Team | Your team in 2v2 | I got it! | Take the shot! | Defending! | Need boost! |
+| 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
+| 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
+| 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
+
+The mute menu lists the other drivers by name. Repeat a choice to unmute. Individual mutes last through rematches and reset on return to the lobby, where another player can take the seat. Muting everyone keeps your individual choices for when you turn chat back on.
+
+Esc or an unassigned B / Circle cancels the chooser. Driving bindings take priority over D-pad shortcuts. At full time use D-pad Right for Praise or Left for Mute. Up and Down still navigate results when the chooser is closed. Free Play keeps its ball shortcuts.
+
+The host accepts only preset IDs and routes team calls by the current sides. Each player can send up to three calls in four seconds, at least 0.4 seconds apart. The three newest messages stay on screen for up to five seconds. Quick Chat uses the match connection and needs no extra service.
 
 ### Match statistics
 
@@ -179,15 +196,19 @@ New profiles start with camera shake off and ball camera on toggle. Existing pre
 
 In **Settings → Video**, change graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
-Choose **Cove**, **Glasshouse** or **Pocket League** under **Change court → Scenery**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. [PlayVenues.cmd](PlayVenues.cmd) opens a Free Play picker after an editor build. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
+Choose **Cove**, **Glasshouse** or **Pocket League** under **Change court → Scenery**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. After an editor build, [PlayVenues.cmd](PlayVenues.cmd) opens Free Play in any of the 13 arenas. Use **1–9** for the scenery venues or **C** for Classic, **S** for Stadium, **A** for Alpine Dusk and **B** for Breakwater. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
 
 Choose **Breakwater** in **Change court** to play on the headland. Look for the lighthouse to the left of the orange goal and the clubhouse on the right. Run `PlayBreakwater.cmd` after building the editor target to start directly in Free Play with a separate profile. The [four venue designs](Planung/Concepts/StandardScenery/README.md) include car views and full surroundings.
 
 On outdoor courts, **Environment detail** controls activity around the pitch. Low keeps the scenery still. Medium adds spectators and moving clouds, plus floodlight haze in Stadium and Alpine Dusk. High adds moving flags or windsocks, crowd motion and occasional birds. In Stadium and Breakwater, select Sparse or Dense grass to see blades bend under the tires. Medium and High environment detail also add wind and powerslide clippings.
 
+Every venue uses a Motorsport goal and clear Sports Club panels. The seams become more visible near the camera or ball. The trim, crossbar details, panel joints and netting vary by venue. Classic retains physical net cords inside the goal. The same collision surfaces and scoring rules apply everywhere.
+
+For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
+
 ### On a Mac with the editor module built
 
-From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. The no-argument command still captures all 13 styles. Pass `Classic`, `Stadium`, `AlpineDusk`, `Breakwater`, `Cove`, `Glasshouse`, `PocketLeague`, `Soundcheck`, `BlueHour`, `Kiln`, `PaperValley`, `NightMail` or `Totality` to go straight to Free Play.
+From the project directory, run `./Tools/ReviewOutdoor.command Home` to play. Use `./Tools/ReviewOutdoor.command Playtest` for six functional checks per court followed by the menu, or `Checks` for just the tests. These runs use a fixed simulation step and skip performance measurements. The log for each starting style is in `Saved/Logs/Checks-*.log`. With no arguments the command captures all 13 styles. Pass `Classic`, `Stadium`, `AlpineDusk`, `Breakwater`, `Cove`, `Glasshouse`, `PocketLeague`, `Soundcheck`, `BlueHour`, `Kiln`, `PaperValley`, `NightMail` or `Totality` to go straight to Free Play.
 
 ## Open on Windows
 
@@ -423,7 +444,7 @@ Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows t
 
 Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, saving and restoring. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
 
-Use `PaddleLeague.Camera` for the view during wall play. The playable boundary is a cable enclosure (side walls, corners, goal backs and sides, and the whole ceiling) with a solid recessed room 5 m beyond it; `Enclosure` checks that the cables have no collision, cover the boundary, fade locally and restore, and that the collision shapes are unchanged. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
+Use `PaddleLeague.Camera` for the view during wall play. `Enclosure` checks that the panels and nets cover the walls, corners, goal pockets and ceiling, fade locally and restore without changing collision. Classic has a solid room recessed 5 m behind the panels. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
 
 Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-free at full speed on the floor and checks that the supersonic field-of-view bonus takes 0.2 s and the softest camera extends by 114.7 cm, that the state holds for the grace period after a small dip and ends at once after hard braking, that sliding sideways and travelling backwards count, and that repeated threshold crossings never jump the camera. It also checks that the trails sit behind the car, record only on a surface, stay frozen in the air through a jump with a half turn and never join a landing to the point before takeoff, that a reset clears them, that a high ball keeps the camera on its boom and wall contact limits the pullback, and that the bot draws trails but gets no camera response. Add `-SupersonicScreens` with rendering enabled to capture the ground, wall and spin views with the HUD chevrons. The trails are recorded in `APaddleCar::UpdateSpeedTrails`, the pullback is in `CalcCamera` and the chevrons are drawn in `PaddleControlsHUD.cpp`.
 
@@ -441,6 +462,6 @@ Use `PaddleLeague.Style.Swap` for visual styles. In a paused duel with the car i
 
 Use `PaddleLeague.Settings.GraphicsModel` and `PaddleLeague.Settings.Graphics` for graphics quality. They cover the presets, the per-style choice, the Grass and Environment detail overrides, repairs of bad saved data, Video → Restore defaults, the frame caps, and migration from a save written by the build before graphics settings. Run `.\Tools\TestGraphicsRestarts.ps1` to check that the choices survive two real restarts. The model lives in `PaddleGraphics.h`.
 
-Add `-Training` to skip the menu. Use `-PaddleStyle=Classic`, `-PaddleStyle=Stadium`, `-PaddleStyle=AlpineDusk`, `-PaddleStyle=Breakwater`, `-PaddleStyle=Cove`, `-PaddleStyle=Glasshouse` or `-PaddleStyle=PocketLeague` to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the 39 style and preset combinations, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
+Add `-Training` to skip the menu. Use `-PaddleStyle=BlueHour` or any of the other [venue names](#on-a-mac-with-the-editor-module-built) without spaces to override the saved court for this session. Automation runs start in training. `PaddleLeague.Settings.StyleSwitch` exercises the 39 style and preset combinations, glass and goal finishes, custom detail, save reload and a missing asset. `PaddleLeague.Menu.Flow` checks the parked preview, Settings, both game modes, the countdown and leaving a match.
 
 The court's collision and boost pads live in `Source/PaddleLeague/Private/PaddleArena.cpp`, and its shared layout in `PaddleCourtGeometry.cpp`. Everything you see on the court belongs to the visual style: `PaddleCourtStyle.cpp` has the shared court art and `PaddleStyleClassic.cpp` the Classic lighting and venue. Car and ball looks are in `PaddleSkins.cpp`. Car acceleration and steering live in `PaddleCar.cpp` in the same folder. Ball contact and balance are in `PaddleBall.cpp`. The stereo mixer is in `PaddleAudio.cpp`. Its 44.1 kHz mono PCM recordings are staged from `Audio/`. See [recording credits and CC0 sources](Audio/Sources.txt).

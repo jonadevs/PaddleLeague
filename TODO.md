@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -17,7 +17,6 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Arena graphics
 
-- [ ] Reduce shimmer and breaks in distant enclosure cables at shallow camera angles.
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 - [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
@@ -31,6 +30,8 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
 - [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
@@ -70,6 +71,9 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Graphics and performance
 
+- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
+
+- [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
 - [ ] On two PCs, save different car and boost pairings with Done and Back. Restart and join a match. Verify both players see the same car bodies and each sees their own boost choice on every car.
@@ -81,14 +85,14 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use Standard for comparisons with RocketSim. Check the other maps against their own rules. For short paired runs, start with one tick for isolated events, 2% for nonzero speeds and distances, and 2° for directions. Document absolute tolerances near zero. Repeated local runs should agree on discrete outcomes.
 
-- [ ] **P01 · Independent traces.** Run [RocketSim at the pinned revision](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) with standard Soccar and Octane settings. Save matched 120 Hz inputs, starting poses, body motion, wheel and jump states, boost and event ticks separately from local calculations.
+- [ ] **P01 · Independent traces.** Extend the [flat-plane comparisons](Planung/PhysicsComparison.md#isolated-car-hits-and-ball-flight) to a full Soccar arena with Octane in [pinned RocketSim](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02). Save matched 120 Hz inputs, starting poses, body motion, wheel and jump states, boost and event ticks separately from local calculations.
 - [ ] **P02 · Geometry.** Verify axes, handedness and rotations. Measure ceiling contact, banks, joins, corners, posts and both nets with rays, sweeps and wheel probes. Confirm the checks reject a shifted plane or rotated corner.
-- [ ] **P03 · Ball.** Compare drag, spin, rolling stops, repeated rebounds and high-speed impacts. Check for tunnelling and false floor contacts.
+- [ ] **P03 · Ball.** Check rolling stops, kickoff sleep and accumulated timing drift across repeated rebounds. Check high-speed contacts at seams and corners for tunnelling and false floor contacts.
 - [ ] **P04 · Suspension.** Compare wheel loads, partial landings, ball and car contacts, wall support and ceiling release.
 - [ ] **P05 · Driving.** Measure turning, braking, coasting, slides, boost depletion and repeated supersonic threshold crossings.
 - [ ] **P06 · Flight.** Check jump taps and holds, aerial control, wall departures and second presses just before, at and after expiry.
 - [ ] **P07 · Flips and recovery.** Trace stick thresholds, diagonal and speed flips, cancels, stalls, reset eligibility and recovery on banks and goal frames.
-- [ ] **P08 · Touches.** Compare soft, glancing, spinning, airborne and opposing hits, sustained contact, carries and flicks. Record exit speed, direction and spin.
+- [ ] **P08 · Touches.** Compare sustained contact, carries, flicks, pinches and simultaneous car hits against RocketSim. Record timing, exit speed, direction and spin. Playtest fast glancing hits and oncoming returns, including first touches that register one tick early.
 - [ ] **P09 · Car collisions.** Verify bump cooldowns, glancing and mutual demolitions, seeded respawns and the complete return to play in a real duel.
 - [ ] **P10 · Match rules.** Check all 34 pads, contested pickups, mirrored kickoffs, scoring thresholds, last-ball floor contact, overtime and resets.
 - [ ] **P11 · Feedback.** Confirm camera and sound options leave physics traces unchanged. Check speed cues, touch colours and impact timing against the same events.
@@ -96,11 +100,44 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use
 
 ## Future ideas
 
+These priorities reflect the game review. They suggest what to explore first and carry no release dates.
+
+### Very high priority · Learning and solo play
+
+- [ ] **Interactive tutorial.** Guide a new player through steering, ball camera, boost, jumping, flipping and a first goal. Follow it with a wall rebound into [Raised Goals](README.md#start-pitch-side).
+- [ ] **Training challenges.** Build on Free Play’s ball controls with shooting, saves, aerials, dribbling and wall play. Offer demonstrations, instant retries, ratings and personal bests. Add advanced drills for flicks, double touches and flip resets.
+- [ ] **Bot difficulty.** Offer Rookie, Amateur, Pro and All-Star opponents. Vary reaction time, positioning and boost management. Teach stronger bots to flip into shots, follow wall rebounds and contest aerials at both ends, especially on Raised Goals.
+- [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.
+
+### High priority · Match highlights, progress and multiplayer
+
+- [ ] **Instant goal replays.** Show the last 5–8 seconds from a ball-following camera, slow down the decisive touch and show scorer, assist and speed. Let players skip the replay or save a favourite goal.
+- [ ] **Player profiles.** Keep [match statistics](README.md#match-statistics), wins, losses, MVP awards and records such as fastest goal and longest winning streak across sessions. Separate training, offline matches and multiplayer.
+- [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
+- [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
+- [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.
+- [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
+
+### Medium-high priority · Arcade and custom games
+
+- [ ] **Arcade menu.** Feature Raised Goals, Split Goals and Reshuffle together. Explain what changes in each layout and keep Standard easy to find for competitive play.
+- [ ] **Custom rules.** Let hosts save presets for gravity, game speed, ball size, weight and bounce, boost regeneration, jumps, demolition rules and respawn time. Offer first-to-score targets alongside timed matches.
+
+### Medium priority · Teamwork and player identity
+
+- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
+- [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
+- [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.
+
+### Later · Expanded play options
+
+- [ ] Offer local split-screen for players sharing a PC.
+- [ ] Record and replay complete matches.
+- [ ] Explore leaderboards, ranked divisions and seasons once casual play has enough active players.
+- [ ] Explore larger formats such as 3v3.
+
 ### Modes and vehicles
 
-- [ ] Record and replay complete matches.
-- [ ] Explore leaderboards and ranked play.
-- [ ] Explore team sizes beyond 1v1 and 2v2.
 - [ ] Bring Bike to multiplayer and balance it against human car drivers.
 - [ ] Replace the bike’s placeholder shell with a model that makes shoulder contact easy to judge.
 

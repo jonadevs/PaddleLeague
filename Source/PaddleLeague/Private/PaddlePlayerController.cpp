@@ -966,6 +966,7 @@ void APaddlePlayerController::ProcessMenuStick()
         if (Now < NextStickStep) return;
         NextStickStep = Now + .135;
     }
+    TGuardValue<bool> StickInput(bMenuStickInput,true);
     InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
         StickDirection, IE_Pressed, FPlatformTime::Cycles64()));
 }
@@ -1023,6 +1024,11 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         }
     }
 
+    // Handle physical presses before menu auto-repeat turns them into synthetic taps.
+    if (Args.Event == IE_Pressed && (Args.Key == EKeys::Tab || Args.Key == EKeys::Gamepad_Special_Left))
+        Chat.Group = INDEX_NONE;
+    if (!bHome && !bLobbyOpen && !bGarage && !bControlsMenuOpen && !IsConfirmingLeave() &&
+        !bMenuStickInput && Args.Event == IE_Pressed && QuickChatInput(Args)) return true;
     if (Navigating())
     {
         if (Args.Event == IE_Axis && (Args.Key == EKeys::Gamepad_LeftX || Args.Key == EKeys::Gamepad_LeftY))
@@ -1236,6 +1242,7 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void APaddlePlayerController::SetMenuVisible(bool bVisible)
 {
+    Chat.Group = INDEX_NONE;
     MenuStick = FVector2D::ZeroVector;
     StickDirection = EKeys::Invalid;
     AxesAwaitingNeutral = DeflectedAxes;

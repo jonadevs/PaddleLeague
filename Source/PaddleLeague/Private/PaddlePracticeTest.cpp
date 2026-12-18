@@ -39,6 +39,7 @@
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtPicker.h"
 #include "PaddleCourtStyle.h"
+#include "PaddleClubFinish.h"
 #include "PaddleStadiumMaterials.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
@@ -5837,6 +5838,8 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     }
     TArray<UMeshComponent*> WatchedParts;
     if (Watched != INDEX_NONE) Fade.GetPatchParts(Watched, WatchedParts);
+    auto* Original = WatchedParts.IsEmpty() ? nullptr : WatchedParts[0]->GetMaterial(0);
+    const bool bGlass = Original && WatchedParts[0]->ComponentHasTag(TEXT("ClubPanel"));
     for (int32 Frame = 0; Frame < 18; ++Frame) Fade.Update(Inside, Centre, 1.0 / 60.0);
     if (Watched != INDEX_NONE && WatchedParts.Num() > 0)
     {
@@ -5844,6 +5847,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         FLinearColor Shown = FLinearColor::Black;
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
         if (Material) Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Shown);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass retains its grid shader while fading"), Material == Original && !Data.IsEmpty());
+            Shown.A = Data.IsEmpty() ? -1.f : 1.f - Data[0];
+        }
         AddInfo(FString::Printf(TEXT("After 0.3 s inside: opacity %.3f, material %s alpha %.3f"), Partial,
             Material ? *Material->GetName() : TEXT("none"), Shown.A));
         TestTrue(TEXT("Opacity returns gradually"), Partial > 0.2 && Partial < 0.8);
@@ -5855,7 +5864,12 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     if (WatchedParts.Num() > 0)
     {
         UMaterialInterface* Material = WatchedParts[0]->GetMaterial(0);
-        TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
+        if (bGlass)
+        {
+            const auto& Data = WatchedParts[0]->GetCustomPrimitiveData().Data;
+            TestTrue(TEXT("Glass restores its original visibility"), Material == Original && !Data.IsEmpty() && Data[0] == 0.f);
+        }
+        else TestTrue(TEXT("Restored parts use their opaque material"), Material && Material->GetBlendMode() == BLEND_Opaque);
     }
 
     // Inside the court nothing fades, wherever the camera and targets are, so nothing shimmers at a distance.
@@ -5908,6 +5922,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     int32 Cables = 0, Sections = 0, Triangles = 0, Collides = 0, Responds = 0, Shadows = 0;
     int32 LidPatches = 0, OversizedLidPatches = 0, CeilingMarks = 0;
+    int32 ClubPanels = 0;
     FBox Visible(ForceInit);
     for (UPrimitiveComponent* Primitive : Primitives)
     {
@@ -5937,6 +5952,12 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
             if (UProceduralMeshComponent* Mesh = Cast<UProceduralMeshComponent>(Part))
             {
                 ++Cables;
+                if (Mesh->ComponentHasTag(TEXT("ClubPanel")))
+                {
+                    ++ClubPanels;
+                    TestTrue(TEXT("Clear panels use a single translucent section"), Mesh->GetNumSections() == 1
+                        && Mesh->GetMaterial(0) && Mesh->GetMaterial(0)->GetBlendMode() == BLEND_Translucent);
+                }
                 if (FMath::IsNearlyEqual(Fade.GetPatchFrame(Patch).GetLocation().Z, PaddleCourtGeometry::LidHeight, .01))
                 {
                     ++LidPatches;
@@ -5953,6 +5974,7 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("Enclosure: %d cable patches with %d mesh sections and %d triangles (%.1f sections per patch), visible extent %s to %s, %d visible shadow casters"),
         Cables, Sections, Triangles, Cables > 0 ? static_cast<double>(Sections) / Cables : 0.0, *Visible.Min.ToCompactString(), *Visible.Max.ToCompactString(), Shadows));
+    TestTrue(TEXT("Every venue has clear walls and ceiling"), ClubPanels > 200 && ClubPanels >= LidPatches);
     TestTrue(TEXT("Cables cover the walls, goals and ceiling in patches"), Cables > 200);
     TestTrue(TEXT("Ceiling is split into local cable patches"), LidPatches > 0);
     TestEqual(TEXT("Ceiling has side, team and distance markings"), CeilingMarks, 4);
@@ -5978,8 +6000,11 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible());
         TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
+    const bool bSplit = Arena->GetMap() == EPaddleMap::SplitGoals;
+    const int32 ExpectedShapes = bSplit ? 53 : Arena->HasRaisedGoals() ? 38 : 34;
+    const uint32 ExpectedBounds = bSplit ? 1581818762u : Arena->HasRaisedGoals() ? 2298272471u : 4190115579u;
     TestTrue(FString::Printf(TEXT("Rounded court collision bounds (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
-        Shapes == 34 && Fingerprint == 4190115579u);
+        Shapes == ExpectedShapes && Fingerprint == ExpectedBounds);
 
     // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
     const auto Covered = [&](const FVector& Point)
@@ -6008,12 +6033,6 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         {TEXT("far end wall"), FVector(-Mouth - 5, -2333, 1733)},
         {TEXT("corner face"), FVector(CornerX + 3, CornerY + 3, 1500)},
         {TEXT("opposite corner"), FVector(-CornerX - 3, CornerY + 3, 900)},
-        {TEXT("above the goal"), FVector(Mouth + 5, 0, 1333)},
-        {TEXT("goal back"), FVector(Back + 5, 0, 500)},
-        {TEXT("goal back, other end"), FVector(-Back - 5, 533, 467)},
-        {TEXT("goal side"), FVector(Mouth + 400, APaddleArena::GoalHalfWidth + 15, 333)},
-        {TEXT("goal side, other"), FVector(-Mouth - 400, -APaddleArena::GoalHalfWidth - 15, 333)},
-        {TEXT("goal roof"), FVector(Mouth + 400, 0, APaddleArena::GoalHeight + 5)},
         {TEXT("ceiling centre"), FVector(0, 0, APaddleArena::RoofHeight + 8)},
         {TEXT("ceiling corner"), FVector(4667, 3333, APaddleArena::RoofHeight + 8)},
         {TEXT("ceiling by the end"), FVector(-5000, 0, APaddleArena::RoofHeight + 8)},
@@ -6022,15 +6041,34 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     {
         TestTrue(FString::Printf(TEXT("Cables cover the %s"), Spot.Key), Covered(Spot.Value));
     }
-    // And no cable where the court is open: the middle of the pitch, the goal mouth and the corners' outsides.
+    // Sample all two or four pockets relative to their actual mouths.
+    const auto Goal = APaddleArena::GoalAt(Arena->GetMap(), 1.);
+    for (double End : {-1., 1.})
+    {
+        for (int32 Index = 0; Index < (bSplit ? 2 : 1); ++Index)
+        {
+            const double Y = Index == 0 ? Goal.CenterY : -Goal.CenterY;
+            const double Top = Goal.Base + APaddleArena::GoalHeight;
+            const double Mid = Goal.Base + 333.;
+            const FString Label = FString::Printf(TEXT("Goal at %.0f, %.0f "), End * Mouth, Y);
+            TestTrue(Label + TEXT("has a panel above it"), Covered(FVector(End * (Mouth + 5), Y, Top + 200)));
+            TestTrue(Label + TEXT("has a net back"), Covered(FVector(End * (Back + 5), Y, Mid)));
+            TestTrue(Label + TEXT("has a net roof"), Covered(FVector(End * (Mouth + 400), Y, Top + 5)));
+            for (double Side : {-1., 1.})
+            {
+                TestTrue(Label + TEXT("has side netting"),
+                    Covered(FVector(End * (Mouth + 400), Y + Side * (Goal.HalfWidth + 15), Mid)));
+            }
+            TestFalse(Label + TEXT("stays open"), Covered(FVector(End * Mouth, Y, Mid)));
+        }
+    }
     TestFalse(TEXT("No cables across the pitch"), Covered(FVector(0, 0, 1000)));
-    TestFalse(TEXT("The goal mouth stays open"), Covered(FVector(Mouth, 0, 333)));
     TestFalse(TEXT("Nothing beyond the diagonal corner"), Covered(FVector(Diagonal * 0.5 + 600, Diagonal * 0.5 + 600, 1000)));
 
     // The recessed room lies beyond every boundary by its distance, and visuals fill it, so no edge shows. The
     // style measures the camera's room as its view margin.
     const TArray<FVector> Edge = {FVector(600, APaddleArena::HalfWidth, 1500), FVector(600, -APaddleArena::HalfWidth, 1500),
-        FVector(Back, 0, 500), FVector(-Back, 0, 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
+        FVector(Back, Goal.CenterY, Goal.Base + 500), FVector(-Back, -Goal.CenterY, Goal.Base + 500), FVector(Diagonal * 0.5, Diagonal * 0.5, 1500), FVector(-Diagonal * 0.5, -Diagonal * 0.5, 1500),
         FVector(0, 0, APaddleArena::RoofHeight), FVector(0, 0, 0)};
     for (const FVector& Point : Edge)
     {
@@ -6053,11 +6091,13 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
 
     // Behind the goal, and over the ceiling: only a small patch near the sight lines fades, then returns.
     struct FView { const TCHAR* Name; FVector Eye; TArray<FPaddleSightFade::FTarget> Targets; int32 MostFaded; };
+    const FVector Offset(0, Goal.CenterY, Goal.Base);
+    const double Post = Goal.HalfWidth;
     const TArray<FView> Views = {
-        {TEXT("behind the post"), FVector(Mouth + 200, 980, 300),
-            {{FVector(Mouth - 200, 860, 300), 40.0, 70.0}}, 5},
-        {TEXT("behind the goal"), FVector(Back + 350, 300, 700),
-            {{FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
+        {TEXT("behind the post"), Offset + FVector(Mouth + 200, Post + 87, 300),
+            {{Offset + FVector(Mouth - 200, Post - 33, 300), 40.0, 70.0}}, 5},
+        {TEXT("behind the goal"), Offset + FVector(Back + 350, 300, 700),
+            {{Offset + FVector(Mouth - 900, 100, 120), 40.0, 70.0}, {Offset + FVector(2000, 0, 300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 8},
         {TEXT("above the ceiling"), FVector(600, 200, APaddleArena::RoofHeight + 300),
             {{FVector(700, 0, APaddleArena::RoofHeight - 100), 40.0, 70.0}, {FVector(900, 100, 2300), APaddleBall::Radius * 0.9, APaddleBall::Radius}}, 6},
         {TEXT("outside a corner"), FVector(Diagonal * 0.5 + 330, Diagonal * 0.5 + 330, 1200),
@@ -7065,6 +7105,32 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
         Player->SelectStyle(EPaddleVisualStyle((int32(Player->GetActiveVisualStyle()) + 1) % PaddleGraphics::StyleCount));
         const auto Active = Player->GetActiveVisualStyle();
         TestTrue(TEXT("Cycles to the next court"), int32(Active) == (int32(OriginalStyle) + I + 1) % PaddleGraphics::StyleCount);
+        // Verify the live panels, not just the setting. During a paused swap a
+        // material shared by the old court must not leak its finish into the new one.
+        TArray<UProceduralMeshComponent*> Pieces;
+        Game->GetStyle()->GetComponents(Pieces);
+        const auto Finish = PaddleClub::Finish(Active);
+        int32 Panels = 0, Backings = 0;
+        bool bFinishMatches = true;
+        for (auto* Piece : Pieces)
+        {
+            auto* Material = Piece->GetMaterial(0);
+            if (!Material) continue;
+            FLinearColor Profile;
+            if (Piece->ComponentHasTag(TEXT("ClubPanel")))
+            {
+                ++Panels;
+                bFinishMatches &= Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Fittings")),Profile)
+                    && Profile.R == float(Finish.Joint) && Profile.G == Finish.ThreadWidth;
+            }
+            else if (Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("CordProfile")),Profile))
+            {
+                ++Backings;
+                bFinishMatches &= Profile.R == Finish.ThreadWidth;
+            }
+        }
+        TestTrue(FString::Printf(TEXT("%s has matching glass and goal threads"),PaddleStyle::GetName(Active)),
+            Panels > 200 && Backings == (Game->GetArena()->GetMap()==EPaddleMap::SplitGoals ? 4 : 2) && bFinishMatches);
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Game->GetStyle()))
         {
             if (Outdoor->IsScenic())

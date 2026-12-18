@@ -153,6 +153,10 @@ try {
     }
     foreach ($side in $sides) {
         $log = "$run\$side.log"
+        $chat = if ($Doubles) { 'teams and global' } else { 'global and mute' }
+        if (!(Select-String -Quiet -SimpleMatch "LAN TEST quick chat $chat" $log)) {
+            throw "Missing Quick Chat check in $log"
+        }
         if ($Doubles) {
             $seat = [array]::IndexOf($sides, $side)
             foreach ($event in "doubles ready seat $seat", 'four cars drove', 'stats guest goal', 'doubles rematch vote', 'guest pair demolition and respawn') {

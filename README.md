@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Practise solo, play a 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
+See [Quick Chat](#quick-chat) for the 0.11.0 shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and multiplayer changes, pinch measurements and corner driving checks.
 
 ## SHIFT-01
 
@@ -44,6 +44,23 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 ## Multiplayer map selection
 
 In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+
+### Quick Chat
+
+Use the same 0.11.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
+
+| First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
+|---|---|---|---|---|---|
+| 1 / Up · Team | Your team in 2v2 | I got it! | Take the shot! | Defending! | Need boost! |
+| 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
+| 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
+| 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
+
+The mute menu lists the other drivers by name. Repeat a choice to unmute. Individual mutes last through rematches and reset on return to the lobby, where another player can take the seat. Muting everyone keeps your individual choices for when you turn chat back on.
+
+Esc or an unassigned B / Circle cancels the chooser. Driving bindings take priority over D-pad shortcuts. At full time use D-pad Right for Praise or Left for Mute. Up and Down still navigate results when the chooser is closed. Free Play keeps its ball shortcuts.
+
+The host accepts only preset IDs and routes team calls by the current sides. Each player can send up to three calls in four seconds, at least 0.4 seconds apart. The three newest messages stay on screen for up to five seconds. Quick Chat uses the match connection and needs no extra service.
 
 ### Match statistics
 

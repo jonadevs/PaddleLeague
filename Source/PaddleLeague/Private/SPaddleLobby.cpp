@@ -68,6 +68,7 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     if (bShow && bControlsMenuOpen) ToggleControlsMenu();
     PendingExit = EExit::None;
     bLobbyOpen = bShow;
+    if (bShow) Chat.LeaveMatch();
     if (bGarage && !bHome) CloseGarage();
     LobbyChoice = Ready;
     ConfirmRemove = INDEX_NONE;

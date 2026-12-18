@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Career adds a match ID and personal goal speeds to the replicated score.
-        FNetworkVersion::SetGameNetworkProtocolVersion(11);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(11);
+        // Instant replays add a match phase, a lobby option and a skip vote RPC.
+        FNetworkVersion::SetGameNetworkProtocolVersion(12);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(12);
     }
 };
 

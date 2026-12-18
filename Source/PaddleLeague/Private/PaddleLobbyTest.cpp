@@ -9,7 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOptionsTest, "PaddleLeague.Online.LobbyO
 bool FPaddleOptionsTest::RunTest(const FString& Parameters)
 {
     using A = EPaddleLobbyAction;
-    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost})
+    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays})
     {
         FPaddleLobby Lobby;
         Lobby.Connect(0);
@@ -91,7 +91,7 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Act(1, A::Loaded);
     Lobby.bResuming = true;
     TestFalse(TEXT("Host cannot change score context"), Act(0, A::Duration, 2) || Act(0, A::Map, 1) ||
-        Act(0, A::Boost, 1) || Act(0, A::Arena, 1));
+        Act(0, A::Boost, 1) || Act(0, A::Arena, 1) || Act(0, A::Replays, 1));
     TestFalse(TEXT("Resume keeps sides"), Act(0, A::SwapTeams) || Act(1, A::SwapTeams));
     TestTrue(TEXT("Both can ready on resume"), Act(0, A::Ready) && Act(1, A::Ready) && Lobby.CanStart());
     Act(1, A::Unready);

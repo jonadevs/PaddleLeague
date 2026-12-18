@@ -333,6 +333,7 @@ void APaddleLanState::Predict(const FPaddleControls& Controls, uint16 Sequence)
 // The ball's post-physics tick runs after Chaos has published the new actor poses.
 void APaddleLanState::PresentPrediction(float DeltaSeconds)
 {
+    if (Score.Phase == EDuelPhase::Replay) return;
     if (!Prediction || !IsValid(Ball)) return;
     const bool bPlaying = Score.Phase == EDuelPhase::Kickoff || Score.Phase == EDuelPhase::Playing;
     auto Present = [&](USceneComponent* Skin, PaddleReconciliation::FVisualOffset& View, bool bOutOfPlay, double DecayTime)

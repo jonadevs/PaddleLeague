@@ -7,10 +7,11 @@ No account, rented server or internet matchmaking is needed.
    In the match lobby, open Format and confirm 2v2 for four players.
 2. Each guest opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
    Edit your names or switch teams. The host can preview maps and arenas
-   and set the duration and boost. Press Cross / A / Enter to open a list,
+   and set duration, boost and replays. Press Cross / A / Enter to open a list,
    move up or down, then confirm or press Circle / B / Esc to cancel.
    On Reshuffle, all players get a new obstacle layout after every goal.
    All choose Ready up to start. Settings and side changes reset all votes.
+   During a replay, press Cross / A / Enter to vote to skip. All must agree.
 3. Each player chooses Enter or A / Cross for a rematch or L / Y for the lobby.
    Once all respond, you return to the lobby unless all chose a rematch.
    During play use Esc / Menu, then M / X and confirm to leave. Settings do not pause play.

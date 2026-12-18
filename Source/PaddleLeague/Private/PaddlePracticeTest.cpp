@@ -1634,14 +1634,15 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
         Counter, PlayerOut, Lead, Restart,
         NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0, Preview = FVector::ZeroVector]() mutable
+        [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
+            Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false]() mutable
         {
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
             const EDuelPhase Phase = Game->GetPhase();
             // The ball the game thread sees trails physics by a couple of steps. Read its velocity after that.
             const bool bHitSettled = Ball->GetLastCarHitTime() >= Since && Now - Ball->GetLastCarHitTime() > 0.05;
-            if (Age > 9.0)
+            if (Age > 14.0)
             {
                 AddError(FString::Printf(TEXT("Duel step %d stalled in phase %d"), int32(Step), int32(Phase)));
                 SendKey(*Player, EKeys::W, IE_Released);
@@ -1760,7 +1761,33 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 Capture(TEXT("Goal.png"));
                 break;
             case EStep::NewKickoff:
+                if (Phase == EDuelPhase::Replay)
+                {
+                    if (Game->GetClock() != SavedClock) AddError(TEXT("Clock advanced during replay"));
+                    const auto& Clip = CastChecked<APaddlePlayerController>(Player)->Replay;
+                    if (!SawReplay && Game->GetPhaseTime() <= 1.15 && Clip.Active())
+                    {
+                        SawReplay = true;
+                        FMinimalViewInfo View;
+                        Car->CalcCamera(.01f, View);
+                        TestTrue(TEXT("Camera follows recorded ball"), View.Rotation.Vector().Equals(
+                            (Clip.Target()-View.Location).GetSafeNormal(), .001));
+                        TestTrue(TEXT("Ball skin follows recorded pose"), Clip.Target().Equals(
+                            Ball->GetSkinRoot()->GetComponentLocation(), .1));
+                        Capture(TEXT("InstantReplay.png"));
+                    }
+                    if (!SawCrossing && Game->GetPhaseTime() < .18 && Clip.Active())
+                    {
+                        SawCrossing = true;
+                        TestTrue(TEXT("Replay ends on the original goal"), Clip.Target().Equals(Game->GetGoalCrossing(), .1));
+                        Capture(TEXT("ReplayCrossing.png"));
+                    }
+                }
                 if (Phase != EDuelPhase::Kickoff) return false;
+                TestTrue(TEXT("Playback restored live visuals"), SawReplay && SawCrossing &&
+                    !CastChecked<APaddlePlayerController>(Player)->Replay.Active() &&
+                    Ball->GetSkinRoot()->GetRelativeLocation().IsNearlyZero() &&
+                    Car->GetPresentationRoot()->GetRelativeLocation().IsNearlyZero());
                 TestTrue(TEXT("Goal break and countdown freeze the clock and restore both cars"),
                     Age >= 4.65 && Game->GetClock() == SavedClock && Game->GetPlayerGoals() == 1
                     && Bot->GetBoostCharge() >= APaddleCar::StartingBoost - 2 && Car->GetBoostCharge() == APaddleCar::StartingBoost
@@ -4635,6 +4662,14 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 2.6));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Replay keeps the scoring layout"), Game->GetPhase() == EDuelPhase::Replay);
+        CheckLayout(Seed + 2);
+        TapKey(*Player,EKeys::Enter);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .25));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
     {
         TestTrue(TEXT("Duel resumes after goal"), Game->GetPhase() == EDuelPhase::Countdown && Game->GetBlueGoals() == 1);

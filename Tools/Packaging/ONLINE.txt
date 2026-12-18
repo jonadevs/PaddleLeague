@@ -43,10 +43,11 @@ Play on two or four PCs
 3. Each guest selects Online, pastes with Ctrl+V or Paste, then chooses
    Join match. A typed code works with or without the dashes.
 4. Choose names and sides. The host can preview maps and arenas and set the
-   duration and boost. Press Cross / A / Enter to open a list, move up or
+   duration, boost and replays. Press Cross / A / Enter to open a list, move up or
    down, then confirm or press Circle / B / Esc to cancel.
    On Reshuffle, all players get a new obstacle layout after every goal.
    Each player chooses Ready up. A change to the teams or rules clears all votes.
+   During a replay, press Cross / A / Enter to vote to skip. All must agree.
 5. Check that all players see the same scores. Each chooses L / Y for the
    lobby or Enter / A for a rematch. Once all respond, a rematch starts
    only with unanimous votes. Otherwise all return to the lobby. Use

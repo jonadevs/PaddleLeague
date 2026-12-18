@@ -6,6 +6,7 @@
 #include "PaddleStyle.h"
 #include "PaddleLobby.h"
 #include "PaddleMatchStats.h"
+#include "PaddleReplay.h"
 #include "PaddleReconnect.h"
 #include "PaddleChallenges.h"
 #include "PaddleGameMode.generated.h"
@@ -21,7 +22,7 @@ struct FPaddleStepInput;
 namespace Chaos { class FCollisionContactModifier; }
 
 UENUM()
-enum class EDuelPhase : uint8 { Training, Countdown, Kickoff, Playing, Goal, Finished };
+enum class EDuelPhase : uint8 { Training, Countdown, Kickoff, Playing, Goal, Replay, Finished };
 
 // What one match did, step by step, to check that the same match plays out the same way.
 struct FPaddleMatchTrace
@@ -86,6 +87,9 @@ public:
     bool PlayerScoredLast() const { return bBlueScored; }
     double GetClock() const { return Clock; }
     double GetPhaseTime() const;
+    const FPaddleReplayPlan& ReplayPlan() const { return Replay; }
+    uint32 ReplayStep() const { return uint32(RuleSteps); }
+    void VoteReplay(APlayerController* Sender, const FGuid& Match, int32 Goals);
     static constexpr double GoalSeconds = 1.75;
     FVector GetGoalCrossing() const { return GoalCrossing; }
     double GoalAge() const;
@@ -175,6 +179,8 @@ private:
     // Steps since the last kickoff arrived (or since play began in training). Pad and touch timers use it, so
     // their exact values don't depend on how long the session ran before the match.
     int64 RuleSteps = 0;
+    FPaddleReplayPlan Replay;
+    int64 LiveStart = 0;
     FPaddleMatchTracker MatchTracker;
     double LastBallVz = 0.0;
     int32 MatchSeed = DefaultMatchSeed;

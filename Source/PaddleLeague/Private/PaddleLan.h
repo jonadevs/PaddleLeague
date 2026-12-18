@@ -113,6 +113,8 @@ struct FPaddleScore
     UPROPERTY()
     FVector_NetQuantize GoalCrossing = FVector::ZeroVector;
     UPROPERTY()
+    FPaddleReplayPlan Replay;
+    UPROPERTY()
     FPaddleMatchStats Stats;
 
     void Capture(const APaddleGameMode& Game);
@@ -131,6 +133,7 @@ public:
     void EndPlay(const EEndPlayReason::Type Reason) override;
     void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls* Inputs);
     void NextRound() { ++Frame.Round; }
+    const FPaddlePhysicsFrame& LatestFrame() const { return Frame; }
     void Predict(const FPaddleControls& Controls, uint16 Sequence);
     void PresentPrediction(float DeltaSeconds);
     bool bShowNetwork = false;

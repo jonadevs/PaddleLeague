@@ -10,6 +10,7 @@ param(
     [ValidateRange(0,3600)][int]$SoakSeconds = 0,
     [ValidateSet('None','Remove','Mismatch')][string]$LobbyTest = 'None',
     [switch]$PrivateLoopback,
+    [switch]$NoReplays,
     [switch]$RaisedGoals,
     [switch]$SplitGoals,
     [switch]$Reshuffle,
@@ -26,6 +27,7 @@ param(
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9')
 )
 $ErrorActionPreference = 'Stop'
+if ($NoReplays -and ($Doubles -or $LobbyTest -ne 'None')) { throw 'NoReplays tests the 1v1 host picker.' }
 if ($LobbyTest -ne 'None') {
     if ($Doubles -or $Reconnect -or $GuestExit -or $Vehicles -or $Jump -ne 'Single' -or $RaisedGoals -or $SplitGoals -or $Reshuffle) {
         throw 'Lobby checks run separately from match scenarios.'
@@ -72,6 +74,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
+    if ($NoReplays) { $options += ' -TestNoReplays' }
     if ($Vehicles) { $options += ' -TestVehicles' }
     if ($SoakSeconds) { $options += " -LanSoakSeconds=$SoakSeconds" }
     if ($LobbyTest -eq 'Remove') { $options += ' -TestRemove' }
@@ -154,6 +157,8 @@ try {
     foreach ($side in $sides) {
         $log = "$run\$side.log"
         $chat = if ($Doubles) { 'teams and global' } else { 'global and mute' }
+        $voted = Select-String -Quiet -SimpleMatch "LAN TEST replay vote seat" $log
+        if ($voted -eq [bool]$NoReplays) { throw "Unexpected replay vote state in $log" }
         if (!(Select-String -Quiet -SimpleMatch "LAN TEST career saved seat" $log)) {
             throw "Missing saved career result in $log"
         }

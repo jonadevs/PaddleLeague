@@ -1597,6 +1597,11 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     const auto* Player = Cast<APaddlePlayerController>(GetController());
+    if (Player && Player->Replay.Camera(OutResult))
+    {
+        bCameraInitialized = false;
+        return;
+    }
     const FPaddleCameraSettings Defaults;
     const FPaddleCameraSettings& Settings = Player ? static_cast<const FPaddleCameraSettings&>(Player->GetPreferences()) : Defaults;
     UpdateRespawnView(DeltaTime, Settings);

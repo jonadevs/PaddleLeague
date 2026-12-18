@@ -33,7 +33,10 @@ Check that the version on the Online screen matches on every PC.
 The host can select Remove next to a guest, then Confirm within five seconds.
 This opens the seat. The guest can still join again with the same code.
 Choose your names and sides. The host chooses Standard, Raised Goals, Split Goals or Reshuffle,
-arena, clock and boost. Everyone selects Ready up after the rules are set.
+arena, clock, boost and replays. Everyone selects Ready up after the rules are set.
+
+Replays are on by default. After a goal, press Enter / A / Cross to vote
+to skip. Play resumes together when everyone votes or the replay ends.
 Select Switch teams to trade places with an opponent. This clears all ready
 votes. Teammates can bump each other. Only opponents can demolish your car.
 Use Change car in the lobby or after a match. Done and Back both save your

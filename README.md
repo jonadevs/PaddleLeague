@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Career](#career) for local player profiles in 0.12.0, [Quick Chat](#quick-chat) for communication shortcuts and the [0.10.1 playtest notes](Planung/Online1v1Release.md) for earlier multiplayer changes.
+See [Instant goal replays](#instant-goal-replays) for 0.13.0, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
 ## Tutorial
 
@@ -70,15 +70,23 @@ Select Reshuffle to tune it in **Change court** or as the multiplayer host in th
 
 Applying changed obstacle settings in Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
-In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends all drivers the same layout seed and obstacle settings. All players need the updated build.
+In a duel, the old park stays in place during the goal celebration and replay. The next layout appears at the kickoff reset. In multiplayer, the host sends all drivers the same layout seed and obstacle settings. All players need the updated build.
 
 ## Multiplayer map selection
 
 In the LAN or private online lobby, the host opens **Map** to preview **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the confirmed map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
+### Instant goal replays
+
+Use the same **0.13.0** build on every PC. After a goal in a bot match, 1v1 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+
+Press **Enter / A / Cross** to skip. Offline, one press is enough. Online, each player gets one vote. Everyone resumes together when all players vote or the replay ends. The lobby host can select **Replays → Off** before readying up to keep just the goal celebration. Replays start enabled in new rooms.
+
+Each PC keeps recent ball and car positions in memory. Online playback uses the host snapshots already sent during play. A replay never awards points or Career entries. The clip clears at the next kickoff or when you leave the match.
+
 ### Quick Chat
 
-Use the same 0.12.0 build on every PC. During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
+During LAN and private online matches, tap a group, then tap a choice within three seconds. For example, **1 → 1** or **D-pad Up → Up** calls “I got it!” to your teammate. **2 → 4** or **Right → Left** sends “GG!” to everyone.
 
 | First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
 |---|---|---|---|---|---|
@@ -137,7 +145,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Match lobby
 
-As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration** or **Boost** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost** or **Replays** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
 LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 

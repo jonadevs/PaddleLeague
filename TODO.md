@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.12.0 Career playtest](README.md#career). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-replays). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -31,8 +31,10 @@ Reviewed for the [0.12.0 Career playtest](README.md#career). The checks below co
 
 ### Multiplayer
 
+- [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
+
 - [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
-- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all five host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
+- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all six host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
 
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
@@ -116,7 +118,7 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### High priority · Match highlights, progress and multiplayer
 
-- [ ] **Instant goal replays.** Show the last 5–8 seconds from a ball-following camera, slow down the decisive touch and show scorer, assist and speed. Let players skip the replay or save a favourite goal.
+- [ ] Save favourite goal replays for later viewing.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
 - [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
 - [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.

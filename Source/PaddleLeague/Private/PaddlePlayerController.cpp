@@ -703,6 +703,7 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
         if (BlendRemaining > 0 && (BlendRemaining -= Dt) <= 0) FinishEntry();
         return;
     }
+    if (IsLocalController()) Replay.Update(*this, DeltaSeconds);
     Super::UpdateCameraManager(DeltaSeconds);
     if (!IsLocalController()) return;
     auto* Style = PaddleLan::LocalStyle(GetWorld());
@@ -711,8 +712,17 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
     // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
     // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
     TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
-    if (const APaddleCar* Car = Cast<APaddleCar>(GetPawn())) Targets.Add({Car->GetViewPose().GetLocation(), 40.0, 70.0});
-    if (const APaddleBall* Ball = PaddleLan::LocalBall(GetWorld())) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
+    if (Replay.Active())
+    {
+        // Keep the frame of the goal visible as the ball passes through the opening.
+        const double Depth = FMath::Max(0., FMath::Abs(Replay.Target().X) - (APaddleArena::HalfLength - 150.));
+        Targets.Add({Replay.Target(), APaddleBall::Radius * 0.9, APaddleBall::Radius + 2. * Depth});
+    }
+    else
+    {
+        if (const APaddleCar* Car = Cast<APaddleCar>(GetPawn())) Targets.Add({Car->GetViewPose().GetLocation(), 40.0, 70.0});
+        if (const APaddleBall* Ball = PaddleLan::LocalBall(GetWorld())) Targets.Add({Ball->GetActorLocation(), APaddleBall::Radius * 0.9, APaddleBall::Radius});
+    }
     Fade->Update(PlayerCameraManager->GetCameraCacheView().Location, Targets, DeltaSeconds);
 }
 
@@ -1079,6 +1089,23 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         return true;
     }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && ResultsActive() && HandleResultInput(Args.Key)) return true;
+    if (!bControlsMenuOpen && Args.Event == IE_Pressed &&
+        (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom))
+    {
+        const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+        if (State && State->Score.Phase == EDuelPhase::Replay)
+        {
+            const auto& Score = State->Score;
+            ServerSkipReplay(Score.Stats.MatchId, Score.Blue + Score.Orange);
+            return true;
+        }
+        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (!State && Game && Game->GetPhase() == EDuelPhase::Replay)
+        {
+            Game->VoteReplay(this, Game->GetMatchStats().MatchId, Game->GetBlueGoals() + Game->GetOrangeGoals());
+            return true;
+        }
+    }
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && Args.Key == EKeys::F3)
     {
         if (auto* Driver = Cast<APaddleCar>(GetPawn()); Driver && Driver->IsBikePrototype())
@@ -1263,6 +1290,7 @@ void APaddlePlayerController::ToggleControlsMenu()
 
 void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    Replay.Reset();
     if (FSlateApplication::IsInitialized())
     {
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
@@ -1925,6 +1953,7 @@ void APaddlePlayerController::ShowHome()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
+    Replay.Reset();
     const auto Drill = Game->Challenges.Active;
     Game->ReturnToTraining();
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();

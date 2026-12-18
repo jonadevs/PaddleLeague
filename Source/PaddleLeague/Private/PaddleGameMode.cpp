@@ -373,12 +373,18 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     ++RuleSteps;
     RecordStep(Car, Rival, StepBall);
     if (Phase == EDuelPhase::Finished) return;
-    if (Phase == EDuelPhase::Countdown || Phase == EDuelPhase::Goal)
+    if (Phase == EDuelPhase::Countdown || Phase == EDuelPhase::Goal || Phase == EDuelPhase::Replay)
     {
         if (--PhaseSteps > 0) return;
         if (Phase == EDuelPhase::Countdown)
         {
             Phase = EDuelPhase::Kickoff;
+            LiveStart = RuleSteps;
+        }
+        else if (Phase == EDuelPhase::Goal && Replay.Length > 0)
+        {
+            Phase = EDuelPhase::Replay;
+            PhaseSteps = Replay.Duration();
         }
         else if (bOvertime || Clock <= 0)
         {
@@ -419,6 +425,15 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         Phase = EDuelPhase::Goal;
         bReshuffleAfterGoal = Arena->GetMap() == EPaddleMap::Reshuffle;
         PhaseSteps = PaddlePhysics::StepsFor(GoalSeconds);
+        const auto* Lan = GetGameState<APaddleLanState>();
+        if (!Lan || Lan->Lobby.bReplays)
+        {
+            // CaptureStep stamps this same crossing immediately after the rules run.
+            const uint32 End = Lan ? Lan->LatestFrame().Step + 1 : ReplayStep();
+            const double Touch = MatchTracker.LastTouchTime();
+            Replay.Begin(End, int32(RuleSteps - LiveStart), Touch < 0. ? 0 :
+                int32(RuleSteps) - PaddlePhysics::StepsFor(Touch));
+        }
         AddEvent(FString::Printf(TEXT("goal %s %d-%d at %s"), bBlueScored ? TEXT("player") : TEXT("bot"),
             BlueGoals, OrangeGoals, *Location.ToCompactString()));
     }
@@ -846,8 +861,21 @@ void APaddleGameMode::ReturnToTraining()
     if (APaddleCar* Car = GetPlayerCar()) ResetPractice(*Car);
 }
 
+void APaddleGameMode::VoteReplay(APlayerController* Sender, const FGuid& Match, int32 Goals)
+{
+    if (!Sender || Phase != EDuelPhase::Replay || Match != MatchTracker.Stats.MatchId ||
+        Goals != BlueGoals + OrangeGoals) return;
+    auto* Lan = GetGameState<APaddleLanState>();
+    const int32 Seat = Lan ? SeatFor(Sender) : 0;
+    if (Seat < 0 || !Drivers[Seat] || Drivers[Seat].Get() != Sender->GetPawn() ||
+        (Lan && !Lan->Lobby.Occupied(Seat))) return;
+    if (Replay.Vote(Seat, Lan ? Lan->Lobby.Capacity() : 1)) PhaseSteps = 1;
+    if (Lan) Lan->ForceNetUpdate();
+}
+
 void APaddleGameMode::RequestKickoff()
 {
+    Replay = {};
     Phase = EDuelPhase::Countdown;
     PhaseSteps = PaddlePhysics::StepsFor(3.0);
     bKickoffPending = true;
@@ -975,7 +1003,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
 
     // Rebuild on the game thread after the fixed step has moved all three bodies
     // off the old park and before the countdown can finish.
-    if (bReshuffleAfterGoal && Phase != EDuelPhase::Goal && !bKickoffPending)
+    if (bReshuffleAfterGoal && Phase != EDuelPhase::Goal && Phase != EDuelPhase::Replay && !bKickoffPending)
     {
         bReshuffleAfterGoal = false;
         RegeneratePark();

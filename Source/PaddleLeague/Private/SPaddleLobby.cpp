@@ -23,7 +23,7 @@ namespace
     };
     constexpr FButton Buttons[] = {
         {52,445,160,62}, {224,445,197,62}, {433,445,162,62},
-        {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
+        {52,306,200,78}, {262,306,187,78}, {459,306,154,78}, {623,306,156,78}, {789,306,131,78},
         {817,44,103,44}, {812,445,108,62}, {337,42,126,56}, {607,445,193,62}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Remove1);
@@ -40,11 +40,12 @@ namespace
         case Map: return A::Map;
         case Duration: return A::Duration;
         case Boost: return A::Boost;
+        case Replays: return A::Replays;
         default: checkNoEntry(); return A::Format;
         }
     }
 
-    bool IsSetting(int32 Row) { return Row == Format || (Row >= Arena && Row <= Boost); }
+    bool IsSetting(int32 Row) { return Row == Format || (Row >= Arena && Row <= Replays); }
 
     struct FOptionsLayout
     {
@@ -161,9 +162,9 @@ bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
     {
         if (Row == Team) return HasAuthority() && State->Lobby.Count() < State->Lobby.Capacity();
         if (Row == Ready) return State->Lobby.Count() == State->Lobby.Capacity();
-        if (Row >= Arena && Row <= Boost) return false;
+        if (Row >= Arena && Row <= Replays) return false;
     }
-    return Row < Arena || Row > Boost || HasAuthority();
+    return Row < Arena || Row > Replays || HasAuthority();
 }
 
 void APaddlePlayerController::TypeName(TCHAR C)
@@ -544,17 +545,18 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
         PaddleMap::Name(Lobby.Map),
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
+        Lobby.bReplays ? TEXT("On") : TEXT("Off"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
         Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car")};
-    const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
-    static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
+    const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST"),TEXT("REPLAYS")};
+    static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Replays - Arena + 1);
     const auto PaintControl = [&](int32 I)
     {
         if (I == Copy && !(bPrivate && bHost)) return;
         const auto B = L.Button(I);
         const bool bEnabled = Player->LobbyRowEnabled(I);
         const bool bFocus = bEnabled && Player->LobbyChoice == I;
-        const bool bOption = I >= Arena && I <= Boost;
+        const bool bOption = I >= Arena && I <= Replays;
         const bool Field = IsSetting(I);
         if (Field && bFocus) Box(B.X,B.Y,B.W,B.H,Touring::Focus.GetTint(FWidgetStyle()),Touring::Focus);
         else Box(B.X,B.Y,B.W,B.H,bFocus ? Honey : Surface);

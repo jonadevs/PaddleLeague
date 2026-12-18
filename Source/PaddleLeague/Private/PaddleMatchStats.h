@@ -56,6 +56,7 @@ struct FPaddleMatchTracker
     void Touch(int32 Seat, bool Orange, double Time, EPaddleMap Map, const FVector& Position,
         const FVector& Before, const FVector& After);
     void Goal(bool BlueScored, double Time, double Speed);
+    double LastTouchTime() const { return Last.Seat == INDEX_NONE ? -1. : Last.Time; }
 
     static bool OnTarget(bool Orange, EPaddleMap Map, FVector Position, FVector Velocity);
 

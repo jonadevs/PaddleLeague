@@ -72,7 +72,8 @@ void FPaddleScore::Capture(const APaddleGameMode& Game)
     PhaseTime = Game.GetPhaseTime();
     bOvertime = Game.IsOvertime();
     bBlueScored = Game.PlayerScoredLast();
-    if (Phase == EDuelPhase::Goal) GoalCrossing = Game.GetGoalCrossing();
+    if (Phase == EDuelPhase::Goal || Phase == EDuelPhase::Replay) GoalCrossing = Game.GetGoalCrossing();
+    Replay = Game.ReplayPlan();
 }
 
 APaddleLanState::APaddleLanState()
@@ -199,6 +200,11 @@ void APaddlePlayerController::ServerTransform_Implementation()
 void APaddlePlayerController::ServerLanReady_Implementation()
 {
     if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->LanReady(this);
+}
+
+void APaddlePlayerController::ServerSkipReplay_Implementation(FGuid Match, int32 Goals)
+{
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->VoteReplay(this, Match, Goals);
 }
 
 // Send held controls repeatedly. The cumulative jump counter survives dropped packets.

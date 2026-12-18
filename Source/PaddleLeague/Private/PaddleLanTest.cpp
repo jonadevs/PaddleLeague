@@ -44,6 +44,41 @@ static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& 
 void APaddleLanState::RunSmokeTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    static const bool Disable = FParse::Param(FCommandLine::Get(), TEXT("TestNoReplays"));
+    if (Score.Phase == EDuelPhase::Replay)
+    {
+        static uint32 Voted = 0;
+        const auto& Plan = Score.Replay;
+        if (Voted == Plan.EndStep || Plan.Duration() * PaddlePhysics::StepSeconds - Score.PhaseTime < .45) return;
+        const int32 Local = LocalSeat();
+        auto* PC = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        if (!PC || Local < 0 || !PC->Replay.Active()) return;
+        // The host waits until every guest has voted, proving a partial vote cannot skip.
+        if (Game && Plan.Votes != (1 << Lobby.Capacity()) - 2) return;
+        // The standard singles fixture teleports a stationary ball over the line.
+        if (Disable || !Lobby.bReplays || Plan.Length <= 0 || Plan.Length > FPaddleReplayPlan::MaxLength ||
+            FMath::Abs(Score.GoalCrossing.X) < APaddleArena::GoalLine || (Lobby.bDoubles && Score.Stats.GoalKmh <= 0))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong replay metadata"));
+        if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+        {
+            // Capture the slow-motion shot before the final Enter advances to results.
+            static uint32 Captured = 0;
+            if (Score.PhaseTime > .83f) return;
+            if (Captured != Plan.EndStep)
+            {
+                Captured = Plan.EndStep;
+                FScreenshotRequest::RequestScreenshot(TEXT("LanReplay.png"), true, false);
+                return;
+            }
+        }
+        Voted = Plan.EndStep;
+        PC->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::Enter,
+            IE_Pressed, FPlatformTime::Cycles64()));
+        PC->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::Enter,
+            IE_Released, FPlatformTime::Cycles64()));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST replay vote seat %d goal %d-%d mask %u"), Local, Score.Blue, Score.Orange, Plan.Votes);
+        return;
+    }
     static const bool bDoubles = FParse::Param(FCommandLine::Get(), TEXT("TestDoubles"));
     if (bDoubles) return RunDoublesTest();
     if (FParse::Param(FCommandLine::Get(), TEXT("TestRemove")))
@@ -255,6 +290,17 @@ void APaddleLanState::RunSmokeTest()
             return;
         }
         if (bPrivate && (!Lobby.Players[0].bOrange || !Lobby.bUnlimited || Lobby.Minutes != 10)) return;
+        if (Disable && Lobby.bReplays)
+        {
+            if (Game)
+            {
+                Player->FocusLobby(PaddleLobbyUI::Replays);
+                Tap(EKeys::Enter);
+                Tap(EKeys::Down);
+                Tap(EKeys::Enter);
+            }
+            return;
+        }
         if (SmokeStep == 0 && Lobby.Map != ExpectedMap)
         {
             if (Game)

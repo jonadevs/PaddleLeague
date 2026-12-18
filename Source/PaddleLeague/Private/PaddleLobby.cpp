@@ -63,6 +63,7 @@ int32 FPaddleLobby::OptionCount(EPaddleLobbyAction Action)
     case EPaddleLobbyAction::Map: return int32(EPaddleMap::Count);
     case EPaddleLobbyAction::Duration: return UE_ARRAY_COUNT(MatchMinutes);
     case EPaddleLobbyAction::Format:
+    case EPaddleLobbyAction::Replays:
     case EPaddleLobbyAction::Boost: return 2;
     default: return 0;
     }
@@ -77,6 +78,7 @@ int32 FPaddleLobby::CurrentOption(EPaddleLobbyAction Action) const
     case EPaddleLobbyAction::Duration: return MakeArrayView(MatchMinutes).IndexOfByKey(Minutes);
     case EPaddleLobbyAction::Format: return bDoubles;
     case EPaddleLobbyAction::Boost: return bUnlimited;
+    case EPaddleLobbyAction::Replays: return !bReplays;
     default: return INDEX_NONE;
     }
 }
@@ -91,6 +93,7 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
     case EPaddleLobbyAction::Duration: return FString::Printf(TEXT("%d minutes"), MatchMinutes[Option]);
     case EPaddleLobbyAction::Format: return Option ? TEXT("2v2") : TEXT("1v1");
     case EPaddleLobbyAction::Boost: return Option ? TEXT("Unlimited") : TEXT("Standard");
+    case EPaddleLobbyAction::Replays: return Option ? TEXT("Off") : TEXT("On");
     default: return {};
     }
 }
@@ -171,6 +174,9 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         break;
     case EPaddleLobbyAction::Boost:
         bUnlimited = Option != 0;
+        break;
+    case EPaddleLobbyAction::Replays:
+        bReplays = Option == 0;
         break;
     default: return false;
     }

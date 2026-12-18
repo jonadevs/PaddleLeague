@@ -9,6 +9,7 @@
 #include "PaddleCar.h"
 #include "PaddleFreePlay.h"
 #include "PaddleGameMode.h"
+#include "PaddlePhysics.h"
 #include "PaddlePlayerController.h"
 
 extern ENGINE_API float GAverageFPS;
@@ -904,7 +905,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (Match.Score.Phase != EDuelPhase::Training)
     {
         Paint.Scoreboard(Match);
-        if (!Finished) Paint.MatchDetails(Match);
+        if (!Finished && Match.Score.Phase != EDuelPhase::Replay) Paint.MatchDetails(Match);
         if (!ShowStats && Match.Score.Phase == EDuelPhase::Countdown)
         {
             const auto Key = !Player->UsesMenuGamepad() ? TEXT("Tab") : Player->UsesPlayStation() ? TEXT("Create") : TEXT("View");
@@ -951,6 +952,37 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
             SidebarTop = Paint.QuickChat(*Lan,*Player,SidebarTop);
     if (ShowStats) Paint.MatchStats(Match,Finished,SidebarTop);
+    if (Match.Score.Phase == EDuelPhase::Replay)
+    {
+        if (ShowStats) return Paint.Layer;
+        const auto& Plan = Match.Score.Replay;
+        const auto& Stats = Match.Score.Stats;
+        const double Elapsed = Plan.Duration() - Match.Score.PhaseTime * PaddlePhysics::StepsPerSecond;
+        const bool Slow = Elapsed >= Plan.SlowStart && Elapsed < Plan.SlowStart + Plan.SlowLength() * 2;
+        const auto Accent = Match.Score.bBlueScored ? TeamBlue : Orange;
+        const Vec P(Paint.L.Size.X * .5f - 494, Paint.L.Size.Y - 106);
+        Paint.Box(P,{988,80},Panel);
+        Paint.Box(P+Vec(14,14),{142,52},Honey);
+        Paint.Label(P+Vec(85,30),TEXT("REPLAY"),16,Pine,.5f);
+        Paint.Label(P+Vec(85,52),Slow ? TEXT("0.5x") : TEXT("1x"),12,Pine,.5f);
+        FString Scorer = Match.Score.bBlueScored ? TEXT("Blue goal") : TEXT("Orange goal");
+        if (Stats.Scorer != INDEX_NONE) Scorer = Match.Names[Stats.Scorer];
+        if (Stats.OwnGoal != INDEX_NONE) Scorer = Match.Names[Stats.OwnGoal] + TEXT("   /   Own goal");
+        const FString Detail = Stats.Assist != INDEX_NONE ? TEXT("Assist   ") + Match.Names[Stats.Assist] :
+            Match.Score.bBlueScored ? TEXT("Blue team") : TEXT("Orange team");
+        Touring::Label(G,Out,Paint.Layer,Paint.L.Scale,P+Vec(364,26),Scorer,Touring::Font(19),Accent,376);
+        Touring::Label(G,Out,Paint.Layer,Paint.L.Scale,P+Vec(364,53),Detail,Touring::Font(13),Cream,376);
+        Paint.Label(P+Vec(644,39),FString::Printf(TEXT("%d km/h"),Stats.GoalKmh),18,Cream,.5f);
+        const int32 Count = Match.bDoubles ? 4 : 2;
+        const bool Voted = Match.LocalSeat >= 0 && (Plan.Votes & (1 << Match.LocalSeat));
+        const TCHAR* Key = !Player->UsesMenuGamepad() ? TEXT("Enter") : Player->UsesPlayStation() ? TEXT("Cross") : TEXT("A");
+        const FString Prompt = Voted ? FString(TEXT("Voted")) : FString(Key) + TEXT("   Skip");
+        Paint.Label(P+Vec(856,39),Match.bOnline ?
+            Prompt + FString::Printf(TEXT("   %d/%d"),int32(FMath::CountBits64(uint64(Plan.Votes))),Count) : Prompt,15,Honey,.5f);
+        Paint.Box(P+Vec(0,76),{988,4},Rule);
+        Paint.Box(P+Vec(0,76),{988.f*float(FMath::Clamp(Elapsed / Plan.Duration(),0.,1.)),4},Honey);
+        return Paint.Layer;
+    }
     if (!Car || Finished) return Paint.Layer;
     if (Car->IsBikePrototype() && Car->ShowsBikeOverlay() && !Car->IsOut())
     {

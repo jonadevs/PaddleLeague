@@ -52,7 +52,7 @@ Press the same transform control to drive again. In Free Play, **R / View** rese
 
 **Skating and wall runs** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
 
-With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.1** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.2** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
 
 For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
@@ -72,7 +72,7 @@ Select Reshuffle to tune it in **Change court** or as the multiplayer host in th
 
 - **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
-- **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
+- **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal: 6 to 14 obstacles, usually 8 or 10, mostly medium-sized. Parks with only six obstacles use larger pieces, and some parks lean large as a whole. Lower randomness to use your manual values again.
 
 Applying changed obstacle settings in Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
@@ -92,7 +92,7 @@ Watch the stage meters at Soundcheck and the eclipse and dish lights at Totality
 
 ### Instant goal replays
 
-Use the same **0.16.1** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.16.2** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -102,7 +102,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 ### Team awareness
 
-Use the same **0.16.1** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
+Use the same **0.16.2** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
 
 In **Settings → Video**, toggle each cue separately. Your choices stay on this PC.
 
@@ -179,7 +179,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.1 on every PC. Choose **Series** before readying up.
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.2 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -200,7 +200,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.16.1** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.16.2** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|

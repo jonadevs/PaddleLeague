@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the 0.16.1 playtest with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -15,7 +15,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Friends playtest · P2 · Free Play and training
 
 - [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
-- [ ] Tune [Reshuffle](README.md#reshuffle) at 100% randomness. Two tiny obstacles are possible today. Trial a minimum of six, favour medium density and avoid small sparse layouts while retaining occasional dense or large parks. Preserve low manual counts at 0% and gradual variation between settings.
 
 ### Friends playtest · P3 · Audio
 
@@ -49,7 +48,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
 - [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
-- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.1 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.2 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
 - [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Compare demolition effects on two PCs and in an offline duel. Check that both drivers see one burst at the impact point per demolished car, including simultaneous demolitions. Check audio, the three-second respawn and no extra burst on a normal bump, reconnect or respawn.
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
@@ -91,7 +90,8 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
 - [ ] Cross each Standard goal taper in both directions, diagonally, in reverse and while sliding. Roll the ball across the join. Shoot just inside and outside every Raised Goals corner at both ends and check for one score per valid shot.
 - [ ] In [Split Goals](README.md#split-goals), score through both openings at each end and rebound off the divider. Check that each valid crossing counts once on both peers and that Free Play’s Defend shot picks the nearer opening.
-- [ ] Sample several hundred seeded Reshuffle layouts across randomness levels. Check counts, size distribution, symmetry, collision and clear routes to kickoff, goals, pads and respawns.
+- [ ] Play [Reshuffle](README.md#reshuffle) at 100% randomness over a dozen goals. Check that parks feel medium-dense with no near-empty layouts, that six-obstacle parks use larger pieces and that dense or large parks still appear now and then. Step randomness from 0% to 100% and confirm the park changes gradually.
+- [ ] Extend `PaddleLeague.Reshuffle.Layouts` to randomness levels between 10% and 90%, and to clear routes into both goals and real collision. It already covers 512 seeds at 0%, 50% and 100% for counts, random sizes, symmetry, spacing, pads, kickoff routes and respawns.
 - [ ] In [Reshuffle](README.md#reshuffle), compare obstacle placement and collision across peers after a goal and a reconnect. Check that the park changes at kickoff and the host’s slider settings persist.
 - [ ] Follow the [bike playtest](Planung/BikePlaytest.md). Compare automatic and manual lean, stock and +10% acceleration, shoulder contact, saves, side landings, wall transitions and respawns.
 

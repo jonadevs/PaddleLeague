@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // SHIFT-01 movement state in each vehicle snapshot.
-        FNetworkVersion::SetGameNetworkProtocolVersion(16);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(16);
+        // Reshuffle draws its random parks from a new mix, so older builds would build different obstacles.
+        FNetworkVersion::SetGameNetworkProtocolVersion(17);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(17);
     }
 };
 

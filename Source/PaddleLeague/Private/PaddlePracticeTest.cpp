@@ -4151,13 +4151,26 @@ bool FPaddleParkLayoutTest::RunTest(const FString& Parameters)
         if (Scenario == 2) { Settings.Size = 50; Settings.Count = 2; }
         if (Scenario == 3) Settings.Randomness = 50;
         if (Scenario == 4) Settings.Randomness = 100;
-        TSet<int32> Counts;
+        TMap<int32, int32> Counts;
+        int32 LargeParks = 0;
         for (uint32 Seed = 0; Seed < 512; ++Seed)
         {
             const auto Pieces = Generate(Seed, Settings);
             const auto Next = Generate(Seed + 1, Settings);
             const auto Replay = Generate(Seed, Settings);
-            Counts.Add(Pieces.Num());
+            ++Counts.FindOrAdd(Pieces.Num());
+            if (Settings.Randomness == 100)
+            {
+                double Total = 0., Smallest = 2.;
+                for (const auto& Piece : Pieces)
+                {
+                    Total += Piece.Scale;
+                    Smallest = FMath::Min(Smallest, Piece.Scale);
+                }
+                if (!TestTrue(TEXT("Random parks are never small and sparse"),
+                    Pieces.Num() >= 6 && (Pieces.Num() > 6 || Smallest >= .8))) return false;
+                LargeParks += Total / FMath::Max(1, Pieces.Num()) >= 1.1;
+            }
             if (!TestTrue(TEXT("Valid count"), Pieces.Num() >= 2 && Pieces.Num() <= 14 && Pieces.Num() % 2 == 0 &&
                 (Settings.Randomness || Pieces.Num() == Settings.Count))) return false;
             bool bChanged = Pieces.Num() != Next.Num();
@@ -4191,7 +4204,17 @@ bool FPaddleParkLayoutTest::RunTest(const FString& Parameters)
             }
             if (!TestTrue(TEXT("Next seed moves the park"), bChanged)) return false;
         }
-        if (Settings.Randomness == 100) TestEqual(TEXT("All seven counts roll"), Counts.Num(), 7);
+        if (Settings.Randomness == 100)
+        {
+            // Six to fourteen obstacles, mostly eight or ten, with occasional dense or large parks.
+            const int32 Medium = Counts.FindRef(8) + Counts.FindRef(10), Dense = Counts.FindRef(14);
+            AddInfo(FString::Printf(TEXT("Random parks: 6=%d 8=%d 10=%d 12=%d 14=%d, large %d of 512"),
+                Counts.FindRef(6), Counts.FindRef(8), Counts.FindRef(10), Counts.FindRef(12), Dense, LargeParks));
+            TestEqual(TEXT("All five random counts roll"), Counts.Num(), 5);
+            TestTrue(TEXT("Medium parks are the most common"), Medium > 512 / 2);
+            TestTrue(TEXT("Dense parks stay occasional"), Dense > 512 / 25 && Dense < 512 / 6);
+            TestTrue(TEXT("Some parks lean large"), LargeParks > 512 / 20 && LargeParks < 512 * 3 / 10);
+        }
     }
     return true;
 }

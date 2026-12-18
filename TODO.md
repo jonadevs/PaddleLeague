@@ -17,7 +17,6 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Arena graphics
 
-- [ ] Reduce shimmer and breaks at shallow angles in the 11 arenas that still use enclosure cables.
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 - [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
@@ -27,7 +26,6 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 - [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
 - [ ] Add `PaddleLeague.Fit` to the focused checks in [ValidateProject.ps1](Tools/ValidateProject.ps1).
 - [ ] Run [CompareStylePerformance.ps1](Tools/CompareStylePerformance.ps1) on the latest fullscreen capture during validation. Keep offscreen results separate.
-- [ ] Update the [Mac review instructions](README.md#on-a-mac-with-the-editor-module-built) and `Settings.StyleSwitch` notes in the README to match the [13 arena styles](Source/PaddleLeague/Private/PaddleStyle.h) and 39 style and preset combinations.
 
 ## Tests still needed
 
@@ -72,7 +70,7 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
 
-- [ ] Play [Cove and Blue Hour](PlayVenues.cmd) with both cameras. Check the Motorsport goal lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds against the sunset and whale, then ride the wall and ceiling to check the glass seams and camera fade at each quality preset.
+- [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
 - [ ] On two PCs, save different car and boost pairings with Done and Back. Restart and join a match. Verify both players see the same car bodies and each sees their own boost choice on every car.

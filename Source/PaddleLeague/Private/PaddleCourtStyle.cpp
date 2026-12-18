@@ -12,7 +12,8 @@
 #include "Engine/World.h"
 #include "PaddleVisuals.h"
 #include "PaddleStadiumMaterials.h"
-#include "PaddleSceneryFinish.h"
+#include "PaddleClubFinish.h"
+#include "PaddleLan.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPaddleStyle, Log, All);
@@ -201,6 +202,12 @@ void APaddleCourtStyle::Activate()
 void APaddleCourtStyle::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (ClubGlass)
+    {
+        const auto* Ball = PaddleLan::LocalBall(GetWorld());
+        const FVector P = IsValid(Ball) ? Ball->GetActorLocation() : FVector::ZeroVector;
+        ClubGlass->SetVectorParameterValue(TEXT("BallPosition"), FLinearColor(P.X,P.Y,P.Z));
+    }
     SyncPads();
 }
 
@@ -317,10 +324,15 @@ void APaddleCourtStyle::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearC
 
 void APaddleCourtStyle::BuildCourt()
 {
-    if (UsesClubCourt())
+    const auto Finish = PaddleClub::Finish(GetStyle());
+    auto* Glass = PaddleScenery::ClubGlassMaterial();
+    auto* ClubBank = PaddleScenery::ClubBankMaterial();
+    if (Glass && ClubBank && PaddleScenery::MotorNetMaterial())
     {
-        ClubGlass = UMaterialInstanceDynamic::Create(PaddleScenery::ClubGlassMaterial(),this);
-        ClubGlass->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.45f,1.56f,1.63f));
+        ClubGlass = UMaterialInstanceDynamic::Create(Glass,this);
+        ClubGlass->SetVectorParameterValue(TEXT("Color"),PaddleClub::Linear(Finish.Glass)*1.62f);
+        ClubGlass->SetVectorParameterValue(TEXT("Fittings"),FLinearColor(float(Finish.Joint),Finish.ThreadWidth,
+            GetStyle()==EPaddleVisualStyle::Breakwater ? 1.f : 0.f));
     }
     constexpr int32 StripeCount = 12;
     const FPaddleStylePalette& P = Palette;
@@ -486,7 +498,7 @@ void APaddleCourtStyle::BuildCourt()
     // The banks the cars drive on: the arena's collision mesh, drawn here.
     auto* BankSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
         PaddleStadium::Material(PaddleStadium::EFinish::Bank) : ColorMaterial.Get();
-    if (ClubGlass) BankSurface = PaddleScenery::ClubBankMaterial();
+    if (ClubGlass) BankSurface = ClubBank;
     for (const auto& Mesh : BankMeshes(Court->GetMap()))
     {
         auto* Bank = PaddleVisuals::AddMesh(*this, Mesh, BankSurface, P.Bank, PaddleVisuals::EMeshRole::Shaded);
@@ -494,6 +506,7 @@ void APaddleCourtStyle::BuildCourt()
         {
             const auto Goal = APaddleArena::GoalAt(Court->GetMap(),1.);
             auto* Paint = CastChecked<UMaterialInstanceDynamic>(Bank->GetMaterial(0));
+            Paint->SetVectorParameterValue(TEXT("RailTint"),PaddleClub::Linear(Finish.Rail));
             Paint->SetVectorParameterValue(TEXT("CourtSize"),FLinearColor(RoofHeight,APaddleArena::BankRadius,HalfLength));
             Paint->SetVectorParameterValue(TEXT("Opening"),FLinearColor(FMath::Abs(Goal.CenterY),
                 Goal.HalfWidth+GoalPostWidth*.5,Goal.Base > 0. ? -PostTaper : PostTaper));
@@ -572,23 +585,30 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
     const double Base = Goal.Base;
     const double Y = Goal.CenterY;
     GoalFrame(Side, Goal, &Sections);
-    const bool bMotor = UsesClubCourt();
-    auto* TrimSurface = bMotor || GetStyle()==EPaddleVisualStyle::Stadium ?
+    const bool bMotor = ClubGlass != nullptr;
+    const auto Finish = PaddleClub::Finish(GetStyle());
+    auto* TrimSurface = GetStyle()==EPaddleVisualStyle::Stadium ?
         PaddleStadium::Material(PaddleStadium::EFinish::Metal) : ColorMaterial.Get();
-    const auto Alloy = bMotor ? FLinearColor(.085f,.115f,.16f) : FMath::Lerp(Slate, Palette.Post, .5f);
+    const auto Alloy = bMotor ? PaddleClub::Linear(Finish.Body) : FMath::Lerp(Slate, Palette.Post, .5f);
+    const auto FrameMesh = [&](const PaddleVisuals::FMesh& Mesh)
+    {
+        const auto Surface = bMotor && GetStyle()!=EPaddleVisualStyle::Stadium ?
+            Finish.Shell : PaddleScenery::EFinish::Plain;
+        return PaddleScenery::Add(*this,Mesh,TrimSurface,Alloy,Surface,PaddleVisuals::EMeshRole::Shaded);
+    };
     const auto Lamp = bMotor ? Accent * 4.5f + FLinearColor(.48f,.38f,.25f,0.f) : Accent * 2.2f;
     for (int32 Index = 0; Index < Sections.Num(); ++Index)
     {
         const auto& Section = Sections[Index];
         const int32 Patch = SightFade.AddPatch(FTransform::Identity);
-        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Frame, TrimSurface, Alloy, PaddleVisuals::EMeshRole::Shaded));
+        SightFade.AddPart(Patch, FrameMesh(Section.Frame));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp));
         if (bMotor) AddMotorTrim(Side, Goal, Index, Patch, Accent);
         if (!Section.Return.Vertices.IsEmpty())
         {
             SightFade.AddPart(SightFade.AddPatch(FTransform::Identity),
-                PaddleVisuals::AddMesh(*this, Section.Return, TrimSurface, Alloy, PaddleVisuals::EMeshRole::Shaded));
+                FrameMesh(Section.Return));
         }
     }
     const double WallX = Mouth + Side * WallThickness * .5;
@@ -600,8 +620,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
     }
     const double FaceX = Mouth - Side * 6;
     const double Badge = Base > 0 ? 1640.0 : 1400.0;
-    // Leave the Alpine saddle visible through the cable panel above the crossbar.
-    if (GetStyle() == EPaddleVisualStyle::Classic)
+    if (!bMotor && GetStyle() == EPaddleVisualStyle::Classic)
     {
         const double Scale = Base > 0 ? 0.5 : 1.0;
         AddBox(FVector(FaceX, Y, Base + WallHeight + 340 * Scale), FVector(10, FullWidth, 680 * Scale), Slate * 0.28f);
@@ -622,7 +641,7 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
 
     for (const double End : {-1.0, 1.0})
     {
-        for (int32 Line = 0; Line < 3 && GetStyle() == EPaddleVisualStyle::Classic; ++Line)
+        for (int32 Line = 0; Line < 3 && !bMotor && GetStyle() == EPaddleVisualStyle::Classic; ++Line)
         {
             const double Width = (Line == 1 ? 600. : 430.) * Goal.HalfWidth / APaddleArena::GoalHalfWidth;
             AddBox(FVector(FaceX - Side * 9, Y + End * (Goal.HalfWidth - 30 - Width * 0.5), Badge + (Line - 1) * 90),
@@ -695,7 +714,15 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
 
 void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
 {
-    if (ClubGlass)
+    // Classic keeps real cords on the sides, back and roof of the goal only.
+    if (ClubGlass && Spec.bGoalNet && GetStyle()==EPaddleVisualStyle::Classic)
+    {
+        Spec.Pitch = 64.;
+        Spec.StrandWidth = Spec.StrandDepth = 3.4;
+        Spec.PostWidth = Spec.PostDepth = 7.;
+        Spec.RailWidth = Spec.RailDepth = 6.;
+    }
+    else if (ClubGlass)
     {
         AddClubPanels(Spec);
         return;
@@ -804,7 +831,7 @@ void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
             PaddleVisuals::SetColor(*Mesh, ColorMaterial, Color, Section);
             ++Section;
         };
-        Add(Strands, Palette.Strand);
+        Add(Strands, ClubGlass ? Palette.Chalk : Palette.Strand);
         Add(Posts, Palette.Post);
         Add(Rails, Spec.Rail);
         Mesh->RegisterComponent();

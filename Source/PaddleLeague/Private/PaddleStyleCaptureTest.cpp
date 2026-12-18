@@ -135,6 +135,10 @@ namespace PaddleBaseline
                 {TEXT("GoalFront"), {3600,-420,H}, {4800,390,950}, {2810,0,375}, {5120,0,830}},
                 {TEXT("GoalAngle"), {-3890,250,H}, {-4940,-240,320}, {-3110,-1860,550}, {-5120,-130,765}}};
         }
+        const FPose Front{TEXT("GoalFront"), {3990,-390,H}, {4820,520,R}, {3710,0,182}, {5120,0,316}};
+        const FPose Angle{TEXT("GoalAngle"), {-4240,480,H}, {-4970,-640,R}, {-4430,-1530,290}, {-5180,-440,363}};
+        if (!bTiming && FParse::Param(FCommandLine::Get(),TEXT("ClubReview")))
+            return {{TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}}, Front, Angle, Wall};
         if (bTiming && !bLighting)
         {
             return {Kickoff, {TEXT("Grass"), Start, {0, 0, R},
@@ -184,12 +188,7 @@ namespace PaddleBaseline
                     {TEXT("Reverse"), Start, {0,0,R}, {1510,0,460}, {-8000,0,450}},
                     {TEXT("Balcony"), Start, {0,0,R}, {-1500,1380,425}, {4100,6420,520}},
                     {TEXT("Overview"), Start, {0,0,R}, Balcony, Target}};
-                if (Venue==EPaddleVisualStyle::Cove || Venue==EPaddleVisualStyle::BlueHour)
-                {
-                    Views.Add({TEXT("GoalFront"), {3990,-390,H}, {4820,520,R}, {3710,0,182}, {5120,0,316}});
-                    Views.Add({TEXT("GoalAngle"), {-4240,480,H}, {-4970,-640,R}, {-4430,-1530,290}, {-5180,-440,363}});
-                    Views.Add(Wall);
-                }
+                Views.Append({Front,Angle,Wall});
                 return Views;
             }
             if (FParse::Param(FCommandLine::Get(), TEXT("CoastReview")))
@@ -214,8 +213,7 @@ namespace PaddleBaseline
                 Shots.Add({Sign>0 ? TEXT("NorthBank") : TEXT("SouthBank"), Start, {0,0,R},
                     Pad+FVector(-295,-Sign*405,155),Pad+FVector(90,Sign*145,86)});
             }
-            Shots.Add({TEXT("GoalFront"), {3990, -390, H}, {4820, 520, R}, {3710, 0, 182}, {5120, 0, 316}});
-            Shots.Add({TEXT("GoalAngle"), {-4240, 480, H}, {-4970, -640, R}, {-4430, -1530, 290}, {-5180, -440, 363}});
+            Shots.Append({Front,Angle});
             Shots.Add({TEXT("Wheel"), Start, {0, 0, R}, Wheel + Detail(70,-150,5), Wheel});
             // Drive the real pickup state for matched views. Move the car back
             // behind the camera before capture, well inside the recharge time.
@@ -266,7 +264,11 @@ namespace PaddleBaseline
         const bool bTiming;
         const bool bShadowRun = FParse::Param(FCommandLine::Get(), TEXT("StyleShadowRun"));
         const TArray<FPose> Views;
-        const FString Style;
+        FString Style;
+        const bool bClubReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("ClubReview"));
+        const EPaddleVisualStyle FirstVenue = Game.GetStyle()->GetStyle();
+        const FPaddleGraphicsDetail FirstDetail = Game.GetStyle()->GetDetail();
+        int32 CapturedVenues = 0;
         const FString Run = FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8);
         const FString Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") / Run;
         int32 Index = 0;
@@ -322,6 +324,8 @@ namespace PaddleBaseline
         bool Finish(const TCHAR* Error = nullptr)
         {
             if (Error) Test.AddError(Error);
+            if (bClubReview && Game.GetStyle()->GetStyle()!=FirstVenue && !Game.SetVisualStyle(FirstVenue,FirstDetail))
+                Test.AddError(TEXT("Could not restore venue after club review"));
             if (OriginalLevels.IsSet()) Scalability::SetQualityLevels(OriginalLevels.GetValue());
             if (OriginalDetail.IsSet()) Game.GetStyle()->ApplyDetail(OriginalDetail.GetValue());
             if (Repainted.IsValid()) Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(false));
@@ -464,7 +468,7 @@ namespace PaddleBaseline
                     Repainted->SetVectorParameterValue(TEXT("Color"), PaddleSkins::CarPaint(true));
                 }
                 Entered = Now;
-                if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
+                if (bClubReview || FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
                 {
                     // Start each still review at the opening pose, independent of
                     // shader compilation and automation startup time.
@@ -610,6 +614,15 @@ namespace PaddleBaseline
             }
             Entered = 0;
             if (++Index < Views.Num()) return false;
+            if (bClubReview && ++CapturedVenues < int32(EPaddleVisualStyle::Count))
+            {
+                const auto Next = EPaddleVisualStyle((int32(FirstVenue)+CapturedVenues)%int32(EPaddleVisualStyle::Count));
+                if (!Game.SetVisualStyle(Next,FirstDetail) || Game.GetStyle()->GetStyle()!=Next)
+                    return Finish(TEXT("Failed to load venue during club review"));
+                Style = FString(PaddleStyle::GetName(Next)).Replace(TEXT(" "), TEXT(""));
+                Index = 0;
+                return false;
+            }
             if (bTiming && !WriteTimes()) return Finish(TEXT("Could not save StyleFrames.csv"));
             return Finish();
         }

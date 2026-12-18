@@ -105,10 +105,7 @@ protected:
     // The goal's frame, net, back panel and pocket art, and the visible copy of its curves. Called during BuildCourt
     // with the goal-end wall's fade grid active, so its boxes fade with the wall.
     virtual void BuildGoal(double Side, const FPaddleGoal& Goal, const FLinearColor& Accent);
-    bool UsesClubCourt() const
-    {
-        return GetStyle() == EPaddleVisualStyle::Cove || GetStyle() == EPaddleVisualStyle::BlueHour;
-    }
+    // Classic retains the old wire enclosure as a fallback for missing cooked assets.
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> ClubGlass;
 

@@ -15,9 +15,13 @@ echo    6   Kiln
 echo    7   Paper Valley
 echo    8   Night Mail
 echo    9   Totality
+echo    C   Classic
+echo    S   Stadium
+echo    A   Alpine Dusk
+echo    B   Breakwater
 echo.
-choice /C 123456789Q /N /M "Choose 1-9 (Q to close)  "
-if errorlevel 10 exit /b
+choice /C 123456789CSABQ /N /M "Choose 1-9 or C/S/A/B (Q to close)  "
+if errorlevel 14 exit /b
 if not errorlevel 1 exit /b
 set "pick=%errorlevel%"
 if "%pick%"=="1" set "venue=Cove"
@@ -29,6 +33,10 @@ if "%pick%"=="6" set "venue=Kiln"
 if "%pick%"=="7" set "venue=PaperValley"
 if "%pick%"=="8" set "venue=NightMail"
 if "%pick%"=="9" set "venue=Totality"
+if "%pick%"=="10" set "venue=Classic"
+if "%pick%"=="11" set "venue=Stadium"
+if "%pick%"=="12" set "venue=AlpineDusk"
+if "%pick%"=="13" set "venue=Breakwater"
 for /f %%P in ('powershell.exe -NoProfile -Command "$s=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$s.Start();$s.LocalEndpoint.Port;$s.Stop()"') do set "port=%%P"
 if not defined port exit /b 1
 start "Paddle League" "%editor%" "%~dp0PaddleLeague.uproject" -game -Training -PaddleStyle=%venue% -UserDir="%~dp0Saved\VenuePlaytest\%venue%" -ModelContextProtocolPort=%port% -nosplash

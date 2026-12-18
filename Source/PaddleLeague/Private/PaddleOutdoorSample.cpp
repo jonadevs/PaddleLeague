@@ -1424,12 +1424,6 @@ void APaddleOutdoorSample::UpdateClippings(double Dt)
 void APaddleOutdoorSample::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (ClubGlass)
-    {
-        const auto* Ball = PaddleLan::LocalBall(GetWorld());
-        const FVector P = IsValid(Ball) ? Ball->GetActorLocation() : FVector::ZeroVector;
-        ClubGlass->SetVectorParameterValue(TEXT("BallPosition"), FLinearColor(P.X,P.Y,P.Z));
-    }
     if (GetDetail().Environment == 2)
     {
         const double Time = GetWorld()->GetTimeSeconds();
@@ -1630,14 +1624,10 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     for (EFinish Finish : {EFinish::Metal, EFinish::Rubber, EFinish::Lens})
         Paths.Emplace(OutdoorPath(FinishName(Finish)));
     Paths.Emplace(OutdoorPath(SkyAsset()));
-    if (IsDusk() || IsCoast() || (IsScenic() && GetStyle()!=EPaddleVisualStyle::PocketLeague && GetStyle()!=EPaddleVisualStyle::Kiln))
-        Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
-    if (UsesClubCourt())
-    {
-        Paths.Emplace(OutdoorPath(TEXT("M_ClubGlass")));
-        Paths.Emplace(OutdoorPath(TEXT("M_MotorNet")));
-        Paths.Emplace(OutdoorPath(TEXT("M_ClubBank")));
-    }
+    Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubGlass")));
+    Paths.Emplace(OutdoorPath(TEXT("M_MotorNet")));
+    Paths.Emplace(OutdoorPath(TEXT("M_ClubBank")));
     if (GetStyle()==EPaddleVisualStyle::BlueHour) Paths.Emplace(OutdoorPath(TEXT("M_Humpback")));
     if (!IsCoast() && !IsScenic()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())

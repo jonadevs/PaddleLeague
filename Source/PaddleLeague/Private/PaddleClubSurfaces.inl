@@ -22,18 +22,36 @@ namespace
             float nearWall = 1.-smoothstep(180.,1280.,length(Eye-Pos));
             float nearBall = 1.-smoothstep(100.,590.,length(Ball.xyz-Pos));
             float focus = max(nearWall,nearBall);
-            float2 w = lerp(1.4+focus*1.5,2.1,net);
+            // Marine tension lines carry a little more weight near the pitch.
+            float2 w = lerp(1.4+focus*1.5+Parts.z*(1.-roof)*.55,Parts.y*.84,net);
             float2 seam = saturate((w*.5-d)/px+.5)*min(1.,w/px);
             seam *= 1.-smoothstep(.06,.3,px/pitch);
             float2 crossArm = saturate((13.-d)/px+.5);
             float2 stroke = saturate((2.-d)/px+.5)*min(1.,4./px);
             float mark = max(crossArm.x*stroke.y,crossArm.y*stroke.x);
+            // One uniform joint style per court. Use the same pixel footprint
+            // as the seams so small fittings recede without flashing.
+            float footprint = max(px.x,px.y);
+            float radius = length(d);
+            if (Parts.x > 3.5)
+            {
+                float stitch = abs(d.x-10.);
+                mark = stroke.y*saturate((6.-stitch)/px.x+.5);
+            }
+            else if (Parts.x > 2.5)
+                mark = saturate((2.3-abs(radius-10.))/footprint+.5)*min(1.,5./footprint);
+            else if (Parts.x > 1.5)
+                mark = saturate((3.-abs(d.x+d.y-13.))/footprint+.5)*min(1.,6./footprint);
+            else if (Parts.x > .5)
+                mark = saturate((6.-radius)/footprint+.5)*min(1.,12./footprint);
+            mark *= 1.-smoothstep(12.,38.,footprint);
             float alpha = lerp(lerp(.19,.095,roof)+focus*.44,.65,net);
             float grid = max(seam.x,seam.y)*alpha;
             return max(grid,mark*(1.-net)*.78)*(1.-FadeAmount);
         )"), {{TEXT("Panel"),Graph.UV(0)}, {TEXT("Kind"),Graph.UV(1)},
             {TEXT("Pos"),Graph.Node<UMaterialExpressionWorldPosition>()},
             {TEXT("Eye"),Graph.Node<UMaterialExpressionCameraPositionWS>()},
+            {TEXT("Parts"),Graph.Parameter(TEXT("Fittings"))},
             {TEXT("Ball"),Graph.Parameter(TEXT("BallPosition"))},{TEXT("FadeAmount"),Fade}});
         Coverage->OutputType = CMOT_Float1;
         Graph.Material->GetExpressionInputForProperty(MP_Opacity)->Connect(0,Coverage);
@@ -55,7 +73,7 @@ namespace
             if (Pos.z > Court.x*.5)
             {
                 float h = saturate((Court.x-Pos.z)/Court.y);
-                float3 pearl = lerp(float3(.12,.15,.19),float3(.88,.82,.73),smoothstep(.0,.48,h));
+                float3 pearl = Rail.rgb*lerp(.16,1.,smoothstep(.0,.48,h));
                 float stripeMask = 1.-smoothstep(.032,.039,abs(h-.64));
                 float edge = 1.-smoothstep(.03,.16,h);
                 return lerp(pearl,team*2.,stripeMask)+edge*.18;
@@ -68,6 +86,7 @@ namespace
             float mask = (1.-smoothstep(.24,1.,t))*step(0.,Opening.z)*step(Court.z-Court.y,abs(Pos.x));
             return team*(mask*(.3+stripe*1.35));
         )"),{{TEXT("Pos"),Graph.Node<UMaterialExpressionWorldPosition>()},
+            {TEXT("Rail"),Graph.Parameter(TEXT("RailTint"))},
             {TEXT("Court"),Graph.Parameter(TEXT("CourtSize"))},{TEXT("Opening"),Graph.Parameter(TEXT("Opening"))}});
         Graph.Constant(MP_Roughness,.37f);
         return Graph.Finish(false);
@@ -82,14 +101,15 @@ namespace
             float2 Arc = float2(Sheet.x,Span.y*asin(clamp(Sheet.y,-1.,1.)));
             float2 d = abs(frac(Arc/64.+.5)-.5)*64.;
             float2 px = max(.01,fwidth(Arc));
-            float2 thread = saturate((1.25-d)/px+.5)*min(1.,2.5/px)*(1.-smoothstep(6.,22.,px));
+            float2 thread = saturate((Cord.x*.5-d)/px+.5)*min(1.,Cord.x/px)*(1.-smoothstep(6.,22.,px));
             float weave = max(thread.x,thread.y);
             float t = abs(Arc.y)/505.;
             float lane = abs(abs(Arc.x)-Span.x*.71+48.*t);
             float band = 1.-smoothstep(28.,32.,lane)+.55*(1.-smoothstep(5.,9.,abs(lane-49.)));
             float3 ground = float3(.014,.023,.042)+Tint.rgb*(.02+.075*band);
-            return ground*(1.15-.52*t)+weave*(Tint.rgb*.4+float3(.055,.058,.065));
-        )"), {{TEXT("Sheet"),Graph.UV(0)}, {TEXT("Span"),Graph.UV(1)}, {TEXT("Tint"),Graph.Parameter(TEXT("Color"))}});
+            return ground*(1.15-.52*t)+weave*lerp(Tint.rgb*.4+float3(.055,.058,.065),float3(.55,.53,.45),Cord.y);
+        )"), {{TEXT("Sheet"),Graph.UV(0)}, {TEXT("Span"),Graph.UV(1)}, {TEXT("Cord"),Graph.Parameter(TEXT("CordProfile"))},
+            {TEXT("Tint"),Graph.Parameter(TEXT("Color"))}});
         return Graph.Finish();
     }
 }

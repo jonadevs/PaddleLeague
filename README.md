@@ -435,6 +435,12 @@ Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Eng
 
 In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
 
+**Steering sensitivity** controls steering on the ground and walls. **Aerial sensitivity** controls stick pitch, yaw and roll in flight. Both start at 1.00 and go up to 3.00 in steps of 0.05. Higher values reach full input sooner and can make a smaller stick movement trigger a flip. Keyboard, trigger and camera swivel inputs keep their usual response.
+
+**Stick response** offers three options. **Per axis** preserves the original behaviour by applying the dead zone separately to each axis. **Circular** uses a radial dead zone and preserves the stick angle. **Square** uses the same radial dead zone and stretches the output to the edges of a square, so a full diagonal can reach 100% on both axes. If Steam Input already shapes your stick, disable that shaping when trying the native options.
+
+Highlight one of these settings or **Stick dead zone** and press **A / Cross** or **Enter** to test the left stick without moving through the menu. Compare the raw position with steering and aerial output for the standard layout. Use the D-pad to switch rows and adjust values while testing. Press the same button again or Back to finish. Changing a camera preset keeps your stick settings.
+
 The named **Default** preset still selects the original 90° camera. Try **Balanced** for 100° or **Wide Angle** for a higher 110° view. **Legacy** uses a shorter, softer camera. **Modern** sets the keyboard ball camera key (V by default) to Hold and leaves the controller setting unchanged. Selecting **Custom** keeps your current values.
 
 - **Stiffness** controls how tightly chase cam follows turns and how far both cameras pull back at speed. At 0.00 the boom can extend by 114.7 cm. At 1.00 it stays fixed. **Transition speed** controls the switch between chase and ball cam. Set it to 2.00 for an instant switch.
@@ -509,12 +515,12 @@ After building the editor target, you can run the automated practice tests from 
 $project = (Resolve-Path .\PaddleLeague.uproject).Path
 $engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'
 $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
-& $editor $project -game -NullRHI -NoGamepad -Unattended -NoSound -stdout -UseFixedTimeStep -FPS=120 `
+& $editor $project -game -NullRHI -NoGamepad -DisablePlugins=XInputDevice -Unattended -NoSound -stdout -UseFixedTimeStep -FPS=120 `
     '-ExecCmds=Automation RunTests PaddleLeague.Practice' `
     '-TestExit=Automation Test Queue Empty'
 ```
 
-`-NoGamepad` keeps a connected controller from overriding synthetic input in the automated tests. Omit it for normal play.
+For automated Windows input tests, use both `-NoGamepad` and `-DisablePlugins=XInputDevice`. A live XInput controller can still operate rendered menus with `-NoGamepad` alone. Omit both flags for normal play.
 
 Physics always runs in fixed steps of 1/120 s, whatever the frame rate. Driving, jumps, flips, ball contacts, boost pads and the bot all run inside that step (`APaddleGameMode::AsyncPhysicsTickActor`), so the same inputs give the same result at 60 fps or 240 fps. The screen shows positions smoothed between steps, about two steps behind the simulation.
 
@@ -530,7 +536,7 @@ Use `PaddleLeague.Practice.RoofDribble` for roof carries: a centred ball balanci
 
 Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows the ball's height. Add `-HeightScreens` with rendering enabled to capture normal carry and 20 cm higher in car cam and ball cam, plus the marker over a bank.
 
-Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, saving and restoring. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
+Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, shared inputs, stick tuning, saving and restoring. `PaddleLeague.Settings.StickResponse` checks the dead zone, independent sensitivities and diagonal response. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
 
 Use `PaddleLeague.Camera` for the view during wall play. `Enclosure` checks that the panels and nets cover the walls, corners, goal pockets and ceiling, fade locally and restore without changing collision. Classic has a solid room recessed 5 m behind the panels. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
 

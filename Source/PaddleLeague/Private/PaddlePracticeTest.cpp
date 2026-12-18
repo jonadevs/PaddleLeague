@@ -5355,6 +5355,40 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleStickResponseTest, "PaddleLeague.Settings.StickResponse",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleStickResponseTest::RunTest(const FString& Parameters)
+{
+    FPaddlePreferences P;
+    TestTrue(TEXT("Default axes retain independent dead zones"),
+        P.StickResponse({-.5,.32},false).Equals({-1./6.,0},.0001));
+    P.SteeringSensitivity = 200;
+    P.AerialSensitivity = 150;
+    TestTrue(TEXT("Steering and aerial gains are independent"),
+        P.StickResponse({.6,0},false).Equals({2./3.,0},.0001)
+        && P.StickResponse({.6,0},true).Equals({.5,0},.0001));
+    TestTrue(TEXT("Aerial gain saturates without reversing"), P.StickResponse({-1,1},true).Equals({-1,1},.0001));
+    P.StickShape = EPaddleStickShape::Circular;
+    TestTrue(TEXT("Radial dead zone rejects drift"), P.StickResponse({.2,.2},false).IsZero());
+    TestTrue(TEXT("Circular preserves diagonal direction at full travel"),
+        P.StickResponse({-.8,.6},true).Equals({-.8,.6},.0001));
+    P.StickShape = EPaddleStickShape::Square;
+    TestTrue(TEXT("Square extends the diagonal, preserving direction"),
+        P.StickResponse({-.8,.6},true).Equals({-1,.75},.0001));
+    P.DeadZonePercent = 0;
+    P.AerialSensitivity = 100;
+    TestTrue(TEXT("Square interpolates and has a stable centre"),
+        P.StickResponse({0,0},true).IsZero() && P.StickResponse({.3,.4},true).Equals({.375,.5},.0001));
+    P.SteeringSensitivity = 305;
+    P.AerialSensitivity = 0;
+    P.StickShape = EPaddleStickShape::Count;
+    P.Clamp();
+    TestTrue(TEXT("Invalid settings stay in range"), P.SteeringSensitivity == 300 && P.AerialSensitivity == 100
+        && P.StickShape == EPaddleStickShape::PerAxis);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleControllerTest, "PaddleLeague.Practice.ControllerBindings",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -5419,6 +5453,24 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The left stick opens driving bindings"), Player->GetMenuSection(), 0);
     TapKey(*Player, EKeys::Gamepad_DPad_Right);
     TestEqual(TEXT("D-pad right opens aerial bindings"), Player->GetMenuSection(), 1);
+    Player->SelectMenuRow(APaddlePlayerController::AerialSensitivityRow);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+    SendAxis(*Player, EKeys::Gamepad_LeftX, .8f);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, -.6f);
+    Player->ProcessMenuStick();
+    TestTrue(TEXT("Testing the left stick keeps focus and settings stable"),
+        Player->IsTestingStick() && Player->GetMenuStick().Equals({.8,-.6},.001)
+        && Player->GetSelectedRow() == APaddlePlayerController::AerialSensitivityRow && Player->Preferences.AerialSensitivity == 100);
+    TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TestEqual(TEXT("D-pad tunes during preview"), Player->Preferences.AerialSensitivity, 105);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    Player->ProcessMenuStick();
+    TestTrue(TEXT("Back exits preview and suppresses held stick"), !Player->IsTestingStick()
+        && Player->GetMenuStick().IsZero() && Player->IsControlsMenuOpen());
+    SendAxis(*Player, EKeys::Gamepad_LeftX, 0.f);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, 0.f);
+    Player->SelectMenuSection(1);
     for (int32 Row = Player->GetSelectedRow(); Row < static_cast<int32>(EPaddleControl::AirRoll); ++Row)
     {
         TapKey(*Player, EKeys::Gamepad_DPad_Down);
@@ -5473,6 +5525,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("The default stick dead zone ignores 32% deflection"),
                 Player->GetGamepadValue(EPaddleControl::SteerRight), 0.0f);
             SendAxis(*Player, EKeys::Gamepad_LeftX, 0.50f);
+            SendAxis(*Player, EKeys::Gamepad_LeftY, 0.50f);
             return true;
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.35f));
@@ -5482,6 +5535,22 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             const float Steering = Player->GetGamepadValue(EPaddleControl::SteerRight);
             TestTrue(FString::Printf(TEXT("Half stick gives one-sixth steering past the 40%% dead zone (%.3f)"), Steering),
                 FMath::IsNearlyEqual(Steering, 1.f / 6.f, 0.001f));
+            {
+                TGuardValue<int32> Ground(Player->Preferences.SteeringSensitivity, 200);
+                TGuardValue<int32> Air(Player->Preferences.AerialSensitivity, 150);
+                TestTrue(TEXT("Steering switches gain in flight"),
+                    FMath::IsNearlyEqual(Player->GetGamepadValue(EPaddleControl::SteerRight), 1.f/3.f, .001f)
+                    && FMath::IsNearlyEqual(Player->GetGamepadValue(EPaddleControl::SteerRight,true), .25f, .001f));
+                TGuardValue<EPaddleStickShape> Shape(Player->Preferences.StickShape, EPaddleStickShape::Square);
+                TGuardValue<FKey> Roll(Player->Bindings[int32(EPaddleControl::AirRollRight)], EKeys::Gamepad_LeftStick_Right);
+                const float Pitch = Player->GetGamepadValue(EPaddleControl::PitchDown);
+                TestTrue(TEXT("Square uses both raw axes for pitch, yaw and remapped roll"),
+                    FMath::IsNearlyEqual(Pitch, .76777f, .001f)
+                    && Player->GetGamepadValue(EPaddleControl::SteerRight,true) == Pitch
+                    && Player->GetGamepadValue(EPaddleControl::AirRollRight) == Pitch);
+                TestEqual(TEXT("Ground steering saturates independently"), Player->GetGamepadValue(EPaddleControl::SteerRight), 1.f);
+            }
+            SendAxis(*Player, EKeys::Gamepad_LeftY, 0.f);
             TestTrue(TEXT("The default right trigger drives the car"), Car->GetActorLocation().X > CarStart.X + 20.0);
             TestEqual(TEXT("Rightward deflection does not steer left"),
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
@@ -5572,6 +5641,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     && !Camera.bCameraShake && !Camera.bHoldBallCam && !Camera.bHoldPadBallCam);
                 TestTrue(TEXT("Respawn timing defaults"), Camera.DemoTime == 0 && Camera.PreviewTime == 25 && Camera.PreviewChangeTime == 10);
                 TestEqual(TEXT("Default stick dead zone"), Camera.DeadZonePercent, 40);
+                TestTrue(TEXT("Default stick response"), Camera.SteeringSensitivity == 100 && Camera.AerialSensitivity == 100
+                    && Camera.StickShape == EPaddleStickShape::PerAxis);
             };
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
@@ -5588,11 +5659,18 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
             TestTrue(TEXT("Custom keeps the last framing"), Player->Preferences.CameraPresetIndex() == INDEX_NONE && Player->Preferences.Distance == 290);
             Player->AdjustPreference(FPlayer::InvertRow, 1);
+            Player->AdjustPreference(FPlayer::SteeringSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::StickShapeRow, 1);
             Player->ActivateMenuRow(FPlayer::ControlCount);
             CheckViewDefaults(Player->Preferences);
             Player->AdjustPreference(FPlayer::DistanceRow, 1);
             Player->AdjustPreference(FPlayer::FieldOfViewRow, -1);
             Player->AdjustPreference(FPlayer::DeadZoneRow, -1);
+            Player->AdjustPreference(FPlayer::SteeringSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::AerialSensitivityRow, 1);
+            Player->AdjustPreference(FPlayer::StickShapeRow, -1);
             Player->AdjustPreference(FPlayer::BallCamStiffnessRow, 1);
             Player->AdjustPreference(FPlayer::HeightRow, 1);
             Player->AdjustPreference(FPlayer::AngleRow, -1);
@@ -5614,6 +5692,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     Reloaded->GetBinding(EPaddleControl::Accelerate), EKeys::Gamepad_LeftShoulder);
                 const auto& P = Reloaded->GetPreferences();
                 TestTrue(TEXT("Camera framing persists"), P.Distance == 280 && P.FieldOfView == 109 && P.CameraHeight == 110 && P.CameraAngle == -4);
+                TestTrue(TEXT("Independent gains and square response persist"), P.SteeringSensitivity == 105
+                    && P.AerialSensitivity == 110 && P.StickShape == EPaddleStickShape::Square);
                 TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 38 && P.BallCamStiffness == 45
                     && P.TransitionSpeed == 16 && P.SwivelSpeed == 71 && !P.bInvertSwivel && P.DemoTime == 5);
                 TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
@@ -8122,8 +8202,19 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                     P->SelectMenuRow(Player::FieldOfViewRow);
                     break;
                 case 5: P->Preferences.CycleCameraPreset(1); break;
-                case 6: P->SelectMenuRow(Player::DeadZoneRow); break;
-                case 7: P->SelectMenuRow(Player::QualityRow); break;
+                case 6:
+                    P->Preferences.StickShape = EPaddleStickShape::Square;
+                    P->Preferences.SteeringSensitivity = 125;
+                    P->Preferences.AerialSensitivity = 145;
+                    P->ActivateMenuRow(Player::DeadZoneRow);
+                    SendAxis(*P,EKeys::Gamepad_LeftX,.58f);
+                    SendAxis(*P,EKeys::Gamepad_LeftY,.52f);
+                    break;
+                case 7:
+                    SendAxis(*P,EKeys::Gamepad_LeftX,0.f);
+                    SendAxis(*P,EKeys::Gamepad_LeftY,0.f);
+                    P->SelectMenuRow(Player::QualityRow);
+                    break;
                 case 8:
                     P->Preferences.Volume = {100,65,85,40,0};
                     P->SelectMenuRow(Player::EffectsRow);
@@ -8183,6 +8274,9 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 }
             }
             if (Frame < Count + (Stage == 0 || Stage == 2 ? 10 : 3)) return false;
+            if (Stage == 6)
+                TestTrue(TEXT("Stick preview keeps the sample across frames"), P->IsTestingStick()
+                    && P->GetMenuStick().Equals({.58,.52},.001) && P->GetSelectedRow() == Player::DeadZoneRow);
             if (Stage == 10)
             {
                 // Change only the in-memory pose, after the screenshot. The last

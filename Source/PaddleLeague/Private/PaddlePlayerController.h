@@ -35,6 +35,12 @@ enum class EPaddleControl : uint8
     Count
 };
 
+UENUM()
+enum class EPaddleStickShape : uint8
+{
+    PerAxis, Circular, Square, Count
+};
+
 USTRUCT()
 struct FPaddleCameraSettings
 {
@@ -75,6 +81,14 @@ struct FPaddleCameraSettings
     bool bCenterDot = false;
     UPROPERTY()
     int32 DeadZonePercent = 40;
+    UPROPERTY()
+    int32 SteeringSensitivity = 100;
+    UPROPERTY()
+    int32 AerialSensitivity = 100;
+    UPROPERTY()
+    EPaddleStickShape StickShape = EPaddleStickShape::PerAxis;
+
+    FVector2D StickResponse(FVector2D Raw, bool bAerial) const;
 
     int32 CameraPresetIndex() const;
     const TCHAR* CameraPresetName() const;
@@ -216,6 +230,9 @@ public:
         PreviewRow,
         PreviewChangeRow,
         DotRow,
+        SteeringSensitivityRow,
+        AerialSensitivityRow,
+        StickShapeRow,
         DeadZoneRow,
         DisplayModeRow,
         ResolutionRow,
@@ -262,7 +279,10 @@ public:
     // After the camera moves, fade the wall and ceiling patches between it and the car or ball.
     void UpdateCameraManager(float DeltaSeconds) override;
 
-    float GetGamepadValue(EPaddleControl Control) const;
+    float GetGamepadValue(EPaddleControl Control, bool bAirborne = false) const;
+    bool IsStickRow() const { return SelectedRow >= SteeringSensitivityRow && SelectedRow <= DeadZoneRow; }
+    bool IsTestingStick() const { return bTestingStick; }
+    FVector2D GetMenuStick() const { return MenuStick; }
     FVector2D GetCameraStick() const;
     bool IsBoundToControl(const FKey& Key) const { return Key.IsGamepadKey() ? Bindings.Contains(Key) : KeyboardBindings.Contains(Key); }
     FKey GetBinding(EPaddleControl Control) const;
@@ -454,6 +474,8 @@ private:
     int32 ResultChoice = 0;
     bool ResultsActive() const;
     bool HandleResultInput(FKey Key);
+    bool bTestingStick = false;
+    void EndStickTest();
     FVector2D MenuStick = FVector2D::ZeroVector;
     FKey StickDirection;
     double NextStickStep = 0.;

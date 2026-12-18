@@ -315,9 +315,9 @@ void APaddleCar::Tick(float DeltaSeconds)
         return;
     }
     const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
-    const auto Gamepad = [Player](EPaddleControl Control)
+    const auto Gamepad = [Player, this](EPaddleControl Control)
     {
-        return Player ? Player->GetGamepadValue(Control) : 0.0f;
+        return Player ? Player->GetGamepadValue(Control, !bOnGround) : 0.0f;
     };
 
     // Sample the controls for the physics steps until the next frame. The bot sets its own inside the step.

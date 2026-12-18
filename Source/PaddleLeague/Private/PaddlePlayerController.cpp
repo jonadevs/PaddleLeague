@@ -145,6 +145,7 @@ namespace
     struct FStickAxis
     {
         FKey Axis;
+        FKey OtherAxis;
         FKey Negative;
         FKey Positive;
     };
@@ -152,10 +153,10 @@ namespace
     const TArray<FStickAxis>& GetStickAxes()
     {
         static const TArray<FStickAxis> Axes = {
-            {EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right},
-            {EKeys::Gamepad_LeftY, EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_LeftStick_Up},
-            {EKeys::Gamepad_RightX, EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Right},
-            {EKeys::Gamepad_RightY, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Up}
+            {EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftY, EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right},
+            {EKeys::Gamepad_LeftY, EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_LeftStick_Up},
+            {EKeys::Gamepad_RightX, EKeys::Gamepad_RightY, EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Right},
+            {EKeys::Gamepad_RightY, EKeys::Gamepad_RightX, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Up}
         };
         return Axes;
     }
@@ -266,6 +267,26 @@ namespace
     };
 }
 
+FVector2D FPaddleCameraSettings::StickResponse(FVector2D Raw, bool bAerial) const
+{
+    const float Dead = DeadZonePercent * .01f;
+    const float Gain = (bAerial ? AerialSensitivity : SteeringSensitivity) * .01f;
+    if (StickShape == EPaddleStickShape::PerAxis)
+    {
+        const auto Axis = [=](float Value)
+        {
+            return FMath::Sign(Value) * FMath::Min(1.f, Gain * ApplyDeadZone(FMath::Abs(Value), Dead));
+        };
+        return FVector2D(Axis(Raw.X), Axis(Raw.Y));
+    }
+
+    // Both radial modes preserve direction. A full diagonal reaches the corner in square mode.
+    const double Radius = Raw.Size();
+    if (Radius <= Dead) return FVector2D::ZeroVector;
+    const double Amount = FMath::Min(1.f, Gain * ApplyDeadZone(Radius, Dead));
+    return Raw * (Amount / (StickShape == EPaddleStickShape::Square ? Raw.GetAbsMax() : Radius));
+}
+
 int32 FPaddleCameraSettings::CameraPresetIndex() const
 {
     if (bCustomPreset) return INDEX_NONE;
@@ -335,6 +356,9 @@ void FPaddlePreferences::Clamp()
     PreviewTime = FMath::Clamp(PreviewTime, 0, 50);
     PreviewChangeTime = FMath::Clamp(PreviewChangeTime, 0, 50);
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
+    SteeringSensitivity = FMath::Clamp(SteeringSensitivity, 100, 300);
+    AerialSensitivity = FMath::Clamp(AerialSensitivity, 100, 300);
+    if (StickShape >= EPaddleStickShape::Count) StickShape = EPaddleStickShape::PerAxis;
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
     if (BoostMeter >= EPaddleBoostMeter::Count) BoostMeter = EPaddleBoostMeter::RisingSegments;
@@ -629,7 +653,10 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case BallModeRow: return TEXT("Hold the assigned key to track the ball or tap it to switch cameras.");
     case PadBallModeRow: return TEXT("Hold the ball cam button to track the ball or tap it to switch cameras.");
     case DotRow: return TEXT("Mark the centre of the screen during play.");
-    case DeadZoneRow: return TEXT("Ignore small stick movements to prevent drift.");
+    case SteeringSensitivityRow: return TEXT("Higher values reach full steering with less stick travel on the ground and walls.");
+    case AerialSensitivityRow: return TEXT("Adjust stick response for pitch, yaw and roll in flight. Higher values also reach the flip threshold sooner.");
+    case StickShapeRow: return TEXT("Per axis filters each direction separately. Circular keeps the stick angle. Square extends diagonals to the corners.");
+    case DeadZoneRow: return TEXT("Ignore small stick movements to prevent drift. This also sets the camera stick dead zone.");
     case HeightRow: return TEXT("Camera height above the car in centimetres.");
     case DistanceRow: return TEXT("Distance behind the car at rest in centimetres.");
     case AngleRow: return TEXT("More negative values tilt the camera down.");
@@ -877,7 +904,7 @@ FVector2D APaddlePlayerController::GetCameraStick() const
                      Read(EKeys::Gamepad_RightY, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Up));
 }
 
-float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
+float APaddlePlayerController::GetGamepadValue(EPaddleControl Control, bool bAirborne) const
 {
     if (bHome || bControlsMenuOpen || !PlayerInput)
     {
@@ -892,8 +919,18 @@ float APaddlePlayerController::GetGamepadValue(EPaddleControl Control) const
     if (const FStickAxis* Stick = FindStickDirection(Key))
     {
         const float Sign = Key == Stick->Positive ? 1.0f : -1.0f;
-        return AxesAwaitingNeutral.Contains(Stick->Axis)
-            ? 0.0f : ApplyDeadZone(Sign * PlayerInput->GetRawKeyValue(Stick->Axis), Preferences.DeadZonePercent * 0.01f);
+        if (AxesAwaitingNeutral.Contains(Stick->Axis)) return 0.f;
+        const float Value = PlayerInput->GetRawKeyValue(Stick->Axis);
+        if (Sign * Value <= 0.f) return 0.f;
+        const bool bSteer = Control == EPaddleControl::SteerLeft || Control == EPaddleControl::SteerRight;
+        const bool bPitchOrRoll = Control == EPaddleControl::PitchUp || Control == EPaddleControl::PitchDown
+            || Control == EPaddleControl::AirRollLeft || Control == EPaddleControl::AirRollRight;
+        if (!bSteer && !bPitchOrRoll) return ApplyDeadZone(Sign * Value, Preferences.DeadZonePercent * .01f);
+
+        // Both transforms are symmetric, so put the bound axis first even on a remapped stick.
+        const float Other = Preferences.StickShape == EPaddleStickShape::PerAxis || AxesAwaitingNeutral.Contains(Stick->OtherAxis)
+            ? 0.f : PlayerInput->GetRawKeyValue(Stick->OtherAxis);
+        return Sign * Preferences.StickResponse({Value, Other}, bPitchOrRoll || bAirborne).X;
     }
     if (Key.IsAxis1D())
     {
@@ -932,8 +969,17 @@ void APaddlePlayerController::PostProcessInput(float DeltaTime, bool bGamePaused
     }
 }
 
+void APaddlePlayerController::EndStickTest()
+{
+    bTestingStick = false;
+    StickDirection = EKeys::Invalid;
+    MenuStick = FVector2D::ZeroVector;
+    AxesAwaitingNeutral = DeflectedAxes;
+}
+
 void APaddlePlayerController::ProcessMenuStick()
 {
+    if (bTestingStick) return;
     // Resolve both axes from the same frame. Use separate engage/release
     // thresholds so noise near a diagonal cannot edit the row just selected.
     const double X = FMath::Abs(MenuStick.X), Y = FMath::Abs(MenuStick.Y);
@@ -1297,9 +1343,7 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void APaddlePlayerController::SetMenuVisible(bool bVisible)
 {
     Chat.Group = INDEX_NONE;
-    MenuStick = FVector2D::ZeroVector;
-    StickDirection = EKeys::Invalid;
-    AxesAwaitingNeutral = DeflectedAxes;
+    EndStickTest();
     ReleaseMenuPreview();
     const ULocalPlayer* LocalPlayer = GetLocalPlayer();
     UGameViewportClient* Viewport = LocalPlayer ? LocalPlayer->ViewportClient : nullptr;
@@ -1442,6 +1486,7 @@ void APaddlePlayerController::SelectMenuRow(int32 Row)
     bLeaveFocused = false;
     if (Row != SelectedRow) MenuFeedback.Reset();
     SelectedRow = Row;
+    if (bTestingStick && !IsStickRow()) EndStickTest();
     if (Row < ControlCount)
     {
         MenuSection = Row < DrivingCount ? 0 : 1;
@@ -1497,6 +1542,13 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == PreviewRow) Preferences.PreviewTime += Direction * 5;
     if (Row == PreviewChangeRow) Preferences.PreviewChangeTime += Direction * 5;
     if (Row == DotRow) Preferences.bCenterDot = !Preferences.bCenterDot;
+    if (Row == SteeringSensitivityRow) Preferences.SteeringSensitivity += Direction * 5;
+    if (Row == AerialSensitivityRow) Preferences.AerialSensitivity += Direction * 5;
+    if (Row == StickShapeRow)
+    {
+        constexpr int32 Count = int32(EPaddleStickShape::Count);
+        Preferences.StickShape = EPaddleStickShape((int32(Preferences.StickShape) + Direction + Count) % Count);
+    }
     if (Row == DeadZoneRow) Preferences.DeadZonePercent += Direction * 2;
     if (Row == DisplayModeRow)
     {
@@ -1561,6 +1613,11 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     if (Row < ControlCount)
     {
         BeginBindingCapture();
+    }
+    else if (IsStickRow())
+    {
+        if (bTestingStick) EndStickTest();
+        else bTestingStick = true;
     }
     else if (Row >= FirstPreference)
     {
@@ -1674,6 +1731,8 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
         return;
     }
 
+    if (bTestingStick && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
+        return EndStickTest();
     const int32 RowCount = FirstPreference;
     const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;

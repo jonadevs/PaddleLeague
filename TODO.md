@@ -8,10 +8,9 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ### Friends playtest · P1 · Controls and visibility
 
-Start with the [shared bindings and court navigation playtests](#controls-and-windows-release). Continue with stick tuning, then camera and goal visibility.
+The [controller playtests](#controls-and-windows-release) cover shared bindings, court navigation and stick tuning.
 
-- [ ] Add independent steering and aerial sensitivity in [View & stick](README.md#settings). Try 1.00–3.00 with 1.00 as the default. Keep existing handling and saved dead zones (0–40%). Check aerial roll and dodge thresholds separately.
-- [ ] Offer native square and circular stick response alongside the current default. Show raw and processed stick positions live. Compare diagonals and cardinal directions against the player's Steam Input square profile with external shaping disabled for the native test.
+- [ ] Move the [SHIFT-01 control hints](Source/PaddleLeague/Private/SPaddlePlayOverlay.cpp) out of the centre during online matches. Keep transformation controls discoverable without covering the car, ball or aiming area.
 - [ ] Stabilize car cam when rocking back and forth along the top edge of a Reshuffle obstacle. Reproduce the sideways swing and check the transition between surface contact and flight.
 - [ ] Keep car cam upright and predictable when landing on the roof, sliding upside down and recovering. Preserve intentional wall and ceiling views.
 - [ ] Observe a new player switching ball cam without coaching. Identify whether the confusion comes from the active mode, controls or framing during overhead passes and sudden turns. Use the result to guide changes to the tutorial, indicator or tracking.
@@ -20,6 +19,7 @@ Start with the [shared bindings and court navigation playtests](#controls-and-wi
 ### Friends playtest · P2 · Free Play and training
 
 - [ ] In Free Play, let the car and camera continue for one second after scoring so players can watch the existing goal celebrations. Score once, then reset and regenerate Reshuffle once. Manual reset should skip the wait. Keep matches, tutorials and drills unchanged.
+- [ ] Add a visible explosion at the impact point when a car is demolished. Show the same event to the driver who caused it and the driver who was hit. Leave respawn timing and existing demolition audio intact.
 - [ ] Give stalls a short, symmetric air-pressure burst with outward streaks. Keep it distinct from jump and flip effects, preserve ball visibility and leave physics unchanged.
 - [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
 - [ ] Tune [Reshuffle](README.md#reshuffle) at 100% randomness. Two tiny obstacles are possible today. Trial a minimum of six, favour medium density and avoid small sparse layouts while retaining occasional dense or large parks. Preserve low manual counts at 0% and gradual variation between settings.
@@ -56,6 +56,8 @@ Start with the [shared bindings and court navigation playtests](#controls-and-wi
 
 ### Multiplayer
 
+- [ ] In online matches swap host and guest roles with SHIFT-01. Check both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
+- [ ] Check demolition effects on both PCs and in an offline duel. Verify one explosion per demolished car, including simultaneous demolitions, and none on a normal bump or respawn.
 - [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
 
 - [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
@@ -73,6 +75,8 @@ Start with the [shared bindings and court navigation playtests](#controls-and-wi
 
 ### Controls and Windows release
 
+- [ ] In [View & stick](README.md#settings), try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
+- [ ] Compare full and partial diagonals and cardinal directions in Circular and Square with the player's Steam Input square profile. Disable external shaping for the native test. Check a remapped stick, drift and returning to menu navigation after testing.
 - [ ] In [Settings](README.md#settings), share Air roll with Reverse on L2 / LT, then with Powerslide on L1 / LB. Verify partial reverse, full trigger, takeoff and landing while held, release and clearing one action. Check Share, Swap and Cancel by pad, keyboard and mouse, then restart and restore defaults.
 - [ ] Playtest [Change court](README.md#court-selection) with physical PlayStation and Xbox controllers and a mouse. On Reshuffle use Down, then try Triangle / Y. Adjust all three sliders, check focus at 100% randomness, lower it again and repeat as lobby host. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
 - [ ] Follow the [hardware checks](Planung/PlaytestPolish.md) with physical DualShock 4, DualSense and Xbox controllers over USB and Bluetooth. Test hot-plugging, held inputs on disconnect, triggers, prompts and duplicate input with controller mapping software.

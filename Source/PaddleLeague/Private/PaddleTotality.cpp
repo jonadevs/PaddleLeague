@@ -4,6 +4,10 @@ void PaddleVenue::FScene::Totality()
 {
     const C Sand(167,112,92), Rock(114,76,80), Dust(196,139,112), Stucco(211,185,158),
         Panel(217,207,191), Rim(167,162,165), Metal(65,61,83), Glow(255,154,58);
+    Coat(Finish::Stone,{Sand,Rock,Dust});
+    Coat(Finish::Plaster,{Stucco});
+    Coat(Finish::Enamel,{Panel,Rim});
+    Coat(Finish::Alloy,{Metal});
     Lathe({0,0,-3320},{0,0,-35},23100,13900,Sand,41);
     // Long eroded shelves beyond the observatory break up the mesa edge.
     Box({0,0,-6820},{286000,286000,4890},Rock);
@@ -68,8 +72,8 @@ void PaddleVenue::FScene::Totality()
             if (I%2) continue;
             const V Knee = Dish(I,.72)-.147*R*Axis;
             Beam(Hub-80*Z,Knee,35,Metal);
-            Beam(Knee,Dish(I,1.),24,Stucco);
-            Beam(Knee,Dish(I+2,.72),19,Stucco);
+            Beam(Knee,Dish(I,1.),24,Metal);
+            Beam(Knee,Dish(I+2,.72),19,Metal);
             Beam(Knee,Dish(I,.46),23,Metal);
             Beam(Knee,Dish(I+2,.72)-.147*R*Axis,24,Metal);
             if (I%8==0) Beam(Dish(I,.75),Feed,27,Rim);
@@ -104,7 +108,8 @@ void PaddleVenue::FScene::Totality()
         for (int I=-5; I<=5; ++I)
         {
             V PanelBase = P+I*490*X;
-            Lights.Box(PanelBase+415*Z,{468,59,441},I%3 ? C(183,109,57) : C(97,69,55));
+            Lights.Box(PanelBase+415*Z,{468,59,441},I%3 ? C(148,95,54) : C(92,70,56));
+            Box(PanelBase-47*Y+617*Z,{491,58,14},Metal);
             Box(PanelBase-46*Y+286*Z,{239,37,194},Walnut);
             Box(PanelBase-68*Y+551*Z,{506,44,21},Metal);
             if (I%3) Watch(PanelBase+380*Y+848*Z,-Y,1.9,true);

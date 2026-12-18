@@ -10,6 +10,7 @@
 #include "PaddleCar.h"
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
+#include "PaddleSceneryFinish.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -57,6 +58,7 @@ APaddleStyleClassic::APaddleStyleClassic()
     SphereMesh = Sphere.Object;
     // The default palette is Classic's.
     Palette = FPaddleStylePalette();
+    Palette.Strand = Palette.Strand * FLinearColor(.34f,.34f,.34f,1.f);
 }
 
 double APaddleStyleClassic::ViewMargin(const FVector& Eye) const
@@ -212,7 +214,8 @@ void APaddleStyleClassic::BuildRecess()
         const FLinearColor Accent = FMath::Abs(Middle.X) > E - 1.0 ? (Middle.X > 0.0 ? Copper : Mint) : Rail;
         // The old wall dressing, now on the room: bands, the recessed gallery and its uprights.
         AddStripMesh(Trim.Find(Slate), A, B, Top * 0.5, WallThickness, Top, 34);
-        AddStripMesh(Trim.Find(Accent), A, B, 655, WallThickness + 8, 24, 10);
+        AddStripMesh(Trim.Find(Slate*.22f), A, B, 655, WallThickness + 8, 42, 10);
+        AddStripMesh(Trim.Find(Accent*.80f), A, B, 655, WallThickness + 10, 22, 10);
         AddStripMesh(Trim.Find(FLinearColor(0.055f, 0.11f, 0.15f)), A, B, 1650, WallThickness + 26, 22, 16);
         AddStripMesh(Trim.Find(Accent * 0.70f), A, B, 2200, WallThickness + 26, 16, 12);
         AddStripMesh(Trim.Find(Slate * 0.24f), A, B, 1430, WallThickness + 6, 398, 5);
@@ -227,10 +230,10 @@ void APaddleStyleClassic::BuildRecess()
             AddStripMesh(Detail.Find(Slate * 0.58f), Point(0.09), Point(0.96), 930, WallThickness + 4, 396, 0);
         }
     }
-    for (FColorMeshes::FItem& Item : Trim.Items) PaddleVisuals::AddMesh(*this, Item.Mesh, ColorMaterial, Item.Color);
+    for (FColorMeshes::FItem& Item : Trim.Items) PaddleScenery::Add(*this,Item.Mesh,ColorMaterial,Item.Color,PaddleScenery::EFinish::Enamel);
 
     for (FColorMeshes::FItem& Item : Detail.Items)
-        Gallery.Add(PaddleVisuals::AddMesh(*this, Item.Mesh, ColorMaterial, Item.Color));
+        Gallery.Add(PaddleScenery::Add(*this,Item.Mesh,ColorMaterial,Item.Color,PaddleScenery::EFinish::Enamel));
 
     // The roof, lit by rows of panels like the court's.
     AddBox(FVector(0, 0, Top + 50), FVector(2 * (E + 130), 2 * (S + 130), 100), Ceiling);

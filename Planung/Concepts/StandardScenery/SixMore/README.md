@@ -15,11 +15,11 @@ Key | Scenery | Launch option | Unreal captures
 | 8 | [Night Mail](../../../../Source/PaddleLeague/Private/PaddleNightMail.cpp) | `-PaddleStyle=NightMail` | [Overview](../InGame/NightMail-Overview.png) · [Car view](../InGame/NightMail-Chase.png) |
 | 9 | [Totality](../../../../Source/PaddleLeague/Private/PaddleTotality.cpp) | `-PaddleStyle=Totality` | [Overview](../InGame/Totality-Overview.png) · [Car view](../InGame/Totality-Chase.png) |
 
-The new styles use Standard’s existing goals, boost pads, enclosure and physics. Foreground geometry and spectators are built in court coordinates. Low environment detail hides spectators. Paper Valley’s figures remain still at all levels. The distant whale and mountain ranges are painted into the panoramas. The eclipse is rendered on the sky dome. The goal reactions in the brainstorming notes remain ideas for later.
+The new styles use Standard’s existing goals, boost pads, enclosure and physics. Foreground geometry and spectators are built in court coordinates. Low environment detail hides spectators. Paper Valley’s figures remain still at all levels. The mountain ranges are painted into the panoramas. Blue Hour’s [humpback](../../../../Source/PaddleLeague/Private/PaddleHumpback.cpp) swims outside the glass, in front of the painted water. The eclipse is rendered on the sky dome. The goal reactions in the brainstorming notes remain ideas for later.
 
 ## Compare with the concepts
 
-Press **C** to alternate between Unreal and concept art. In the gallery, select an image and use **V** to switch between the full venue and the view from the car. Use **←** and **→** to compare locations from the same angle.
+The gallery records the original studies and first in-game captures, including the original painted whale. Press **C** to alternate between Unreal and concept art. In the gallery, select an image and use **V** to switch between the full venue and the view from the car. Use **←** and **→** to compare locations from the same angle.
 
 ## Soundcheck · The rehearsal hall
 
@@ -31,7 +31,7 @@ Full venue | Car view
 
 ## Blue Hour · The submerged station
 
-A sleeping humpback drifts beyond the glass. Researchers and families watch from timber steps and a curved café balcony.
+A humpback makes a slow pass and banks away into open water. Low environment detail holds the whale in profile. Medium animates the body, fins and tail. High adds moving light across the back. Researchers and families watch from timber steps and a curved café balcony.
 
 Full venue | Car view
 --- | ---

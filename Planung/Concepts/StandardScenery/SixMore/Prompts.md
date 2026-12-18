@@ -123,6 +123,12 @@ Stylized realistic environment background texture for a 3D game, panoramic ultra
 
 ### [Blue Hour](../../../../Content/PaddleLeague/Venues/BlueHour.png)
 
+The current water background is an edit of the first panorama using the built-in Imagegen tool. The whale is modeled and animated separately in Unreal.
+
+> Use case: precise-object-edit. Edit target is image 1, our original 3:1 underwater panorama sky texture for a game. Erase the entire humpback whale including its fin and tail from this scene and erase the school of silver fish on the right. Seamlessly fill that space with clear turquoise open water and a few soft beams of light in the exact existing style. Keep this very wide aspect ratio 3:1, the blue-green gradient, sunlight at top center on the water surface, depth, palette, composition, dimensions and kelp at the far edges of the original. Straight-on, level. The center 85% of this background must be featureless open water with soft light shafts and subtle shimmering ocean surface at very top. No animals, silhouettes, foreground objects, bubbles, specks, particles, cave, seabed, reef, text, frame or watermark. No land or above-water portion. This is purely an empty underwater background for an independently animated creature.
+
+Original panorama
+
 Original panoramic environment painting for a beautiful stylized 3D racing game. Maximum resolution, ultra wide 3:1 landscape. Full bleed distant scenery only, seen looking straight ahead, no frames, no text, no interiors or field, no people. Fine painterly realism, soft atmospheric depth and color. Deep underwater in a luminous turquoise open ocean. A single beautiful enormous humpback whale seen from the side in silhouette, graceful flipper, pale blue dappled light along the back, swimming to the right, wholly in the left half, from 20 percent to 48 percent across the image at 48 percent height. Single whale only. Gorgeous radiant turquoise surface high up at the very top of the picture, with rippling shafts of blue light penetrating to the depths below. A small glittering shoal of silvery fish on the right, and slender wispy tall waving kelp forests only on extreme left and right edges framing the view, open blue water in the middle and lower half, fading into muted deep teal depths at bottom.
 
 ### [Kiln](../../../../Content/PaddleLeague/Venues/Kiln.png)

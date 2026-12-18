@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "PaddleVisuals.h"
 #include "PaddleStadiumMaterials.h"
+#include "PaddleSceneryFinish.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPaddleStyle, Log, All);
@@ -311,7 +312,7 @@ void APaddleCourtStyle::BuildPads()
 
 void APaddleCourtStyle::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLinearColor& Color)
 {
-    PaddleVisuals::AddMesh(*this, Mesh, ColorMaterial, Color);
+    PaddleScenery::Add(*this,Mesh,ColorMaterial,Color,PaddleScenery::EFinish::Rubber);
 }
 
 void APaddleCourtStyle::BuildCourt()

@@ -10,6 +10,7 @@
 #include "Commandlets/Commandlet.h"
 #include "PaddleCourtStyle.generated.h"
 
+namespace PaddleBaseline { class FCapture; }
 struct FPaddleSkinAssets;
 struct FPaddleCarLayout;
 class APaddleArena;
@@ -425,6 +426,21 @@ class APaddleBlueHour : public APaddleScenicCourt
     GENERATED_BODY()
 public:
     EPaddleVisualStyle GetStyle() const override { return EPaddleVisualStyle::BlueHour; }
+    void ApplyDetail(const FPaddleGraphicsDetail& Detail) override;
+
+protected:
+    void BuildVenue() override;
+    void Tick(float DeltaSeconds) override;
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> Whale;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> Skin;
+    friend class PaddleBaseline::FCapture;
+    friend class FPaddleStyleSwapTest;
+    double Passage = 7.;
+    void PoseWhale();
 };
 
 UCLASS(NotPlaceable)

@@ -6812,6 +6812,29 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
                     TWeakObjectPtr<APaddleCourtStyle> Old = Game->GetStyle();
                     TestTrue(Label, Game->SetVisualStyle(Target));
                     APaddleCourtStyle* New = Game->GetStyle();
+                    if (auto* Hour = Cast<APaddleBlueHour>(New))
+                    {
+                        const auto Original = Hour->GetDetail();
+                        const double Time = Hour->Passage;
+                        auto Detail = Original;
+                        TestFalse(TEXT("The whale never blocks play"),Hour->Whale->IsCollisionEnabled());
+                        for (int32 Level=0; Level<=2; ++Level)
+                        {
+                            Detail.Environment = Level;
+                            Hour->Passage = 8.;
+                            Hour->ApplyDetail(Detail);
+                            const auto Pose = Hour->Whale->GetRelativeTransform();
+                            Hour->Passage = 14.;
+                            Hour->PoseWhale();
+                            TestEqual(TEXT("Only low detail holds the whale still"),
+                                Pose.Equals(Hour->Whale->GetRelativeTransform()), Level==0);
+                            Hour->Passage = 25.;
+                            Hour->PoseWhale();
+                            TestEqual(TEXT("The return journey is hidden"),Hour->Whale->IsVisible(),Level==0);
+                        }
+                        Hour->Passage = Time;
+                        Hour->ApplyDetail(Original);
+                    }
                     TestTrue(Label + TEXT(" replaces the old style"),
                         New && New != Old.Get() && !Old.IsValid() && New->GetStyle() == Target);
                     TestTrue(Label + TEXT(" switches the fade"), Game->GetSightFade() == &New->GetSightFade());

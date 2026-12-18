@@ -2,6 +2,7 @@
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
 #include "PaddleArena.h"
+#include "PaddleSceneryFinish.h"
 
 // Breakwater faces the sea at +X. All distances in centimetres. Keep the centre
 // clear for the camera, including the recess behind each goal.
@@ -11,6 +12,7 @@ namespace
     constexpr double ShoreX = APaddleArena::RecessHalfLength + 200.;
     constexpr double ShoreY = APaddleArena::RecessHalfWidth + 200.;
     const FColor Chalk(236,231,211), Slate(50,61,72), Rail(134,102,72), Iron(35,42,45), Red(202,51,39);
+    const FColor Roofing(53,66,79), Timber(49,67,72), Render(204,193,166), Lip(67,66,56);
     const FColor Meadow[] = {{115,130,67},{111,125,64},{121,134,69},{109,121,62},{125,133,67}};
     const FColor Stone[] = {{100,98,93},{120,116,100},{135,128,110},{89,90,82}};
     const FVector Up = FVector::UpVector;
@@ -48,6 +50,29 @@ namespace
                 Mesh.AddTriangle(End,End+Top*A,End+Top*B);
                 Mesh.AddTriangle(Base,Base+Bottom*B,Base+Bottom*A);
                 A = B;
+            }
+        }
+
+        // Tilted, broken rims give the granite a common bedding plane.
+        void Outcrop(FVector P,double Width,double Height,double Phase,bool bGrass)
+        {
+            constexpr int Sides = 8;
+            const auto Point = [&](int K,double H)
+            {
+                const double A = K*UE_TWO_PI/Sides;
+                const double R = Width*(.56+.09*FMath::Cos(3.*A+Phase)-.092*H);
+                return P+FVector(R*FMath::Cos(A)+Width*.12*H,R*1.15*FMath::Sin(A),
+                    Height*(H+.085*FMath::Sin(A+Phase)+.037*FMath::Cos(3.*A)));
+            };
+            for (int K=0; K<Sides; ++K)
+            {
+                const FVector A = Point(K,.42), B = Point(K+1,.42);
+                auto& Rock = Parts.FindOrAdd(Stone[K%3]);
+                Rock.AddFace(Point(K,-.53),Point(K+1,-.53),B,A);
+                if (bGrass)
+                    Parts.FindOrAdd(Lip).AddFace(A,B,B+14*Up,A+14*Up);
+                const double H = bGrass ? 14. : 0.;
+                Parts.FindOrAdd(bGrass ? Meadow[3] : Stone[2]).AddTriangle(A+H*Up,B+H*Up,P+(.48*Height+H)*Up);
             }
         }
 
@@ -92,7 +117,7 @@ namespace
         void House(FVector P, double Width, double Face, bool bClub = false)
         {
             const double D = 454, H = 474;
-            const FColor Wall = bClub ? FColor(49,67,72) : FColor(204,193,166);
+            const FColor Wall = bClub ? Timber : Render;
             Box(P-Up*400,{Width+30,2*D+30,840},Stone[1]);
             Box(P+Up*H*.5,{Width,2*D,H},Wall);
             for (double S : {-1.,1.})
@@ -106,7 +131,7 @@ namespace
                     for (double Pane : {-1.,1.})
                         Glass.AddBox(Window+FVector(13*S,Pane*22,0),FQuat::Identity,{3,18,62});
                 }
-                Box(P+FVector(0,S*237,600),{Width+96,589,38},Slate,FRotator(0,0,S*31));
+                Box(P+FVector(0,S*237,600),{Width+96,589,38},Roofing,FRotator(0,0,S*31));
                 Box(P+FVector(0,S*481,450),{Width+106,17,28},Chalk);
                 const FVector Stack = P+FVector(S*(Width*.5-172),-80,746);
                 Box(Stack,{98,121,312},Stone[2]);
@@ -126,6 +151,8 @@ namespace
                     Glass.AddBox(Frame+FVector(S*30,Face*24,(Door?65.:0.)+T*42),FQuat::Identity,{26,3,37});
             }
             if (!bClub) return;
+            for (int I=1; I<=6; ++I)
+                Box(P+FVector(0,Face*(D+1),65.*I),{Width,9,10},Timber);
             for (int I=0; I<16; ++I)
                 Box(P+FVector(0,-D-1,18+I*28),{Width,9,4},Iron);
             Box(P+FVector(0,-670,-49),{Width+186,452,104},Rail);
@@ -217,8 +244,10 @@ namespace
             const double Y = Random.FRandRange(-16500,14200);
             const double X = Shoreline(Y)+Random.FRandRange(-490,165);
             const double W = Random.FRandRange(135,410);
-            Site.Box({X,Y,Ground(X,Y)-64},{W,1.3*W,1.5*W},Stone[I%4],
-                FRotator(Random.FRandRange(-24,17),I*18.,Random.FRandRange(-18,37)));
+            const double Z = Ground(X,Y);
+            const double Slope = Random.FRandRange(-24,17);
+            const double Phase = Random.FRandRange(-18,37);
+            Site.Outcrop({X,Y,Z-64},W,1.5*W+Slope,Phase,Z>40 && I%3==0);
         }
         // Low granite outcrops and gorse along the upper slopes.
         for (int I=0; I<560; ++I)
@@ -228,7 +257,7 @@ namespace
             const double Z = Ground(X,Y);
             if (Z<150 || FVector2D(X-13200,Y+8500).Size()<1280.) continue;
             const double W = Random.FRandRange(74,346);
-            Site.Box({X,Y,Z-38},{W,W*.83,W*.57},Stone[I%4],FRotator(Random.FRandRange(-21,24),I*33.,12));
+            Site.Outcrop({X,Y,Z-38},W,.62*W,Random.FRandRange(-21,24),I%4==0);
             if (I%3==0) Site.Drum({X-80,Y,Z},97,125,72,FColor(187,151,46),7);
         }
         // A worn footpath connects the top of the terraces with the light.
@@ -321,7 +350,18 @@ void APaddleOutdoorSample::BuildBreakwater()
         FlagPoles.Add(Mast);
     }
     for (const auto& Pair : Site.Parts)
-        PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key))->SetCastShadow(true);
+    {
+        using E = PaddleScenery::EFinish;
+        const FColor C = Pair.Key;
+        E Kind = E::Plain;
+        if (C==Chalk || C==Render || C==Red) Kind = E::Plaster;
+        if (C==Iron || C==Slate) Kind = E::Alloy;
+        if (C==Rail || C==Timber) Kind = E::Wood;
+        if (C==Roofing) Kind = E::Slate;
+        for (const FColor Shade : Stone) if (C==Shade) Kind = E::Stone;
+        for (const FColor Shade : Meadow) if (C==Shade) Kind = E::Meadow;
+        PaddleScenery::Add(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(C),Kind)->SetCastShadow(true);
+    }
     PaddleVisuals::AddMesh(*this,Site.Glass,GlowMaterial,FLinearColor(3.2f,1.56f,.41f));
 
     FCoast People;

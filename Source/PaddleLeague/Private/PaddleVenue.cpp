@@ -112,12 +112,14 @@ namespace PaddleVenue
                 const double T = J/9.;
                 Crown = Base+H*(T*Z+T*T*Bend);
                 Lathe(Last,Crown,H*(.032-.012*T),H*(.029-.012*T),J%2 ? Walnut : C(136,102,56),9);
+                const V Ring = Crown-.006*H*Z;
+                Lathe(Ring,Crown,H*(.034-.012*T),H*(.032-.012*T),C(148,119,74),10,false);
                 Last = Crown;
             }
         }
         // Reserve the midrib finish before holding a reference to a leaf mesh.
         if (Palm) Parts.FindOrAdd(Leaf);
-        const int Count = Palm ? 16 : 11;
+        const int Count = Palm ? 12 : 11;
         for (int I=0; I<Count; ++I)
         {
             const V F = Radial(2.4*I+Jitter(.13)), Side = Z.Cross(F);
@@ -132,12 +134,29 @@ namespace PaddleVenue
             {
                 const double T = double(J)/Steps;
                 const V A = Stem(T), B = Stem(T+1./Steps);
-                const double W = (.18+.82*FMath::Sin(UE_PI*(T+.5/Steps)))*H*(Palm ? .092 : .12);
+                const double W = (.18+.82*FMath::Sin(UE_PI*(T+.5/Steps)))*H*(Palm ? .079 : .12);
                 if (Palm) Beam(A,B,.005*H,Leaf);
                 for (double D : {-1.,1.})
                 {
-                    const V Tip = W*(Side*D+(Palm ? .57 : .13)*F-.46*Z);
-                    const V P = A+Tip, Q = B+Tip*(Palm ? .76 : .91);
+                    if (Palm)
+                    {
+                        // A pair of narrow, folded leaflets shares each span of rachis.
+                        const V Edge = A+W*(Side*D+.88*F-.42*Z);
+                        const V Ridge = Edge+.05*H*F+.006*H*Z;
+                        const V Tip = Edge+.077*H*F-.025*H*Z;
+                        const V Root = FMath::Lerp(A,B,.93);
+                        auto& Blade = Parts.FindChecked(J>=8 && I%2 ? Leaf : Color);
+                        for (double Face : {-1.,1.})
+                        {
+                            const V L = Face>0 ? Root : A, R = Face>0 ? A : Root;
+                            Blade.AddTriangle(L,R,Ridge);
+                            Blade.AddTriangle(R,Tip,Ridge);
+                            Blade.AddTriangle(L,Ridge,Tip);
+                        }
+                        continue;
+                    }
+                    const V Tip = W*(Side*D+.13*F-.46*Z);
+                    const V P = A+Tip, Q = B+Tip*.91;
                     Mesh.AddFace(A,B,Q,P);
                     Mesh.AddFace(P,Q,B,A);
                 }
@@ -168,6 +187,15 @@ double APaddleScenicCourt::ViewMargin(const FVector& Eye) const
 void APaddleOutdoorSample::BuildScenery()
 {
     PaddleVenue::FScene Site;
+    using Finish = PaddleScenery::EFinish;
+    using namespace PaddleVenue;
+    if (GetStyle()!=EPaddleVisualStyle::PocketLeague && GetStyle()!=EPaddleVisualStyle::Kiln)
+    {
+        Site.Coat(Finish::Wood,{Oak,Walnut});
+        Site.Coat(Finish::Alloy,{Iron,Brass});
+        Site.Coat(Finish::Foliage,{Leaf,Lime,Pine});
+        Site.Coat(Finish::Plaster,{Clay});
+    }
     switch (GetStyle())
     {
     case EPaddleVisualStyle::Cove: Site.Cove(); break;
@@ -181,10 +209,18 @@ void APaddleOutdoorSample::BuildScenery()
     case EPaddleVisualStyle::Totality: Site.Totality(); break;
     default: checkNoEntry(); return;
     }
-    for (const auto& Pair : Site.Parts)
-        PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key),PaddleVisuals::EMeshRole::Shaded);
-    for (const auto& Pair : Site.Unshadowed.Parts)
-        PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key));
+    for (auto* Group : {static_cast<FShapes*>(&Site), &Site.Unshadowed})
+    {
+        for (auto& Pair : Group->Parts)
+        {
+            // A batch may mix box faces and revolved parts. In that case
+            // use the projected timber coordinates across the entire batch.
+            if (Pair.Value.UV0.Num()!=Pair.Value.Vertices.Num()) Pair.Value.UV0.Reset();
+            PaddleScenery::Add(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key),
+                Group->Finishes.FindRef(Pair.Key),Group==&Site ?
+                PaddleVisuals::EMeshRole::Shaded : PaddleVisuals::EMeshRole::Visual);
+        }
+    }
     for (const auto& Pair : Site.People.Parts)
         Crowd.Add(PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key)));
     for (const auto& Pair : Site.Lights.Parts)

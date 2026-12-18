@@ -21,6 +21,7 @@
 #include "Engine/Texture2D.h"
 #include "PaddleAlpineSky.h"
 #include "PaddleStadiumMaterials.h"
+#include "PaddleSceneryFinish.h"
 #include "Materials/Material.h"
 #if WITH_EDITOR
 #include "UObject/SavePackage.h"
@@ -34,6 +35,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #endif
 
@@ -188,6 +190,7 @@ namespace
 
 #if WITH_EDITOR
 #include "PaddleStadiumSurfaces.inl"
+#include "PaddleScenerySurfaces.inl"
 #endif
 
 UMaterialInterface* PaddleStadium::Material(EFinish Finish)
@@ -203,6 +206,34 @@ UMaterialInterface* PaddleStadium::Material(EFinish Finish)
 #endif
     }
     return Entry.Get();
+}
+
+UMaterialInterface* PaddleScenery::WhaleMaterial()
+{
+#if WITH_EDITOR
+    return PreviewSurface<HumpbackSurface>();
+#else
+    return LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_Humpback")));
+#endif
+}
+
+UProceduralMeshComponent* PaddleScenery::Add(AActor& Owner, const PaddleVisuals::FMesh& Mesh,
+    UMaterialInterface* Base, FLinearColor Color, EFinish Finish, PaddleVisuals::EMeshRole Role)
+{
+    if (Finish==EFinish::Plain) return PaddleVisuals::AddMesh(Owner,Mesh,Base,Color,Role);
+#if WITH_EDITOR
+    auto* Surface = PreviewSurface<ScenerySurface>();
+#else
+    static TWeakObjectPtr<UMaterial> Cached;
+    if (!Cached.IsValid()) Cached = LoadObject<UMaterial>(nullptr,*OutdoorPath(TEXT("M_Scenery")));
+    auto* Surface = Cached.Get();
+    // Classic is also the fallback when the packaged materials are missing.
+    if (!Surface) return PaddleVisuals::AddMesh(Owner,Mesh,Base,Color,Role);
+#endif
+    auto* Part = PaddleVisuals::AddMesh(Owner,Mesh,Surface,Color,Role);
+    auto* Instance = CastChecked<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+    Instance->SetVectorParameterValue(TEXT("Profile"),FLinearColor(float(Finish),Mesh.UV0.Num()==Mesh.Vertices.Num()?1.f:0.f,0.f));
+    return Part;
 }
 
 void APaddleOutdoorSample::BuildLighting()
@@ -293,7 +324,7 @@ void APaddleOutdoorSample::BuildLighting()
         Sun->SetRelativeRotation(Desk ? FRotator(-56,-46,0) : IsIndoor() ? FRotator(-36,68,0) : FRotator(-18,-156,0));
         Sun->SetLightColor(Desk ? SampleColor(255,199,147) : IsIndoor() ? SampleColor(255,238,199) : SampleColor(255,191,134));
         Sun->SetIntensity(Desk ? 3.6f : IsIndoor() ? 5.5f : 6.4f);
-        Sun->SetLightSourceAngle(Desk ? 9.f : 2.5f);
+        Sun->SetLightSourceAngle(Desk ? 9.f : GetStyle()==E::Glasshouse ? 5.f : 2.5f);
         Sun->SetSpecularScale(.28f);
         if (Hall || Sea)
         {
@@ -514,10 +545,8 @@ namespace
             }
             if (Drift.y > 3.5)
             {
-                // Both window walls look out across the same landscape. Keep the
-                // hero silhouette on just one side of the dome.
+                // The water plate is empty. The whale is a separate world-space mesh.
                 float a = SkyUV.x * 6.2831853;
-                float back = smoothstep(0.,.18,-cos(a));
                 float v = .785-e*1.14;
                 if (Drift.y < 4.5) v = .94-e*.87; // Soundcheck
                 else if (Drift.y < 5.5)
@@ -526,8 +555,6 @@ namespace
                     u = lerp(u,.5+.5*sin(a),.24);
                     v += sin(u*23.+t*58.)*.0025*saturate(Drift.x*2300.);
                     float3 sea = Texture2DSample(Horizon,HorizonSampler,clamp(float2(u,v),.002,.998)).rgb;
-                    // Hide the mirrored whale beyond the rear airlock.
-                    sea = lerp(sea,float3(.004,.116,.19),back*(1.-smoothstep(.49,.58,u))*smoothstep(.04,.24,v));
                     return lerp(sea*1.16,float3(.12,.68,.81),smoothstep(.55,.86,e));
                 }
                 else if (Drift.y < 6.5) v = .762-e*1.24; // Kiln
@@ -539,7 +566,22 @@ namespace
                 paint = lerp(paint,sky,smoothstep(.07,.37,-v));
                 float3 ground = Texture2DSample(Horizon,HorizonSampler,float2(.5,.986)).rgb;
                 paint = lerp(paint,ground*.67,smoothstep(.95,1.12,v));
-                if (Drift.y < 8.5) return paint*1.33;
+                if (Drift.y < 8.5)
+                {
+                    if (Drift.y > 7.5)
+                    {
+                        // Only the two long walls frost over. Intersect the actual
+                        // casements so the edge stays on the steel as the car moves.
+                        float3 dir = -Parameters.CameraVector;
+                        float3 hit = Eye + dir*((7500.-sign(dir.y)*Eye.y)/max(abs(dir.y),.0001));
+                        float2 pane = abs(frac(hit.xz/float2(400.,800.)+.5)-.5);
+                        float fleck = sin(dot(hit.xz,float2(.041,.135)))+sin(dot(hit.xz,float2(.113,.079)));
+                        float frost = 1.-smoothstep(.012,.14+.024*fleck,min(pane.x,pane.y*2.));
+                        float mask = step(abs(hit.x),8950.)*step(1390.,hit.z)*step(hit.z,7400.);
+                        paint = lerp(paint,float3(.41,.66,.85),frost*mask*.18);
+                    }
+                    return paint*1.33;
+                }
                 // The eclipse sits above the mesas, to the right of the orange goal.
                 float2 q = float2(atan2(sin(a-.493),cos(a-.493))*cos(.322),e-.322);
                 float r = length(q);
@@ -940,37 +982,57 @@ void APaddleOutdoorSample::RevealLamps(float Amount)
     }
 }
 
-// Broken tree line behind the goal. Batch the branch tiers by shade so the forest
-// has three draw sections and never casts shadows through the enclosure.
+// Batch the painted boughs by shade without casting shadows through the enclosure.
 void APaddleDuskSample::BuildTreeLine(double InnerRadius)
 {
-    PaddleVisuals::FMesh Trees[3];
+    // Each quality layer adds complete trees. Keep the lower saddle behind
+    // either goal and vary the skyline in groves, with paler firs in the distance.
+    constexpr int Tones = 4;
+    PaddleVisuals::FMesh Trees[3][Tones];
     FRandomStream Random(728);
-    for (int32 I=0; I<1220; ++I)
+    for (int I=0; I<980; ++I)
     {
-        const double Angle = Random.FRandRange(-UE_PI,UE_PI);
-        const double Distance = Random.FRandRange(InnerRadius,16900.*StandScale);
-        const double Height = (Random.FRandRange(480,1190) + FMath::Abs(FMath::Sin(Angle))*980.)*StandScale;
-        const FVector Center(Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),-100*StandScale);
-        for (int32 Tier=0; Tier<6; ++Tier)
+        const double A = Random.FRandRange(-UE_PI,UE_PI);
+        const double Depth = Random.FRand();
+        const double Distance = FMath::Lerp(InnerRadius,16900.*StandScale,Depth);
+        const double Grove = .77+.21*FMath::Cos(A*17.)+.13*FMath::Sin(A*33.);
+        const double Height = Grove*(Random.FRandRange(580,1260)+FMath::Abs(FMath::Sin(A))*1160.)*StandScale;
+        const FVector Center(Distance*FMath::Cos(A),Distance*FMath::Sin(A),-100*StandScale);
+        const FVector Lean = FVector(Random.FRandRange(-.054,.054),Random.FRandRange(-.04,.04),1.)*Height;
+        for (int Tier=0; Tier<6; ++Tier)
         {
-            auto& Mesh = Trees[Random.RandRange(0,2)];
-            const FVector Tip = Center + FVector(0,0,(.35+.13*Tier)*Height);
-            FVector First = Center, Previous = Center;
-            for (int32 J=0; J<=12; ++J)
+            const FVector Tip = Center+Lean*(.35+.13*Tier);
+            const FVector Base = Center+Lean*(.03+.13*Tier);
+            const int Tone = Depth>.59 ? 2 : Tier%2;
+            FVector First = Base, Previous = Base;
+            for (int J=0; J<=14; ++J)
             {
-                const double A = J*UE_TWO_PI/12 + Tier*.27;
-                const double Radius = (.153-.019*Tier)*Height*Random.FRandRange(.76f,1.2f);
-                const FVector Point = J==12 ? First : Center + FVector(Radius*FMath::Cos(A),Radius*FMath::Sin(A),
-                    (.03+.13*Tier)*Height + Random.FRandRange(-57,57)*StandScale);
+                const double Angle = J*UE_TWO_PI/14+Tier*.31;
+                const double Radius = (.178-.021*Tier)*Height*(J%2 ? .72 : 1.)*Random.FRandRange(.82f,1.22f);
+                const FVector Point = J==14 ? First : Base+FVector(Radius*FMath::Cos(Angle),Radius*FMath::Sin(Angle),
+                    Height*((J%2 ? .049 : -.028)+Random.FRandRange(-.034,.034)));
                 if (J==0) First = Point;
-                else Mesh.AddTriangle(Previous,Point,Tip);
+                else
+                {
+                    const bool Sun = Tier>=4 && I%7==0 && FMath::Cos(Angle-A)<-.97;
+                    Trees[I%3][Sun ? 3 : Tone].AddTriangle(Previous,Point,Tip);
+                }
                 Previous = Point;
             }
         }
     }
-    const FLinearColor Blue[] = {SampleColor(21,37,77),SampleColor(26,55,92),SampleColor(47,76,109)};
-    for (int32 I=0; I<3; ++I) Forest.Add(PaddleVisuals::AddMesh(*this,Trees[I],ColorMaterial,Blue[I]));
+    const FLinearColor Paint[] = {SampleColor(22,35,76),SampleColor(36,52,98),
+        SampleColor(74,76,131),SampleColor(210,133,126)};
+    for (auto& Layer : Trees)
+    {
+        auto* Part = PaddleVisuals::AddMesh(*this,Layer[0],ColorMaterial,Paint[0]);
+        for (int I=1; I<Tones; ++I)
+        {
+            Layer[I].WriteTo(*Part,false,I);
+            PaddleVisuals::SetColor(*Part,ColorMaterial,Paint[I],I);
+        }
+        Forest.Add(Part);
+    }
 }
 
 #if WITH_EDITOR
@@ -1009,6 +1071,7 @@ static void LightTurf(FSampleGraph& Graph, UMaterialExpression* Albedo)
 static UMaterial* CoastTurfSurface()
 {
     FSampleGraph Graph(TEXT("M_BreakwaterTurf"));
+    auto* Profile = Graph.Parameter(TEXT("Finish"));
     // Break up the flat stripe colour with fixed patches and short, fine fibres.
     // Fade the grain once a pixel spans several centimetres to avoid distant shimmer.
     auto* Pigment = Graph.Expression(TEXT(R"(
@@ -1072,8 +1135,31 @@ static UMaterial* CoastTurfSurface()
             return Stripe.rgb * (.66+.67*exp(-dot(q,q)) + .07*variation + .45*grain*weight);
         }
         return Stripe.rgb * (1. + .05*variation + .36*grain*weight);
-    )"), {{TEXT("Stripe"),Graph.Parameter(TEXT("Color"))}, {TEXT("Finish"),Graph.Parameter(TEXT("Finish"))}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()}});
-    LightTurf(Graph, Pigment);
+    )"), {{TEXT("Stripe"),Graph.Parameter(TEXT("Color"))}, {TEXT("Finish"),Profile}, {TEXT("SurfacePos"),Graph.Node<UMaterialExpressionWorldPosition>()}});
+    // Keep the older pitch profiles untouched. The two wooden courts use
+    // long grain parallel to X. Fine slopes filter out at grazing angles.
+    auto* Finish = Graph.Expression(TEXT(R"(
+        float kind = Style.x;
+        if (kind<.5 || abs(kind-3.)<.1 || abs(kind-6.)<.1) return float4(1,.89,0,0);
+        bool oak = abs(kind-2.)<.1;
+        bool spruce = abs(kind-8.)<.1;
+        bool wood = oak || spruce;
+        float2 p = Pos.xy;
+        if (wood)
+        {
+            float row = floor(p.y/(oak ? 44. : 66.));
+            p.x += 274.*sin(row*92.);
+            p.y += 1.8*sin(p.x*.018+row);
+        }
+        float4 g = Texture2DSample(Grain,GrainSampler,p/(wood ? float2(880.,83.) : float2(196.,217.)))-.5;
+        float strength = wood ? .16 : kind>8.5 ? .27 : .19;
+        float gloss = oak ? .57 : spruce ? .63 : kind>8.5 ? .76 : .82;
+        return float4(1.+(wood ? .56 : .17)*g.a+.28*g.b,gloss+.17*g.a,g.rg*strength);
+    )"),{{TEXT("Style"),Profile},{TEXT("Pos"),Graph.Node<UMaterialExpressionWorldPosition>()},
+        {TEXT("Grain"),MapInput(Graph)}});
+    Finish->OutputType = CMOT_Float4;
+    LightTurf(Graph,Graph.Expression(TEXT("return Surface.rgb*D.x;"),{{TEXT("Surface"),Pigment},{TEXT("D"),Finish}}));
+    Relief(Graph,Finish);
     return Graph.Finish(false);
 }
 
@@ -1173,7 +1259,7 @@ void APaddleOutdoorSample::AddTurf(const PaddleVisuals::FMesh& Mesh, const FLine
 {
     if (IsDusk())
     {
-        Super::AddTurf(Mesh, Color);
+        PaddleScenery::Add(*this,Mesh,ColorMaterial,Color,PaddleScenery::EFinish::Gouache);
         return;
     }
 #if WITH_EDITOR
@@ -1494,6 +1580,9 @@ TArray<FSoftObjectPath> APaddleOutdoorSample::RequiredAssets() const
     for (EFinish Finish : {EFinish::Metal, EFinish::Rubber, EFinish::Lens})
         Paths.Emplace(OutdoorPath(FinishName(Finish)));
     Paths.Emplace(OutdoorPath(SkyAsset()));
+    if (IsDusk() || IsCoast() || (IsScenic() && GetStyle()!=EPaddleVisualStyle::PocketLeague && GetStyle()!=EPaddleVisualStyle::Kiln))
+        Paths.Emplace(OutdoorPath(TEXT("M_Scenery")));
+    if (GetStyle()==EPaddleVisualStyle::BlueHour) Paths.Emplace(OutdoorPath(TEXT("M_Humpback")));
     if (!IsCoast() && !IsScenic()) Paths.Emplace(OutdoorPath(TEXT("M_LampHaze")));
     if (IsDusk())
     {
@@ -1530,7 +1619,7 @@ int32 UPaddleMaterialsCommandlet::Main(const FString& Params)
     if (!SaveAsset(StadiumMap(false)) || !SaveAsset(StadiumMap(true))) return 1;
     for (int32 I=0; I<int32(PaddleStadium::EFinish::Count); ++I)
         if (!SaveAsset(FinishSurface(PaddleStadium::EFinish(I)))) return 1;
-    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface})
+    for (auto Make : {&CelSurface,&InkSurface,&SkySurface,&CoastSurface,&VenueSurface,&CoastTurfSurface,&HazeSurface,&GrassSurface,&TurfSurface,&GraniteSurface,&ScenerySurface,&HumpbackSurface})
         if (!SaveAsset(Make())) return 1;
     return 0;
 #else

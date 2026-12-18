@@ -39,6 +39,7 @@
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleClubFinish.h"
+#include "PaddleGoalShow.h"
 #include "PaddleStadiumMaterials.h"
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
@@ -7015,6 +7016,79 @@ bool FPaddleStyleSwapTest::RunTest(const FString& Parameters)
             Since = World->GetTimeSeconds();
             return false;
         }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGoalShowTest, "PaddleLeague.Style.GoalShow",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!Game || !Game->GetStyle() || !Game->GetArena()) return false;
+    const auto Original = Game->GetStyle()->GetStyle();
+    const auto Detail = Game->GetStyle()->GetDetail();
+    const auto Map = Game->GetArena()->GetMap();
+    const int32 Goals = Game->GetGoalsScored();
+    for (const auto Venue : {EPaddleVisualStyle::Soundcheck,EPaddleVisualStyle::BlueHour,EPaddleVisualStyle::Classic})
+    {
+        if (!TestTrue(TEXT("Load court"),Game->SetVisualStyle(Venue,Detail))) break;
+        auto Show = Game->GetStyle()->GoalShow;
+        if (Venue==EPaddleVisualStyle::Classic)
+        {
+            TestFalse(TEXT("Pilot leaves Classic unchanged"),Show.IsValid());
+            continue;
+        }
+        if (!TestTrue(TEXT("Pilot has a celebration"),Show.IsValid())) break;
+        const bool bStage = Venue==EPaddleVisualStyle::Soundcheck;
+        auto* Feature = bStage ? Show->Stage.Get() : Show->Fish.Get();
+        if (!TestNotNull(TEXT("Venue animation"),Feature)) break;
+        TestFalse(TEXT("No new collider"),Feature->IsCollisionEnabled());
+        TestFalse(TEXT("Hidden at kickoff"),Feature->IsVisible());
+        const auto Read = [&](UMaterialInstanceDynamic* Material, FName Parameter)
+        {
+            FLinearColor Value = FLinearColor::Black;
+            TestTrue(TEXT("Live material parameter"),Material && Material->GetVectorParameterValue(
+                FHashedMaterialParameterInfo(Parameter),Value));
+            return Value;
+        };
+        for (double End : {-1.,1.})
+        for (double Direction : {-1.,1.})
+        {
+            const auto Goal = APaddleArena::GoalAt(Map,Direction);
+            const FVector Hit(End*5240.,Goal.CenterY+Direction*160.,Goal.Base+240.);
+            Show->Sample(.24,Hit);
+            TestTrue(TEXT("Venue joins in"),Feature->IsVisible());
+            const auto Pulse = Read(Show->Glass.Get(),TEXT("GoalWave"));
+            TestTrue(TEXT("Pulse begins at the scoring end"),Pulse.R==End*APaddleArena::HalfLength && Pulse.G==Hit.Y);
+            int32 Ripples = 0, Lit = 0;
+            for (const auto& Net : Show->Nets)
+            {
+                const auto Wave = Read(Net.Material.Get(),TEXT("NetImpact"));
+                if (FMath::Abs(Wave.B)<2.f) continue;
+                ++Ripples;
+                TestTrue(TEXT("Ripple follows the entry across the net"),
+                    Wave.R==Direction*160. && Wave.G<0.f && Wave.B*End>3.f && Net.End==End && Net.Opening.CenterY==Goal.CenterY);
+            }
+            TestEqual(TEXT("One opening ripples"),Ripples,1);
+            for (const auto& Lamp : Show->Lamps)
+            {
+                if (Read(Lamp.Material.Get(),TEXT("Color")).Equals(Lamp.Rest)) continue;
+                ++Lit;
+                TestTrue(TEXT("Light confined to the scored pocket"),Lamp.End==End && Lamp.Opening.CenterY==Goal.CenterY);
+            }
+            TestTrue(TEXT("Scoring lights surge"),Lit>0);
+            Show->Sample(.78,Hit);
+            Show->Sample(1.6,Hit);
+            TestFalse(TEXT("Settled before kickoff"),Feature->IsVisible());
+            TestTrue(TEXT("Glass is clear again"),Read(Show->Glass.Get(),TEXT("GoalWave")).R==0.f);
+            for (const auto& Lamp : Show->Lamps)
+                TestTrue(TEXT("Original lamp colour restored"),Read(Lamp.Material.Get(),TEXT("Color")).Equals(Lamp.Rest));
+        }
+    }
+    TestTrue(TEXT("Restore venue"),Game->SetVisualStyle(Original,Detail));
+    TestEqual(TEXT("Sampling never awards a goal"),Game->GetGoalsScored(),Goals);
     return true;
 }
 

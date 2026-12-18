@@ -104,8 +104,7 @@ void PaddleVenue::FScene::Soundcheck()
             Beam(End,End-(J%3 ? 54 : 118)*R,23,J>7 ? Red : Black);
             if (J<12) Beam(End,Hub+886*(Z*FMath::Cos(A+.068)+Y*FMath::Sin(A+.068)),13,Black);
         }
-        const double Angle = .56*FMath::Sin(2.4*I+.65);
-        Beam(Hub,Hub+862*(Z*FMath::Cos(Angle)+Y*FMath::Sin(Angle)),33,Black);
+        // The moving needles are a separate batch in FPaddleGoalShow.
         Lathe(Hub,Hub-35*X,94,94,Black,24);
         Lathe(Hub-35*X,Hub-46*X,51,43,Brass,20);
     }

@@ -47,18 +47,35 @@ namespace
             mark *= 1.-smoothstep(12.,38.,footprint);
             float alpha = lerp(lerp(.19,.095,roof)+focus*.44,.65,net);
             float grid = max(seam.x,seam.y)*alpha;
-            return max(grid,mark*(1.-net)*.78)*(1.-FadeAmount);
+            float coverage = max(grid,mark*(1.-net)*.78);
+            if (abs(Surge.x)>4000. && net<.5)
+            {
+                float front = length(float3(Pos.xy-Surge.xy,Pos.z*.45))-Surge.z*8700.;
+                float pulse = (1.-smoothstep(80.,560.,abs(front)))*(1.-smoothstep(1.05,1.52,Surge.z));
+                float2 edge = saturate((6.-d)/px+.5)*min(1.,12./px);
+                coverage = max(coverage,pulse*(.038+.82*max(edge.x,edge.y)));
+            }
+            return coverage*(1.-FadeAmount);
         )"), {{TEXT("Panel"),Graph.UV(0)}, {TEXT("Kind"),Graph.UV(1)},
             {TEXT("Pos"),Graph.Node<UMaterialExpressionWorldPosition>()},
             {TEXT("Eye"),Graph.Node<UMaterialExpressionCameraPositionWS>()},
+            {TEXT("Surge"),Graph.Parameter(TEXT("GoalWave"))},
             {TEXT("Parts"),Graph.Parameter(TEXT("Fittings"))},
             {TEXT("Ball"),Graph.Parameter(TEXT("BallPosition"))},{TEXT("FadeAmount"),Fade}});
         Coverage->OutputType = CMOT_Float1;
         Graph.Material->GetExpressionInputForProperty(MP_Opacity)->Connect(0,Coverage);
         Graph.Output(MP_EmissiveColor,TEXT(R"(
             float3 cord = lerp(float3(.21,.56,.94),float3(1.,.51,.19),step(0.,Kind.y));
-            return lerp(Tint.rgb,cord,step(1.5,Kind.x));
-        )"), {{TEXT("Kind"),Graph.UV(1)},{TEXT("Tint"),Graph.Parameter(TEXT("Color"))}});
+            float3 color = lerp(Tint.rgb,cord,step(1.5,Kind.x));
+            if (abs(Surge.x)>4000. && Kind.x<1.5)
+            {
+                float3 team = Surge.x>0. ? float3(.04,1.45,4.8) : float3(5.,1.05,.09);
+                float front = length(float3(Pos.xy-Surge.xy,Pos.z*.45))-Surge.z*8700.;
+                color = lerp(color,team,(1.-smoothstep(110.,610.,abs(front)))*(1.-smoothstep(1.05,1.52,Surge.z)));
+            }
+            return color;
+        )"), {{TEXT("Kind"),Graph.UV(1)},{TEXT("Tint"),Graph.Parameter(TEXT("Color"))},
+            {TEXT("Pos"),Graph.Node<UMaterialExpressionWorldPosition>()},{TEXT("Surge"),Graph.Parameter(TEXT("GoalWave"))}});
         return Graph.Finish();
     }
 
@@ -99,6 +116,19 @@ namespace
         // team-tinted weave show the curve even when the goal is in deep shade.
         Graph.Output(MP_EmissiveColor,TEXT(R"(
             float2 Arc = float2(Sheet.x,Span.y*asin(clamp(Sheet.y,-1.,1.)));
+            float crest = 0.;
+            if (abs(Ripple.z)>2.)
+            {
+                float age = abs(Ripple.z)-3.;
+                float2 delta = Arc-Ripple.xy;
+                float r = length(delta);
+                float s = r-1640.*age;
+                float edge = saturate((Span.x-abs(Arc.x))/112.)*saturate((505.-abs(Arc.y))/92.);
+                float decay = (1.-smoothstep(.72,1.29,age))*smoothstep(0.,.065,age);
+                float wave = exp(-abs(s)*.0042)*decay;
+                Arc -= delta/max(76.,r)*sin(s*.023)*wave*edge*30.;
+                crest = wave*(.74+.26*cos(s*.035));
+            }
             float2 d = abs(frac(Arc/64.+.5)-.5)*64.;
             float2 px = max(.01,fwidth(Arc));
             float2 thread = saturate((Cord.x*.5-d)/px+.5)*min(1.,Cord.x/px)*(1.-smoothstep(6.,22.,px));
@@ -107,8 +137,11 @@ namespace
             float lane = abs(abs(Arc.x)-Span.x*.71+48.*t);
             float band = 1.-smoothstep(28.,32.,lane)+.55*(1.-smoothstep(5.,9.,abs(lane-49.)));
             float3 ground = float3(.014,.023,.042)+Tint.rgb*(.02+.075*band);
-            return ground*(1.15-.52*t)+weave*lerp(Tint.rgb*.4+float3(.055,.058,.065),float3(.55,.53,.45),Cord.y);
+            float3 team = Ripple.z>0. ? float3(.06,1.36,4.) : float3(4.,.88,.08);
+            return ground*(1.15-.52*t)+weave*lerp(Tint.rgb*.4+float3(.055,.058,.065),float3(.55,.53,.45),Cord.y)
+                + team*crest*(.095+weave*1.6);
         )"), {{TEXT("Sheet"),Graph.UV(0)}, {TEXT("Span"),Graph.UV(1)}, {TEXT("Cord"),Graph.Parameter(TEXT("CordProfile"))},
+            {TEXT("Ripple"),Graph.Parameter(TEXT("NetImpact"))},
             {TEXT("Tint"),Graph.Parameter(TEXT("Color"))}});
         return Graph.Finish();
     }

@@ -2,7 +2,7 @@
 # ClubReview cycles through every venue, starting with -Style, using matched chase, goal and wall views.
 [CmdletBinding()]
 param(
-    [ValidateSet('Screens','Probe','Fit','Review','ClubReview','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
+    [ValidateSet('Screens','Probe','Fit','Review','ClubReview','GoalReview','ShadowRun','WallRun','Fullscreen','Offscreen','Profile')]
     [string]$Mode = 'Screens',
     [ValidateSet('Classic','Stadium','AlpineDusk','Breakwater','Cove','Glasshouse','PocketLeague','Soundcheck','BlueHour','Kiln','PaperValley','NightMail','Totality')]
     [string]$Style = 'Classic',
@@ -38,6 +38,10 @@ if ($Mode -eq 'WallRun') {
     $test += 'Samples'
     $options = '-StyleScreens','-StyleShadowRun','-RenderOffscreen','-ResX=3840','-ResY=2160','-UseFixedTimeStep','-FPS=60'
     $Lighting = $true
+} elseif ($Mode -eq 'GoalReview') {
+    if ($Style -notin 'Soundcheck','BlueHour') { throw 'GoalReview requires -Style Soundcheck or BlueHour.' }
+    $test += 'Samples'
+    $options = '-StyleScreens','-GoalShowFilm','-RenderOffscreen','-ResX=1920','-ResY=1080','-UseFixedTimeStep','-FPS=30'
 } elseif ($Mode -in 'Screens','Probe','Fit','Review','ClubReview') {
     $test += 'Samples'
     $options = '-StyleScreens','-RenderOffscreen','-ResX=2560','-ResY=1440','-UseFixedTimeStep','-FPS=120'
@@ -106,9 +110,10 @@ if ($DevelopmentDir) {
     if ($ToolsPort -eq 8000 -or $ToolsPort -in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port) {
         throw 'Select an unused -ToolsPort other than 8000.'
     }
-    if ($CarReview -or $Mode -eq 'ClubReview') {
+    if ($CarReview -or $Mode -in 'ClubReview','GoalReview') {
         $profile = Join-Path $saved "CarReview-$PID"
         if ($Mode -eq 'ClubReview') { $profile = Join-Path $saved "ClubReview-$PID" }
+        if ($Mode -eq 'GoalReview') { $profile = Join-Path $saved "GoalReview-$Style-$PID" }
         $log = Join-Path $profile "Saved\Logs\$logName"
         $arguments += "-UserDir=$profile"
     }

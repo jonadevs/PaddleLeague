@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SynthComponent.h"
+#include "PaddleStyle.h"
 #include "PaddleAudio.generated.h"
 
 // Shared by the game and audio threads. No actor references in the mixer.
@@ -30,6 +31,7 @@ struct FPaddleSoundInputs
     TAtomic<bool> Out{false}, Pickup{false}, SmallPickup{false}, Demolition{false};
     TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
+    TAtomic<EPaddleVisualStyle> Venue{EPaddleVisualStyle::Classic};
 };
 
 UCLASS()

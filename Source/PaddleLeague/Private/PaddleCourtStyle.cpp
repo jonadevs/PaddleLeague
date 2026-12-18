@@ -13,6 +13,7 @@
 #include "PaddleVisuals.h"
 #include "PaddleStadiumMaterials.h"
 #include "PaddleClubFinish.h"
+#include "PaddleGoalShow.h"
 #include "PaddleLan.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -186,8 +187,11 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
         Settings.AutoExposureBias = 0;
     }
     Post->RegisterComponent();
+    if (GetStyle() == EPaddleVisualStyle::Soundcheck || GetStyle() == EPaddleVisualStyle::BlueHour)
+        GoalShow = MakeShared<FPaddleGoalShow>();
     BuildCourt();
     BuildVenue();
+    if (GoalShow) GoalShow->Build(*this, ClubGlass, ColorMaterial, GlowMaterial);
     BuildPads();
     ApplyDetail(Detail);
     SyncPads();
@@ -202,6 +206,7 @@ void APaddleCourtStyle::Activate()
 void APaddleCourtStyle::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (GoalShow) GoalShow->Tick(*GetWorld());
     if (ClubGlass)
     {
         const auto* Ball = PaddleLan::LocalBall(GetWorld());
@@ -603,7 +608,9 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
         const int32 Patch = SightFade.AddPatch(FTransform::Identity);
         SightFade.AddPart(Patch, FrameMesh(Section.Frame));
         SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
-        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp));
+        auto* Light = PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp);
+        SightFade.AddPart(Patch, Light);
+        if (GoalShow) GoalShow->AddLamp(Side, Goal, *Light, Lamp);
         if (bMotor) AddMotorTrim(Side, Goal, Index, Patch, Accent);
         if (!Section.Return.Vertices.IsEmpty())
         {

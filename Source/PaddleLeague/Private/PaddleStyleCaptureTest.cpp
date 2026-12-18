@@ -79,6 +79,8 @@ namespace PaddleBaseline
         constexpr double H = APaddleCar::RideHeight, R = APaddleBall::Radius;
         constexpr double Side = APaddleArena::HalfWidth;
         const FVector Start = APaddleCar::PlacementFor(FVector(-1400.,0.,APaddleCar::RestMassHeight),0.).GetLocation();
+        if (!bTiming && FParse::Param(FCommandLine::Get(),TEXT("GoalShowFilm")))
+            return {{TEXT("Celebration"),{1850,90,H},{3510,-275,210},{1160,-130,240},{6500,0,710}}};
         const FVector Carry(.60*APaddleArena::HalfLength, .66*Side, H);
         const FVector Wheel = Start + FVector(Driver.ShownAxleX(1.), -Driver.ShownTrackHalf(),
             Driver.ShownWheelRadius() - H);
@@ -269,6 +271,8 @@ namespace PaddleBaseline
         const EPaddleVisualStyle FirstVenue = Game.GetStyle()->GetStyle();
         const FPaddleGraphicsDetail FirstDetail = Game.GetStyle()->GetDetail();
         int32 CapturedVenues = 0;
+        const bool bGoalFilm = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("GoalShowFilm"));
+        int32 InitialGoals = 0;
         const FString Run = FDateTime::UtcNow().ToString(TEXT("%Y%m%dT%H%M%SZ_")) + FGuid::NewGuid().ToString().Left(8);
         const FString Folder = FPaths::ProjectSavedDir() / TEXT("StyleRuns") / Run;
         int32 Index = 0;
@@ -506,7 +510,12 @@ namespace PaddleBaseline
                     Car.BoostFX->Draw();
                 }
             }
-            Game.GetBall()->ResetTo(Pose.Ball);
+            if (!bGoalFilm || SettleFrames<60) Game.GetBall()->ResetTo(Pose.Ball);
+            if (bGoalFilm && SettleFrames==59)
+            {
+                InitialGoals = Game.GetGoalsScored();
+                Game.GetBall()->Launch(FVector(3600.,0.,250.));
+            }
 
             ++SettleFrames;
             if (bTiming ? Now - Entered < 2.0 : SettleFrames < 60) return false;
@@ -524,7 +533,7 @@ namespace PaddleBaseline
             static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
             static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
             const bool WhaleReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview"));
-            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) : WhaleReview ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
+            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) : (WhaleReview || bGoalFilm) ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
             if (Size != Target || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
             {
                 Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));
@@ -575,6 +584,21 @@ namespace PaddleBaseline
                     ProfileFrames = 0;
                     return false;
                 }
+            }
+            else if (bGoalFilm)
+            {
+                const int32 FilmFrame = SettleFrames-60;
+                if (!FApp::UseFixedTimeStep() || !FMath::IsNearlyEqual(FApp::GetFixedDeltaTime(),1./30.,1.e-6))
+                    return Finish(TEXT("Goal review requires a fixed 30 fps step"));
+                if (FilmFrame>0 && (GFrameCounter!=PreviousFrame+1 || FScreenshotRequest::IsScreenshotRequested()
+                    || IFileManager::Get().FileSize(*PendingImage)<=0))
+                    return Finish(TEXT("Missing frame in goal review"));
+                if (FilmFrame==78)
+                    return Finish(Game.GetGoalsScored()==InitialGoals+1 ? nullptr : TEXT("Expected one Free Play goal"));
+                PreviousFrame = GFrameCounter;
+                PendingImage = Folder / FString::Printf(TEXT("Goal_%04d.png"),FilmFrame);
+                FScreenshotRequest::RequestScreenshot(PendingImage,false,false);
+                return false;
             }
             else if (WhaleReview)
             {

@@ -35,6 +35,7 @@
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleBoost.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleStadiumMaterials.h"
@@ -7597,6 +7598,7 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
     const auto Slot = P->BindingsSlot;
     const int32 Start = P->EquippedModel();
     const bool bShots = FParse::Param(FCommandLine::Get(), TEXT("GarageScreens"));
+    const int32 InitialBoost = P->EquippedBoost();
     P->BindingsSlot = TEXT("PaddleGarageTest-") + FGuid::NewGuid().ToString();
     P->ShowHome();
     for (int32 I = 0; I < APaddlePlayerController::GarageRow; ++I) TapKey(*P, EKeys::Down);
@@ -7606,7 +7608,7 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Saved Rally choice remains valid"),
         PaddleSkins::Models()[PaddleSkins::ModelIndex(TEXT("ModernRally"))].Id, FName(TEXT("ModernRally")));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, World, P, Car, Original, Slot, Start, bShots, Stage = 0, Frame = 0]() mutable
+        [this, World, P, Car, Original, Slot, Start, InitialBoost, bShots, Stage = 0, Frame = 0]() mutable
         {
             const auto Models = PaddleSkins::Models();
             const int32 Next = (Start + 1) % Models.Num();
@@ -7623,7 +7625,9 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
             if (++Frame == Wait && bShots)
             {
                 const TCHAR* Shots[] = {TEXT("GarageMenu"), TEXT("GarageCurrent"), TEXT("GaragePreview"), TEXT("GarageApplied")};
-                FScreenshotRequest::RequestScreenshot(FString(Shots[Stage])+TEXT(".png"), true, false);
+                const FString Shot = Stage < 4 ? FString(Shots[Stage]) :
+                    TEXT("GarageBoost-") + PaddleBoost::Styles()[P->PreviewBoost()].Id.ToString();
+                FScreenshotRequest::RequestScreenshot(Shot + TEXT(".png"), true, false);
             }
             if (Frame < Wait + 3) return false;
             Frame = 0;
@@ -7644,14 +7648,22 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                     auto& Slate = FSlateApplication::Get();
                     if (const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef()))
                     {
-                        for (double X : {428., 90.})
+                        auto Click = [&](double X, double Y)
                         {
-                            const FVector2D Point = G.LocalToAbsolute(FVector2D(X * Scale, Size.Y*.5 - 64 * Scale));
+                            const FVector2D Point = G.LocalToAbsolute(FVector2D(X * Scale, Size.Y*.5 + Y * Scale));
                             const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
                             const TSet<FKey> Held = {EKeys::LeftMouseButton};
                             const TSet<FKey> Released;
                             Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
                             Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+                        };
+                        Click(285., -147.);
+                        TestTrue(TEXT("Click selects Boost"), P->IsBoostTab());
+                        Click(125., -147.);
+                        TestFalse(TEXT("Click selects Vehicle"), P->IsBoostTab());
+                        for (double X : {428., 90.})
+                        {
+                            Click(X, -64.);
                             TestEqual(TEXT("Arrow click previews the expected model"), P->PreviewModel(), X > 100 ? Next : Start);
                         }
                     }
@@ -7693,15 +7705,75 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
                 TapKey(*P, EKeys::Enter);
                 TestEqual(TEXT("Reopened Garage uses saved choice"), P->PreviewModel(), Next);
                 return false;
+            case 3:
+                TapKey(*P, EKeys::Tab);
+                TestTrue(TEXT("Tab opens Boost on the active effect"), P->IsBoostTab() && P->PreviewBoost() == InitialBoost);
+                TapKey(*P, EKeys::Left);
+                TestEqual(TEXT("Boost wraps independently"), P->PreviewBoost(),
+                    (InitialBoost + PaddleBoost::Styles().Num() - 1) % PaddleBoost::Styles().Num());
+                {
+                    const int32 Previous = P->PreviewBoost();
+                    TapKey(*P, EKeys::Escape);
+                    TestTrue(TEXT("Back saves the boost without changing the car"), !P->IsGarage()
+                        && P->EquippedBoost() == Previous && !P->DisplayBoost.IsValid() && P->EquippedModel() == Next);
+                }
+                TapKey(*P, EKeys::Enter);
+                TapKey(*P, EKeys::Gamepad_RightShoulder);
+                TapKey(*P, EKeys::Right);
+                TapKey(*P, EKeys::Enter);
+                TapKey(*P, EKeys::Enter);
+                TapKey(*P, EKeys::Gamepad_RightShoulder);
+                TestTrue(TEXT("Shoulder opens Boost"), P->IsBoostTab());
+                return false;
             default:
+            {
+                const auto Styles = PaddleBoost::Styles();
+                const int32 I = P->PreviewBoost();
+                TestTrue(TEXT("Preview keeps equipped car and boost intact"), P->EquippedBoost() == InitialBoost
+                    && P->PreviewModel() == Next && P->EquippedModel() == Next);
+                if (Styles[I].Kind == PaddleBoost::EKind::Stock)
+                    TestFalse(TEXT("Stock uses the body plumes"), P->DisplayBoost.IsValid());
+                else
+                {
+                    auto* Effect = P->DisplayBoost.Get();
+                    TestTrue(TEXT("Live preview uses requested material"), Effect && Effect->Kind() == Styles[I].Kind
+                        && Effect->GetMaterial(0) && Effect->GetMaterial(0)->GetName() == TEXT("M_") + Styles[I].Id.ToString());
+                }
+                TapKey(*P, EKeys::Gamepad_DPad_Right);
+                if (Stage < 4 + Styles.Num()) return false;
+                TestEqual(TEXT("One full cycle"), P->PreviewBoost(), InitialBoost);
+                TapKey(*P, EKeys::Right);
+                if (Styles[P->PreviewBoost()].Kind == PaddleBoost::EKind::Stock) TapKey(*P, EKeys::Right);
+                const int32 Selected = P->PreviewBoost();
+                TapKey(*P, EKeys::Enter);
+                P->Preferences.BoostEffect = NAME_None;
+                P->LoadSettings();
+                TestTrue(TEXT("Boost-only equip survives reload"), P->Preferences.BoostEffect == Styles[Selected].Id
+                    && P->Preferences.CarModel == Models[Next].Id);
+                TapKey(*P, EKeys::Enter);
+                TapKey(*P, EKeys::Left);
+                TapKey(*P, EKeys::Enter);
+                const auto* Active = Car->FindComponentByClass<UPaddleBoostComponent>();
+                TestTrue(TEXT("Changing the body preserves the equipped effect"), Active && Active->Kind() == Styles[Selected].Kind
+                    && P->EquippedModel() == Start && P->EquippedBoost() == Selected);
+                TapKey(*P, EKeys::Enter);
+                for (int32 Body = 0; Body < Models.Num(); ++Body)
+                {
+                    TapKey(*P, EKeys::Right);
+                    TapKey(*P, EKeys::Tab);
+                    TestTrue(TEXT("Preview follows body without equipping"), P->DisplayBoost.IsValid()
+                        && P->DisplayBoost->Kind() == Styles[Selected].Kind && P->EquippedModel() == Start);
+                    TapKey(*P, EKeys::Gamepad_LeftShoulder);
+                }
                 TapKey(*P, EKeys::Escape);
                 UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
                 P->BindingsSlot = Slot;
                 P->Preferences = Original;
-                P->ApplyCarModel(Start);
+                P->ApplyLoadout(Start, InitialBoost);
                 P->ChooseHome(0);
                 P->FinishEntry();
                 return true;
+            }
             }
         }));
     return true;

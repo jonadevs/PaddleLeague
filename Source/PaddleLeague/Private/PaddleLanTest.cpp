@@ -277,7 +277,7 @@ void APaddleLanState::RunSmokeTest()
                 if (!Player->IsGarage()) UE_LOG(LogTemp, Error, TEXT("LAN TEST garage did not open"));
                 const int32 Target = PaddleSkins::ModelIndex(TEXT("Shift01"));
                 for (int32 I=0; I<PaddleSkins::Models().Num() && Player->PreviewModel()!=Target; ++I)
-                    Player->BrowseCar(1);
+                    Player->BrowseGarage(1);
                 Key(EKeys::Escape, IE_Pressed);
                 Key(EKeys::Escape, IE_Released);
                 UE_LOG(LogTemp, Display, TEXT("LAN TEST chose SHIFT-01 in lobby"));
@@ -915,7 +915,7 @@ void APaddleLanState::RunDoublesTest()
             Player->OpenMatchGarage();
             const int32 Target = PaddleSkins::ModelIndex(TEXT("Shift01"));
             for (int32 I = 0; I < PaddleSkins::Models().Num() && Player->PreviewModel() != Target; ++I)
-                Player->BrowseCar(1);
+                Player->BrowseGarage(1);
             Player->CloseGarage();
         }
         Key(EKeys::Enter, IE_Pressed);

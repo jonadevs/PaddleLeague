@@ -11,6 +11,7 @@
 #include "Misc/App.h"
 #include "PaddlePlayerController.h"
 #include "PaddleSkins.h"
+#include "PaddleBoost.h"
 #include "PaddleOnline.h"
 #include "PaddleCar.h"
 #include "Styling/CoreStyle.h"
@@ -841,6 +842,8 @@ namespace
     constexpr int32 PasteCode = -2;
     constexpr int32 PreviousCar = -3;
     constexpr int32 NextCar = -4;
+    constexpr int32 VehicleTab = -5;
+    constexpr int32 BoostTab = -6;
     struct FHomeLayout
     {
         float Scale;
@@ -866,6 +869,8 @@ namespace
 
         FVector2f GarageButton(int32 Index) const
         {
+            if (Index == VehicleTab || Index == BoostTab)
+                return Origin + FVector2f(Index == VehicleTab ? 0 : 151, -77);
             if (Index == PreviousCar || Index == NextCar)
                 return Origin + FVector2f(Index == PreviousCar ? 0 : 338, 0);
             return Origin + FVector2f(0, 137 + 66 * Index);
@@ -899,10 +904,11 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (Player->IsGarage())
     {
-        for (int32 I : {PreviousCar, NextCar, 0})
+        for (int32 I : {VehicleTab, BoostTab, PreviousCar, NextCar, 0})
         {
             const auto Point = Cursor - Layout.GarageButton(I);
-            if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (I < 0 ? 52 : 316)) return I;
+            const bool bTab = I == VehicleTab || I == BoostTab;
+            if (Point.Y >= 0 && Point.Y < (bTab ? 46 : 58) && Point.X >= 0 && Point.X < (bTab ? 144 : I < 0 ? 52 : 316)) return I;
         }
         return INDEX_NONE;
     }
@@ -935,7 +941,8 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E))
     {
         if (Pressed == PasteCode) Player->PasteMatchCode();
-        else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseCar(Pressed == NextCar ? 1 : -1);
+        else if (Pressed == VehicleTab || Pressed == BoostTab) Player->SetBoostTab(Pressed == BoostTab);
+        else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseGarage(Pressed == NextCar ? 1 : -1);
         else if (Pressed == APaddlePlayerController::MapRow)
         {
             const FHomeLayout Layout(G, *Player.Get());
@@ -1036,16 +1043,29 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     if (Player->IsGarage())
     {
         const auto Models = PaddleSkins::Models();
-        const int32 Index = Player->PreviewModel();
-        const bool bEquipped = Index == Player->EquippedModel();
+        const auto Effects = PaddleBoost::Styles();
+        const bool bBoost = Player->IsBoostTab();
+        const int32 Index = bBoost ? Player->PreviewBoost() : Player->PreviewModel();
+        const int32 Count = bBoost ? Effects.Num() : Models.Num();
+        const bool bEquipped = Index == (bBoost ? Player->EquippedBoost() : Player->EquippedModel());
         const bool bPad = Player->UsesMenuGamepad();
         Label(O + FVector2f(6,-215), TEXT("GARAGE"), 57, White, -.28f);
         Box(O + FVector2f(0,-121), {94,5}, Ice, -.32f);
         Box(O + FVector2f(101,-121), {11,5}, Ice, -.32f);
         Box(O + FVector2f(119,-121), {5,5}, Ice, -.32f);
-        Label(O + FVector2f(0,-46), TEXT("VEHICLE"), 14, Ice, -.14f);
-        Label(O + FVector2f(311,-46), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Models.Num()), 14, White, 0);
-        const FString Name(Models[Index].Label);
+        for (int32 Tab : {VehicleTab, BoostTab})
+        {
+            const auto B = Layout.GarageButton(Tab);
+            const bool bActive = (Tab == BoostTab) == bBoost;
+            const bool bHot = !bPad && (Pressed == Tab || Hovered == Tab);
+            Box(B, {144,46}, bActive ? Ice : Surface, -.16f);
+            Label(B + FVector2f(Tab == BoostTab ? 39 : 28, 11), Tab == BoostTab ? TEXT("BOOST") : TEXT("VEHICLE"),
+                14, bActive ? Navy : bHot ? Ice : White, -.12f);
+            if (bHot && !bActive) Box(B + FVector2f(-3,43), {144,3}, Ice);
+        }
+        Label(O + FVector2f(311,-65), bPad ? (Player->UsesPlayStation() ? TEXT("L1 / R1") : TEXT("LB / RB")) : TEXT("TAB"), 13, Ice, 0);
+        Label(O + FVector2f(311,95), *FString::Printf(TEXT("%02d / %02d"), Index + 1, Count), 13, White, 0);
+        const FString Name(bBoost ? Effects[Index].Label : Models[Index].Label);
         const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
         // Leave padding between the name and both browse arrows.
         const float NaturalWidth = Measure->Measure(Name, Font(26,true)).X;
@@ -1062,9 +1082,12 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
                 TArray<FVector2f>{{26-4*Sign,18},{26+6*Sign,29},{26-4*Sign,40}},
                 ESlateDrawEffect::None, bHot ? Navy : Ice, true, 3.f);
         }
-        const float Span = 394.f / Models.Num();
-        for (int32 I = 0; I < Models.Num(); ++I)
-            Box(O + FVector2f(I * Span, 77), {Span - 4,3}, I == Index ? Ice : Surface);
+        const float Span = 394.f / Count;
+        for (int32 I = 0; I < Count; ++I)
+        {
+            const FLinearColor Tint = bBoost ? FLinearColor::FromSRGBColor(Effects[I].Light) : Ice;
+            Box(O + FVector2f(I * Span, 77), {Span - 4, I == Index ? 5.f : 3.f}, I == Index ? Tint : Surface);
+        }
         if (bEquipped)
         {
             FSlateDrawElement::MakeLines(Out, ++Layer, Geo(O + FVector2f(0,99), {22,18}),
@@ -1084,10 +1107,13 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         }
         if (!Player->GetMenuFeedback().IsEmpty())
             Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);
+        else if (bBoost)
+            Label(O + FVector2f(0,277), *FString::Printf(TEXT("Vehicle   /   %s"), Models[Player->PreviewModel()].Label), 13, Ice, 0);
         else if (Models[Index].IsShift())
             Label(O + FVector2f(0,277), bPad ? TEXT("Click both sticks to transform") : TEXT("Press T to transform"), 13, Ice, 0);
         else if (Models[Index].IsBike())
             Label(O + FVector2f(0,277), TEXT("Offline only   /   Kestrel online"), 13, Ice, 0);
+        else Label(O + FVector2f(0,277), *FString::Printf(TEXT("Boost   /   %s"), Effects[Player->PreviewBoost()].Label), 13, Ice, 0);
         const FVector2f Hints(O.X, Layout.Size.Y - 82);
         Label(Hints, bPad ? TEXT("D-pad") : TEXT("Left / Right"), 14, Ice, 0);
         Label(Hints + FVector2f(bPad ? 70 : 111,0), TEXT("Browse"), 14, White, 0);

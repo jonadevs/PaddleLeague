@@ -19,6 +19,7 @@
 #include "PaddlePlayStation.h"
 #include "EngineUtils.h"
 #include "PaddleSkins.h"
+#include "PaddleBoost.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -679,6 +680,7 @@ APaddlePlayerController::APaddlePlayerController()
     : Bindings(GetDefaultBindings())
 {
     EquippedIndex = PaddleSkins::StartupModel(NAME_None);
+    BoostIndex = PaddleBoost::Startup(NAME_None, PaddleSkins::Models()[EquippedIndex].Layout.bKestrel);
 }
 
 void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
@@ -789,7 +791,8 @@ void APaddlePlayerController::BeginPlay()
     ApplyKeyboard();
     ApplyAudio();
     if (GetLocalPlayer()) PlayStation = FPaddlePlayStation::Start(this);
-    ApplyCarModel(PaddleSkins::StartupModel(Preferences.CarModel));
+    const int32 Body = PaddleSkins::StartupModel(Preferences.CarModel);
+    ApplyLoadout(Body, PaddleBoost::Startup(Preferences.BoostEffect, PaddleSkins::Models()[Body].Layout.bKestrel));
     if (CanApplyVideo() && FSlateApplication::IsInitialized())
     {
         FSlateApplication& App = FSlateApplication::Get();
@@ -1748,9 +1751,30 @@ bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
 
 void APaddlePlayerController::ApplyCarModel(int32 Index)
 {
-    if (EquippedIndex == Index) return;
+    ApplyLoadout(Index, BoostIndex);
+}
+
+void APaddlePlayerController::ApplyLoadout(int32 Index, int32 EffectIndex)
+{
+    if (EquippedIndex == Index && BoostIndex == EffectIndex) return;
+    const bool bNewBody = Index != EquippedIndex;
+    const bool bNewEffect = BoostIndex != EffectIndex;
+    BoostIndex = EffectIndex;
     EquippedIndex = Index;
-    if (IsLan()) return; // Replicated seat choices drive the on-court cars.
+    if (IsLan())
+    {
+        // Keep replicated seat models intact. A boost-only change doesn't
+        // change the seat ID, so UpdateLobby won't rebuild these skins.
+        auto* State = GetWorld()->GetGameState<APaddleLanState>();
+        auto* Active = PaddleLan::LocalStyle(GetWorld());
+        if (bNewEffect && State && Active)
+        {
+            for (int32 I = 0; I < State->Lobby.Capacity(); ++I)
+                if (State->Lobby.Occupied(I) && IsValid(State->Cars[I]) && State->Cars[I]->HasActorBegunPlay())
+                    Active->SkinCar(*State->Cars[I], State->Lobby.Players[I].bOrange);
+        }
+        return;
+    }
     // On startup the court can exist before the local controller loads its save.
     // Later spawns and court changes resolve this same choice in SkinCar.
     auto* Court = PaddleLan::LocalStyle(GetWorld());
@@ -1761,16 +1785,29 @@ void APaddlePlayerController::ApplyCarModel(int32 Index)
     {
         APaddleCar* Driver = *It;
         if (!Driver->HasActorBegunPlay()) continue;
-        Driver->RefreshVehicle();
+        if (bNewBody) Driver->RefreshVehicle();
         Court->SkinCar(*Driver, Driver->IsOrange());
     }
 }
 
-void APaddlePlayerController::BrowseCar(int32 Direction)
+void APaddlePlayerController::SetBoostTab(bool bBoost)
+{
+    if (!bGarage || bBoostTab == bBoost) return;
+    if (bBoost) VehicleOrbit = Orbit;
+    bBoostTab = bBoost;
+    // Frame both jets from behind and keep the player's vehicle orbit for Back.
+    Orbit = bBoost ? -107.f : VehicleOrbit;
+    LastOrbit = FPlatformTime::Seconds();
+    HomeChoice = 0;
+    BuildParkedCar();
+}
+
+void APaddlePlayerController::BrowseGarage(int32 Direction)
 {
     if (!bGarage) return;
-    const int32 Count = PaddleSkins::Models().Num();
-    PreviewIndex = (PreviewIndex + Count + Direction) % Count;
+    const int32 Count = bBoostTab ? PaddleBoost::Styles().Num() : PaddleSkins::Models().Num();
+    int32& Index = bBoostTab ? PreviewBoostIndex : PreviewIndex;
+    Index = (Index + Count + Direction) % Count;
     HomeChoice = 0;
     MenuFeedback.Reset();
     BuildParkedCar();
@@ -1783,6 +1820,7 @@ void APaddlePlayerController::OpenMatchGarage()
         ServerLobbyAction(EPaddleLobbyAction::BrowseCar, State->Lobby.Revision, {});
     bGarage = true;
     PreviewIndex = EquippedIndex;
+    PreviewBoostIndex = BoostIndex;
     HomeChoice = 0;
     Orbit = OrbitStick = 0;
     LastOrbit = 0;
@@ -1799,17 +1837,22 @@ void APaddlePlayerController::OpenMatchGarage()
 
 void APaddlePlayerController::CloseGarage()
 {
-    if (PreviewIndex != EquippedIndex)
+    if (PreviewIndex != EquippedIndex || PreviewBoostIndex != BoostIndex)
     {
         const FName Previous = Preferences.CarModel;
-        Preferences.CarModel = PaddleSkins::Models()[PreviewIndex].Id;
+        const FName PreviousBoost = Preferences.BoostEffect;
+        if (PreviewIndex != EquippedIndex) Preferences.CarModel = PaddleSkins::Models()[PreviewIndex].Id;
+        if (PreviewBoostIndex != BoostIndex || Preferences.BoostEffect.IsNone())
+            Preferences.BoostEffect = PaddleBoost::Styles()[PreviewBoostIndex].Id;
         if (!SaveBindings(Bindings))
         {
             Preferences.CarModel = Previous;
+            Preferences.BoostEffect = PreviousBoost;
             return;
         }
-        ApplyCarModel(PreviewIndex);
+        ApplyLoadout(PreviewIndex, PreviewBoostIndex);
     }
+    if (bBoostTab) SetBoostTab(false);
     bGarage = false;
     HomeChoice = GarageRow;
     MenuFeedback.Reset();
@@ -1902,7 +1945,7 @@ void APaddlePlayerController::UpdateOrbit(float Delta)
     if (!bControlsMenuOpen)
     {
         if (FMath::Abs(OrbitStick) > 0.18f) OrbitBy(OrbitStick * Delta * 95);
-        else if (FPlatformTime::Seconds() - LastOrbit > 3.)
+        else if (!bBoostTab && FPlatformTime::Seconds() - LastOrbit > 3.)
             Orbit = bGarage ? FRotator::NormalizeAxis(Orbit - 13.f * Delta) : FMath::FInterpTo(Orbit, 0.f, Delta, 2.8f);
     }
     GarageZoom = FMath::FInterpTo(GarageZoom, bGarage ? 1.f : 0.f, Delta, 7.f);
@@ -1912,6 +1955,14 @@ void APaddlePlayerController::UpdateOrbit(float Delta)
     const float Yaw = 25 + Orbit + 5 * Settle;
     // Allow room for the longer rear overhang as the car turns broadside.
     const double Broadside = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Yaw - ParkedCar->GetActorRotation().Yaw)));
+    if (IsBoostTab())
+    {
+        const FVector Centre = ParkedCar->GetActorLocation() - 75. * ParkedCar->GetActorForwardVector();
+        const FVector Eye = Centre + FVector::UpVector * 101. - FRotator(0,Yaw,0).Vector() * (328. + 55.*Broadside);
+        HomeCamera->SetActorLocationAndRotation(Eye, FRotator(-16, Yaw - 11.5, 0));
+        UpdateBoostPreview(Delta);
+        return;
+    }
     const double Distance = 335 + 55 * Settle + GarageZoom * (35 * Broadside - 29);
     const FVector Eye = ParkedCar->GetActorLocation() + APaddleCar::VisualScale *
         (FVector(0, 0, 46 + 18 * Settle + 8 * GarageZoom) -
@@ -2226,6 +2277,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeAcceleration();
         bGarage = true;
         PreviewIndex = EquippedIndex;
+        PreviewBoostIndex = BoostIndex;
         HomeChoice = 0;
         LastOrbit = 0;
         MenuFeedback.Reset();
@@ -2258,8 +2310,10 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
     {
         if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right)
             return CloseGarage();
-        if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) return BrowseCar(-1);
-        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) return BrowseCar(1);
+        if (Key == EKeys::Tab || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder)
+            return SetBoostTab(!bBoostTab);
+        if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) return BrowseGarage(-1);
+        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) return BrowseGarage(1);
     }
     if (bOnlineMenu)
     {

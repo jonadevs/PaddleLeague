@@ -43,7 +43,7 @@ def turbulence(path):
 folder = "/Game/PaddleLeague/Styles/Match"
 assets = ue.get_editor_subsystem(ue.EditorAssetSubsystem)
 tools = ue.AssetToolsHelpers.get_asset_tools()
-graph = ue.MaterialEditingLibrary
+
 source = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / "Saved/Art/T_Sunburst.png"
 source.parent.mkdir(parents=True, exist_ok=True)
 turbulence(source)
@@ -58,41 +58,12 @@ texture.set_editor_properties(dict(srgb=False, compression_settings=ue.TextureCo
 if not assets.save_loaded_asset(texture, only_if_is_dirty=False):
     raise RuntimeError("Cannot save Sunburst turbulence")
 
-name = "M_Sunburst"
-if assets.does_asset_exist(f"{folder}/{name}"):
-    mat = assets.load_asset(f"{folder}/{name}")
-    graph.delete_all_material_expressions(mat)
-else:
-    mat = tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew())
-mat.set_editor_properties(dict(two_sided=True, blend_mode=ue.BlendMode.BLEND_ALPHA_COMPOSITE,
-                               shading_model=ue.MaterialShadingModel.MSM_UNLIT, enable_responsive_aa=True))
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).parent))
+from BoostMaterial import build
 
-
-def node(cls, x, y, **params):
-    obj = graph.create_material_expression(mat, cls, x, y)
-    obj.set_editor_properties(params)
-    return obj
-
-
-def connect(src, dest, slot=""):
-    if not graph.connect_material_expressions(src, "", dest, slot):
-        raise RuntimeError(f"Missing material pin {slot}")
-
-
-# The first UV set spans a billboard. The next two carry normalised age,
-# a phase per particle, intensity and layer (curl, head or square).
-params = {key: node(ue.MaterialExpressionTextureCoordinate, -1130, 175*i, coordinate_index=i)
-          for i, key in enumerate(("Coord", "State", "Layer"))}
-params["Cloud"] = node(ue.MaterialExpressionTextureObject, -1130, 550, texture=texture,
-                       sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_MASKS)
-pins = []
-for key in params:
-    pin = ue.CustomInput()
-    pin.set_editor_property("input_name", key)
-    pins.append(pin)
-
-fire = node(ue.MaterialExpressionCustom, -770, 100, inputs=pins, description="Sunburst",
-            output_type=ue.CustomMaterialOutputType.CMOT_FLOAT4, code="""
+build("M_Sunburst", texture, """
 float2 p = (Coord - .5) * 2.84;
 float r = length(p);
 float age = State.x;
@@ -124,13 +95,4 @@ float alpha = rim * fade * gain * (.84+.16*head);
 float halo = pow(saturate(1 - r*.705), 2) * fade * gain;
 return float4(color*alpha + float3(.48,.12,.001)*halo, alpha);
 """)
-for key, value in params.items():
-    connect(value, fire, key)
-for rgb, output in [(True, ue.MaterialProperty.MP_EMISSIVE_COLOR), (False, ue.MaterialProperty.MP_OPACITY)]:
-    mask = node(ue.MaterialExpressionComponentMask, -350, 50 if rgb else 320, r=rgb, g=rgb, b=rgb, a=not rgb)
-    connect(fire, mask)
-    if not graph.connect_material_property(mask, "", output):
-        raise RuntimeError(str(output))
-if not assets.save_loaded_asset(mat, only_if_is_dirty=False):
-    raise RuntimeError(name)
 ue.log("Match import passed: Sunburst material ready")

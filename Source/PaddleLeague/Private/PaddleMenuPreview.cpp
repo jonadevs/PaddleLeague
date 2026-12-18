@@ -9,13 +9,16 @@
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddleSkins.h"
+#include "PaddleBoost.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "PaddleLan.h"
 #include "RHI.h"
 
 namespace
 {
     AActor* DisplayCar(APaddleStyleClassic* Style, const FVector& Position, const FRotator& Rotation,
-        const FPaddleCarModel& Model, bool bOrange)
+        const FPaddleCarModel& Model, bool bOrange, bool bShowStock = false)
     {
         // Only the display meshes and hubs. There is no second simulated pawn or driver.
         AActor* ParkedCar = Style->GetWorld()->SpawnActor<AActor>();
@@ -46,6 +49,9 @@ namespace
             }
         }
         Skin.Build(Target);
+        if (bShowStock)
+            for (int32 I = 0; I < Target.Plumes.Num(); ++I)
+                PaddleBoost::SetStockPlume(*Target.Plumes[I], I, Layout, 1.);
         return ParkedCar;
     }
 }
@@ -58,8 +64,28 @@ void APaddlePlayerController::BuildParkedCar()
     if (!Style) return;
     const auto& Model = PaddleSkins::Models()[bGarage ? PreviewIndex : EquippedIndex];
     const bool bBike = Model.IsBike();
+    const auto& Effect = PaddleBoost::Styles()[PreviewBoostIndex];
     ParkedCar = DisplayCar(Style, FVector(-.36 * APaddleArena::HalfLength, -.59 * APaddleArena::HalfWidth,
-        (bBike ? APaddleCar::BikeRideHeight : APaddleCar::RideHeight) + 1), FRotator(0, -120, 0), Model, false);
+        (bBike ? APaddleCar::BikeRideHeight : APaddleCar::RideHeight) + 1), FRotator(0, -120, 0), Model, false,
+        IsBoostTab() && Effect.Kind == PaddleBoost::EKind::Stock);
+    DisplayBoost.Reset();
+    DisplayBoostLight.Reset();
+    if (ParkedCar && IsBoostTab())
+    {
+        BoostPreviewTime = 0;
+        DisplayBoost = UPaddleBoostComponent::Create(*ParkedCar, Effect);
+        auto* Light = NewObject<UPointLightComponent>(ParkedCar);
+        ParkedCar->AddInstanceComponent(Light);
+        Light->SetupAttachment(ParkedCar->GetRootComponent());
+        Light->SetRelativeLocation(FVector(PaddleBoost::Rear(Model.Layout)-62., 0,
+            APaddleCar::RestMassHeight - (bBike ? APaddleCar::BikeRideHeight : APaddleCar::RideHeight)) / APaddleCar::VisualScale);
+        Light->SetCastShadows(false);
+        Light->SetAttenuationRadius(148);
+        Light->SetLightColor(Effect.Light);
+        Light->SetIntensity(Effect.Intensity);
+        Light->RegisterComponent();
+        DisplayBoostLight = Light;
+    }
     if (ParkedCar)
     {
         if (auto* Outdoor = Cast<APaddleOutdoorSample>(Style))
@@ -68,6 +94,19 @@ void APaddlePlayerController::BuildParkedCar()
             Outdoor->FocusGrass(*ParkedCar);
         }
     }
+}
+
+void APaddlePlayerController::UpdateBoostPreview(float Delta)
+{
+    // Home is paused, so use the orbit clock. Show ignition, hold and release.
+    if (!DisplayBoost.IsValid()) return;
+    BoostPreviewTime = FMath::Fmod(BoostPreviewTime + Delta, 3.2f);
+    const auto& Model = PaddleSkins::Models()[PreviewIndex];
+    const bool bHeld = BoostPreviewTime < 2.8f;
+    DisplayBoost->Preview(PaddleBoost::Rear(Model.Layout), Model.IsBike(), Delta, bHeld);
+    if (DisplayBoostLight.IsValid())
+        DisplayBoostLight->SetIntensity(PaddleBoost::Styles()[PreviewBoostIndex].Intensity *
+            FMath::Clamp(bHeld ? BoostPreviewTime * 10.f : (2.9f - BoostPreviewTime) * 10.f, 0.f, 1.f));
 }
 
 void APaddlePlayerController::ReleaseMenuPreview()

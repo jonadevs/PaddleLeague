@@ -134,6 +134,8 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     // Stable across changes to the Garage display order. None uses the first body in the roster.
     UPROPERTY()
     FName CarModel;
+    UPROPERTY()
+    FName BoostEffect;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
     // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
     // (APaddleGameMode::DefaultVisualStyle).
@@ -274,7 +276,11 @@ public:
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
-    void BrowseCar(int32 Direction);
+    bool IsBoostTab() const { return bGarage && bBoostTab; }
+    int32 EquippedBoost() const { return BoostIndex; }
+    int32 PreviewBoost() const { return PreviewBoostIndex; }
+    void SetBoostTab(bool bBoost);
+    void BrowseGarage(int32 Direction);
     EPaddleMap GetSelectedMap() const;
     bool ShowParkSettings() const;
     FPaddleParkSettings GetParkSettings() const;
@@ -403,6 +409,15 @@ private:
     bool bGarage = false;
     int32 EquippedIndex = 0;
     int32 PreviewIndex = 0;
+    int32 BoostIndex = 0;
+    int32 PreviewBoostIndex = 0;
+    bool bBoostTab = false;
+    float BoostPreviewTime = 0;
+    float VehicleOrbit = 0;
+    void UpdateBoostPreview(float Delta);
+    TWeakObjectPtr<class UPaddleBoostComponent> DisplayBoost;
+    TWeakObjectPtr<class UPointLightComponent> DisplayBoostLight;
+    void ApplyLoadout(int32 Index, int32 EffectIndex);
     float GarageZoom = 0;
     void ApplyCarModel(int32 Index);
     void OpenMatchGarage();

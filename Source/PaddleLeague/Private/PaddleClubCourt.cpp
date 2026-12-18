@@ -1,6 +1,7 @@
 #include "PaddleCourtStyle.h"
 
 #include "PaddleClubFinish.h"
+#include "PaddleGoalShow.h"
 #include "PaddleStadiumMaterials.h"
 
 using namespace PaddleCourtGeometry;
@@ -74,6 +75,7 @@ void APaddleCourtStyle::AddMotorBacking(double Side, const FPaddleGoal& Goal, co
     }
     Bank.UV1.Init({Goal.HalfWidth,Radius},Bank.Vertices.Num());
     auto* Back = PaddleVisuals::AddMesh(*this, Bank, PaddleScenery::MotorNetMaterial(), Accent, PaddleVisuals::EMeshRole::Shaded);
+    if (GoalShow) GoalShow->AddNet(Side, Goal, *Back);
     const auto Finish = PaddleClub::Finish(GetStyle());
     const float White = GetStyle()==EPaddleVisualStyle::Classic ? .55f : GetStyle()==EPaddleVisualStyle::PocketLeague ? .35f : 0.f;
     CastChecked<UMaterialInstanceDynamic>(Back->GetMaterial(0))->SetVectorParameterValue(
@@ -350,6 +352,9 @@ void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, int32
     if (!Livery.Vertices.IsEmpty())
         GetSightFade().AddPart(Patch,PaddleVisuals::AddMesh(*this,Livery,ColorMaterial,Accent));
     if (!Lamps.Vertices.IsEmpty())
-        GetSightFade().AddPart(Patch,PaddleVisuals::AddMesh(*this,Lamps,
-            GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),Accent*5.f));
+    {
+        auto* Lights = PaddleVisuals::AddMesh(*this,Lamps,GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(),Accent*5.f);
+        GetSightFade().AddPart(Patch,Lights);
+        if (GoalShow) GoalShow->AddLamp(Side, Goal, *Lights, Accent*5.f);
+    }
 }

@@ -72,6 +72,7 @@ void FPaddleScore::Capture(const APaddleGameMode& Game)
     PhaseTime = Game.GetPhaseTime();
     bOvertime = Game.IsOvertime();
     bBlueScored = Game.PlayerScoredLast();
+    if (Phase == EDuelPhase::Goal) GoalCrossing = Game.GetGoalCrossing();
 }
 
 APaddleLanState::APaddleLanState()

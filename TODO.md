@@ -73,6 +73,7 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
 
+- [ ] Score at both ends of [Soundcheck and Blue Hour](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Compare the net ripple, glass pulse, meter movement or shoal, and the riff or whale call from both cameras. Check a host and guest with different venue settings and verify the effect settles before kickoff.
 - [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
@@ -158,8 +159,7 @@ These priorities reflect the game review. They suggest what to explore first and
 
 The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reactions to goals. Keep the action clear of the pitch and let it settle before kickoff.
 
-- [ ] **Soundcheck** — Move the level meters and add an instrument to the victory riff after each goal.
-- [ ] **Blue Hour** — Let the whale call as a shoal passes the scoring team’s windows.
+- [ ] **Soundcheck** — Build on the four-note victory riff by adding an instrument after each goal.
 - [ ] **Kiln** — Light the kiln doors in sequence down the terraces.
 - [ ] **Paper Valley** — Unfold another layer of landscape after each goal.
 - [ ] **Night Mail** — Drop a team-coloured parcel down a chute and send the van away at full time.

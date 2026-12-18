@@ -410,6 +410,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     LastBallVz = VerticalSpeed;
     if (IsBallScored(Location, Arena->GetMap()))
     {
+        GoalCrossing = Location;
         bBlueScored = Location.X > 0;
         MatchTracker.Goal(bBlueScored, RuleSteps * PaddlePhysics::StepSeconds, FVector(Body->V()).Size());
         if (bBlueScored) ++BlueGoals;
@@ -417,7 +418,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         Car.PlayGoal();
         Phase = EDuelPhase::Goal;
         bReshuffleAfterGoal = Arena->GetMap() == EPaddleMap::Reshuffle;
-        PhaseSteps = PaddlePhysics::StepsFor(1.75);
+        PhaseSteps = PaddlePhysics::StepsFor(GoalSeconds);
         AddEvent(FString::Printf(TEXT("goal %s %d-%d at %s"), bBlueScored ? TEXT("player") : TEXT("bot"),
             BlueGoals, OrangeGoals, *Location.ToCompactString()));
     }
@@ -989,6 +990,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
     if (bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap()))
     {
+        GoalCrossing = Ball->GetActorLocation();
         ++GoalsScored;
         RegeneratePark();
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
@@ -1010,6 +1012,14 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     {
         Ball->ResetTo(BallStart);
     }
+}
+
+double APaddleGameMode::GoalAge() const
+{
+    if (Phase == EDuelPhase::Goal) return GoalSeconds - GetPhaseTime();
+    if (Phase == EDuelPhase::Training && GoalAnnouncementUntil > 0.)
+        return GetWorld()->GetTimeSeconds() - (GoalAnnouncementUntil - 1.5);
+    return -1.;
 }
 
 float APaddleGameMode::GoalAnnouncementOpacity() const

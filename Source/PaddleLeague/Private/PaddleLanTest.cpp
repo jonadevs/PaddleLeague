@@ -413,6 +413,13 @@ void APaddleLanState::RunSmokeTest()
     else if ((SmokeStep == 2 || SmokeStep == 3) && Score.Phase == EDuelPhase::Goal &&
         Score.Blue == 0 && Score.Orange == 1 && !Score.bBlueScored)
     {
+        if (Score.GoalCrossing.X >= -APaddleArena::HalfLength ||
+            (bSplit && FMath::Abs(Score.GoalCrossing.Y+APaddleArena::SplitOffset)>100.) ||
+            (bRaised && Score.GoalCrossing.Z<APaddleArena::RaisedGoalBase))
+        {
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong goal crossing %s"), *Score.GoalCrossing.ToCompactString());
+            return;
+        }
         // Allow a physics step for the guest to reconcile the scripted teleport.
         if (!Game && Ball->GetActorLocation().X > -5000) return;
         if (Game && !bPark) Game->Clock = 0;

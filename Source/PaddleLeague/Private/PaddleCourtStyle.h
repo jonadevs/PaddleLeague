@@ -109,6 +109,8 @@ protected:
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> ClubGlass;
 
+    TSharedPtr<struct FPaddleGoalShow> GoalShow;
+
     // The cable lid across the playable ceiling.
     void BuildCableLid();
 
@@ -181,6 +183,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleStyleSwapTest;
+    friend class FPaddleGoalShowTest;
 #endif
     void BuildPads();
     void AddFadingBox(const FVector& Center, const FVector& Size, const FLinearColor& Color, const FRotator& Rotation, bool bShadow);

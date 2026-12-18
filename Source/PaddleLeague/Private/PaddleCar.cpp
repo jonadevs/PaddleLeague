@@ -289,6 +289,11 @@ void APaddleCar::Tick(float DeltaSeconds)
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
+    if (bLocal)
+    {
+        if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
+            CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+    }
     if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {

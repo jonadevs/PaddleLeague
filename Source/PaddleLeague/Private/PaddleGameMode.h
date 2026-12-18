@@ -74,6 +74,9 @@ public:
     bool PlayerScoredLast() const { return bBlueScored; }
     double GetClock() const { return Clock; }
     double GetPhaseTime() const;
+    static constexpr double GoalSeconds = 1.75;
+    FVector GetGoalCrossing() const { return GoalCrossing; }
+    double GoalAge() const;
     const APaddleArena* GetArena() const { return Arena.Get(); }
     APaddleArena* GetArena() { return Arena.Get(); }
     bool CycleMap(int32 Direction);
@@ -177,6 +180,7 @@ private:
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;
+    FVector GoalCrossing = FVector::ZeroVector;
 
     UPROPERTY()
     TObjectPtr<APaddleArena> Arena;

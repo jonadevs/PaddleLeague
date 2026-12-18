@@ -109,6 +109,9 @@ struct FPaddleScore
     bool bOvertime = false;
     UPROPERTY()
     bool bBlueScored = false;
+    // Keep the crossing even after the live ball has bounced out of the pocket.
+    UPROPERTY()
+    FVector_NetQuantize GoalCrossing = FVector::ZeroVector;
     UPROPERTY()
     FPaddleMatchStats Stats;
 

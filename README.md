@@ -349,6 +349,8 @@ Every venue uses a Motorsport goal and clear Sports Club panels. The seams becom
 
 For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute any venue name without spaces, such as `PaperValley`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
 
+For close views of easily broken scenery details, run `.\Tools\CaptureStyle.ps1 -Mode Review -Detail -Style Kiln -ToolsPort 18793` with an unused port. Use `Kiln` for the fireboxes, `BlueHour` for the base of the dome or `Soundcheck` for the pendant lamps and speakers. The images go to `Saved/StyleRuns`.
+
 For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
 
 ### On a Mac with the editor module built

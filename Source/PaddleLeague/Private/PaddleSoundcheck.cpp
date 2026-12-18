@@ -40,7 +40,8 @@ void PaddleVenue::FScene::Hall(bool SortingOffice)
             const V Lamp(FMath::Sign(I)*(2540.+1350*FMath::Abs(I)),3150*D,4230);
             Unshadowed.Beam(Lamp,Lamp+3370*Z,19,Metal);
             Unshadowed.Lathe(Lamp,Lamp+245*Z,375,116,Metal,24);
-            Unshadowed.Lathe(Lamp,Lamp+36*Z,379,379,Brass,24);
+            // The brass rim wraps the shade's lower edge. Separate caps keep the two from flickering.
+            Unshadowed.Lathe(Lamp-8*Z,Lamp+30*Z,383,383,Brass,24);
             Lights.Lathe(Lamp-19*Z,Lamp,324,324,Glow,24);
             Lights.Round(Lamp-15*Z,{140,140,67},Linen);
         }
@@ -137,10 +138,11 @@ void PaddleVenue::FScene::Soundcheck()
             {
                 const V Speaker = Stack+(414.+J*847)*Z;
                 Box(Speaker,{626,697,830},Black);
+                // A shallow surround, cone and dust cap stay close to the cabinet face.
                 const V Face = Speaker-D*317*X;
-                Lathe(Face,Face-28*D*X,297,297,Iron,24);
-                Lathe(Face-32*D*X,Face-70*D*X,243,115,Black,24);
-                Ball(Face-88*D*X,95,Stage);
+                Lathe(Face,Face-16*D*X,297,297,Iron,24);
+                Lathe(Face-16*D*X,Face-22*D*X,243,226,Black,24);
+                Round(Face-22*D*X,{20,92,92},Stage,12);
             }
         }
         for (int I=0; I<5; ++I)

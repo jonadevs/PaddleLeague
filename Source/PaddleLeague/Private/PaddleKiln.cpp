@@ -11,7 +11,9 @@ namespace
             : Base(Index*3480.,-7340.,419.), Scale(1.-Index*.117) {}
         FVector Base;
         double Scale;
-        FVector Door() const { return Base+Scale*FVector(0,1370,324); }
+        // The mouth stands proud of the dome so the firebox behind it clears the kiln wall.
+        static constexpr double Firebox = 148.;
+        FVector Door() const { return Base+Scale*FVector(0,1430,324); }
         FVector Stack() const { return Base+Scale*FVector(0,0,2220); }
     };
 }
@@ -20,6 +22,13 @@ void PaddleVenue::FScene::Kiln()
 {
     const C Stone(196,145,113), Stucco(242,186,134), Brick(143,63,46), Deep(80,48,54),
         Coal(255,91,16), Honey(255,175,59), Olive(94,103,54);
+    // A quad that faces Toward, whichever order its corners arrive in.
+    auto Panel = [&](C Tint, V A, V B, V E, V F, V Toward)
+    {
+        auto& Mesh = Parts.FindOrAdd(Tint);
+        if ((((B-A)^(E-A))|Toward) >= 0) Mesh.AddFace(A,B,E,F);
+        else Mesh.AddFace(F,E,B,A);
+    };
     Box({-1650,0,-682},{17800,18200,1320},Stone);
     for (int I=0; I<4; ++I)
     {
@@ -79,16 +88,28 @@ void PaddleVenue::FScene::Kiln()
         for (int J=0; J<4; ++J)
             Tier(70+J*211,88+J*211,1279-30*J,1277-30*J,Brick);
         const V Door = KilnSite.Door();
-        Lathe(Door,Door-450*Y,521*S,521*S,Deep,24);
-        // Recessed mouth, warm firebrick lining and a dark sooty crown.
-        Lathe(Door,Door+6*Y,411*S,411*S,C(47,25,30),32);
+        const V Back = Door-FKilnPlacement::Firebox*S*Y;
+        // An open collar: a front ring and an inward-facing lining around a real firebox.
+        Lathe(Door,Door-450*Y,521*S,521*S,Deep,32,false);
+        for (int K=0; K<32; ++K)
+        {
+            const V A = X*FMath::Cos(K*UE_TWO_PI/32)+Z*FMath::Sin(K*UE_TWO_PI/32);
+            const V B = X*FMath::Cos((K+1)*UE_TWO_PI/32)+Z*FMath::Sin((K+1)*UE_TWO_PI/32);
+            Panel(Deep,Door+521*S*A,Door+521*S*B,Door+411*S*B,Door+411*S*A,Y);
+            Panel(C(74,33,32),Door+411*S*A,Door+411*S*B,Back+411*S*B,Back+411*S*A,-(A+B));
+        }
+        // Warm firebrick at the back and a dark sooty crown.
+        Lathe(Back,Back-6*Y,411*S,411*S,C(47,25,30),32);
         // The coals light the lower bricks more than the crown of the arch.
         for (int Ring=0; Ring<5; ++Ring)
         {
-            const V Centre = Door+(7.+2.*Ring)*Y-29.*Ring*S*Z;
+            const V Centre = Back+(1.+2.*Ring)*Y-29.*Ring*S*Z;
             const double R = (352.-Ring*36.)*S;
             Lights.Lathe(Centre,Centre+Y,R,R,C(56+Ring*20,13+Ring*6,10),32);
         }
+        // A flat hearth inside the mouth carries the logs, coals and flames.
+        // It fills the bottom of the round mouth, so its front reads as a sill.
+        Box(Door+S*V(0,-75,-360),S*V(540,142,120),C(96,44,38));
         for (int J=-7; J<=7; ++J)
         {
             const double A = J*.212;
@@ -101,16 +122,16 @@ void PaddleVenue::FScene::Kiln()
             Box(Door+(516*S*Z).RotateAngleAxis(A*57.29578,Y),V(121,285,182)*S,J%2 ? Brick : Stone,
                 FRotator(-A*57.29578,0,0));
         }
-        // Layers of curved tongues rise behind a bed of cracked embers.
+        // Layers of curved tongues rise from the logs inside the firebox.
         // Generate sections in parallel planes so each ribbon curls to a tip.
         for (int Layer=0; Layer<3; ++Layer)
         for (int J=-3; J<=3; ++J)
         {
-            const double X0 = J*82.+Jitter(15);
+            const double X0 = J*66.+Jitter(15);
             const double H = (450.-93.*Layer-41.*FMath::Abs(J)+Jitter(66))*S;
             const double Bend = Jitter(44);
             const double Phase = Jitter(3.);
-            const V Root = Door+S*V(X0,48+Layer*44.,-192.+Jitter(21));
+            const V Root = Door+S*V(X0,-122+Layer*36.,-288.+Jitter(10));
             auto Point = [&](double T, double Side)
             {
                 const double Width = S*(78.-Layer*11.)*FMath::Pow(1.-T,.66)*(.76+.24*FMath::Sin(9*T+Phase));
@@ -124,17 +145,21 @@ void PaddleVenue::FScene::Kiln()
             }
             Mesh.AddTriangle(Point(.9,-1),Point(1.,0),Point(.9,1));
         }
+        // Split logs on the hearth, glowing coals between them and a low iron fender at the front.
+        const C Bark(74,44,35);
+        Lathe(Door+S*V(-235,-50,-274),Door+S*V(235,-60,-274),26*S,24*S,Walnut,8);
+        Lathe(Door+S*V(-215,-108,-274),Door+S*V(225,-98,-274),25*S,25*S,Bark,8);
+        Lathe(Door+S*V(-160,-122,-230),Door+S*V(130,-34,-238),23*S,21*S,Walnut,8);
         for (int J=-6; J<=6; ++J)
         {
-            const V Ember = Door+S*V(J*42.,174+Jitter(17),-189.+Jitter(32));
-            Lights.Round(Ember,S*V(55,24,34),J%2 ? Coal : Honey,7);
-            Round(Ember+17*Y-28*Z,S*V(50,27,34),Deep,7);
+            const V Ember = Door+S*V(J*34.,-80+Jitter(40),-296.+Jitter(4));
+            Lights.Round(Ember,S*V(30,20,14),J%2 ? Coal : Honey,7);
         }
-        Beam(Door+S*V(-346,214,-222),Door+S*V(346,214,-222),59*S,Iron);
+        Beam(Door+S*V(-262,-14,-282),Door+S*V(262,-14,-282),30*S,Iron);
         for (int J=-2; J<=2; ++J)
         {
-            const V Bar = Door+S*V(139.*J,221,-218);
-            Beam(Bar,Bar+S*Z*(163+J%2*34),22*S,Iron);
+            const V Bar = Door+S*V(110.*J,-14,-300);
+            Beam(Bar,Bar+S*Z*(104+J%2*22),18*S,Iron);
         }
         for (double D : {-1.,1.}) Pot(P+D*1480*X+1010*Y-191*Z,125,true);
     }
@@ -223,8 +248,8 @@ namespace
     void Stoking(const FKilnPlacement& Kiln, double Age, double Heat,
         PaddleVisuals::FMesh& Mouth, PaddleVisuals::FMesh& Sparks)
     {
-        // A second bank of flame behind the iron grate. Shorter outer tongues
-        // follow the arch and leave the original coal bed visible as they die.
+        // A second bank of flame inside the firebox, behind the iron fender. Shorter outer
+        // tongues follow the arch and leave the original coal bed visible as they die.
         for (int32 J=-4; J<=4; ++J)
         {
             const double Phase = Age*18.+J*2.7;
@@ -232,8 +257,8 @@ namespace
             {
                 const double Width = (1.-U)*65.*(1.+.14*FMath::Sin(Phase+U*7.));
                 const double Rise = Heat*(530.-J*J*13.+43.*FMath::Cos(Phase));
-                return Kiln.Door()+Kiln.Scale*FVector(J*66.+Side*Width+U*37.*FMath::Sin(Phase+U*4.),
-                    154.+J*2.,-195.+U*Rise);
+                return Kiln.Door()+Kiln.Scale*FVector(J*52.+Side*Width+U*37.*FMath::Sin(Phase+U*4.),
+                    -40.+J*2.,-292.+U*Rise);
             };
             for (int32 K=0; K<8; ++K)
             {

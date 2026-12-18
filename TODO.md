@@ -17,11 +17,8 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
 - [ ] Tune [Reshuffle](README.md#reshuffle) at 100% randomness. Two tiny obstacles are possible today. Trial a minimum of six, favour medium density and avoid small sparse layouts while retaining occasional dense or large parks. Preserve low manual counts at 0% and gradual variation between settings.
 
-### Friends playtest · P3 · Venues and audio
+### Friends playtest · P3 · Audio
 
-- [ ] Identify the venue with the fireplace and move the logs from in front of the oven into the firebox.
-- [ ] Close the visible gap at the base of the Blue Hour dome.
-- [ ] Stop Soundcheck ceiling lamps flickering and correct the protruding centres of the subwoofers.
 - [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. Prioritize automatic recovery if a device changes or disappears.
 
 ### Gameplay and presentation
@@ -118,7 +115,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Graphics and performance
 
-- [ ] Check the fireplace, Blue Hour dome and Soundcheck lamps and speakers from floor, wall and elevated views on each graphics preset.
+- [ ] Check the Kiln fireboxes, the sill at the base of the Blue Hour dome, and the pendant lamps and speakers in Soundcheck and Night Mail from floor, wall and elevated views on each graphics preset. Confirm the lamps no longer flicker in motion and the logs and goal flames stay inside the firebox. [Detail captures](README.md#court-selection) passed at the default preset.
 - [ ] After a Free Play goal, keep driving in both cameras for one second. Try skipping with R, View / Create or a ball shortcut. Preview and cancel a change of court while paused. Verify one score and one Reshuffle layout change per goal with no second reset. Check drills and duels still use their own timing.
 - [ ] Compare stalls with neutral second jumps, flips and cancels in both cameras on both peers. Look for one clear burst per stall without hiding the ball.
 

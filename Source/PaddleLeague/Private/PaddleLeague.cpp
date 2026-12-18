@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Replicated bot seats, difficulty and three-driver matches.
-        FNetworkVersion::SetGameNetworkProtocolVersion(13);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(13);
+        // Private series, arena votes and match-scoped result actions.
+        FNetworkVersion::SetGameNetworkProtocolVersion(14);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(14);
     }
 };
 

@@ -6,6 +6,7 @@ param(
     [switch]$Render,
     [ref]$RunDirectory,
     [switch]$Doubles,
+    [switch]$Series,
     [ValidateSet('Solo','Coop','Trio','Uneven')][string]$Flexible,
     [ValidateRange(0,400)][int[]]$GuestRttMs,
     [ValidateRange(0,3600)][int]$SoakSeconds = 0,
@@ -45,9 +46,11 @@ if ($Doubles) {
     }
     $Reconnect = $true
 }
+if ($Series -and !$Flexible) { throw 'Use -Series with -Flexible Solo, Coop, Trio or Uneven.' }
 $sides = @('Blue','Orange')
 if ($Flexible) {
-    if ($Doubles -or $Reconnect -or $NoReplays -or $LobbyTest -ne 'None' -or $Port -gt 65532) {
+    $seriesRecovery = $Series -and $Flexible -eq 'Coop' -and $SeatAction -eq 'Resume'
+    if ($Doubles -or ($Reconnect -and !$seriesRecovery) -or $NoReplays -or $LobbyTest -ne 'None' -or $Port -gt 65532) {
         throw 'Flexible teams use their own lobby, replay and rematch checks. Reserve four ports.'
     }
     if ($Flexible -eq 'Solo') { $sides = @('Blue') }
@@ -83,6 +86,7 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
     if ($Flexible) {
+        if ($Series) { $options += ' -TestSeries' }
         $options += " -FlexHumans=$($sides.Count)"
         if ($Flexible -eq 'Uneven') { $options += ' -TestUneven' }
     }
@@ -170,12 +174,39 @@ try {
     }
     foreach ($side in $sides) {
         $log = "$run\$side.log"
+        $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
+        if ($Reconnect) {
+            $expected = if ($SeatAction -eq 'Resume') { 'resumed 2-1 with 87.25 seconds' } else { 'fresh kickoff' }
+            if (!$Series -and !(Select-String -Quiet -SimpleMatch "LAN TEST $expected after rejoin" -Path $log)) { throw "Missing $side rejoin" }
+            if ($side -eq 'Orange') {
+                # Allow only the loss injected by this test, between the drop and the retry.
+                $drop = @(Select-String -SimpleMatch 'LAN TEST closing guest transport' -Path $log)
+                $retry = @(Select-String -SimpleMatch 'Guest reconnect scheduled' -Path $log)
+                $joined = @(Select-String -SimpleMatch 'Guest reconnected to lobby' -Path $log)
+                if ($drop.Count -ne 1 -or $retry.Count -ne 1 -or $joined.Count -ne 1 -or $joined[0].LineNumber -le $retry[0].LineNumber) {
+                    throw "Unexpected rejoin sequence in $log"
+                }
+                $loss = @($errors | Where-Object { $_.Line -match 'LogNet: Error: UEngine::BroadcastNetworkFailure: FailureType = ConnectionLost,' })
+                if ($loss.Count -ne 1 -or $loss[0].LineNumber -le $drop[0].LineNumber -or $loss[0].LineNumber -ge $retry[0].LineNumber) {
+                    throw "Missing intentional connection loss in $log"
+                }
+                $errors = @($errors | Where-Object {
+                    $_.LineNumber -ne $loss[0].LineNumber -and
+                    !($_.LineNumber -gt $drop[0].LineNumber -and $_.LineNumber -lt $joined[0].LineNumber -and
+                        $_.Line -match 'LogNet: (Log: )?NetworkFailure: ConnectionLost, Error:')
+                })
+            }
+        }
+        if ($errors.Count) { throw "Errors in $log" }
         if ($Flexible) {
+            if ($Reconnect -and !(Select-String -Quiet -SimpleMatch 'LAN TEST series resumed' $log)) {
+                throw "Missing series reconnect in $log"
+            }
+            if ($Series -and !(Select-String -Quiet -SimpleMatch 'LAN TEST series clinch' $log)) {
+                throw "Missing series completion in $log"
+            }
             foreach ($event in 'flex kickoff','replay vote seat','flex career seat','flex rematch seat') {
                 if (!(Select-String -Quiet -SimpleMatch "LAN TEST $event" $log)) { throw "Missing $event in $log" }
-            }
-            if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) {
-                throw "Unexpected error in $log"
             }
             (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
             continue
@@ -231,30 +262,6 @@ try {
             if ($side -eq 'Blue') { $hostSeeds = $seeds -join ',' }
             elseif ($hostSeeds -ne ($seeds -join ',')) { throw "Host and guest parks differ in $run" }
         }
-        $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
-        if ($Reconnect) {
-            $expected = if ($SeatAction -eq 'Resume') { 'resumed 2-1 with 87.25 seconds' } else { 'fresh kickoff' }
-            if (!(Select-String -Quiet -SimpleMatch "LAN TEST $expected after rejoin" -Path $log)) { throw "Missing $side rejoin" }
-            if ($side -eq 'Orange') {
-                # Allow only the loss injected by this test, between the drop and the retry.
-                $drop = @(Select-String -SimpleMatch 'LAN TEST closing guest transport' -Path $log)
-                $retry = @(Select-String -SimpleMatch 'Guest reconnect scheduled' -Path $log)
-                $joined = @(Select-String -SimpleMatch 'Guest reconnected to lobby' -Path $log)
-                if ($drop.Count -ne 1 -or $retry.Count -ne 1 -or $joined.Count -ne 1 -or $joined[0].LineNumber -le $retry[0].LineNumber) {
-                    throw "Unexpected rejoin sequence in $log"
-                }
-                $loss = @($errors | Where-Object { $_.Line -match 'LogNet: Error: UEngine::BroadcastNetworkFailure: FailureType = ConnectionLost,' })
-                if ($loss.Count -ne 1 -or $loss[0].LineNumber -le $drop[0].LineNumber -or $loss[0].LineNumber -ge $retry[0].LineNumber) {
-                    throw "Missing intentional connection loss in $log"
-                }
-                $errors = @($errors | Where-Object {
-                    $_.LineNumber -ne $loss[0].LineNumber -and
-                    !($_.LineNumber -gt $drop[0].LineNumber -and $_.LineNumber -lt $joined[0].LineNumber -and
-                        $_.Line -match 'LogNet: (Log: )?NetworkFailure: ConnectionLost, Error:')
-                })
-            }
-        }
-        if ($errors.Count) { throw "Errors in $log" }
         if ($delays[$side] -and !(Select-String -Quiet -Pattern ("PktLag set to " + $delays[$side] + '\b') -Path $log)) { throw "Delay unavailable in $log" }
         if ($JitterMs -and !(Select-String -Quiet -SimpleMatch "PktLagVariance set to $JitterMs" -Path $log)) { throw "Jitter unavailable in $log" }
         if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }

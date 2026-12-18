@@ -314,7 +314,9 @@ public:
     void FocusCourt(int32 Choice) { CourtChoice = Choice; }
     void ChooseCourt(int32 Choice);
     UFUNCTION(Server, Reliable)
-    void ServerLanReady();
+    void ServerLanReady(FGuid Match, bool bRematch);
+    UFUNCTION(Server, Reliable)
+    void ServerArenaVote(FGuid Match, int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerSkipReplay(FGuid Match, int32 Goals);
     FPaddleReplay Replay;

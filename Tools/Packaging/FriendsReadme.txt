@@ -49,7 +49,18 @@ With SHIFT-01, slow down on the flat pitch and press T or click both sticks
 to transform. Boost sprints without using fuel. Jump works on foot too.
 Use the same transform control to drive again. Respawns start in car form.
 
-At the result, everyone must choose Rematch to play again immediately.
+Private match series
+Choose Series in the lobby for best of 3, 5 or 7. Teams stay fixed.
+Choose Fixed, Random or Player vote for the arena. Use Q / E or the
+shoulder buttons to vote during the break. Ties go to the first of
+the tied choices in the random draw. The next game starts after
+10, 20 or 30 seconds, once everyone finishes changing cars and loads.
+Choose Next game together to start early. The winning team needs
+2, 3 or 4 games. Hold Tab or View / Create to see the last game's stats.
+Choose New series together to reset the standings. For casual games,
+select Single match and Teams > Shuffle to change sides on rematches.
+
+After a single game, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
 Use the left stick or D-pad to move and A / Cross to confirm.
 The scoreboard shows each guest's ping to the host. Dots mean it is measuring.

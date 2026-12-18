@@ -4,6 +4,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "PaddleGameMode.h"
 #include "PaddleNetworkStats.h"
+#include "PaddleSeries.h"
 #include "PaddleLan.generated.h"
 
 // All active bodies at the beginning of a single 120 Hz step. Velocity is in cm/s,
@@ -155,6 +156,8 @@ public:
     FPaddleScore Score;
     UPROPERTY(Replicated)
     FPaddleLobby Lobby;
+    UPROPERTY(Replicated)
+    FPaddleSeries Series;
     UPROPERTY(Replicated)
     uint8 RematchVotes = 0;
     UPROPERTY(Replicated)

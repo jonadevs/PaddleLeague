@@ -986,6 +986,16 @@ void APaddlePlayerController::ProcessMenuStick()
 bool APaddlePlayerController::HandleResultInput(FKey Key)
 {
     RecordCareerResult();
+    const bool Previous = Key == EKeys::Q || Key == EKeys::Gamepad_LeftShoulder;
+    if (Previous || Key == EKeys::E || Key == EKeys::Gamepad_RightShoulder)
+    {
+        if (const auto* Lan = GetWorld()->GetGameState<APaddleLanState>(); Lan &&
+            Lan->Series.Remaining && Lan->Lobby.Rotation == EPaddleRotation::Vote)
+        {
+            ServerArenaVote(Lan->Score.Stats.MatchId, Previous ? -1 : 1);
+            return true;
+        }
+    }
     const bool Up = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool Down = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     if (Up || Down)
@@ -998,11 +1008,11 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (ResultChoice == 0)
     {
-        if (State) ServerLanReady();
+        if (State) ServerLanReady(State->Score.Stats.MatchId, true);
         else if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->StartDuel();
     }
     else if (ResultChoice == 1) OpenMatchGarage();
-    else if (ResultChoice == 2 && State) ServerLobbyAction(EPaddleLobbyAction::Return, State->Lobby.Revision, {});
+    else if (ResultChoice == 2 && State) ServerLanReady(State->Score.Stats.MatchId, false);
     else if (ResultChoice == 3) ToggleControlsMenu();
     else if (ResultChoice == 4) RequestHome();
     return true;
@@ -1124,7 +1134,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
     {
         if (auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Score.Phase == EDuelPhase::Finished)
         {
-            ServerLobbyAction(EPaddleLobbyAction::Return, State->Lobby.Revision, {});
+            ServerLanReady(State->Score.Stats.MatchId, false);
             return true;
         }
     }
@@ -2201,7 +2211,7 @@ void APaddlePlayerController::RequestExit(EExit Destination)
 bool APaddlePlayerController::ShowParkSettings() const
 {
     if (bLobbyOpen)
-        if (const auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Lobby.bResuming) return false;
+        if (const auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && (State->Lobby.bResuming || State->Lobby.bAdvancing)) return false;
     return !bGarage && !IsConfirmingLeave() && (bLobbyOpen || bPickingCourt) && GetSelectedMap() == EPaddleMap::Reshuffle;
 }
 

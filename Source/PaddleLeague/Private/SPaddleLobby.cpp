@@ -22,10 +22,11 @@ namespace
         bool Contains(FVector2f P) const { return P.X >= X && P.X < X+W && P.Y >= Y && P.Y < Y+H; }
     };
     constexpr FButton Buttons[] = {
-        {52,445,160,62}, {224,445,197,62}, {433,445,162,62},
+        {52,527,160,62}, {224,527,197,62}, {433,527,162,62},
         {52,306,174,78}, {234,306,151,78}, {393,306,134,78}, {535,306,131,78}, {674,306,105,78},
-        {817,44,103,44}, {812,445,108,62}, {337,42,126,56}, {607,445,193,62},
-        {787,306,133,78}, {358,128,107,30}, {801,128,107,30}
+        {817,44,103,44}, {812,527,108,62}, {337,42,126,56}, {607,527,193,62},
+        {787,306,133,78}, {358,128,107,30}, {801,128,107,30},
+        {52,392,211,74}, {271,392,211,74}, {490,392,211,74}, {709,392,211,74}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Remove1);
 
@@ -37,6 +38,10 @@ namespace
         switch (Row)
         {
         case Format: return A::Format;
+        case SeriesLength: return A::SeriesLength;
+        case Rotation: return A::Rotation;
+        case BreakTime: return A::BreakTime;
+        case TeamRotation: return A::TeamRotation;
         case Difficulty: return A::Difficulty;
         case Arena: return A::Arena;
         case Map: return A::Map;
@@ -47,7 +52,7 @@ namespace
         }
     }
 
-    bool IsSetting(int32 Row) { return Row == Format || Row == Difficulty || (Row >= Arena && Row <= Replays); }
+    bool IsSetting(int32 Row) { return (Row >= SeriesLength && Row <= TeamRotation) || Row == Format || Row == Difficulty || (Row >= Arena && Row <= Replays); }
 
     struct FOptionsLayout
     {
@@ -64,6 +69,7 @@ namespace
             // Open the illustrated lists above the row to keep the controls and footer in view.
             Panel = bPreview ? FButton{Field.X, 26, 644, 270}
                 : FButton{Field.X, Field.Y + Field.H + 8, FMath::Max(150.f,Field.W), 16.f + 40 * Rows};
+            if (Field.Y == 392) Panel.Y = Field.Y - Panel.H - 8;
         }
 
         FButton Item(int32 I) const
@@ -98,13 +104,13 @@ namespace
         FLayout(const FGeometry& G, bool bPark) : Extra(bPark ? 82.f : 0.f)
         {
             const FVector2f Size(G.GetLocalSize());
-            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1120, Size.Y / (678 + Extra)));
-            Origin = .5f * (Size / Scale - FVector2f(972, 574 + Extra));
+            Scale = FMath::Max(.01f, FMath::Min(Size.X / 1120, Size.Y / (760 + Extra)));
+            Origin = .5f * (Size / Scale - FVector2f(972, 656 + Extra));
         }
         FButton Button(int32 I) const
         {
             auto B = Buttons[I];
-            if (B.Y == 445) B.Y += Extra;
+            if (B.Y == 527) B.Y += Extra;
             return B;
         }
         FVector2f Point(const FGeometry& G, const FPointerEvent& E) const
@@ -132,7 +138,6 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     if (bShow && bControlsMenuOpen) ToggleControlsMenu();
     PendingExit = EExit::None;
     bLobbyOpen = bShow;
-    if (bShow) Chat.LeaveMatch();
     if (bGarage && !bHome) CloseGarage();
     LobbyChoice = Ready;
     LobbyOption = INDEX_NONE;
@@ -157,6 +162,13 @@ bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
     if (Row < 0 || Row >= Count || !bLobbyOpen) return false;
     if (Row == Copy) return HasAuthority() && IsPrivateMatch();
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (State && State->Lobby.bAdvancing) return Row == Leave || (Row == Team && HasAuthority());
+    if (Row >= SeriesLength && Row <= TeamRotation)
+    {
+        if (!HasAuthority() || !State || State->Lobby.bResuming) return false;
+        if (Row == TeamRotation) return State->Lobby.BestOf == 1;
+        return Row == SeriesLength || State->Lobby.BestOf > 1;
+    }
     if (Row >= Remove1)
         return HasAuthority() && State && State->Lobby.CanRemove(Row - Remove1 + 1, State->Lobby.Revision);
     if (Row == BlueBot || Row == OrangeBot)
@@ -242,7 +254,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     case Ready:
         Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
         break;
-    case Team: Action = Lobby.bResuming ? A::Release : A::SwapTeams; break;
+    case Team: Action = Lobby.bResuming || Lobby.bAdvancing ? A::Release : A::SwapTeams; break;
     case Name:
         bEditingName = true;
         return;
@@ -353,7 +365,7 @@ void APaddlePlayerController::LobbyInput(FKey Key)
         const float Cost = Distance + (Horizontal ? 0.f : .2f*FMath::Abs(DX));
         if (Cost < Best) { Best = Cost; Target = I; }
     }
-    if (HasAuthority() && ShowParkSettings() && ((Down && From.Y == 306) || (Up && From.Y == 445)))
+    if (HasAuthority() && ShowParkSettings() && ((Down && From.Y == 392) || (Up && From.Y == 527)))
     {
         LobbyChoice = Count + (Up || GetParkSettings().Randomness == 100 ? 2 : 0);
         return;
@@ -503,7 +515,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const bool bPicking = Player->LobbyOption != INDEX_NONE;
     const FVector2f Size = FVector2f(G.GetLocalSize()) / L.Scale;
     Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,Pine.CopyWithNewOpacity(.46f));
-    Box(0,0,972,574+L.Extra,Pine.CopyWithNewOpacity(.96f));
+    Box(0,0,972,656+L.Extra,Pine.CopyWithNewOpacity(.96f));
     const bool Offline = Player->GetNetMode() == NM_Standalone;
     Caption(52,23,FString::Printf(TEXT("%s    /    v%s"), Offline ? TEXT("Solo") : bPrivate ? TEXT("Private match") : TEXT("Local network"), *UPaddleOnline::Release()),12,Honey,270);
     Touring::Label(G,Out,Layer,L.Scale,L.Origin+FVector2f(180,73),
@@ -540,7 +552,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             const bool bEditing = Seat == Local && Player->bEditingName;
             const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
             const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
-            const bool Manage = bHost && Seat > 0 && !Lobby.bResuming;
+            const bool Manage = bHost && Seat > 0 && !Lobby.bResuming && !Lobby.bAdvancing;
             Caption(X+16,Y,Title,Manage ? 12 : 14,Seat == Local ? Cream : Tone,Manage ? 140 : 186);
             if (!Manage) Caption(X+208,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
             Caption(X+(Manage ? 164 : 258),Y+2,P.bBot ? PaddleBotName(Lobby.Difficulty) : P.bChoosingCar ? TEXT("Choosing car") :
@@ -568,8 +580,9 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     Caption(52,275,bHost ? TEXT("MATCH SETTINGS") : TEXT("MATCH SETTINGS    /    HOST CONTROLS"),12,Muted);
     const bool bReady = Lobby.Players.IsValidIndex(Local) && Lobby.Players[Local].bReady;
     const bool bWaiting = Lobby.bResuming && Lobby.Count() < Lobby.Capacity();
-    const FString Captions[] = {bReady ? TEXT("Unready") : bWaiting ? TEXT("Waiting...") : TEXT("Ready up"),
-        bWaiting && bHost ? TEXT("End match") : Lobby.bResuming ? TEXT("Teams locked") : TEXT("Switch teams"),
+    const auto Value = [&](int32 I) { return FPaddleLobby::OptionLabel(Setting(I), Lobby.CurrentOption(Setting(I))); };
+    const FString Captions[] = {Lobby.bAdvancing ? TEXT("Loading") : bReady ? TEXT("Unready") : bWaiting ? TEXT("Waiting...") : TEXT("Ready up"),
+        Lobby.bAdvancing ? (bHost ? TEXT("End match") : TEXT("Teams locked")) : bWaiting && bHost ? TEXT("End match") : Lobby.bResuming ? TEXT("Teams locked") : TEXT("Switch teams"),
         Player->bEditingName ? TEXT("Save name") : TEXT("Edit name"),
         PaddleStyle::GetName(static_cast<EPaddleVisualStyle>(Lobby.Arena)),
         PaddleMap::Name(Lobby.Map),
@@ -577,7 +590,10 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bReplays ? TEXT("On") : TEXT("Off"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
         Lobby.bUneven ? TEXT("1v2") : Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car"),
-        PaddleBotName(Lobby.Difficulty), TEXT("+ Add bot"), TEXT("+ Add bot")};
+        PaddleBotName(Lobby.Difficulty), TEXT("+ Add bot"), TEXT("+ Add bot"),
+        Value(SeriesLength), Lobby.BestOf > 1 ? Value(Rotation) : FString(TEXT("Off")),
+        Lobby.BestOf > 1 ? Value(BreakTime) : FString(TEXT("Off")), Value(TeamRotation)};
+    const TCHAR* SeriesFields[] = {TEXT("SERIES"),TEXT("ARENA ROTATION"),TEXT("BREAK"),TEXT("TEAMS")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST"),TEXT("REPLAYS")};
     static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Replays - Arena + 1);
     const auto PaintControl = [&](int32 I)
@@ -595,13 +611,13 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             }
             return;
         }
-        const bool bOption = I == Difficulty || (I >= Arena && I <= Replays);
+        const bool bOption = I >= SeriesLength || I == Difficulty || (I >= Arena && I <= Replays);
         const bool Field = IsSetting(I);
         if (Field && bFocus) Box(B.X,B.Y,B.W,B.H,Touring::Focus.GetTint(FWidgetStyle()),Touring::Focus);
         else Box(B.X,B.Y,B.W,B.H,bFocus ? Honey : Surface);
         if (Field)
         {
-            Caption(B.X+14,B.Y+(bOption ? 9 : 3),I == Difficulty ? TEXT("BOT LEVEL") : bOption ? Fields[I-Arena] : TEXT("FORMAT"),10,bFocus ? Honey : Muted);
+            Caption(B.X+14,B.Y+(bOption ? 9 : 3),I >= SeriesLength ? SeriesFields[I-SeriesLength] : I == Difficulty ? TEXT("BOT LEVEL") : bOption ? Fields[I-Arena] : TEXT("FORMAT"),10,bFocus ? Honey : Muted);
             if (bEnabled)
             {
                 const float Sign = bFocus && bPicking ? -1.f : 1.f;
@@ -615,17 +631,18 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         if (!bPicking || I != Player->LobbyChoice) PaintControl(I);
     if (bPicking)
     {
-        Box(0,0,972,574+L.Extra,Pine.CopyWithNewOpacity(.60f));
+        Box(0,0,972,656+L.Extra,Pine.CopyWithNewOpacity(.60f));
         PaintControl(Player->LobbyChoice);
     }
     const int32 Seconds = State->Score.bOvertime ? FMath::FloorToInt(State->Score.Clock) : FMath::CeilToInt(State->Score.Clock);
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),
         State->Score.Blue,State->Score.Orange,State->Score.bOvertime ? TEXT("OT +") : TEXT(""),Seconds/60,Seconds%60,
-        bWaiting ? TEXT("Waiting for reconnect.") : TEXT("Ready up to resume at kickoff."));
+        bWaiting ? TEXT("Waiting for reconnect.") : TEXT("Ready up to resume the match."));
     const FString Status = Confirming ? FString::Printf(TEXT("Remove %s from the lobby? Select Confirm or go back to cancel."), *Lobby.Players[Player->ConfirmRemove].Name) :
         !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
         Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :
-        Lobby.bResuming ? Resume :
+        Lobby.bAdvancing ? TEXT("Loading the next game. Kickoff starts when all drivers have loaded.") :
+        Lobby.bResuming ? (Lobby.BestOf > 1 ? FString::Printf(TEXT("Series %d - %d    /    "), State->Series.Blue, State->Series.Orange) : FString()) + Resume :
         Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d drivers    %s"),Lobby.Count(),Lobby.Capacity(),
             Offline ? TEXT("Add bots to fill the open seats.") : bHost ? TEXT("Invite friends or add bots to fill the open seats.") : TEXT("Waiting for the host to fill the open seats.")) :
         Lobby.Humans() == 1 ? TEXT("Ready up to start the match.") :
@@ -670,21 +687,21 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             Center({X+304,Y+216,80,40},FString::Printf(TEXT("%d / %d"),Highlight+1,Num),12,Honey);
         }
         const bool Changed = Highlight != Current;
-        Caption(52,397+L.Extra,Changed ? TEXT("Changing this setting clears all ready votes.") :
+        Caption(52,479+L.Extra,Changed ? TEXT("Changing this setting clears all ready votes.") :
             TEXT("Current selection"),14,Changed ? Honey : Muted, Lobby.bUneven || Player->LobbyChoice == Duration ? 325 : 445);
-        Caption(52,529+L.Extra,PS ? TEXT("D-pad    Browse       Cross    Confirm       Circle    Cancel") :
+        Caption(52,611+L.Extra,PS ? TEXT("D-pad    Browse       Cross    Confirm       Circle    Cancel") :
             Pad ? TEXT("D-pad    Browse       A    Confirm       B    Cancel") :
             TEXT("Arrows or wheel    Browse       Enter    Confirm       Esc    Cancel"),12,Muted);
         return Layer;
     }
-    Caption(52,397+L.Extra,Status,14,bReady ? Mint : Cream);
+    Caption(52,479+L.Extra,Status,14,bReady ? Mint : Cream);
     const bool Options = IsSetting(Player->LobbyChoice) && Player->LobbyRowEnabled(Player->LobbyChoice);
     const FString Help = FString::Printf(TEXT("%s    Navigate       %s    %s       %s    Focus Leave"),
         Pad ? TEXT("D-pad") : TEXT("Arrows"), PS ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter"),
         Options ? TEXT("View options") : TEXT("Select"), PS ? TEXT("Circle") : Pad ? TEXT("B") : TEXT("Esc"));
-    Caption(52,529+L.Extra,Help,12,Muted,680);
+    Caption(52,611+L.Extra,Help,12,Muted,680);
     if (bHost && L.Extra > 0)
-        Caption(744,529+L.Extra,Player->UsesMenuGamepad() ?
+        Caption(744,611+L.Extra,Player->UsesMenuGamepad() ?
             (Player->UsesPlayStation() ? TEXT("Triangle    Obstacles") : TEXT("Y    Obstacles")) :
             TEXT("Tab    Obstacles"),12,Honey);
     return Layer;

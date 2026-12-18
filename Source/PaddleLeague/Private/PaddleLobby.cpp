@@ -18,7 +18,7 @@ int32 FPaddleLobby::TeamSize(bool Orange) const
 
 bool FPaddleLobby::CanAddBot(bool Orange) const
 {
-    return !bResuming && Human(0) && Count() < Capacity() && TeamSize(Orange) < (bDoubles ? 2 : 1);
+    return !bAdvancing && !bResuming && Human(0) && Count() < Capacity() && TeamSize(Orange) < (bDoubles ? 2 : 1);
 }
 
 uint8 FPaddleLobby::HumanMask() const
@@ -48,6 +48,18 @@ void FPaddleLobby::DisconnectGuest(int32 Seat)
     Players[Seat] = {};
     while (!Players.IsEmpty() && Players.Last().Name.IsEmpty()) Players.Pop();
     ResetReady();
+}
+
+void FPaddleLobby::ShuffleTeams()
+{
+    if (!bShuffle || BestOf != 1 || Count() != Capacity()) return;
+    // Trade one seat on each side so every rematch changes the pairing.
+    TArray<int32> Blue, Orange;
+    for (int32 I = 0; I < Capacity(); ++I)
+        (Players[I].bOrange ? Orange : Blue).Add(I);
+    if (Blue.IsEmpty() || Orange.IsEmpty()) return;
+    Players[Blue[FMath::RandHelper(Blue.Num())]].bOrange = true;
+    Players[Orange[FMath::RandHelper(Orange.Num())]].bOrange = false;
 }
 
 void FPaddleLobby::ResetReady()
@@ -82,6 +94,10 @@ int32 FPaddleLobby::OptionCount(EPaddleLobbyAction Action)
     case EPaddleLobbyAction::Arena: return int32(EPaddleVisualStyle::Count);
     case EPaddleLobbyAction::Map: return int32(EPaddleMap::Count);
     case EPaddleLobbyAction::Duration: return UE_ARRAY_COUNT(MatchMinutes);
+    case EPaddleLobbyAction::SeriesLength: return 4;
+    case EPaddleLobbyAction::TeamRotation: return 2;
+    case EPaddleLobbyAction::Rotation:
+    case EPaddleLobbyAction::BreakTime:
     case EPaddleLobbyAction::Format: return 3;
     case EPaddleLobbyAction::Difficulty: return int32(EPaddleBotLevel::Count);
     case EPaddleLobbyAction::Replays:
@@ -94,6 +110,10 @@ int32 FPaddleLobby::CurrentOption(EPaddleLobbyAction Action) const
 {
     switch (Action)
     {
+    case EPaddleLobbyAction::SeriesLength: return BestOf / 2;
+    case EPaddleLobbyAction::Rotation: return int32(Rotation);
+    case EPaddleLobbyAction::BreakTime: return BreakSeconds / 10 - 1;
+    case EPaddleLobbyAction::TeamRotation: return bShuffle;
     case EPaddleLobbyAction::Arena: return Arena;
     case EPaddleLobbyAction::Map: return int32(Map);
     case EPaddleLobbyAction::Duration: return MakeArrayView(MatchMinutes).IndexOfByKey(Minutes);
@@ -110,6 +130,10 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
     if (Option < 0 || Option >= OptionCount(Action)) return {};
     switch (Action)
     {
+    case EPaddleLobbyAction::SeriesLength: return Option ? FString::Printf(TEXT("Best of %d"), Option * 2 + 1) : FString(TEXT("Single match"));
+    case EPaddleLobbyAction::Rotation: return Option == 2 ? TEXT("Player vote") : Option ? TEXT("Random") : TEXT("Fixed");
+    case EPaddleLobbyAction::BreakTime: return FString::Printf(TEXT("%d seconds"), (Option + 1) * 10);
+    case EPaddleLobbyAction::TeamRotation: return Option ? TEXT("Shuffle") : TEXT("Fixed");
     case EPaddleLobbyAction::Arena: return PaddleStyle::GetName(EPaddleVisualStyle(Option));
     case EPaddleLobbyAction::Map: return PaddleMap::Name(EPaddleMap(Option));
     case EPaddleLobbyAction::Duration: return FString::Printf(TEXT("%d minutes"), MatchMinutes[Option]);
@@ -124,6 +148,7 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
 bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text, int32 Option)
 {
     if (!Human(Seat)) return false;
+    if (bAdvancing && Action != EPaddleLobbyAction::Loaded) return false;
     auto& Player = Players[Seat];
     // Browsing is per seat and survives unrelated host edits to room settings.
     if (Action == EPaddleLobbyAction::BrowseCar)
@@ -153,6 +178,7 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         }
         if (bEquip) Player.bChoosingCar = false;
         else Player.bLoaded = true;
+        if (bAdvancing) Player.bReady = true;
         return true;
     case EPaddleLobbyAction::Ready:
     case EPaddleLobbyAction::Unready:
@@ -202,6 +228,22 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         if (Seat != 0 || !CanRemove(Option, Seen) || !Players[Option].bBot) return false;
         DisconnectGuest(Option);
         return true;
+    case EPaddleLobbyAction::SeriesLength:
+        BestOf = 2 * Option + 1;
+        bShuffle = false;
+        break;
+    case EPaddleLobbyAction::Rotation:
+        if (BestOf == 1) return false;
+        Rotation = EPaddleRotation(Option);
+        break;
+    case EPaddleLobbyAction::BreakTime:
+        if (BestOf == 1) return false;
+        BreakSeconds = 10 * (Option + 1);
+        break;
+    case EPaddleLobbyAction::TeamRotation:
+        if (BestOf != 1) return false;
+        bShuffle = Option != 0;
+        break;
     case EPaddleLobbyAction::Difficulty:
         Difficulty = EPaddleBotLevel(Option);
         break;

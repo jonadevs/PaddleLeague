@@ -77,9 +77,9 @@ void SPaddleParkControls::Construct(const FArguments& Args)
     [
         SNew(SScaleBox).Stretch(EStretch::ScaleToFit).Visibility(EVisibility::SelfHitTestInvisible)
         [
-            SNew(SBox).WidthOverride(bLobby ? 1120 : 1280).HeightOverride(bLobby ? 760 : 720)
+            SNew(SBox).WidthOverride(bLobby ? 1120 : 1280).HeightOverride(bLobby ? 842 : 720)
             .HAlign(HAlign_Left).VAlign(VAlign_Top).Visibility(EVisibility::SelfHitTestInvisible)
-            .Padding(bLobby ? FMargin(126,448,0,0) : FMargin(44,555,0,0))
+            .Padding(bLobby ? FMargin(126,530,0,0) : FMargin(44,555,0,0))
             [
                 SNew(SBox).WidthOverride(bLobby ? 868 : 608)
                 [

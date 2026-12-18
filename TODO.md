@@ -8,7 +8,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
 
-- [ ] **Unlimited boost in Free Play.** Make it on by default, with a saved toggle in the Free Play pause menu. Pass it through `ConfigureMatch`'s infinite-boost flag, which LAN lobbies already use. Show the meter as full or unlimited. Tutorial, training challenges and duels keep their own boost rules, and so do resets, respawn previews and SHIFT-01 transforms.
 - [ ] **SHIFT-01: run and skate on separate buttons.** Today holding Boost sprints and deploys the calf wheels after 0.5 s.
   - **Controller.** Run on the Accelerate binding (R2 / RT) and skate on Boost (R1 / RB).
   - **Keyboard.** Skate on Boost (Left Shift). Run on the Powerslide binding (Space by default), because W both accelerates and walks forward.
@@ -92,6 +91,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Driving and ball control
 
+- [ ] In Free Play, toggle **Unlimited boost** in the pause menu with the mouse, keyboard and a controller. Check that the switch sits under **Show while driving** at 16:9 and ultrawide, that the meter reads full while it is on, and that the choice survives a restart. Lessons, training challenges and bot duels should still use normal boost. `Practice.FreePlayBoost` covers the rule headless.
 - [ ] Compare quick left-right reversals in Free Play on keyboard and a controller, with grip and while powersliding, against RL. A new profile uses the 20% stick dead zone and car cam now follows turns at the retail rate ([turn reversal](Planung/PhysicsComparison.md#turn-reversal-19-december-2026)). If grip reversals still feel slow, record a clip so the yaw response can be compared frame by frame. Older profiles keep 40% until **Restore defaults** on the Controller tab.
 - [ ] Wall dash and wave dash on the floor, a side wall and a bank in Free Play, in both cameras. The view should stay put through each hop, and a real jump off the wall should still hand over to the air view in about 0.3 s. `Camera.Motion` scripts these hops, assuming a wall dash stays within about 15 cm of the wall for under 0.15 s. If a real wall dash leaves the wall farther or for longer, the view still dips. Note how far it gets, so the `Stay` limits in `CalcCamera` can be tuned.
 - [ ] Compare ball cam with RL clips of low bounces, lobs, overhead passes and fast sideways balls. Ball cam now follows the [retail rule](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026), measuring the ball's pitch from the lens. That matched the telemetry better than measuring from the focus: the view holds Angle until about 30°, then rises slowly. If lobs tilt too much or too little, tune the five `BallCam` constants at the top of `PaddleCar.cpp`. Also check that a ball flying over the lens swings the view round smoothly.

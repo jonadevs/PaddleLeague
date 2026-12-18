@@ -1336,6 +1336,19 @@ void APaddlePlayerController::ChoosePause(int32 Choice)
         MenuFeedback.Reset();
         if (!SaveBindings(Bindings)) Preferences.bShowBallControls = !Preferences.bShowBallControls;
     }
+    else if (Choice == 5 && !InGuidedPractice())
+    {
+        Preferences.bFreePlayUnlimitedBoost = !Preferences.bFreePlayUnlimitedBoost;
+        MenuFeedback.Reset();
+        if (!SaveBindings(Bindings)) Preferences.bFreePlayUnlimitedBoost = !Preferences.bFreePlayUnlimitedBoost;
+        if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->ApplyBoostRule();
+    }
+}
+
+void APaddlePlayerController::SetFreePlayUnlimitedBoost(bool bUnlimited)
+{
+    Preferences.bFreePlayUnlimitedBoost = bUnlimited;
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->ApplyBoostRule();
 }
 
 void APaddlePlayerController::BackFromSettings()
@@ -1806,9 +1819,11 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     {
         const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
         const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-        const int32 Rows = InGuidedPractice() ? 4 : 5;
+        // Free Play has two switches in the right column, lessons one Retry row.
+        const int32 Rows = InGuidedPractice() ? 4 : 6;
+        const int32 FirstSwitch = InGuidedPractice() ? 3 : 4;
         if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : Rows-1)) % Rows;
-        else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) PauseChoice = Rows-1;
+        else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) { if (PauseChoice < FirstSwitch) PauseChoice = FirstSwitch; }
         else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) PauseChoice = 0;
         else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChoosePause(PauseChoice);
         else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right) ChoosePause(0);

@@ -62,6 +62,8 @@ public:
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
+    // Free Play's boost rule: unlimited when the player's saved choice says so. Duels, LAN, lessons and drills keep theirs.
+    void ApplyBoostRule();
     bool IsFreePlayGoalPending() const { return bFreePlayResetPending; }
     FPaddleChallenges Challenges;
     bool StartGuidedPractice(EPaddleDrill Drill = EPaddleDrill::None);

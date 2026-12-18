@@ -479,7 +479,7 @@ On Windows the game uses XInput for Xbox pads and the [bundled SDL3 runtime](Thi
 
 ### Free Play ball controls
 
-Press **Esc** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. Press Right to focus the switch and Enter or A / Cross to toggle it. Press **Esc** or **Menu / Options** again to resume. Goals appear briefly after scoring.
+Press **Esc** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. **Unlimited boost**, under it, keeps the meter full in Free Play. It starts on and is saved. Lessons, training challenges and duels keep their own boost. Press Right to focus the switches, Up / Down to move between them, and Enter or A / Cross to toggle one. Press **Esc** or **Menu / Options** again to resume. Goals appear briefly after scoring.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |

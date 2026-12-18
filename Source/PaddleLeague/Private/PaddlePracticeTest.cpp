@@ -162,6 +162,29 @@ bool FPaddlePracticeStep::Update()
     return RunStep();
 }
 
+namespace
+{
+    // Free Play boost is unlimited by default. A test of the normal boost rules turns it off, and restores it once its
+    // queued steps have run.
+    bool LimitFreePlayBoost(UWorld* World)
+    {
+        auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+        if (!Player) return true;
+        const bool bWas = Player->GetPreferences().bFreePlayUnlimitedBoost;
+        Player->SetFreePlayUnlimitedBoost(false);
+        return bWas;
+    }
+
+    void RestoreFreePlayBoost(UWorld* World, bool bUnlimited)
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([World, bUnlimited]
+        {
+            if (auto* Player = Cast<APaddlePlayerController>(World->GetFirstPlayerController())) Player->SetFreePlayUnlimitedBoost(bUnlimited);
+            return true;
+        }));
+    }
+}
+
 bool FPaddleWaitForWorldTime::Update()
 {
     return World->GetTimeSeconds() >= TargetTime;
@@ -705,6 +728,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleWallTest, "PaddleLeague.Practice.WallDri
 
 bool FPaddleWallTest::RunTest(const FString& Parameters)
 {
+    const bool bBoostWas = LimitFreePlayBoost(AutomationCommon::GetAnyGameWorld());
     UWorld* World = AutomationCommon::GetAnyGameWorld();
     APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
@@ -929,6 +953,7 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
             Game->ResetPractice(*Car);
             return true;
         }));
+    RestoreFreePlayBoost(AutomationCommon::GetAnyGameWorld(), bBoostWas);
     return true;
 }
 
@@ -3283,6 +3308,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSpeedTest, "PaddleLeague.Practice.SpeedA
 
 bool FPaddleSpeedTest::RunTest(const FString& Parameters)
 {
+    const bool bBoostWas = LimitFreePlayBoost(AutomationCommon::GetAnyGameWorld());
     UWorld* World = AutomationCommon::GetAnyGameWorld();
     APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
@@ -3360,6 +3386,7 @@ bool FPaddleSpeedTest::RunTest(const FString& Parameters)
         Game->ResetPractice(*Car);
         return true;
     }));
+    RestoreFreePlayBoost(AutomationCommon::GetAnyGameWorld(), bBoostWas);
     return true;
 }
 
@@ -3413,6 +3440,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBoostTest, "PaddleLeague.Practice.Boost"
 
 bool FPaddleBoostTest::RunTest(const FString& Parameters)
 {
+    const bool bBoostWas = LimitFreePlayBoost(AutomationCommon::GetAnyGameWorld());
     UWorld* World = AutomationCommon::GetAnyGameWorld();
     APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
@@ -3566,6 +3594,7 @@ bool FPaddleBoostTest::RunTest(const FString& Parameters)
             }));
     }
 
+    RestoreFreePlayBoost(AutomationCommon::GetAnyGameWorld(), bBoostWas);
     return true;
 }
 
@@ -4014,6 +4043,15 @@ bool FPaddleOverlayTest::RunTest(const FString& Parameters)
     TapKey(*P,EKeys::Gamepad_DPad_Right);
     TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
     TestTrue(TEXT("Guide can be pinned"),P->Preferences.bShowBallControls);
+    TapKey(*P,EKeys::Down);
+    TestEqual(TEXT("Unlimited boost sits under the guide switch"),P->GetPauseChoice(),5);
+    const bool bWasUnlimited = P->Preferences.bFreePlayUnlimitedBoost;
+    TapKey(*P,EKeys::Enter);
+    TestTrue(TEXT("Unlimited boost toggles"),P->Preferences.bFreePlayUnlimitedBoost != bWasUnlimited);
+    TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
+    const auto* BoostCar = P->GetPawn<APaddleCar>();
+    TestTrue(TEXT("Unlimited boost toggles back, and on fills the meter"),P->Preferences.bFreePlayUnlimitedBoost == bWasUnlimited
+        && (!bWasUnlimited || (BoostCar && BoostCar->GetBoostCharge() == APaddleCar::MaxBoost)));
     TapKey(*P,EKeys::Left);
     TapKey(*P,EKeys::Down);
     TapKey(*P,EKeys::Down);
@@ -6078,7 +6116,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 Player->GetGamepadValue(EPaddleControl::Accelerate), 1.0f);
             TestEqual(TEXT("A newly assigned axis waits for neutral before resuming"),
                 Player->GetGamepadValue(EPaddleControl::SteerLeft), 0.0f);
-            TestTrue(TEXT("A remapped gamepad button activates boost"), Car->GetBoostCharge() < APaddleCar::StartingBoost);
+            TestTrue(TEXT("A remapped gamepad button activates boost"), Car->IsBoosting());
             SendKey(*Player, EKeys::Gamepad_FaceButton_Left, IE_Released);
 
             SendAxis(*Player, EKeys::Gamepad_RightY, 0.0f);
@@ -9702,6 +9740,57 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Confirmed exit to training"), !Game->IsDuel() && !World->IsPaused() && !Player->IsHome());
             return true;
         }));
+    return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFreePlayBoostTest, "PaddleLeague.Practice.FreePlayBoost",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFreePlayBoostTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || Game->IsDuel() || Game->InGuidedPractice()) return false;
+    const FPaddlePreferences Saved = Player->Preferences;
+    // Boost for half a second from a reset, with the switch on (the default) and then off.
+    for (const bool bUnlimited : {true, false})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            Player->Preferences = {};
+            Player->Preferences.bFreePlayUnlimitedBoost = bUnlimited;
+            Game->ResetPractice(*Car);
+            SendKey(*Player, EKeys::LeftShift, IE_Pressed);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.5f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            SendKey(*Player, EKeys::LeftShift, IE_Released);
+            const double Charge = Car->GetBoostCharge();
+            AddInfo(FString::Printf(TEXT("Free Play boost %s: %.1f after 0.5 s"), bUnlimited ? TEXT("unlimited") : TEXT("limited"), Charge));
+            if (bUnlimited) TestEqual(TEXT("Unlimited Free Play boost starts full and stays full"), Charge, APaddleCar::MaxBoost);
+            else TestTrue(TEXT("Limited Free Play boost starts at the normal charge and drains"), Charge < APaddleCar::StartingBoost);
+            return true;
+        }));
+    }
+    // A duel keeps its own rule, even with the Free Play switch on.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        Player->Preferences = {};
+        Game->ResetPractice(*Car);
+        Game->StartDuel();
+        TestTrue(TEXT("A duel starts"), Game->IsDuel());
+        TestFalse(TEXT("A duel does not inherit unlimited boost"), Car->HasUnlimitedBoost());
+        Game->ReturnToTraining();
+        TestTrue(TEXT("Back in Free Play, unlimited boost returns"), Car->HasUnlimitedBoost() && Car->GetBoostCharge() == APaddleCar::MaxBoost);
+        Player->Preferences = Saved;
+        Game->ResetPractice(*Car);
+        return true;
+    }));
     return true;
 }
 

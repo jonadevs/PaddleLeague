@@ -175,6 +175,13 @@ public:
     void PlayBounce(double Speed, const FVector& Where) const;
     bool IsOrange() const { return bOrange; }
     void SetRival();
+    bool HasUnlimitedBoost() const { return bUnlimitedBoost; }
+    // Free Play's toggle. Turning it on fills the meter, which then stays full.
+    void SetFreePlayBoost(bool bUnlimited)
+    {
+        if (bUnlimited && !bUnlimitedBoost) BoostCharge = MaxBoost;
+        bUnlimitedBoost = bUnlimited;
+    }
     void ConfigureMatch(bool bOrangeTeam, bool bInfiniteBoost)
     {
         bOrange = bOrangeTeam;

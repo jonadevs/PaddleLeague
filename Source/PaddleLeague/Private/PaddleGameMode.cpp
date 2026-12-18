@@ -288,8 +288,12 @@ FTransform APaddleGameMode::RespawnPlacement(int32 Index, bool bOrange)
 
 void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
 {
-    FScopeLock Lock(&ScriptLock);
-    PendingScript = Script;
+    {
+        FScopeLock Lock(&ScriptLock);
+        PendingScript = Script;
+    }
+    // Scripts measure normal boost. A car that had unlimited boost keeps its full tank until the script places it.
+    ApplyBoostRule();
 }
 
 APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start, int32 Seat)
@@ -952,8 +956,24 @@ void APaddleGameMode::StartDuel()
     Trace = {.bKeepStates = Trace.bKeepStates};
     MatchRandom.Initialize(MatchSeed);
     RequestKickoff();
+    ApplyBoostRule();
     const auto Venue = State ? EPaddleVisualStyle(State->Lobby.Arena) : Style ? Style->GetStyle() : EPaddleVisualStyle::Count;
     if (FPaddleCinema::Supports(Venue)) PhaseSteps += PaddlePhysics::StepsFor(FPaddleCinema::Intro);
+}
+
+void APaddleGameMode::ApplyBoostRule()
+{
+    if (bLan) return;
+    APaddleCar* Car = GetPlayerCar();
+    if (!Car) return;
+    // Scripted reference runs always measure the normal boost rules.
+    bool bScripted;
+    {
+        FScopeLock Lock(&ScriptLock);
+        bScripted = ActiveScript.IsValid() || PendingScript.IsValid();
+    }
+    const auto* Player = Cast<APaddlePlayerController>(Car->GetController());
+    Car->SetFreePlayBoost(!bScripted && !IsDuel() && !InGuidedPractice() && Player && Player->GetPreferences().bFreePlayUnlimitedBoost);
 }
 
 void APaddleGameMode::SkipIntroduction()
@@ -1152,6 +1172,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         if (auto* State = GetGameState<APaddleLanState>()) State->Publish(*this, MatchBodies());
         return;
     }
+    ApplyBoostRule();
     // The match rules run inside the physics step (StepDuel).
     if (Phase == EDuelPhase::Finished)
         if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
@@ -1222,6 +1243,7 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    ApplyBoostRule();
     if (bFreePlayResetPending)
     {
         bFreePlayResetPending = false;

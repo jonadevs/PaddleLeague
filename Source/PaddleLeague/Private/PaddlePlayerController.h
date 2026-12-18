@@ -161,6 +161,9 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     bool bKickoffRole = true;
     UPROPERTY()
     bool bShowBallControls = false;
+    // Free Play only. Saves from before this option have no value and start with it on.
+    UPROPERTY()
+    bool bFreePlayUnlimitedBoost = true;
     UPROPERTY()
     EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
     // Stable across changes to the Garage display order. None uses the first body in the roster.
@@ -451,6 +454,8 @@ public:
     void ClearSelectedBinding();
     void SwitchMode();
     bool IsFreePlayPaused() const { return bFreePlayPause; }
+    // Sets Free Play's boost switch without saving it and applies the rule. Tests of normal boost turn it off.
+    void SetFreePlayUnlimitedBoost(bool bUnlimited);
     int32 GetPauseChoice() const { return PauseChoice; }
     void FocusPauseChoice(int32 Choice) { PauseChoice = Choice; }
     void ChoosePause(int32 Choice);
@@ -495,6 +500,7 @@ private:
     friend class FPaddleKeyboardTest;
     friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
+    friend class FPaddleFreePlayBoostTest;
     friend class FPaddleControlTest;
     friend class FPaddleCameraMotionTest;
     friend class FPaddleWallViewTest;

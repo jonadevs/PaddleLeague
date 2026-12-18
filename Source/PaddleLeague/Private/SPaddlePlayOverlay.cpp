@@ -48,17 +48,18 @@ namespace
         }
     };
 
-    Vec Button(int32 I, int32 Side) { return I == Side ? Vec(879,474) : Vec(64,255+62*I); }
+    // Rows from Side on are the switches in the right column: Show while driving, then Unlimited boost.
+    Vec Button(int32 I, int32 Side) { return I >= Side ? Vec(879,474+62*(I-Side)) : Vec(64,255+62*I); }
 
     int32 Hit(const FGeometry& G, const FPointerEvent& E, bool Learning)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
         const int32 Side = Learning ? 3 : 4;
-        for (int32 I=0; I<=Side; ++I)
+        for (int32 I=0; I<=Side+(Learning ? 0 : 1); ++I)
         {
             const Vec D = P-Button(I,Side);
-            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==Side ? 325 : 308) && D.Y < (I==Side ? 44 : 56)) return I;
+            if (D.X >= 0 && D.Y >= 0 && D.X <= (I>=Side ? 325 : 308) && D.Y < (I>=Side ? 44 : 56)) return I;
         }
         return INDEX_NONE;
     }
@@ -1057,7 +1058,13 @@ namespace
             Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==Side ? Pine : Cream);
             Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
             Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
-            Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
+            const bool Unlimited = Player.GetPreferences().bFreePlayUnlimitedBoost;
+            const Vec U = O+Button(Side+1,Side);
+            if (Player.GetPauseChoice()==Side+1) Box(U-Vec(10,0),{345,44},Honey,0,&Touring::Button);
+            Label(U+Vec(0,22),TEXT("Unlimited boost"),14,Player.GetPauseChoice()==Side+1 ? Pine : Cream);
+            Box(U+Vec(285,11),{40,22},Unlimited ? Pine : Touring::Surface,0,&Round);
+            Box(U+Vec(Unlimited ? 306 : 288,14),{16,16},Unlimited ? Honey : Cream,0,&Round);
+            Label(U+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
         }
         Box(O+Vec(60,637),{1160,1},Rule);
         const bool Pad = Player.UsesMenuGamepad();

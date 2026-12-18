@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Match')]
 param(
     [Parameter(ParameterSetName='Kestrel')][switch]$Kestrel,
+    [Parameter(ParameterSetName='AirPressure')][switch]$AirPressure,
     [Parameter(ParameterSetName='Boosts')][switch]$Boosts,
     [Parameter(ParameterSetName='Sunburst')][switch]$Sunburst,
     [Parameter(ParameterSetName='Lineup')][switch]$Lineup,
@@ -29,7 +30,7 @@ $inputs = @($source)
 if ($Kestrel) {
     $inputs += (Resolve-Path -LiteralPath $Stage06).Path
 }
-if (!$Sunburst -and !$Boosts) {
+if (!$Sunburst -and !$Boosts -and !$AirPressure) {
     & $Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python "$PSScriptRoot\Car\$generator" -- @inputs
     if ($LASTEXITCODE -ne 0) { throw 'Blender export failed' }
 }
@@ -47,7 +48,7 @@ if ($Lineup) { $render = @($render) + '-CarLineup' }
 if ($NVision74) { $render = @($render) + '-NVision74' }
 $log = Join-Path $root "Saved\Logs\$logName"
 # The Python commandlet expands backslash escapes in paths such as \n-vision-74.
-$scriptName = if ($Boosts) { 'BuildBoosts.py' } elseif ($Sunburst) { 'BuildSunburst.py' } else { 'BuildMatchAssets.py' }
+$scriptName = if ($AirPressure) { 'BuildAirPressure.py' } elseif ($Boosts) { 'BuildBoosts.py' } elseif ($Sunburst) { 'BuildSunburst.py' } else { 'BuildMatchAssets.py' }
 $scriptPath = (Join-Path $PSScriptRoot $scriptName).Replace('\', '/')
 & $editor $project -run=pythonscript -EnablePlugins=PythonScriptPlugin "-script=$scriptPath" @render -NoSound -Unattended -nop4 -NoSplash "-abslog=$log" "-UserDir=$root\Saved\MatchImport" "-ModelContextProtocolPort=$ToolsPort"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $log) -or

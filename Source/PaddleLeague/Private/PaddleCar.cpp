@@ -24,6 +24,7 @@
 #include "PaddleSightFade.h"
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
+#include "Materials/MaterialInterface.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "ProceduralMeshComponent.h"
@@ -118,14 +119,15 @@ APaddleCar::APaddleCar()
     SpeedTrailRibbons->SetCastShadow(false);
     SpeedTrailRibbons->SetVisibility(false);
 
-    JumpBurst = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("JumpBurst"));
-    JumpBurst->SetupAttachment(Chassis);
-    JumpBurst->SetAbsolute(true, true, true);
-    JumpBurst->SetStaticMesh(CubeMesh);
-    JumpBurst->SetCollisionProfileName(TEXT("NoCollision"));
-    JumpBurst->SetCanEverAffectNavigation(false);
-    JumpBurst->SetCastShadow(false);
-    JumpBurst->SetVisibility(false);
+    AirPressure = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("AirPressure"));
+    AirPressure->SetupAttachment(PresentationRoot);
+    AirPressure->SetAbsolute(true, true, true);
+    AirPressure->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    AirPressure->SetCollisionResponseToAllChannels(ECR_Ignore);
+    AirPressure->SetGenerateOverlapEvents(false);
+    AirPressure->SetCanEverAffectNavigation(false);
+    AirPressure->SetCastShadow(false);
+    AirPressure->SetVisibility(false);
 }
 
 bool APaddleCar::IsBikePrototype() const
@@ -282,12 +284,7 @@ void APaddleCar::Tick(float DeltaSeconds)
         ResetPresentation();
         SetActorHiddenInGame(false);
     }
-    for (const FPendingBurst& Burst : PendingBursts)
-    {
-        SpawnJumpBurst(Burst.Origin, Burst.Normal, Burst.Strength);
-    }
-    PendingBursts.Reset();
-    UpdateJumpBurst(DeltaSeconds);
+    UpdateAirPressure(DeltaSeconds);
 
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
@@ -612,10 +609,11 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
         bNetworkJump && bOnGround, bJumping && JumpTime < JumpMinTime + JumpResetPad);
     // A tap shorter than a step still holds the button for that step.
     StepControls.bJumpHeld |= bJumpPressed;
-    if (bLanded && !bBot)
+    if (bLanded)
     {
         const double Closing = -FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::Z));
-        CourtAudio->Inputs->Landing.Store(.32 + .65 * FMath::SmoothStep(60., 950., Closing));
+        if (Closing > 380.) QueueSurfaceWave(Pose.GetRotation(), FMath::SmoothStep(330., 850., Closing), EPressure::Landing);
+        if (!bBot) CourtAudio->Inputs->Landing.Store(.32 + .65 * FMath::SmoothStep(60., 950., Closing));
     }
     const double ForwardSpeed = FVector(Body->V()).Dot(Pose.GetUnitAxis(EAxis::X));
     if (bBike) UpdateBike(*Body, FMath::Abs(ForwardSpeed), DeltaSeconds);
@@ -875,6 +873,7 @@ void APaddleCar::UpdateAirTorque(PaddlePhysics::FBody& Body, bool bAirControl)
                 bControl = true;
             }
             Torque.Y *= PitchScale;
+            if (Torque.IsNearlyZero()) bCancelSweep = true;
             PaddlePhysics::AddAngularAcceleration(Body,
                 Rotation.RotateVector(FVector(Torque.X * FlipTorqueRoll, Torque.Y * FlipTorquePitch, 0.0)));
         }
@@ -929,7 +928,7 @@ void APaddleCar::UpdateJump(PaddlePhysics::FBody& Body, bool bJumpPressed, doubl
         bJumping = true;
         JumpTime = 0.0;
         PaddlePhysics::AddVelocity(Body, Up * JumpImpulse);
-        PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * RestMassHeight, Up, 1.0});
+        QueueSurfaceWave(FQuat(Body.R()), 1., EPressure::Takeoff);
         if (!bBot) CourtAudio->Inputs->Jump.Store(1.0f);
     }
     if (bJumping)
@@ -986,9 +985,9 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             const double Yaw = Axes.Y;
             const double Roll = Axes.Z;
             const FVector Up = Rotation.GetUpVector();
-            PendingBursts.Add({PaddlePhysics::MassCenter(Body) - Up * (RestMassHeight * 0.6), Up, 0.65});
             if (FMath::Abs(Pitch) + FMath::Abs(Yaw) + FMath::Abs(Roll) >= DodgeDeadZone)
             {
+                bCancelSweep = false;
                 FlipTime = 0.0;
                 bHasFlipped = bFlipping = true;
                 if (!bBot) CourtAudio->Inputs->Dodge.Store(Yaw + Roll < 0 ? -1.f : 1.f);
@@ -1014,6 +1013,7 @@ void APaddleCar::UpdateDoubleJumpOrFlip(PaddlePhysics::FBody& Body, bool bJumpPr
             else
             {
                 PaddlePhysics::AddVelocity(Body, Up * JumpImpulse);
+                PendingWaves.Add({EPressure::AirJump, FTransform(Rotation, PaddlePhysics::MassCenter(Body)), 1.});
                 bHasDoubleJumped = true;
                 if (!bBot) CourtAudio->Inputs->Jump.Store(.7f);
             }
@@ -1298,7 +1298,8 @@ void APaddleCar::ResetDrivingState()
     }
     bBoosting = false;
     Pedal = 0.0;
-    PendingBursts.Reset();
+    PendingWaves.Reset();
+    bCancelSweep = false;
     for (FWheelState& Wheel : Wheels) Wheel = {};
     WheelContacts = 0;
     bOnGround = false;
@@ -1341,11 +1342,7 @@ void APaddleCar::ResetPresentation()
     {
         Ember.Life = 0.0;
     }
-    for (FJumpSpark& Spark : JumpSparks)
-    {
-        Spark.Life = 0.0;
-    }
-    UpdateJumpBurst(0.0f);
+    ClearAirPressure();
     UpdateBoostVisuals(0.0f, false);
 }
 
@@ -2011,54 +2008,6 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bShowBoost)
     }
 }
 
-void APaddleCar::SpawnJumpBurst(const FVector& Origin, const FVector& Normal, double Strength)
-{
-    if (JumpSparks.IsEmpty()) return;
-    // A flat ring of streaks thrown out along the surface, plus a few slower puffs lifting off it.
-    const FVector Tangent = FVector::CrossProduct(Normal, FMath::Abs(Normal.Z) < 0.9 ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
-    const FVector Bitangent = FVector::CrossProduct(Normal, Tangent);
-    constexpr int32 Streaks = 18;
-    constexpr int32 Puffs = 8;
-    const FVector Carry = GetVelocity() * 0.15;
-    for (int32 Index = 0; Index < Streaks + Puffs; ++Index)
-    {
-        FJumpSpark& Spark = JumpSparks[NextJumpSpark];
-        NextJumpSpark = (NextJumpSpark + 1) % JumpSparks.Num();
-        const bool bStreak = Index < Streaks;
-        const double Angle = bStreak ? (Index + FMath::FRandRange(-0.2, 0.2)) * UE_TWO_PI / Streaks : FMath::FRandRange(0.0, UE_TWO_PI);
-        const FVector Out = Tangent * FMath::Cos(Angle) + Bitangent * FMath::Sin(Angle);
-        Spark.Location = Origin + Out * (bStreak ? 95.0 : 60.0) + Normal * 6.0;
-        Spark.Velocity = Carry + (bStreak ? Out * FMath::FRandRange(820.0, 1050.0) * Strength
-            : Out * FMath::FRandRange(220.0, 380.0) + Normal * FMath::FRandRange(160.0, 280.0) * Strength);
-        Spark.MaxLife = Spark.Life = bStreak ? FMath::FRandRange(0.22, 0.30) : FMath::FRandRange(0.32, 0.44);
-        Spark.Size = (bStreak ? 0.055 : 0.13) * FMath::Sqrt(Strength);
-        Spark.Stretch = bStreak ? 4.5 : 1.0;
-    }
-    JumpBurst->SetVisibility(true);
-}
-
-void APaddleCar::UpdateJumpBurst(float DeltaSeconds)
-{
-    if (!JumpBurst->IsVisible()) return;
-    bool bAlive = false;
-    const double Drag = FMath::Exp(-5.5 * DeltaSeconds);
-    for (int32 Index = 0; Index < JumpSparks.Num(); ++Index)
-    {
-        FJumpSpark& Spark = JumpSparks[Index];
-        Spark.Life = FMath::Max(0.0, Spark.Life - DeltaSeconds);
-        Spark.Velocity *= Drag;
-        Spark.Location += Spark.Velocity * DeltaSeconds;
-        bAlive |= Spark.Life > 0.0;
-        // Shrink with an eased curve so each spark pops out full size and dwindles away.
-        const double Remaining = Spark.Life / Spark.MaxLife;
-        const double Size = FMath::Max(0.0001, Spark.Size * Remaining * (2.0 - Remaining));
-        JumpSparkTransforms[Index] = FTransform(Spark.Velocity.Rotation(), Spark.Location,
-            FVector(Size * Spark.Stretch, Size, Size));
-    }
-    JumpBurst->BatchUpdateInstancesTransforms(0, JumpSparkTransforms, true, true, true);
-    JumpBurst->SetVisibility(bAlive);
-}
-
 bool APaddleCar::RefillBoost(double Amount, bool bLarge)
 {
     const double AddedCharge = FMath::Clamp(Amount, 0.0, MaxBoost - BoostCharge);
@@ -2083,9 +2032,9 @@ void APaddleCar::BuildEffects()
     BoostEmbers->AddInstances(EmberTransforms, false, true);
     SpeedTrailTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), 2 * (MaxTrailPoints + 1));
     SpeedTrailRibbons->AddInstances(SpeedTrailTransforms, false, true);
-    JumpSparks.SetNum(52);
-    JumpSparkTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.0001)), JumpSparks.Num());
-    JumpBurst->AddInstances(JumpSparkTransforms, false, true);
+    if (GetNetMode() != NM_DedicatedServer)
+        AirPressure->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/PaddleLeague/Styles/Match/M_AirPressure.M_AirPressure")));
 
     // Wheel hubs at the wheel centres: left rear, left front, right rear, right front. Tick spins and steers them.
     for (int32 Index = 0; Index < 4; ++Index)
@@ -2158,7 +2107,6 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     PaddleVisuals::SetColor(*BoostEmbers, ColorMaterial, Skin.Embers);
     PaddleVisuals::SetColor(*SpeedTrailRibbons, ColorMaterial, Skin.Trails);
     // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
-    PaddleVisuals::SetColor(*JumpBurst, ColorMaterial, Skin.JumpBurst);
     // Reuse the stock light on the roll axis, between the first few curls.
     const bool bFire = BoostFX != nullptr;
     BoostLight->SetRelativeLocation(bFire ? FVector(PaddleBoost::Rear(VisualLayout) - 62., 0, RestMassHeight - BodyRideHeight())

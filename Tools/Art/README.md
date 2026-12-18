@@ -51,6 +51,12 @@ The Match directory is always cooked. To regenerate the assets, build PaddleLeag
 
 Run `PaddleLeague.Menu.Garage` to test the tabs, wraparound, saving with Back and save reload. Add `-GarageScreens` with rendering enabled to capture previews and test mouse clicks. The existing `PaddleLeague.Sunburst.Motion` test now exercises the current effect. For a live drive run `PaddleLeague.Sunburst.Review` with `-Training -BoostEffect=Riptide -SunburstScreens -UseFixedTimeStep -FPS=60` and an isolated user directory. Add `-SunburstMovie` to save every frame to the profile's `Saved/Sunburst` folder.
 
+### Jump and flip effects
+
+[Air pressure](../../Source/PaddleLeague/Private/PaddleAirPressure.cpp) draws takeoff waves, neutral second jumps, flip sweeps and hard landings in a single translucent mesh per car. To rebuild the material after editing [BuildAirPressure.py](BuildAirPressure.py), run `.\Tools\Art\BuildMatchAssets.ps1 -AirPressure -ToolsPort 30681` with an unused port. The shader shares the existing Sunburst noise texture.
+
+Run `PaddleLeague.AirPressure.Motion` to check the effect lifetime, orientation and resets. For in-game captures run `PaddleLeague.AirPressure.Review` with `-Training -AirPressureScreens -UseFixedTimeStep -FPS=60` and rendering enabled. The test writes neutral, side, front, diagonal and landing shots to the profile’s `Saved/AirPressure` folder.
+
 ### Rebuilding from Stage 06
 
 The runtime assets are in `Content/PaddleLeague/Styles/Match`. The external Stage 06 asset pack is only needed to regenerate them. Build PaddleLeagueEditor and close the editor in this checkout first. Make sure the Kestrel assets in your own worktree are writable and choose two unused ports.

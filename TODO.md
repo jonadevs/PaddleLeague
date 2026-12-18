@@ -70,6 +70,8 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Graphics and performance
 
+- [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Watch the ball through diagonal flips with boost in chase and ball camera.
+
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
 - [ ] On two PCs, save different car and boost pairings with Done and Back. Restart and join a match. Verify both players see the same car bodies and each sees their own boost choice on every car.

@@ -142,6 +142,8 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     static constexpr int32 NoStyleChosen = -1;
     UPROPERTY()
     int32 VisualStyle = NoStyleChosen;
+    UPROPERTY()
+    EPaddleMap OfflineMap = EPaddleMap::Standard;
     // Graphics quality, one entry per style in EPaddleVisualStyle order. Each style
     // keeps its own preset and overrides. Older saves have no entries and load as Quality for every style.
     UPROPERTY()
@@ -188,7 +190,7 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 15;
+    static constexpr int32 VideoCount = 14;
     // Rows in the order the menu lists them. Video starts at DisplayModeRow.
     enum EPreferenceRow : int32
     {
@@ -220,7 +222,6 @@ public:
         BallCamIndicatorRow,
         FlipStatusRow,
         ResetNoticeRow,
-        StyleRow,
         QualityRow,
         EnvironmentRow,
         GrassRow,
@@ -287,7 +288,12 @@ public:
     void SetParkStep(int32 Row, int32 Step);
     int32 ParkSelection() const;
     bool HandleParkInput(FKey Key, int32& Choice, int32 First);
-    void CycleHomeMap(int32 Direction);
+    class UTexture2D* CourtThumbnail(EPaddleVisualStyle Style);
+    bool IsPickingCourt() const { return bPickingCourt; }
+    bool CourtResetsPlay() const;
+    int32 CourtFocus() const { return CourtChoice; }
+    void FocusCourt(int32 Choice) { CourtChoice = Choice; }
+    void ChooseCourt(int32 Choice);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
     UFUNCTION(Server, Reliable)
@@ -367,6 +373,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class APaddleLanState;
     bool bTestControllerInput = false;
+    friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;
@@ -498,6 +505,18 @@ private:
     bool bControlsMenuOpen = false;
     bool bFreePlayPause = false;
     int32 PauseChoice = 0;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<class UTexture2D>> CourtImages;
+    bool bPickingCourt = false;
+    int32 CourtChoice = 0;
+    EPaddleMap OriginalMap = EPaddleMap::Standard;
+    EPaddleVisualStyle OriginalScenery = EPaddleVisualStyle::Stadium;
+    FPaddleParkSettings OriginalPark;
+    uint32 ParkSeed = 0;
+    void OpenCourtPicker();
+    void HandleCourtInput(FKey Key);
+    bool PreviewSelection(EPaddleMap Map, EPaddleVisualStyle Scenery, const FPaddleParkSettings& Park);
+    void CloseCourtPicker(bool bApply, bool bPlay);
     void BackFromSettings();
     bool bCapturingBinding = false;
 };

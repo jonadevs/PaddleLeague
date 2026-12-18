@@ -12,32 +12,13 @@ void SPaddleParkControls::Construct(const FArguments& Args)
 {
     const auto Player = Args._Player;
     const bool bLobby = Player->InLobby();
-    const bool bPause = Player->IsFreePlayPaused();
     const bool bHost = Player->HasAuthority();
     using namespace Touring;
     const auto Read = [Player] { return Player.IsValid() ? Player->GetParkSettings() : FPaddleParkSettings{}; };
     const auto Rows = SNew(SVerticalBox);
     const auto Columns = SNew(SHorizontalBox);
-    if (!bLobby)
-    {
-        Rows->AddSlot().AutoHeight().Padding(2,0,2,12)
-        [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().VAlign(VAlign_Center)
-            [ SNew(STextBlock).Font(Title(20)).ColorAndOpacity(Cream).Text(FText::FromString(TEXT("Reshuffle"))) ]
-            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-            [
-                SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Muted).Text_Lambda([Player]
-                {
-                    if (Player.IsValid() && Player->UsesMenuGamepad())
-                        return FText::FromString(Player->UsesPlayStation() ? TEXT("Triangle   Tune") : TEXT("Y   Tune"));
-                    return FText::FromString(TEXT("Tab   Tune"));
-                })
-            ]
-        ];
-    }
-
-    const TCHAR* Labels[] = {TEXT("Obstacle size"), TEXT("Obstacle count"), TEXT("Randomness")};
+    const TCHAR* Labels[] = {bLobby ? TEXT("Obstacle size") : TEXT("Size"),
+        bLobby ? TEXT("Obstacle count") : TEXT("Count"), TEXT("Randomness")};
     for (int32 I = 0; I < FPaddleParkSettings::Rows; ++I)
     {
         const auto Selected = [Player,I] { return Player.IsValid() && Player->ParkSelection() == I; };
@@ -51,10 +32,10 @@ void SPaddleParkControls::Construct(const FArguments& Args)
                 [
                     SNew(SHorizontalBox)
                     + SHorizontalBox::Slot()
-                    [ SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Cream).Text(FText::FromString(Labels[I])) ]
+                    [ SNew(STextBlock).Font(Font(bLobby ? 13 : 12)).ColorAndOpacity(Cream).Text(FText::FromString(Labels[I])) ]
                     + SHorizontalBox::Slot().AutoWidth()
                     [
-                        SNew(STextBlock).Font(Font(13)).ColorAndOpacity_Lambda([=]{ return FSlateColor(Selected() ? Honey : Cream); })
+                        SNew(STextBlock).Font(Font(bLobby ? 13 : 12)).ColorAndOpacity_Lambda([=]{ return FSlateColor(Selected() ? Honey : Cream); })
                         .Text_Lambda([=]
                         {
                             const auto S = Read();
@@ -82,23 +63,9 @@ void SPaddleParkControls::Construct(const FArguments& Args)
                     ]
                 ]
             ];
-        if (bLobby) Columns->AddSlot().Padding(I == 0 ? 0.f : 12.f,0,0,0)[Row];
-        else Rows->AddSlot().AutoHeight().Padding(0,0,0,6)[Row];
+        Columns->AddSlot().Padding(I == 0 ? 0.f : 10.f,0,0,0)[Row];
     }
-    if (bLobby) Rows->AddSlot().AutoHeight()[Columns];
-    else
-    {
-        Rows->AddSlot().AutoHeight().Padding(2,5,0,0)
-        [
-            SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Muted)
-            .Text(FText::FromString(TEXT("100% randomizes size, count and shapes.")))
-        ];
-        if (bPause) Rows->AddSlot().AutoHeight().Padding(2,3,0,0)
-        [
-            SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Honey)
-            .Text(FText::FromString(TEXT("Changes reset the car and ball.")))
-        ];
-    }
+    Rows->AddSlot().AutoHeight()[Columns];
 
     // Match the centered design coordinates used by the underlying menu's paint and hit tests.
     SetVisibility(TAttribute<EVisibility>::CreateLambda([Player]
@@ -111,11 +78,11 @@ void SPaddleParkControls::Construct(const FArguments& Args)
         [
             SNew(SBox).WidthOverride(bLobby ? 1120 : 1280).HeightOverride(bLobby ? 760 : 720)
             .HAlign(HAlign_Left).VAlign(VAlign_Top).Visibility(EVisibility::SelfHitTestInvisible)
-            .Padding(bLobby ? FMargin(126,448,0,0) : FMargin(bPause ? 454 : 862,bPause ? 217 : 184,0,0))
+            .Padding(bLobby ? FMargin(126,448,0,0) : FMargin(44,555,0,0))
             [
-                SNew(SBox).WidthOverride(bLobby ? 868 : 372)
+                SNew(SBox).WidthOverride(bLobby ? 868 : 608)
                 [
-                    SNew(SBorder).BorderImage(&Button).BorderBackgroundColor(Pine.CopyWithNewOpacity(.96f)).Padding(bLobby ? 0 : 16)
+                    SNew(SBorder).BorderImage(&Button).BorderBackgroundColor(Pine.CopyWithNewOpacity(.96f)).Padding(0)
                     [Rows]
                 ]
             ]

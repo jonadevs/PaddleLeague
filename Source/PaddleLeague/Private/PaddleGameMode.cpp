@@ -475,12 +475,6 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    EPaddleMap Map = EPaddleMap::Standard;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
-    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
-
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
     FPaddlePreferences Startup;
@@ -500,6 +494,12 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
                 Wanted = static_cast<EPaddleVisualStyle>(Startup.VisualStyle);
         }
     }
+    EPaddleMap Map = bLan ? EPaddleMap::Standard : Startup.OfflineMap;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
+    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
+
     FString Requested;
     if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) && !PaddleStyle::Parse(Requested, Wanted))
     {

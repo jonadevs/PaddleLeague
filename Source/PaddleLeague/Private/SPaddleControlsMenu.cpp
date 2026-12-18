@@ -223,7 +223,6 @@ namespace
             TEXT("Ball cam indicator"),
             TEXT("Flip availability"),
             TEXT("Flip reset notice"),
-            TEXT("Visual style"),
             TEXT("Graphics quality"),
             TEXT("Environment detail"),
             TEXT("Grass"),
@@ -603,7 +602,6 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     if (Row >= FPlayer::MasterRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.Volume[Row-FPlayer::MasterRow]));
     const auto Active = Player->GetActiveVisualStyle();
     const auto& Choice = P.GetGraphics(Active);
-    if (Row == FPlayer::StyleRow) return FText::FromString(PaddleStyle::GetName(Active));
     if (Row == FPlayer::QualityRow) return FText::FromString(PaddleGraphics::GetPresetName(Choice.GetShownPreset()));
     if (Row == FPlayer::GrassRow || Row == FPlayer::EnvironmentRow)
     {
@@ -842,11 +840,13 @@ namespace
     {
         float Scale;
         float Step;
+        bool bMain;
         FVector2f Size;
         FVector2f Origin;
         FHomeLayout(const FGeometry& G, const FPlayer& Owner)
         {
             const bool bConfirm = Owner.IsConfirmingLeave();
+            bMain = Owner.HomeRows() == FPlayer::MapRow + 1;
             Step = Owner.IsOnlineMenu() ? 70.f : 60.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
@@ -856,8 +856,8 @@ namespace
 
         FVector2f Button(int32 Index, bool bConfirm) const
         {
-            // Up from Free Play selects the map, the last entry in the navigation cycle.
-            if (Index == APaddlePlayerController::MapRow) return Origin - FVector2f(0, 60);
+            if (Index == APaddlePlayerController::MapRow) return Origin + FVector2f(0, 348);
+            if (bMain) return Origin + FVector2f(0, Index * Step - 30.f);
             return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * Step));
         }
 
@@ -875,6 +875,7 @@ namespace
 void SPaddleHome::Construct(const FArguments& Arguments)
 {
     Player = Arguments._Player;
+    if (Player.IsValid() && (Player->IsPickingCourt() || Player->HomeRows() > FPlayer::MapRow)) LoadThumbnails();
     if (Player.IsValid() && Player->IsConfirmingLeave())
         ChildSlot[SNew(SBackgroundBlur).BlurStrength(7.f).LowQualityFallbackBrush(&Fallback).Visibility(EVisibility::HitTestInvisible)];
     else if (Player.IsValid() && Player->GetHomeChoice() == 2)
@@ -885,6 +886,8 @@ void SPaddleHome::Construct(const FArguments& Arguments)
 void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
 {
     SCompoundWidget::Tick(Geometry, Time, DeltaTime);
+    if (Player.IsValid() && Player->IsPickingCourt())
+        CourtPreview.SetResourceObject(Player->RefreshMenuPreview());
     ReturnFade = FMath::Max(0.f, ReturnFade - DeltaTime * 5.f);
     Invalidate(EInvalidateWidgetReason::Paint);
     if (!Player.IsValid()) SetCanTick(false);
@@ -893,6 +896,7 @@ void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
 int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) const
 {
     if (!Player.IsValid()) return INDEX_NONE;
+    if (Player->IsPickingCourt()) return HitCourt(Geometry, Event);
     const bool bConfirm = Player->IsConfirmingLeave();
     const FHomeLayout Layout(Geometry, *Player.Get());
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
@@ -914,7 +918,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        const float Height = I == APaddlePlayerController::MapRow ? 46.f : bConfirm ? 58.f : Layout.Step - 4;
+        const float Height = I == APaddlePlayerController::MapRow ? 78.f : bConfirm ? 58.f : Layout.Step - 4;
         if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
@@ -925,7 +929,7 @@ FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E
     if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
     Player->UseMenuPointer();
     Pressed = Hit(G, E);
-    if (Pressed >= 0) Player->HighlightHome(Pressed);
+    if (Pressed >= 0 && !Player->IsPickingCourt()) Player->HighlightHome(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
 
@@ -937,13 +941,7 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
         if (Pressed == PasteCode) Player->PasteMatchCode();
         else if (Pressed == VehicleTab || Pressed == BoostTab) Player->SetBoostTab(Pressed == BoostTab);
         else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseGarage(Pressed == NextCar ? 1 : -1);
-        else if (Pressed == APaddlePlayerController::MapRow)
-        {
-            const FHomeLayout Layout(G, *Player.Get());
-            const FVector2f Cursor = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Layout.Scale;
-            const float X = Cursor.X - Layout.Button(Pressed, false).X;
-            Player->CycleHomeMap(X < 110 ? -1 : 1);
-        }
+        else if (Player->IsPickingCourt()) Player->ChooseCourt(Pressed);
         else Player->ChooseHome(Pressed);
     }
     Pressed = INDEX_NONE;
@@ -956,12 +954,13 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     Player->UseMenuPointer();
     if (HasMouseCapture())
     {
-        if (Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
+        if (!Player->IsPickingCourt() && Pressed == INDEX_NONE) Player->OrbitBy(-.34f * E.GetCursorDelta().X);
     }
     else
     {
         Hovered = Hit(G, E);
-        if (Hovered >= 0) Player->HighlightHome(Hovered);
+        if (Hovered >= 0 && Player->IsPickingCourt()) Player->FocusCourt(Hovered);
+        else if (Hovered >= 0) Player->HighlightHome(Hovered);
     }
     Invalidate(EInvalidateWidgetReason::Paint);
     return FReply::Handled();
@@ -993,6 +992,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
 {
     if (!Player.IsValid()) return Layer;
+    if (Player->IsPickingCourt()) return PaintCourt(G, Out, Layer);
     const bool bConfirm = Player->IsConfirmingLeave();
     const FHomeLayout Layout(G, *Player.Get());
     const auto O = Layout.Origin;
@@ -1097,7 +1097,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Main[1] = TEXT("Bike vs Car");
         Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
         Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
-        TextAt(Axis+FVector2f(0,378),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
+        TextAt(Axis+FVector2f(538,378),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
     }
     static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
@@ -1127,12 +1127,20 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         if (I == FPlayer::MapRow)
         {
             const bool Selected = I == Active;
-            if (Selected) Box(B,{316,46},Honey);
+            Box(B,{316,78},Selected ? Honey : Surface);
             const auto Ink = Selected ? Pine : Cream;
-            TextAt(B+FVector2f(66,23),TEXT("Map"),18,Ink,78);
-            TextAt(B+FVector2f(198,23),PaddleMap::Name(Player->GetSelectedMap()),18,Ink,160);
-            TextAt(B+FVector2f(16,22),TEXT("‹"),19,Selected ? Pine : Muted,18);
-            TextAt(B+FVector2f(300,22),TEXT("›"),19,Selected ? Pine : Muted,18);
+            const auto Venue = Player->GetActiveVisualStyle();
+            if (Thumbnails.IsValidIndex(int32(Venue)) && Thumbnails[int32(Venue)].GetResourceObject())
+                FSlateDrawElement::MakeBox(Out,++Layer,Geo(B+FVector2f(8,16),{122,46}),&Thumbnails[int32(Venue)]);
+            const auto Key = !Player->UsesMenuGamepad() ? TEXT("C") : Player->UsesPlayStation() ? TEXT("Square") : TEXT("X");
+            TextAt(B+FVector2f(222,17),PaddleStyle::GetName(Venue),16,Ink,170);
+            TextAt(B+FVector2f(222,39),PaddleMap::Name(Player->GetSelectedMap()),12,Selected ? Pine : Muted,170);
+            const float KeyWidth = Player->UsesMenuGamepad() && Player->UsesPlayStation() ? 48.f : 20.f;
+            const FVector2f K = B + FVector2f(222-(KeyWidth+120)*.5f,51);
+            FSlateDrawElement::MakeBox(Out,++Layer,Geo(K,{KeyWidth,20}),Selected ? &DarkPrompt : &PromptOutline,
+                ESlateDrawEffect::None,FLinearColor::Transparent);
+            TextAt(K+FVector2f(KeyWidth*.5f,10),Key,10,Ink,KeyWidth-4);
+            TextAt(K+FVector2f(KeyWidth+63,10),TEXT("Change court"),12,Selected ? Pine : Honey,115);
         }
         else Action(B,{316,Layout.Step-4},I,Titles[I],27);
     }

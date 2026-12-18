@@ -123,7 +123,7 @@ void APaddlePlayerController::ReleaseMenuPreview()
 // capture when its inputs change. The display meshes never join the physics simulation.
 UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
 {
-    if (!bControlsMenuOpen || MenuSection < 2 || MenuSection == 4 || IsConfirmingLeave() || GUsingNullRHI || !FApp::CanEverRender())
+    if ((!bPickingCourt && (!bControlsMenuOpen || MenuSection < 2 || MenuSection == 4)) || IsConfirmingLeave() || GUsingNullRHI || !FApp::CanEverRender())
     {
         ReleaseMenuPreview();
         return nullptr;
@@ -144,8 +144,10 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     const int32 TargetWidth = Width >= 3000 && Height >= 1600 ? 1920 : 960;
     // Stationary, level chase camera. CalcCamera also advances interpolation, input and
     // wall fading on the real car, which must stay frozen under the pause menu.
-    const FVector Eye = Origin + FVector(-Preferences.CameraDistanceCm(), 0., Preferences.CameraHeight);
-    const FRotator Aim(Preferences.CameraAngle, 0., 0.);
+    const FVector Eye = bPickingCourt ? FVector(-3620,-2050,1260) :
+        Origin + FVector(-Preferences.CameraDistanceCm(), 0., Preferences.CameraHeight);
+    const FRotator Aim = bPickingCourt ? (FVector(1500,350,380) - Eye).Rotation() : FRotator(Preferences.CameraAngle, 0., 0.);
+    const float Fov = bPickingCourt ? 94.f : Preferences.FieldOfView;
     if (!MenuCapture)
     {
         AActor* Display = DisplayCar(Court, Origin, FRotator::ZeroRotator, Model,
@@ -209,14 +211,14 @@ UTextureRenderTarget2D* APaddlePlayerController::RefreshMenuPreview()
     {
         MenuCapture->TextureTarget->ResizeTarget(TargetWidth, TargetWidth * 9 / 16);
     }
-    else if (PreviewGraphics == Graphics && MenuCapture->FOVAngle == Preferences.FieldOfView
+    else if (PreviewGraphics == Graphics && MenuCapture->FOVAngle == Fov
         && MenuCapture->GetComponentLocation().Equals(Eye) && MenuCapture->GetComponentRotation().Equals(Aim))
     {
         return MenuCapture->TextureTarget;
     }
     PreviewGraphics = Graphics;
     MenuCapture->SetWorldLocationAndRotation(Eye, Aim);
-    MenuCapture->FOVAngle = Preferences.FieldOfView;
+    MenuCapture->FOVAngle = Fov;
     MenuCapture->bCameraCutThisFrame = true;
     MenuCapture->CaptureSceneDeferred();
 #if WITH_DEV_AUTOMATION_TESTS

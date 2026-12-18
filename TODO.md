@@ -27,7 +27,6 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 - [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
 - [ ] Add `PaddleLeague.Fit` to the focused checks in [ValidateProject.ps1](Tools/ValidateProject.ps1).
 - [ ] Run [CompareStylePerformance.ps1](Tools/CompareStylePerformance.ps1) on the latest fullscreen capture during validation. Keep offscreen results separate.
-- [ ] Update the [Mac review instructions](README.md#on-a-mac-with-the-editor-module-built) and `Settings.StyleSwitch` notes in the README to match the [13 arena styles](Source/PaddleLeague/Private/PaddleStyle.h) and 39 style and preset combinations.
 
 ## Tests still needed
 
@@ -43,6 +42,7 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 
 ### Controls and Windows release
 
+- [ ] Playtest [Change court](README.md#court-selection) with a physical controller and mouse. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
 - [ ] Follow the [hardware checks](Planung/PlaytestPolish.md) with physical DualShock 4, DualSense and Xbox controllers over USB and Bluetooth. Test hot-plugging, held inputs on disconnect, triggers, prompts and duplicate input with controller mapping software.
 - [ ] Remap primary and alternate keyboard keys and controller bindings. Check conflicts, cancellation, Free Play shortcuts, old saves, restart and restored defaults in solo play and both network roles.
 - [ ] Playtest [Touring](Planung/Concepts/README.md#pitch-side-menu) with a controller. From the lobby and match results, open Change Car, switch between Vehicle and Boost, and confirm the preview with Done or Back. Check the focus on return, the host’s end-match warning and the readability of both flip cues above each boost meter.

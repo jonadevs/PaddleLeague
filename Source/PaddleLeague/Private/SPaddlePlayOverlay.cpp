@@ -44,16 +44,16 @@ namespace
         }
     };
 
-    Vec Button(int32 I) { return I == 3 ? Vec(879,474) : Vec(64,255+62*I); }
+    Vec Button(int32 I) { return I == 4 ? Vec(879,474) : Vec(64,255+62*I); }
 
     int32 Hit(const FGeometry& G, const FPointerEvent& E)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
-        for (int32 I=0; I<4; ++I)
+        for (int32 I=0; I<5; ++I)
         {
             const Vec D = P-Button(I);
-            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==3 ? 325 : 308) && D.Y < (I==3 ? 44 : 56)) return I;
+            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==4 ? 325 : 308) && D.Y < (I==4 ? 44 : 56)) return I;
         }
         return INDEX_NONE;
     }
@@ -587,8 +587,8 @@ namespace
              FSlateGradientStop(Vec{O.X+940,0},Pine.CopyWithNewOpacity(.79f)),FSlateGradientStop(Vec{L.Size.X,0},Pine)},Orient_Vertical);
         Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
         Label(O+Vec(218,183),FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
-        const TCHAR* Actions[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
-        for (int32 I=0; I<3; ++I)
+        const TCHAR* Actions[] = {TEXT("Resume"),TEXT("Change court"),TEXT("Settings"),TEXT("Main Menu")};
+        for (int32 I=0; I<UE_ARRAY_COUNT(Actions); ++I)
         {
             const Vec B = O+Button(I);
             const bool Active = Player.GetPauseChoice()==I;
@@ -596,11 +596,13 @@ namespace
             if (Active) Box(B,{308,56},Honey,0,&Touring::Button);
             Label(B+Vec(154,28),Actions[I],24,Ink,.5f);
         }
+        const TCHAR* Shortcut = !Player.UsesMenuGamepad() ? TEXT("C") : Player.UsesPlayStation() ? TEXT("Square") : TEXT("X");
+        Key(O+Vec(418,345),Shortcut,26,Player.UsesMenuGamepad() && !Player.UsesPlayStation());
         Label(O+Vec(879,190),TEXT("Ball controls"),22,Cream);
         const bool Show = Player.GetPreferences().bShowBallControls;
-        const Vec T = O+Button(3);
-        if (Player.GetPauseChoice()==3) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
-        Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==3 ? Pine : Cream);
+        const Vec T = O+Button(4);
+        if (Player.GetPauseChoice()==4) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
+        Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==4 ? Pine : Cream);
         Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
         Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
         Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);

@@ -178,6 +178,7 @@ public:
     void ReceiveControls(const FPaddleControls& Input);
     FPaddleControls RemoteInput() const;
     bool RemoteStalled(double Now) const { return LastPacket > 0 && Now - LastPacket > .5; }
+    EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
     bool IsBotDriver() const { return bBot; }
     // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.
     void SetBotDriver(bool bMintSide = false) { bBot = true; bMintBot = bMintSide; }

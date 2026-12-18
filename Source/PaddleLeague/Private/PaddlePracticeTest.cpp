@@ -4147,6 +4147,153 @@ static void SelectPracticeMap(APaddlePlayerController& Player, EPaddleMap Wanted
     CommitPracticeCourt(Player,PaddlePicker::Apply);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBotInputsTest, "PaddleLeague.Duel.BotInputs",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBotInputsTest::RunTest(const FString& Parameters)
+{
+    using L = EPaddleBotLevel;
+    FPaddlePreferences Old;
+    TestTrue(TEXT("Old saves keep the original bot"), Old.BotLevel == L::Amateur);
+    Old.BotLevel = L::Count;
+    Old.Clamp();
+    TestTrue(TEXT("Invalid level falls back to Amateur"), Old.BotLevel == L::Amateur);
+    int32 Previous = MAX_int32;
+    for (L Level : {L::Rookie,L::Amateur,L::Pro,L::AllStar})
+    {
+        FPaddleBotView View;
+        View.bDriving = true;
+        View.Level = Level;
+        View.Position = {2200,0,38};
+        View.Forward = {-1,0,0};
+        View.Right = {0,-1,0};
+        View.BallCenter = {0,0,APaddleBall::Radius};
+        View.Boost = 6;
+        FPaddleBot Driver;
+        Driver.Drive(View,false,PaddlePhysics::StepSeconds);
+        TestTrue(TEXT("Skilled drivers save the reserve and Rookie stays off boost"),Driver.bBoost == (Level==L::Amateur));
+        View.BallCenter.Y = 1800;
+        int32 Delay = 0;
+        while (FMath::Abs(Driver.Steering)<.1 && Delay<60)
+        {
+            Driver.Drive(View,false,PaddlePhysics::StepSeconds);
+            ++Delay;
+        }
+        TestTrue(TEXT("Each level reacts sooner to a change of lane"), Delay < Previous && Delay < 60);
+        Previous = Delay;
+
+        View.Position = {2300,3000,38};
+        View.BallCenter = {0,3800,APaddleBall::Radius};
+        View.BallVelocity = {0,2900,0};
+        Driver = {};
+        Driver.Drive(View,false,PaddlePhysics::StepSeconds);
+        TestTrue(TEXT("Pro and All-Star cut inside for the rebound"),(Driver.Steering > 0) == (Level >= L::Pro));
+
+        View.Position = {2000,0,38};
+        View.BallCenter = {0,0,APaddleBall::Radius};
+        View.BallVelocity = {1000,0,0};
+        Driver = {};
+        Driver.Drive(View,false,PaddlePhysics::StepSeconds);
+        TestTrue(TEXT("Skilled defenders spend the reserve to save"),Driver.bBoost == (Level!=L::Rookie));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBotLevelTest, "PaddleLeague.Duel.BotLevels",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBotLevelTest::RunTest(const FString& Parameters)
+{
+    using L = EPaddleBotLevel;
+    auto* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || Game->IsLan() || !Game->GetBall() || !P->GetPawn<APaddleCar>()) return false;
+    const auto Original = P->Preferences;
+    const auto Map = P->GetSelectedMap();
+    auto* Ball = Game->GetBall();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::RaisedGoals);
+    {
+        TGuardValue<FString> Slot(P->BindingsSlot,TEXT("BotTest-") + FGuid::NewGuid().ToString());
+        P->Preferences.BotLevel = L::Amateur;
+        TapKey(*P, EKeys::Down);
+        TapKey(*P, EKeys::Left);
+        TestTrue(TEXT("Left from Amateur picks Rookie"), P->Preferences.BotLevel == L::Rookie);
+        TapKey(*P, EKeys::Gamepad_DPad_Left);
+        TestTrue(TEXT("D-pad wraps to All-Star"), P->Preferences.BotLevel == L::AllStar);
+        TapKey(*P, EKeys::Right);
+        TestTrue(TEXT("Right wraps to Rookie"), P->Preferences.BotLevel == L::Rookie);
+        TapKey(*P, EKeys::Left);
+        const auto* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(P->BindingsSlot,0));
+        TestTrue(TEXT("Saved selected level"), Saved && Saved->Preferences.BotLevel == L::AllStar);
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot,0);
+    }
+    const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("ControlScreens"));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Stage=0,Frames=0,Since=0.,Flipped=false,Peak=0.]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        const double Age = Now-Since;
+        auto* Bot = Game->GetBot();
+        if (++Frames > 6000)
+        {
+            AddError(TEXT("Bot level walkthrough timed out"));
+            Stage = 5;
+        }
+        if (Stage == 0)
+        {
+            if (Screens && Frames==8) FScreenshotRequest::RequestScreenshot(TEXT("BotLevel.png"),true,false);
+            if (Frames < 15) return false;
+            TapKey(*P,EKeys::Enter);
+            Stage = 1;
+            return false;
+        }
+        if (Stage == 1)
+        {
+            if (!Bot || Game->GetPhase()!=EDuelPhase::Playing) return false;
+            TestTrue(TEXT("Selected level reaches the rival"), Bot->BotLevel == L::AllStar);
+            P->GetPawn<APaddleCar>()->ResetTo(APaddleCar::PlacementFor({-3200,2400,APaddleCar::RestMassHeight},0));
+            Stage = 2;
+        }
+        else if (Stage < 5)
+        {
+            Flipped |= Bot->HasFlipped();
+            Peak = FMath::Max(Peak,Bot->GetActorLocation().Z);
+            const bool Hit = Ball->GetLastCarHitTime() >= Since;
+            if (!Hit && Age < 1.65) return false;
+            AddInfo(FString::Printf(TEXT("Bot sequence %d at %.2f s, peak %.0f cm, ball %.0f cm, exit X %.0f"),
+                Stage,Age,Peak,Ball->GetActorLocation().Z,Ball->GetLastHitVelocity().X));
+            if (Stage==2) TestTrue(TEXT("Flips into a ground strike"),Flipped && Hit && Ball->GetLastHitVelocity().X < 0);
+            else TestTrue(TEXT("Airborne contact above 3 m"), Hit && Peak > 200 && Ball->GetActorLocation().Z > 300 &&
+                Ball->GetLastHitVelocity().X < 0);
+            ++Stage;
+        }
+        if (Stage==5)
+        {
+            P->ShowHome();
+            P->Preferences = Original;
+            SelectPracticeMap(*P,Map);
+            P->ChooseHome(0);
+            return true;
+        }
+        Since = Now;
+        Peak = 0.;
+        // Run toward the blue goal, then attack a lob and defend an incoming shot at the other end.
+        const double X = Stage == 4 ? 4000. : -1500.;
+        Bot->ResetTo(APaddleCar::PlacementFor({X,0,APaddleCar::RestMassHeight},180));
+        Bot->Launch({-1300,0,0});
+        if (Stage==2) Ball->ResetTo({X-1100,0,APaddleBall::Radius+1.});
+        else
+        {
+            Ball->ResetTo({X-(Stage==4 ? 2050. : 1470.),0,720.});
+            Ball->Launch({Stage==4 ? 700. : 0.,0,130.});
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.3));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleChallengeTest, "PaddleLeague.Practice.Challenges",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

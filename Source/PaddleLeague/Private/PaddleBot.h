@@ -2,6 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "PaddleMap.h"
+#include "PaddleBot.generated.h"
+
+UENUM()
+enum class EPaddleBotLevel : uint8 { Rookie, Amateur, Pro, AllStar, Count };
+
+const TCHAR* PaddleBotName(EPaddleBotLevel Level);
 
 // What the bot sees each physics step: the step state of its car and the ball.
 struct FPaddleBotView
@@ -12,6 +18,8 @@ struct FPaddleBotView
     FVector Right = FVector::RightVector;
     FVector Up = FVector::UpVector;
     bool bDriving = false;
+    double Boost = 0;
+    EPaddleBotLevel Level = EPaddleBotLevel::Amateur;
     EPaddleMap Map = EPaddleMap::Standard;
     TConstArrayView<FSphere> Obstacles;
     FVector BallCenter = FVector::ZeroVector;
@@ -33,6 +41,12 @@ struct FPaddleBot
     double Roll = 0;
 
 private:
+    enum class EMove : uint8 { None, Strike, Aerial };
+    EMove Move = EMove::None;
+    double MoveTime = 0;
+    bool bDoubleJump = false;
+    void PlayMove(const FPaddleBotView& View, double Delta);
+
     double StuckTime = 0;
     // Seconds of full throttle on the wheels without getting up to speed, as when shoving a car sideways.
     double BlockedTime = 0;

@@ -820,6 +820,11 @@ void APaddleGameMode::StartDuel()
         if (bLan || !SpawnRival(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0))) return;
     }
     const auto* State = GetGameState<APaddleLanState>();
+    if (!bLan)
+    {
+        if (const auto* Player = Cast<APaddlePlayerController>(Car->GetController()))
+            Drivers[1]->BotLevel = Player->GetPreferences().BotLevel;
+    }
     Clock = State ? State->Lobby.Minutes * 60. : 300.;
     MatchTracker = {};
     MatchTracker.Stats.MatchId = FGuid::NewGuid();

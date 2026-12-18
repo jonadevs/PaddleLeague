@@ -838,6 +838,9 @@ namespace
     constexpr int32 NextCar = -4;
     constexpr int32 VehicleTab = -5;
     constexpr int32 BoostTab = -6;
+    constexpr int32 EasierBot = -7;
+    constexpr int32 HarderBot = -8;
+    constexpr float BotArrowWidth = 40.f;
     struct FHomeLayout
     {
         float Scale;
@@ -925,7 +928,15 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
         const auto Point = Cursor - Layout.Button(I, bConfirm);
         const float Height = Layout.bChallenges && I == FPlayer::ChallengeBackRow ? 46.f :
             Layout.bMain && I == FPlayer::MapRow ? 78.f : bConfirm ? 58.f : Layout.Step - 4;
-        if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
+        if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316))
+        {
+            if (Layout.bMain && !Layout.bChallenges && I == FPlayer::DuelRow)
+            {
+                if (Point.X < BotArrowWidth) return EasierBot;
+                if (Point.X >= 316 - BotArrowWidth) return HarderBot;
+            }
+            return I;
+        }
     }
     return INDEX_NONE;
 }
@@ -935,7 +946,8 @@ FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E
     if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
     Player->UseMenuPointer();
     Pressed = Hit(G, E);
-    if (Pressed >= 0 && !Player->IsPickingCourt()) Player->HighlightHome(Pressed);
+    if (Pressed == EasierBot || Pressed == HarderBot) Player->HighlightHome(FPlayer::DuelRow);
+    else if (Pressed >= 0 && !Player->IsPickingCourt()) Player->HighlightHome(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
 
@@ -944,7 +956,8 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     if (E.GetEffectingButton() != EKeys::LeftMouseButton || !HasMouseCapture()) return FReply::Unhandled();
     if (Player.IsValid() && Pressed != INDEX_NONE && Pressed == Hit(G, E))
     {
-        if (Pressed == PasteCode) Player->PasteMatchCode();
+        if (Pressed == EasierBot || Pressed == HarderBot) Player->CycleBotLevel(Pressed == EasierBot ? -1 : 1);
+        else if (Pressed == PasteCode) Player->PasteMatchCode();
         else if (Pressed == VehicleTab || Pressed == BoostTab) Player->SetBoostTab(Pressed == BoostTab);
         else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseGarage(Pressed == NextCar ? 1 : -1);
         else if (Player->IsPickingCourt()) Player->ChooseCourt(Pressed);
@@ -965,7 +978,8 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     else
     {
         Hovered = Hit(G, E);
-        if (Hovered >= 0 && Player->IsPickingCourt()) Player->FocusCourt(Hovered);
+        if (Hovered == EasierBot || Hovered == HarderBot) Player->HighlightHome(FPlayer::DuelRow);
+        else if (Hovered >= 0 && Player->IsPickingCourt()) Player->FocusCourt(Hovered);
         else if (Hovered >= 0) Player->HighlightHome(Hovered);
     }
     Invalidate(EInvalidateWidgetReason::Paint);
@@ -1255,6 +1269,20 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
                 ESlateDrawEffect::None,FLinearColor::Transparent);
             TextAt(K+FVector2f(KeyWidth*.5f,10),Key,10,Ink,KeyWidth-4);
             TextAt(K+FVector2f(KeyWidth+63,10),TEXT("Change court"),12,Selected ? Pine : Honey,115);
+        }
+        else if (Layout.bMain && I == FPlayer::DuelRow)
+        {
+            const bool Selected = I == Active;
+            if (Selected) Box(B,{316,Layout.Step-4},Honey);
+            const auto Ink = Selected ? Pine : Cream;
+            const auto Accent = Selected ? Pine : Honey;
+            const float Y = (Layout.Step-4)*.5f;
+            TextAt(B+FVector2f(20,Y),TEXT("‹"),22,Accent,32);
+            TextAt(B+FVector2f(98,Y),Titles[I],18,Ink,116);
+            TextAt(B+FVector2f(221,Y),PaddleBotName(Player->GetPreferences().BotLevel),16,Accent,112);
+            TextAt(B+FVector2f(296,Y),TEXT("›"),22,Accent,32);
+            if (Selected && !Player->GetMenuFeedback().IsEmpty())
+                TextAt(O+FVector2f(566,Y),Player->GetMenuFeedback(),14,Honey,440);
         }
         else Action(B,{316,Layout.Step-4},I,Titles[I],Layout.bMain ? 22 : 27);
     }

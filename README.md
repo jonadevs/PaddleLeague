@@ -353,7 +353,16 @@ The channel name `windows` tags the download for Windows on the page. Butler upl
 
 ## Offline 1v1
 
-Choose **Play 1v1** on the main menu to face the orange bot. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
+Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arrows at the ends of the row to choose an opponent. Press Enter or A / Cross, or click the middle of the row, to start. Your choice is saved locally and carries into rematches.
+
+| Difficulty | What to expect |
+|---|---|
+| Rookie | Follows the ball, reacts slowly and leaves boost alone. |
+| Amateur | The original opponent and the default. Lines up ground shots, spends boost on long runs and returns to defend. |
+| Pro | Anticipates wall rebounds, saves some boost for defence, flips into shots and jumps for low passes. |
+| All-Star | Reacts fastest, covers the goal line and uses double jumps and boost to contest high balls at both ends, especially on Raised Goals. |
+
+Each opponent drives the same car physics with the same speed and boost limits as you. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
@@ -514,6 +523,8 @@ Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-fr
 Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.StuckRecovery` drops the car on its sides, nose, tail, roof and on the side bank, and checks that throttle or reverse rights it within a second and that a jump turns it off the roof. The auto-roll lives in `APaddleCar::UpdateAutoRoll`. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
 Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second sample of acceleration, three boost taps and a sustained press to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
+
+Run `PaddleLeague.Duel.BotInputs` to compare reaction times, rebound routes and boost decisions. `PaddleLeague.Duel.BotLevels` checks menu selection, saving and in-match moves on Raised Goals. Add `-ControlScreens` with rendering enabled to capture the difficulty selector.
 
 Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 

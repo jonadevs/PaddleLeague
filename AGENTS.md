@@ -9,13 +9,13 @@ Parallel agents each need their own worktree, even on the same task.
 
 1. **Start every new task from freshly fetched GitHub `origin/main`** unless
    the owner specifies another revision. This includes read-only tasks.
-   Local `main` is the owner's playtest version and may be behind. If the
+   Local `main` may lag behind GitHub, so never base work on it. If the
    fetch fails, report it and stop setup. Never silently use a cached ref.
 2. Run `git worktree list` and create a dedicated worktree at the fetched
    commit. For an automatically created worktree, verify its starting commit
    first. If stale, create a fresh one. When resuming the same task, preserve
-   its existing worktree and changes. Only instruction discovery and Git setup
-   belong in the original clone.
+   its existing worktree and changes. Only instruction discovery, Git setup
+   and updating local `main` belong in the original clone.
 3. Switch to the new directory, verify its root and HEAD, and read the
    `AGENTS.md` there before inspecting project files.
    Use that root for every command, file tool, IDE, build and test. Some tools
@@ -91,9 +91,27 @@ reconcile the changes in the task worktree and repeat the relevant checks.
 Merge the corresponding PR if one exists. Otherwise verify the outgoing
 commits and use a fast-forward push or a GitHub PR as needed.
 Respect branch protections, never force-push, and verify the result on GitHub.
-Report any pending checks or blockers. Leave local `main` and the owner's
-checkout untouched unless the owner explicitly requests a local update.
+Report any pending checks or blockers. Then update local `main` as below.
 
 Remove finished, disposable worktrees with `git worktree remove "<path>"`
 from outside the tree after checking for uncommitted work and valuable ignored
 files such as captures. Keep worktrees needed for review. Never force removal.
+
+## Keep local `main` current
+
+Local `main` in the original clone is the owner's playtest version. Keep it
+level with GitHub's `main`: fast-forward it after every merge to GitHub,
+and whenever the owner asks. Anyone may do this, since all task work
+happens in worktrees. Run these steps in the original clone:
+
+1. Check that `main` is checked out and `git status` shows no modified
+   tracked files. Untracked files belong to the owner: leave them alone.
+2. Make sure no Unreal Editor, game or build is using the original clone.
+   Check running `UnrealEditor` processes for its `.uproject` path.
+3. Fetch `origin/main` as in the worktree setup above, then run
+   `git merge --ff-only refs/remotes/origin/main`.
+
+Never reset, rebase, stash, force or create merge commits on local `main`.
+If any check fails, or the fast-forward is refused, skip the update and
+report why. In the handoff, give the new local `main` commit and mention
+it when `Source` changed, because the editor needs a rebuild.

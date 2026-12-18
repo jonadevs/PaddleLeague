@@ -20,7 +20,7 @@ Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add
 
 ## Training challenges
 
-Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. Choose a drill to load a fresh Standard court.
+Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. A caption names each step, a flash marks every touch and an arrow shows where the ball goes next. Goalkeeper traces the incoming shot, Aerial marks the 2 m line, Double touch numbers both touches and Flip reset shows when the car spends and regains its flip. Choose a drill to load a fresh Standard court.
 
 Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the home screen. Free Play shortcuts and transformation are disabled during drills.
 
@@ -37,7 +37,7 @@ Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or
 
 A successful attempt earns at least bronze. Silver and gold use the thresholds shown in the picker. Personal bests are saved locally in the `PaddleTraining` slot, separately from bindings and preferences. Leaving restores the previous map and keeps your Free Play goal count.
 
-Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots.
+Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots. `PaddleLeague.Practice.DrillPreviews` checks that every preview keeps the car and ball above the floor, moves them smoothly and makes each highlighted touch. With `-ControlScreens` and rendering it captures four frames of each preview.
 
 ## SHIFT-01
 

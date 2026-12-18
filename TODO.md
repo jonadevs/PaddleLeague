@@ -12,11 +12,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 - [ ] Observe a new player switching ball cam without coaching. Identify whether the confusion comes from the active mode, controls or framing during overhead passes and sudden turns. Use the result to guide changes to the tutorial, indicator or tracking.
 
-### Friends playtest · P2 · Free Play and training
-
-- [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
-
-### Friends playtest · P3 · Audio
+### Friends playtest · P2 · Audio
 
 - [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. Prioritize automatic recovery if a device changes or disappears.
 

@@ -1,6 +1,7 @@
 #include "SPaddleControlsMenu.h"
 #include "SPaddlePlayOverlay.h"
 #include "PaddleTouring.h"
+#include "PaddleDrillPreview.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -1269,48 +1270,39 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Line(70,Drill.Name,29,Cream);
         Line(110,Drill.Goal,16,Cream);
 
-        // A looping side view of the move. The gold ball follows the dotted route.
+        // A looping side view of the move. The gold ball follows the dotted route, the faint blue
+        // dots trace the car, flashes mark each touch and arrows show where the ball goes next.
         using V = FVector2f;
+        using M = EPaddleDrillMoment;
+        namespace Preview = PaddleDrillPreview;
         const V Stage = P + V(25,139);
         Box(Stage,{436,151},Surface);
-        const float Time = FMath::Min(1.f,float(FMath::Fmod(FPlatformTime::Seconds(),4.)/3.3));
-        const auto Mark = [&](V Center, V Size, FLinearColor Ink, bool Round = false)
+        float Phase, Opacity;
+        Preview::Clock(FApp::GetCurrentTime(),Phase,Opacity);
+        const auto Pose = Preview::PoseAt(Id,Phase);
+        const auto Moments = Preview::Moments(Id);
+        const auto Fade = [&](FLinearColor Ink, float Alpha = 1.f) { return Ink.CopyWithNewOpacity(Ink.A*Alpha*Opacity); };
+        const auto Mark = [&](V Centre, V Size, FLinearColor Ink, bool Round = false, float Angle = 0.f)
         {
             static const FSlateRoundedBoxBrush Dot(FLinearColor::White);
             static const FSlateRoundedBoxBrush Block(FLinearColor::White, 1.f);
-            FSlateDrawElement::MakeBox(Out,++Layer,Geo(Stage+Center-Size*.5f,Size),
-                Round ? &Dot : &Block,ESlateDrawEffect::None,Ink);
+            const auto Placed = G.ToPaintGeometry(Size,FSlateLayoutTransform(Layout.Scale,(Stage+Centre-Size*.5f)*Layout.Scale),
+                FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(Angle))),FVector2f(.5f,.5f));
+            FSlateDrawElement::MakeBox(Out,++Layer,Placed,Round ? &Dot : &Block,ESlateDrawEffect::None,Ink);
         };
-        const auto Path = [&](float T, bool Ball) -> V
+        const auto Lines = [&](TArray<V> Points, FLinearColor Ink, float Width)
         {
-            const float X = 36 + T*360;
-            const float Rise = FMath::Clamp((T-.35f)/.65f,0.f,1.f);
-            const float Arc = FMath::Sin(PI*Rise);
-            switch (Id)
-            {
-            case D::Shot:
-                return Ball ? V(180+226*Rise,118-42*Arc) : V(36+350*T,121);
-            case D::Save:
-                return Ball ? V(157+FMath::Abs(T-.35f)*365,110-55*Arc) : V(58+215*T,121);
-            case D::Aerial:
-                return Ball ? V(225+FMath::Max(0.f,T-.54f)*380,115-82*FMath::Sin(T*PI)) : V(X,121-68*FMath::Sin(T*PI));
-            case D::Carry:
-                return V(X,Ball ? 96 : 121);
-            case D::Wall:
-                return V(FMath::Min(X+(Ball ? 115 : 35),Ball ? 392.f : 414.f),118-76*Rise*Rise-(Ball ? 18 : 0));
-            case D::Flick:
-                return Ball ? V(X,96-69*Arc) : V(X-105*Rise,121-32*Arc);
-            case D::DoubleTouch:
-                if (!Ball) return V(36+365*T,121-64*Arc);
-                return V(T<.62f ? 156+239*FMath::Clamp((T-.26f)/.36f,0.f,1.f) :
-                    340+FMath::Abs(T-.81f)*310,115-94*Arc);
-            case D::Reset:
-                return Ball ? V(215,117-57*FMath::Sin(T*PI)) : V(X,121-42*FMath::Sin(T*PI));
-            default: return V::ZeroVector;
-            }
+            FSlateDrawElement::MakeLines(Out,++Layer,Geo(Stage,{436,151}),MoveTemp(Points),ESlateDrawEffect::None,
+                Ink,true,Width*Layout.Scale);
         };
-        Mark({218,132},{404,2},Muted);
-        if (Id==D::Wall || Id==D::DoubleTouch) Mark({419,73},{2,118},Muted);
+        const auto Caption = [&](V Centre, const FString& Text, int32 Pt, FLinearColor Ink, bool Left = false)
+        {
+            const float Width = Left ? Touring::Measure(Text,Font(Pt)).X : 0.f;
+            TextAt(Stage+Centre+V(Width*.5f,0),Text,Pt,Ink,320);
+        };
+
+        Lines(Preview::Track(Id),Muted,2);
+        if (Id==D::DoubleTouch) Mark({419,73},{2,118},Muted);
         if (Id==D::Shot || Id==D::DoubleTouch || Id==D::Save)
         {
             const bool Save = Id==D::Save;
@@ -1318,16 +1310,73 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             Mark({Save ? 17.f : 419.f,104},{4,56},Team);
             Mark({Save ? 30.f : 406.f,76},{30,4},Team);
         }
-        for (int32 I=0; I<=30; ++I) Mark(Path(I/30.f,true),{4,4},Honey.CopyWithNewOpacity(.55f),true);
-        const auto CarPoint = Path(Time,false);
-        const bool Climbing = Id==D::Wall && Time>.9f;
-        const bool Inverted = Id==D::Reset && Time>.3f && Time<.72f;
+        if (Id==D::Aerial)
+        {
+            for (float X = 22; X < 372; X += 14) Mark({X,92},{7,1.5f},Muted.CopyWithNewOpacity(.7f));
+            Caption({398,92},TEXT("2 m"),11,Muted);
+        }
+        const auto Threat = Preview::Threat(Id);
+        if (Threat.Num() && Moments.Num() && Phase < Moments[0].Time+.12f)
+        {
+            // The shot's path into the goal fades once the car cuts it off.
+            const float Alpha = .75f*(1.f-FMath::Clamp((Phase-Moments[0].Time)/.12f,0.f,1.f));
+            for (int32 I = 1; I < Threat.Num(); ++I)
+            {
+                const V From = Threat[I-1], To = Threat[I];
+                const int32 Steps = FMath::Max(1,FMath::RoundToInt((To-From).Size()/8.f));
+                for (int32 S = 0; S < Steps; ++S) Mark(FMath::Lerp(From,To,float(S)/Steps),{3,3},
+                    Touring::TeamOrange.CopyWithNewOpacity(Alpha),true);
+            }
+        }
+        for (int32 I=0; I<=24; ++I) Mark(Preview::PoseAt(Id,I/24.f).Car,{3,3},Touring::TeamBlue.CopyWithNewOpacity(.3f),true);
+        for (int32 I=0; I<=40; ++I) Mark(Preview::PoseAt(Id,I/40.f).Ball,{4,4},Honey.CopyWithNewOpacity(.45f),true);
+
+        bool Ghost = false;
+        for (const auto& Moment : Moments)
+        {
+            const float Age = (Phase-Moment.Time)/.1f;
+            if (Age < 0)
+            {
+                // Show where the next touch happens before the car gets there.
+                if (!Ghost && Moment.Kind==M::Touch) Mark(Preview::PoseAt(Id,Moment.Time).Ball,{18,18},Fade(Honey,.2f),true);
+                Ghost |= Moment.Kind==M::Touch;
+                continue;
+            }
+            if (*Moment.Label) Caption(Moment.At+V(-14,-16),Moment.Label,12,Fade(Cream,.9f));
+            if (Age < 1)
+            {
+                const float Grow = 1.f-FMath::Square(1.f-Age);
+                if (Moment.Kind==M::Takeoff)
+                    for (const float Side : {-1.f,1.f}) Mark(Moment.At+V(Side*(6.f+14.f*Grow),-3.f),{7,5},Fade(Muted,1.f-Age),true);
+                else
+                {
+                    const float Size = Moment.Kind==M::Goal ? 18.f+24.f*Grow : 10.f+30.f*Grow;
+                    Mark(Moment.At,{Size,Size},Fade(Moment.Kind==M::Goal ? Touring::TeamOrange : Cream,.8f*(1.f-Age)),true);
+                }
+            }
+            if (!Moment.Push.IsNearlyZero() && Age < 3)
+            {
+                const auto Ink = Fade(Cream,1.f-Age/3.f);
+                const V From = Moment.At+Moment.Push*12.f, To = Moment.At+Moment.Push*46.f;
+                Lines({From,To},Ink,2.f);
+                Lines({To-Preview::Rotate(Moment.Push,28.f)*9.f,To,To-Preview::Rotate(Moment.Push,-28.f)*9.f},Ink,2.f);
+            }
+        }
+
+        const float Squash = Preview::Squash(Pose);
         const auto Part = [&](V Offset, V Size, FLinearColor Ink, bool Round = false)
         {
-            if (Climbing) { Offset=V(Offset.Y,-Offset.X); Size=V(Size.Y,Size.X); }
-            else if (Inverted) Offset.Y *= -1;
-            Mark(CarPoint+Offset,Size,Ink,Round);
+            Offset.Y *= Squash;
+            if (!Round) Size.Y *= FMath::Abs(Squash);
+            Mark(Pose.Car+Preview::Rotate(Offset,Pose.Angle),Size,Fade(Ink),Round,Round ? 0.f : Pose.Angle);
         };
+        if (Pose.Boost)
+        {
+            const float Flicker = .85f+.15f*FMath::Sin(float(FApp::GetCurrentTime())*41.f);
+            Part({-23,0},V(10,10)*Flicker,Honey,true);
+            Part({-30,0},{7,7},Touring::TeamOrange,true);
+            Part({-35,0},{4,4},Touring::TeamOrange.CopyWithNewOpacity(.6f),true);
+        }
         Part({0,0},{34,10},Touring::TeamBlue);
         Part({-2,-7},{18,6},Touring::TeamBlue);
         for (float X : {-10.f,10.f})
@@ -1335,7 +1384,17 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             Part({X,5},{11,11},Pine,true);
             Part({X,5},{5,5},Cream,true);
         }
-        Mark(Path(Time,true),{18,18},Honey,true);
+        Mark(Pose.Ball,{18,18},Fade(Honey),true);
+        if (Id==D::Reset)
+        {
+            // Flip Reset shows the car's flip being spent and earned back.
+            const float Since = Phase-Moments.Last().Time;
+            if (Pose.FlipReady && Since >= 0 && Since < .12f)
+                Mark({398,17},V(60,22)+V(16,16)*(Since/.12f),Fade(Honey,.5f*(1.f-Since/.12f)));
+            Mark({398,17},{56,18},Pose.FlipReady ? Fade(Honey) : Fade(Pine,.9f));
+            Caption({398,17},TEXT("FLIP"),11,Pose.FlipReady ? Pine : Fade(Muted,.8f));
+        }
+        Caption({12,15},Pose.Caption,11,Fade(Honey),true);
         Line(316,Drill.Tip,15,Cream);
         const int32 Best = Drills.Best(Id);
         Line(357,Best ? FString::Printf(TEXT("Best    %s"),*Drill.Value(Best)) : FString(TEXT("Complete the drill for bronze")),16,Honey);

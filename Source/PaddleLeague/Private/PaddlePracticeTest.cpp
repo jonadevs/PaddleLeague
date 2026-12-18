@@ -50,6 +50,7 @@
 #include "SPaddleCareer.h"
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
+#include "PaddleDrillPreview.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -4518,6 +4519,132 @@ bool FPaddleChallengeTest::RunTest(const FString& Parameters)
             SelectPracticeMap(*P,Original);
             P->ChooseHome(0);
             return true;
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDrillPreviewTest, "PaddleLeague.Practice.DrillPreviews",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleDrillPreviewTest::RunTest(const FString& Parameters)
+{
+    using D = EPaddleDrill;
+    using M = EPaddleDrillMoment;
+    namespace Preview = PaddleDrillPreview;
+    constexpr float Radius = Preview::BallRadius;
+    for (int32 I = 0; I < int32(D::None); ++I)
+    {
+        const auto Id = D(I);
+        const TCHAR* Name = FPaddleDrill::Get(Id).Name;
+        // Walk the loop in small steps: nothing sinks into the floor, teleports or passes through the car.
+        float Sink = 0, Jump = 0, Spin = 0, Overlap = 0, Outside = 0;
+        bool Captions = true;
+        auto Last = Preview::PoseAt(Id,0);
+        for (int32 Step = 0; Step <= 480; ++Step)
+        {
+            const auto Pose = Preview::PoseAt(Id,Step/480.f);
+            Sink = FMath::Max(Sink,FMath::Max(Preview::CarBottom(Pose),Pose.Ball.Y+Radius)-Preview::Floor);
+            Jump = FMath::Max(Jump,FMath::Max((Pose.Car-Last.Car).Size(),(Pose.Ball-Last.Ball).Size()));
+            Spin = FMath::Max(Spin,FMath::Abs(FMath::FindDeltaAngleDegrees(Last.Angle,Pose.Angle)));
+            Overlap = FMath::Max(Overlap,Radius-Preview::CarDistance(Pose,Pose.Ball));
+            Outside = FMath::Max(Outside,FMath::Max(FMath::Max(Radius-Pose.Ball.X,Pose.Ball.X+Radius-436.f),Radius-Pose.Ball.Y));
+            Captions &= *Pose.Caption != 0;
+            Last = Pose;
+        }
+        TestTrue(FString::Printf(TEXT("%s stays above the floor (%.1f)"),Name,Sink),Sink <= .5f);
+        TestTrue(FString::Printf(TEXT("%s moves smoothly (%.1f, %.1f deg)"),Name,Jump,Spin),Jump <= 6.f && Spin <= 10.f);
+        TestTrue(FString::Printf(TEXT("%s never pushes the ball into the car (%.1f)"),Name,Overlap),Overlap <= 1.5f);
+        TestTrue(FString::Printf(TEXT("%s keeps the ball on the stage (%.1f)"),Name,Outside),Outside <= 0.f);
+        TestTrue(FString::Printf(TEXT("%s names every step"),Name),Captions);
+
+        for (const auto& Moment : Preview::Moments(Id))
+        {
+            const auto Pose = Preview::PoseAt(Id,Moment.Time);
+            const float Flash = (Moment.At-Pose.Ball).Size();
+            if (Moment.Kind == M::Touch)
+                TestTrue(FString::Printf(TEXT("%s touch at %.2f meets the ball (car %.1f, flash %.1f)"),Name,Moment.Time,
+                    Preview::CarDistance(Pose,Pose.Ball),Flash),
+                    FMath::Abs(Preview::CarDistance(Pose,Pose.Ball)-Radius) <= 1.5f && FMath::Abs(Flash-Radius) <= 1.5f);
+            else if (Moment.Kind == M::Bounce || Moment.Kind == M::Goal)
+                TestTrue(FString::Printf(TEXT("%s flash at %.2f sits on the ball"),Name,Moment.Time),Flash <= Radius+1.f);
+            else
+                TestTrue(FString::Printf(TEXT("%s takeoff leaves the floor"),Name),
+                    Preview::CarBottom(Preview::PoseAt(Id,Moment.Time+.04f)) < Preview::Floor-1.f);
+        }
+    }
+
+    const auto At = [](D Id, float T) { return Preview::PoseAt(Id,T); };
+    const auto TouchTime = [](D Id, int32 Index = 0)
+    {
+        int32 Seen = 0;
+        for (const auto& Moment : Preview::Moments(Id))
+            if (Moment.Kind == M::Touch && Seen++ == Index) return Moment.Time;
+        return -1.f;
+    };
+    for (const D Id : {D::Shot,D::DoubleTouch})
+        TestTrue(FString::Printf(TEXT("%s ends in the goal"),FPaddleDrill::Get(Id).Name),
+            At(Id,1).Ball.X >= 395.f && At(Id,1).Ball.Y >= 87.f);
+    const auto Threat = Preview::Threat(D::Save);
+    TestTrue(TEXT("Goalkeeper shows the shot heading for the blue goal"),Threat.Num() > 2 && Threat.Last().X < 30.f);
+    TestTrue(TEXT("Goalkeeper clears the ball upfield"),At(D::Save,1).Ball.X > 350.f);
+    TestTrue(TEXT("Aerial touches the ball above the 2 m line"),At(D::Aerial,TouchTime(D::Aerial)).Ball.Y < 92.f);
+    TestTrue(TEXT("Aerial boosts after the jump"),!At(D::Aerial,.2f).Boost && At(D::Aerial,.4f).Boost);
+    TestTrue(TEXT("Wall Ride touches the ball on the wall"),At(D::Wall,TouchTime(D::Wall)).Angle == -90.f);
+    TestTrue(TEXT("Wall Ride follows the curve"),At(D::Wall,.63f).Angle < -5.f && At(D::Wall,.63f).Angle > -85.f);
+    bool Carried = true;
+    for (int32 Step = 0; Step <= 100; ++Step)
+        Carried &= FMath::IsNearlyEqual(Preview::CarDistance(At(D::Carry,Step/100.f),At(D::Carry,Step/100.f).Ball),Radius,.5f);
+    TestTrue(TEXT("Roof Carry keeps the ball on the roof"),Carried);
+    const float Release = TouchTime(D::Flick);
+    TestTrue(TEXT("Flick carries the ball until the flip fires it away"),
+        FMath::IsNearlyEqual(Preview::CarDistance(At(D::Flick,.3f),At(D::Flick,.3f).Ball),Radius,.5f)
+        && At(D::Flick,Release+.1f).Angle > 90.f && At(D::Flick,.9f).Ball.Y < 70.f);
+    TestTrue(TEXT("Double Touch hits twice around a backboard bounce"),TouchTime(D::DoubleTouch,1) > TouchTime(D::DoubleTouch,0)
+        && Preview::Moments(D::DoubleTouch).Num() == 4);
+    const float Reset = TouchTime(D::Reset);
+    TestTrue(TEXT("Flip Reset spends the flip, touches wheels first and earns it back"),
+        At(D::Reset,0).FlipReady && !At(D::Reset,Reset-.01f).FlipReady && At(D::Reset,Reset).FlipReady
+        && At(D::Reset,Reset).Roll == 1.f && At(D::Reset,Reset).Ball.Y < At(D::Reset,Reset).Car.Y);
+
+    float Phase, Opacity;
+    Preview::Clock(0,Phase,Opacity);
+    TestTrue(TEXT("Preview loop starts at the beginning"),Phase == 0.f && Opacity == 0.f);
+    Preview::Clock(Preview::Play,Phase,Opacity);
+    TestTrue(TEXT("Preview holds the last frame"),Phase == 1.f && Opacity == 1.f);
+    Preview::Clock(Preview::Loop-.01,Phase,Opacity);
+    TestTrue(TEXT("Preview fades before it repeats"),Phase == 1.f && Opacity < .1f);
+
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    if (!P || !FParse::Param(FCommandLine::Get(),TEXT("ControlScreens"))) return true;
+    // Capture each preview at four moments of its loop.
+    P->ShowHome();
+    P->ChooseHome(APaddlePlayerController::ChallengesRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Frame=0]() mutable
+    {
+        static const float Phases[] = {.12f,.4f,.62f,.9f};
+        const int32 Shot = Frame/6, Wait = Frame%6;
+        ++Frame;
+        if (Shot >= int32(D::None)*4)
+        {
+            Preview::FrozenPhase = -1.f;
+            if (P->IsChallengeMenu()) TapKey(*P,EKeys::Escape);
+            P->ChooseHome(0);
+            return true;
+        }
+        const int32 Drill = Shot/4;
+        if (Wait == 0)
+        {
+            for (int32 Tries = 0; Tries < 8 && P->GetHomeChoice() < Drill; ++Tries) TapKey(*P,EKeys::Down);
+            Preview::FrozenPhase = Phases[Shot%4];
+        }
+        if (Wait == 4)
+        {
+            TestEqual(TEXT("Preview capture highlights its drill"),P->GetHomeChoice(),Drill);
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("DrillPreview-%d-%d.png"),Drill,Shot%4),true,false);
         }
         return false;
     }));

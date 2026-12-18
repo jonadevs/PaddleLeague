@@ -50,11 +50,22 @@ Play on up to four PCs
    On Reshuffle, all players get a new obstacle layout after every goal.
    Each player chooses Ready up. A change to the teams or rules clears all votes.
    During a replay, press Cross / A / Enter to vote to skip. All must agree.
-5. Check that all players see the same scores. Each chooses L / Y for the
+5. After a single match, each player chooses L / Y for the
    lobby or Enter / A for a rematch. Once all respond, a rematch starts
    only with unanimous votes. Otherwise all return to the lobby. Use
    Esc / Menu to leave. If the guest leaves, the host can wait for a rejoin.
    Leaving as host closes the lobby. A new match gets a new code.
+
+Private match series
+Choose Series in the lobby for best of 3, 5 or 7. Teams stay fixed.
+Choose Fixed, Random or Player vote for the arena. Use Q / E or the
+shoulder buttons to vote during the break. Ties go to the first of
+the tied choices in the random draw. The next game starts after
+10, 20 or 30 seconds, once everyone finishes changing cars and loads.
+Choose Next game together to start early. The winning team needs
+2, 3 or 4 games. Hold Tab or View / Create to see the last game's stats.
+Choose New series together to reset the standings. For casual games,
+select Single match and Teams > Shuffle to change sides on rematches.
 
 If the connection drops, the guest retries after 2, 4 and 8 seconds.
 Press Esc or B to cancel. During play the host holds the seat for 60 seconds.

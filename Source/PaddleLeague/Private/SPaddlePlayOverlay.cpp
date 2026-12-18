@@ -118,7 +118,7 @@ namespace
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
-        void MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop);
+        void MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop);
         void MatchDetails(const FPaddleMatchHUD& Match, bool Shift);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
@@ -159,6 +159,16 @@ namespace
             const bool Local = Blue != Match.bOrange;
             const FLinearColor Team = Blue ? TeamBlue : Orange;
             const float X = Sign*(Half+Side);
+            if (Match.BestOf > 1)
+            {
+                const int32 Wins = Blue ? Match.Series.Blue : Match.Series.Orange;
+                const Vec Base = C+Vec(X+Sign*76,0);
+                Box(Base-Vec(58,30),{116,60},Panel);
+                Label(Base-Vec(0,8),FString::Printf(TEXT("BEST OF %d"),Match.BestOf),11,Cream,.5f);
+                const int32 Target = Match.BestOf / 2 + 1;
+                for (int32 I = 0; I < Target; ++I)
+                    Box(Base+Vec((I-(Target-1)*.5f)*23-9,9),{18,7},I < Wins ? Team : Cream.CopyWithNewOpacity(.24f));
+            }
             Box(C+Vec(X+Sign*9-3,-30),{6,60},Team);
             Box(C+Vec(Sign*Half,-20),{1.5f,40},Rule);
             const FString Points = FString::FromInt(Blue ? Score.Blue : Score.Orange);
@@ -374,7 +384,8 @@ namespace
         TArray<FBox2f, TInlineAllocator<6>> Placed;
         if (Match.bOnline && Shift) Placed.Emplace(Vec(26,L.Size.Y-155),Vec(466,L.Size.Y-108));
         const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
-        const float HalfWidth = Goal ? 360.f : 225.f;
+        // A series adds a win counter to each side of the scoreboard.
+        const float HalfWidth = Match.BestOf > 1 ? 380.f : Goal ? 360.f : 225.f;
         Placed.Emplace(Vec(L.Size.X*.5f-HalfWidth,0),Vec(L.Size.X*.5f+HalfWidth,Goal ? 180 : ShowNotice ? 150 : 92));
         if (Match.bOnline) Placed.Emplace(Vec(L.Size.X-275,0),Vec(L.Size.X,Match.bDoubles ? 170 : 120));
         for (const auto& Driver : Match.Tags)
@@ -387,14 +398,14 @@ namespace
         }
     }
 
-    void FPainter::MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop)
+    void FPainter::MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop)
     {
         const auto& Score = Match.Score;
-        const auto& Stats = Score.Stats;
+        const auto& Stats = Aggregate ? Match.Series.Totals : Score.Stats;
         const int32 Count = Match.Drivers;
         const uint8 All = (1 << Count) - 1;
         const uint8 Winners = Score.Blue > Score.Orange ? All ^ Match.OrangeSeats : Match.OrangeSeats;
-        const uint8 Mvp = Finished ? Stats.MvpMask(Winners) : 0;
+        const uint8 Mvp = Finished && (!Aggregate || Match.Series.Complete(Match.BestOf)) ? Stats.MvpMask(Winners) : 0;
         // Keep the action column clear at full time. In play, leave room for
         // goal credits above the table and the boost meter below it.
         constexpr float TableWidth = 740;
@@ -406,12 +417,13 @@ namespace
         const Vec O(Finished ? L.Origin.X + 482 : (L.Size.X - TableWidth)*.5f,
             Finished ? Top : FMath::Max(Top,SidebarTop));
         Box(O,{TableWidth,Height},Pine.CopyWithNewOpacity(.97f),0,&Touring::Button);
-        Touring::Label(G,Out,Layer,L.Scale,O+Vec(135,33),TEXT("Match stats"),Touring::Title(27),Cream*Tint,238);
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(135,33),Aggregate ? TEXT("Series totals") : TEXT("Match stats"),Touring::Title(27),Cream*Tint,238);
 
-        constexpr float ColumnWidth = 88;
-        const auto Column = [](int32 I) { return 331.f + I*ColumnWidth; };
-        const TCHAR* Headings[] = {TEXT("Points"),TEXT("Goals"),TEXT("Assists"),TEXT("Saves"),TEXT("Shots")};
-        for (int32 I=0; I<UE_ARRAY_COUNT(Headings); ++I)
+        const float ColumnWidth = Aggregate ? 72 : 88;
+        const auto Column = [=](int32 I) { return (Aggregate ? 318.f : 331.f) + I*ColumnWidth; };
+        const TCHAR* Headings[] = {TEXT("Points"),TEXT("Goals"),TEXT("Assists"),TEXT("Saves"),TEXT("Shots"),TEXT("km/h")};
+        const int32 Columns = Aggregate ? 6 : 5;
+        for (int32 I=0; I<Columns; ++I)
             Label(O+Vec(Column(I),36),Headings[I],13,I ? Cream : Honey,.5f);
 
         float Y = Header;
@@ -441,9 +453,9 @@ namespace
                     Label(Row+Vec(250,0),TEXT("MVP"),12,Pine,.5f);
                 }
                 const auto& S = Stats.Players[Seat];
-                const int32 Values[] = {S.Points(),S.Goals,S.Assists,S.Saves,S.Shots};
+                const int32 Values[] = {S.Points(),S.Goals,S.Assists,S.Saves,S.Shots,S.FastestKmh};
                 static_assert(UE_ARRAY_COUNT(Values) == UE_ARRAY_COUNT(Headings));
-                for (int32 I=0; I<UE_ARRAY_COUNT(Values); ++I)
+                for (int32 I=0; I<Columns; ++I)
                     Touring::Label(G,Out,Layer,L.Scale,Row+Vec(Column(I),0),FString::FromInt(Values[I]),
                         Touring::Font(I ? 15 : 18), (I ? Cream : Honey)*Tint,ColumnWidth-8);
                 Y += RowHeight;
@@ -459,13 +471,57 @@ namespace
             {FSlateGradientStop(Vec{0,0},Pine),FSlateGradientStop(Vec{O.X+300,0},Pine.CopyWithNewOpacity(.88f)),
              FSlateGradientStop(Vec{O.X+930,0},Pine.CopyWithNewOpacity(.12f))},Orient_Vertical);
         const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
+        const bool Series = Match.BestOf > 1;
+        const bool Final = Series && Match.Series.Complete(Match.BestOf);
         const bool TallDiagnostics = State && State->bShowNetwork && !State->HasAuthority();
         Touring::Label(G,Out,Layer,L.Scale,O+Vec(242,TallDiagnostics ? 246 : 206),
+            Final ? (Win ? TEXT("Series won") : TEXT("Series lost")) :
+            Series ? (Win ? TEXT("Game won") : TEXT("Game lost")) :
             Win ? TEXT("You win") : Match.bOnline ? TEXT("You lose") : TEXT("Bot wins"),
             Touring::Title(TallDiagnostics ? 38 : 62),(Win ? Honey : Cream)*Tint,420);
 
         const bool Pad = Player.UsesMenuGamepad();
         const bool Sony = Pad && Player.UsesPlayStation();
+        if (Series)
+        {
+            const auto& S = Match.Series;
+            const auto Summary = FString::Printf(TEXT("BLUE   %d    /    %d   ORANGE"), S.Blue, S.Orange);
+            const Vec Banner = O+Vec(482,98);
+            Box(Banner,{740,76},Pine.CopyWithNewOpacity(.96f));
+            if (Final)
+            {
+                const bool BlueWon = S.Blue > S.Orange;
+                const auto Team = BlueWon ? TeamBlue : Orange;
+                const float Pulse = .7f + .3f*FMath::Sin(Player.GetWorld()->GetTimeSeconds()*4.f);
+                for (int32 I = 0; I < 7; ++I)
+                    for (int32 Sign : {-1,1})
+                        Box(Banner+Vec(366+Sign*(204+I*23),16+I*3),{8,44.f-I*6},(I%2 ? Team : Honey).CopyWithNewOpacity(Pulse));
+                Label(Banner+Vec(370,22),BlueWon ? TEXT("BLUE WINS THE SERIES") : TEXT("ORANGE WINS THE SERIES"),18,Team,.5f);
+                Label(Banner+Vec(370,54),Summary,14,Honey,.5f);
+            }
+            else
+            {
+                const auto Timer = S.Remaining ? FString::Printf(TEXT("Next game in %d s"),S.Remaining) : FString(TEXT("Waiting for Garage"));
+                Label(Banner+Vec(16,18),Timer,14,Honey);
+                Label(Banner+Vec(370,18),Summary,13,Cream,.5f);
+                const TCHAR* Keys = Sony ? TEXT("L1 / R1") : Pad ? TEXT("LB / RB") : TEXT("Q / E");
+                if (Match.bArenaVote)
+                    Label(Banner+Vec(724,18),FString(Keys)+TEXT("   Vote for arena"),12,Cream,1);
+                const int32 Options = Match.bArenaVote ? 3 : 1;
+                for (int32 I = 0; I < Options; ++I)
+                {
+                    const bool Chosen = Match.bArenaVote && Match.LocalSeat >= 0 && S.Votes[Match.LocalSeat] == I+1;
+                    const float W = 720.f / Options;
+                    const Vec Slot = Banner+Vec(10+I*W,36);
+                    Box(Slot+Vec(2,0),{W-4,32},Chosen ? Honey : Panel);
+                    const FString Venue = PaddleStyle::GetName(EPaddleVisualStyle(S.Arenas[I]));
+                    const FString Name = Match.bArenaVote ? FString::Printf(TEXT("%s   ·   %d"),*Venue,S.Count(I)) : TEXT("Next arena    /    ")+Venue;
+                    Touring::Label(G,Out,Layer,L.Scale,Slot+Vec(W*.5f,16),Name,Touring::Font(14),(Chosen ? Pine : Cream)*Tint,W-18);
+                }
+            }
+            const auto Hold = Sony ? TEXT("Hold Create") : Pad ? TEXT("Hold View") : TEXT("Hold Tab");
+            Label(O+Vec(78,674),FString(Hold)+TEXT(" for match stats"),13,Cream);
+        }
         int32 Row = 0;
         const auto Action = [&](const TCHAR* Name, const TCHAR* Shortcut, const TCHAR* Xbox, const TCHAR* PS,
                                 bool Active, bool Face=true)
@@ -480,7 +536,7 @@ namespace
             Touring::Label(G,Out,Layer,L.Scale,P+Vec(213,31),Name,Touring::Font(20),Ink*Tint,210);
         };
         const int32 Choice = Player.GetResultChoice();
-        Action(TEXT("Rematch"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
+        Action(Final ? TEXT("New series") : Series ? TEXT("Next game") : TEXT("Rematch"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
         Action(TEXT("Change Car"),TEXT(""),TEXT(""),TEXT(""),Choice == 1);
         if (Match.bOnline)
             Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
@@ -490,7 +546,7 @@ namespace
             [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
         if (Choosing || Match.bVotedLobby || Match.bVotedRematch)
             Label(O+Vec(78,TallDiagnostics ? 291 : 282),Choosing ? TEXT("Choosing car…") :
-                Match.bVotedLobby ? TEXT("Voted for lobby") : TEXT("Voted for rematch"),16,Honey);
+                Match.bVotedLobby ? TEXT("Voted for lobby") : Final ? TEXT("Voted for new series") : Series ? TEXT("Ready for next game") : TEXT("Voted for rematch"),16,Honey);
     }
 
     void FPainter::Network(const APaddleLanState& Lan, const APaddlePlayerController& Player)
@@ -972,7 +1028,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     float SidebarTop = 24.f;
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {
-        if (Match.Score.Phase != EDuelPhase::Training) Paint.PlayerPings(*Lan);
+        if (Match.Score.Phase != EDuelPhase::Training && !(Finished && Match.BestOf > 1)) Paint.PlayerPings(*Lan);
         const bool Host = Lan->HasAuthority();
         if (Lan->bShowNetwork && Lan->Lobby.Humans() > 1)
         {
@@ -1003,7 +1059,9 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (Match.bOnline && Match.Score.Phase != EDuelPhase::Training && (!ShowStats || Finished))
         if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
             SidebarTop = Paint.QuickChat(*Lan,*Player,SidebarTop);
-    if (ShowStats) Paint.MatchStats(Match,Finished,SidebarTop);
+    const bool Aggregate = Finished && Match.BestOf > 1 &&
+        !Player->IsInputKeyDown(EKeys::Tab) && !Player->IsInputKeyDown(EKeys::Gamepad_Special_Left);
+    if (ShowStats) Paint.MatchStats(Match,Finished,Aggregate,SidebarTop);
     if (Match.Score.Phase == EDuelPhase::Replay)
     {
         if (ShowStats) return Paint.Layer;

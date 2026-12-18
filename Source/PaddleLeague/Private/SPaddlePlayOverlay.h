@@ -13,6 +13,9 @@ enum class EPaddleOverlay { Play, Pause, Preview };
 struct FPaddleMatchHUD
 {
     FPaddleScore Score;
+    FPaddleSeries Series;
+    int32 BestOf = 1;
+    bool bArenaVote = false;
     bool bOnline = false;
     bool bOrange = false;
     bool bVotedRematch = false;

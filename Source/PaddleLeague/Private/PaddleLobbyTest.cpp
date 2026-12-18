@@ -9,11 +9,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOptionsTest, "PaddleLeague.Online.LobbyO
 bool FPaddleOptionsTest::RunTest(const FString& Parameters)
 {
     using A = EPaddleLobbyAction;
-    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays, A::Difficulty})
+    for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays, A::Difficulty,
+        A::SeriesLength, A::Rotation, A::BreakTime, A::TeamRotation})
     {
         FPaddleLobby Lobby;
         Lobby.Connect(0);
         Lobby.Connect(1);
+        if (Action == A::Rotation || Action == A::BreakTime) Lobby.BestOf = 3;
         const uint32 Seen = Lobby.Revision;
         Lobby.Apply(1, A::Loaded, Seen);
         Lobby.Apply(1, A::Ready, Seen);

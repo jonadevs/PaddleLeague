@@ -7,9 +7,13 @@
 #include "PaddleLobby.generated.h"
 
 UENUM()
+enum class EPaddleRotation : uint8 { Fixed, Random, Vote };
+
+UENUM()
 enum class EPaddleLobbyAction : uint8
 {
-    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format, BrowseCar, EquipCar, Replays, Difficulty, AddBot, RemoveBot
+    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Map, Release, Format, BrowseCar, EquipCar, Replays, Difficulty, AddBot, RemoveBot,
+    SeriesLength, Rotation, BreakTime, TeamRotation
 };
 
 USTRUCT()
@@ -72,6 +76,18 @@ struct FPaddleLobby
     UPROPERTY()
     EPaddleBotLevel Difficulty = EPaddleBotLevel::Amateur;
 
+    UPROPERTY()
+    int32 BestOf = 1;
+    UPROPERTY()
+    EPaddleRotation Rotation = EPaddleRotation::Fixed;
+    UPROPERTY()
+    int32 BreakSeconds = 20;
+    UPROPERTY()
+    bool bShuffle = false;
+    UPROPERTY()
+    bool bAdvancing = false;
+
+    void ShuffleTeams();
     int32 Capacity() const { return bUneven ? 3 : bDoubles ? 4 : 2; }
     int32 TeamSize(bool Orange) const;
     bool CanAddBot(bool Orange) const;
@@ -81,7 +97,7 @@ struct FPaddleLobby
     bool Occupied(int32 Seat) const { return Players.IsValidIndex(Seat) && !Players[Seat].Name.IsEmpty(); }
     bool CanRemove(int32 Target, uint32 Seen) const
     {
-        return !bResuming && Target > 0 && Target < Capacity() && Occupied(Target) && Seen == Revision;
+        return !bAdvancing && !bResuming && Target > 0 && Target < Capacity() && Occupied(Target) && Seen == Revision;
     }
     int32 Count() const;
     void Connect(int32 Seat);

@@ -105,6 +105,12 @@ void APaddleControlsHUD::DrawHUD()
     const uint8 Seat = Local == INDEX_NONE ? 0 : 1 << Local;
     Match.bDoubles = Lan && Lan->Lobby.bDoubles;
     Match.Drivers = Lan ? Lan->Lobby.Capacity() : 2;
+    Match.BestOf = Lan ? Lan->Lobby.BestOf : 1;
+    if (Match.BestOf > 1)
+    {
+        Match.Series = Lan->Series;
+        Match.bArenaVote = Lan->Lobby.Rotation == EPaddleRotation::Vote;
+    }
     Match.Voters = Lan ? Lan->Lobby.Humans() : 1;
     Match.LocalSeat = Lan ? Local : 0;
     Match.OrangeSeats = 0;

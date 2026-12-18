@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Flexible teams](#flexible-teams) for 0.14.0, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+See [Private match series](#private-match-series) for 0.15.0, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
 ## Tutorial
 
@@ -82,7 +82,7 @@ In the LAN or private online lobby, the host opens **Map** to preview **Standard
 
 ### Instant goal replays
 
-Use the same **0.14.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.15.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -149,9 +149,30 @@ Each row covers about one second. The host records one row per guest link. Each 
 
 Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free ports. It runs private loopback tests at 30, 50, 100 and 150 ms target round trip with jitter and packet loss. It alternates double jumps and flips and drops both input presses in two cases. Each run checks the per-player traces and saves a summary in `Saved/LanTest`. Scripted goal and demolition setups move bodies deliberately, so use the named kickoff and jump measurements in the guest log when comparing gameplay.
 
+### Private match series
+
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.15.0 on every PC. Choose **Series** before readying up.
+
+| Series | Wins needed | Teams |
+|---|---|---|
+| Single match (default) | 1 | Fixed or Shuffle on rematch |
+| Best of 3 | 2 | Fixed |
+| Best of 5 | 3 | Fixed |
+| Best of 7 | 4 | Fixed |
+
+**Arena rotation** changes the venue between games. The map and its rules stay the same. **Fixed** keeps the starting venue. **Random** draws a different one. **Player vote** offers three new venues. Press **Q / E**, **LB / RB** or **L1 / R1** to cast or change a vote. Bots abstain. A tie goes to the first tied venue in the random draw. With no votes, the first venue wins.
+
+**Break** sets a 10, 20 or 30 second countdown. Use **Change Car** during the break. Kickoff waits until everyone closes the Garage and loads the court. If everyone chooses **Next game**, the break ends early. If everyone responds before the timer expires and someone chooses **Lobby**, the series ends. The host can choose **End match** if a court fails to load.
+
+The marks beside the clock track wins. Results show series totals, including each driver's fastest goal in km/h. Hold **Tab / View / Create** for the last game's table. The winning team's top scorer by points earns series MVP, shared on a tie. Each finished game counts once in Career. At the end everyone can choose **New series** to start again at 0–0.
+
+A temporary disconnect pauses the series while the host holds the seat. Ready up after the driver rejoins to resume the game or results. Returning to the lobby, releasing a seat, a reservation expiry or closing the room clears the series. In **Single match**, **Teams → Shuffle** trades one driver from each side on a unanimous rematch. In 1v1 this swaps colours.
+
+Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` with four free consecutive ports for a two-player series with bots. Add `-Reconnect` to drop the guest during the first break. Use `-Render` for screenshots.
+
 ### Flexible teams
 
-Use the same **0.14.0** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.15.0** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|
@@ -168,7 +189,7 @@ To test a full game and rematch locally, run `.\Tools\TestLan.ps1 -Flexible Coop
 
 ### Match lobby
 
-As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost**, **Replays** or **Bot level** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost**, **Replays**, **Bot level**, **Series**, **Arena rotation**, **Break** or **Teams** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
 LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 1v2 or 2v2 room. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 
@@ -176,7 +197,7 @@ Choose **Edit name** and type up to 16 characters, then press Enter. **Switch te
 
 In an ordinary lobby the host can select **Remove** next to a guest and **Confirm** within five seconds. Moving focus, going back or changing the roster cancels confirmation. The guest returns to the menu without an automatic retry. Removal opens the seat and clears ready votes. Anyone who knows the code can try joining again. Open a new room for a different code. Removal is unavailable in a match or during a reconnect pause.
 
-Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All human players choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. On the results screen, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
+Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All human players choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. After a single match, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
 
 ### Private online 1v1, 1v2 and 2v2
 

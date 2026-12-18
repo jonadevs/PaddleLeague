@@ -55,7 +55,7 @@ public:
     void Logout(AController* Exiting) override;
     void GuestLeaving(APlayerController* Sender);
     bool RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision);
-    void LanReady(APlayerController* Sender, bool bRematch = true);
+    void LanReady(APlayerController* Sender, const FGuid& Match, bool bRematch);
     void SendQuickChat(APlayerController* Sender, uint8 Id, uint32 Revision);
     void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text,
         int32 Option = INDEX_NONE);
@@ -202,6 +202,10 @@ private:
     TWeakObjectPtr<APlayerController> RemovingGuest;
     double RemoveDeadline = 0.;
     int32 AvailableSeat(const FString& Address) const;
+    void UpdateSeries(class APaddleLanState& State, float DeltaSeconds);
+    void AdvanceGame(class APaddleLanState& State);
+    float BreakRemaining = 0.f;
+    bool bResumeResults = false;
     int32 SeatFor(const AController* Player) const;
     struct FPaddleBodies MatchBodies() const;
     void ReleaseSeat(class APaddleLanState& State);

@@ -99,6 +99,7 @@ void APaddleLanState::RunSmokeTest()
             Player->FocusLobby(PaddleLobbyUI::Garage);
             Player->LobbyInput(EKeys::Gamepad_DPad_Up);
             Player->LobbyInput(EKeys::Gamepad_DPad_Up);
+            Player->LobbyInput(EKeys::Gamepad_DPad_Up);
             if (Player->LobbyChoice != PaddleLobbyUI::Remove1)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot navigate to removal"));
             Player->LobbyInput(EKeys::Gamepad_FaceButton_Bottom);
@@ -415,7 +416,7 @@ void APaddleLanState::RunSmokeTest()
                     // Use the lobby's design resolution to check hit testing with and without the park row.
                     const auto Widget = SNew(SPaddleLobby).Player(Player);
                     const float Extra = Player->ShowParkSettings() ? 82.f : 0.f;
-                    const auto G = FGeometry::MakeRoot(FVector2f(1120,678+Extra), FSlateLayoutTransform());
+                    const auto G = FGeometry::MakeRoot(FVector2f(1120,760+Extra), FSlateLayoutTransform());
                     const auto Click = [&](FVector2D P)
                     {
                         Widget->OnMouseButtonDown(G,FPointerEvent(0,P,P,TSet<FKey>{EKeys::LeftMouseButton},
@@ -426,7 +427,7 @@ void APaddleLanState::RunSmokeTest()
                     Widget->OnMouseWheel(G,FPointerEvent(0,Top,Top,TSet<FKey>{},EKeys::Invalid,-1,{}));
                     if (Player->FirstLobbyOption != 1 || Player->LobbyOption != 1)
                         UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect arena scroll"));
-                    Click({200,525+Extra}); // Clicking over Ready cancels without voting.
+                    Click({200,607+Extra}); // Clicking over Ready cancels without voting.
                     if (Player->LobbyOption != INDEX_NONE || Player->LobbyChoice != Row ||
                         Lobby.Revision != Seen || Lobby.Players[Seat].bReady)
                         UE_LOG(LogTemp, Error, TEXT("LAN TEST click passed through picker"));
@@ -885,6 +886,8 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
     auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
     const int32 Seat = LocalSeat();
     if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
+    const bool TestSeries = FParse::Param(FCommandLine::Get(), TEXT("TestSeries"));
+    const bool Recovery = TestSeries && FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
     const bool Screens = Game && FParse::Param(FCommandLine::Get(), TEXT("LanScreens"));
     if (Game && FPlatformTime::Seconds() > SoakLastUpdate + 3.)
     {
@@ -894,12 +897,33 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
     }
     if (Score.Phase == EDuelPhase::Training && Player->InLobby())
     {
+        if (Recovery && Lobby.bResuming)
+        {
+            if (Lobby.Count() != Lobby.Capacity() || !Lobby.Players[Seat].bLoaded || Lobby.Players[Seat].bReady || SmokeStep == 9) return;
+            if (Series.Orange != 1 || Series.Count(2) != Humans || Series.Totals.Players[1].Goals != 1 ||
+                Score.Stats.MatchId != Series.Totals.MatchId || !Series.Remaining)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST lost series on reconnect"));
+            Player->ChooseLobby(Ready);
+            SmokeStep = 9;
+            return;
+        }
         if (Game && SmokeStep == 0)
         {
             Game->SetMatchSeed(16);
             Player->ChooseLobby(Format);
             Player->HighlightLobbyOption(Uneven ? 2 : 1);
             Player->LobbyInput(EKeys::Enter);
+            if (TestSeries)
+            {
+                for (int32 Row : {SeriesLength, Rotation, BreakTime})
+                {
+                    Player->ChooseLobby(Row);
+                    Player->HighlightLobbyOption(Row == SeriesLength ? 1 : Row == Rotation ? 2 : 0);
+                    Player->LobbyInput(EKeys::Enter);
+                }
+                if (Lobby.BestOf != 3 || Lobby.BreakSeconds != 10 || Lobby.Rotation != EPaddleRotation::Vote ||
+                    Player->LobbyRowEnabled(TeamRotation)) UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong series options"));
+            }
             Player->ChooseLobby(Difficulty);
             Player->HighlightLobbyOption(int32(EPaddleBotLevel::Pro));
             Player->LobbyInput(EKeys::Enter);
@@ -944,12 +968,30 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
         Player->ChooseLobby(Ready);
         SmokeStep = 2;
     }
+    else if (SmokeStep == 9 && Score.Phase == EDuelPhase::Finished)
+    {
+        if (Series.Orange != 1 || Series.Totals.Players[1].Goals != 1 || !Series.Remaining)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST double-counted series win"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST series resumed seat %d"), Seat);
+        SmokeStep = 8;
+    }
+    else if (SmokeStep == 8 && Score.Phase == EDuelPhase::Countdown)
+    {
+        if (Series.Orange != 1 || Lobby.Arena != Series.Arenas[2] || Series.Count(2) != Humans ||
+            Score.Stats.MatchId == Series.Totals.MatchId || Score.Orange || Score.Blue)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong game two court, votes or score"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST series game two seat %d"), Seat);
+        SmokeStep = 2;
+    }
     else if (SmokeStep == 2 && Score.Phase == EDuelPhase::Kickoff)
     {
         for (int32 I = 1; I < Lobby.Capacity(); ++I)
             if (!Lobby.Human(I) && !Frame.Cars[I].Throttle) return;
         if (Game && Humans < 3 && Cars[1]->bCoverTeammate == Cars[3]->bCoverTeammate)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST both bots took same role"));
+        // Capture the wider scoreboard with a win marker and all active nameplates.
+        if (Screens && TestSeries && Series.Orange == 1)
+            FScreenshotRequest::RequestScreenshot(TEXT("SeriesKickoff.png"), true, false);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex kickoff seats %d"), Lobby.Capacity());
         SmokeStep = 3;
     }
@@ -978,9 +1020,47 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
         const auto* Saved = UPaddleCareerSave::Load(Player->GetCareer()->Slot);
         const auto& Tables = Saved->Current().Tables;
         const auto Mode = Uneven ? EPaddleCareerMode::Uneven : EPaddleCareerMode::WithBots;
-        if (Score.Stats.Scorer != 1 || Score.Orange != 1 || Tables[0].Games() != 1 ||
-            Tables[int32(Mode)].Games() != 1 || Tables[1].Games() || Tables[2].Games() || Tables[3].Games())
+        const int32 Games = TestSeries ? Series.Orange : 1;
+        if (Score.Stats.Scorer != 1 || Score.Orange != 1 || Tables[0].Games() != Games ||
+            Tables[int32(Mode)].Games() != Games || Tables[1].Games() || Tables[2].Games() || Tables[3].Games())
             UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect flexible goal or career"));
+        if (TestSeries && Games == 1)
+        {
+            if (Series.Totals.Players[1].Goals != 1 || Series.Arenas[2] == Lobby.Arena)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect first game"));
+            if (Series.Votes[Seat] != 3)
+            {
+                static bool Sent = false;
+                if (!Sent)
+                {
+                    Sent = true;
+                    for (const auto Event : {IE_Pressed, IE_Released})
+                        Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                            EKeys::Q, Event, FPlatformTime::Cycles64()));
+                }
+                return;
+            }
+            if (Series.Count(2) != Humans || Series.Remaining > 9) return;
+            if (Screens) FScreenshotRequest::RequestScreenshot(TEXT("SeriesVote.png"), true, false);
+            SmokeStep = 8;
+            // Solo exercises an early start after the Garage. Network runs use the timer.
+            if (Humans == 1)
+            {
+                Player->OpenMatchGarage();
+                if (!Player->IsGarage() || !Lobby.Players[Seat].bChoosingCar)
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST series garage did not open"));
+                Player->BrowseGarage(1);
+                Player->CloseGarage();
+                Player->ServerLanReady(Score.Stats.MatchId, true);
+                if (!Lobby.bAdvancing) UE_LOG(LogTemp, Error, TEXT("LAN TEST early start failed"));
+            }
+            if (Recovery && !Game)
+            {
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST closing guest transport"));
+                GetWorld()->GetNetDriver()->ServerConnection->Close();
+            }
+            return;
+        }
         if (Screens)
         {
             static const double Start = FPlatformTime::Seconds();
@@ -993,6 +1073,13 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
                 return;
             }
         }
+        if (TestSeries)
+        {
+            if (Games != 2 || !Series.Complete(Lobby.BestOf) || Series.Remaining ||
+                Series.Totals.Players[1].Goals != 2 || Series.Totals.MatchId != Score.Stats.MatchId)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect series totals"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST series clinch seat %d"), Seat);
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex career seat %d"), Seat);
         for (const auto Event : {IE_Pressed, IE_Released})
             Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
@@ -1001,7 +1088,8 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
     }
     else if (SmokeStep == 6 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < (Game ? 1.f : 2.5f))
     {
-        if (Score.Blue || Score.Orange || RematchVotes) UE_LOG(LogTemp, Error, TEXT("LAN TEST stale rematch"));
+        if (Score.Blue || Score.Orange || RematchVotes || Series.Orange || Series.Totals.MatchId.IsValid())
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST stale rematch"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex rematch seat %d"), Seat);
         SmokeStep = 7;
         if (Game)

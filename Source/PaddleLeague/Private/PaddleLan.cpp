@@ -92,6 +92,7 @@ void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(APaddleLanState, Ball);
     DOREPLIFETIME(APaddleLanState, Score);
     DOREPLIFETIME(APaddleLanState, Lobby);
+    DOREPLIFETIME(APaddleLanState, Series);
     DOREPLIFETIME(APaddleLanState, RematchVotes);
     DOREPLIFETIME(APaddleLanState, LobbyVotes);
     DOREPLIFETIME(APaddleLanState, Frame);
@@ -117,6 +118,8 @@ void APaddleLanState::Publish(APaddleGameMode& Game, const FPaddleBodies& Bodies
 {
     Ball = Bodies.Ball;
     Score.Capture(Game);
+    if (Lobby.BestOf > 1 && Score.Phase == EDuelPhase::Finished)
+        Game.UpdateSeries(*this, GetWorld()->GetDeltaSeconds());
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
     {
         Cars[I] = Bodies.Cars[I];
@@ -197,9 +200,16 @@ void APaddlePlayerController::ServerTransform_Implementation()
     if (Car && State && State->SeatOf(Car) > 0) Car->RequestShift();
 }
 
-void APaddlePlayerController::ServerLanReady_Implementation()
+void APaddlePlayerController::ServerLanReady_Implementation(FGuid Match, bool bRematch)
 {
-    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->LanReady(this);
+    if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->LanReady(this, Match, bRematch);
+}
+
+void APaddlePlayerController::ServerArenaVote_Implementation(FGuid Match, int32 Direction)
+{
+    auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (State && State->Score.Phase == EDuelPhase::Finished && State->Score.Stats.MatchId == Match &&
+        State->Series.Vote(State->Lobby, State->SeatOf(GetPawn()), Direction)) State->ForceNetUpdate();
 }
 
 void APaddlePlayerController::ServerSkipReplay_Implementation(FGuid Match, int32 Goals)
@@ -272,6 +282,9 @@ void APaddleLanState::UpdateLobby()
     auto* Local = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
     if (!Local || !Local->IsLocalController()) return;
     const bool bOpen = Score.Phase == EDuelPhase::Training;
+    // An automatic court change keeps the same drivers and their chat mutes.
+    if (bOpen && !Lobby.bAdvancing && !Lobby.bResuming && AppliedRevision != Lobby.Revision)
+        Local->Chat.LeaveMatch();
     Local->ShowLobby(bOpen);
     // Model changes are independent of court revisions, including rematches.
     if (auto* Active = PaddleLan::LocalStyle(GetWorld()))
@@ -312,7 +325,8 @@ void APaddleLanState::UpdateLobby()
         if (!bLoaded)
         {
             AppliedRevision = Lobby.Revision;
-            Local->LobbyNotice = TEXT("Court failed to load. Host can change the arena or map.");
+            Local->LobbyNotice = Lobby.bAdvancing ? TEXT("Court failed to load. Host can select End match.") :
+                TEXT("Court failed to load. Host can change the arena or map.");
             return;
         }
     }

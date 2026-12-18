@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.14.0 Flexible Teams playtest](README.md#flexible-teams). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-series). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -57,11 +57,12 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
 - [ ] In online matches swap host and guest roles with SHIFT-01. Check both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Check demolition effects on both PCs and in an offline duel. Verify one explosion per demolished car, including simultaneous demolitions, and none on a normal bump or respawn.
+- [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
 - [ ] Playtest [flexible teams](README.md#flexible-teams) in the Windows build. Run Offline Teams, then play two friends against bots, three friends plus a bot and human 1v2 over the Epic relay. Check kickoffs and defensive rotation at all four levels, change sides, reconnect, vote to skip and rematch, then compare Career views after restarting.
 - [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
 
 - [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
-- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all seven host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
+- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all eleven host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
 
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
@@ -164,7 +165,7 @@ These priorities reflect the game review. They suggest what to explore first and
 - [ ] Save favourite goal replays for later viewing.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
 - [ ] **Spectate online.** Let a viewer watch an ongoing online match without occupying a driver seat or affecting ready checks and replay votes.
-- [ ] **Private match series.** Let players practise together while waiting, rotate maps and keep score across best-of-three or best-of-five series.
+- [ ] **Lobby practice.** Let players practise together while waiting for a match to start.
 - [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
 
 ### Medium-high priority · Arcade and custom games

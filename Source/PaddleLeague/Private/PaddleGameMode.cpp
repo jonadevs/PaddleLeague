@@ -679,16 +679,11 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         State->ForceNetUpdate();
         return;
     }
-    if (Phase == EDuelPhase::Finished && Action == EPaddleLobbyAction::Return && Revision == State->Lobby.Revision)
-    {
-        LanReady(Sender, false);
-        return;
-    }
     if (IsDuel()) return;
     if (RemovingGuest.IsValid() && Action != EPaddleLobbyAction::Loaded) return;
     if (Action == EPaddleLobbyAction::Release)
     {
-        if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
+        if (Index == 0 && (State->ReservedSeconds > 0 || State->Lobby.bAdvancing) && Revision == State->Lobby.Revision) ReleaseSeat(*State);
         return;
     }
     if (Action == EPaddleLobbyAction::AddBot || Action == EPaddleLobbyAction::RemoveBot)
@@ -719,9 +714,16 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {
         State->RematchVotes = State->LobbyVotes = 0;
-        if (State->Lobby.bResuming)
+        State->Lobby.bAdvancing = false;
+        const bool bResume = State->Lobby.bResuming;
+        State->Lobby.bResuming = false;
+        if (bResumeResults)
         {
-            State->Lobby.bResuming = false;
+            bResumeResults = false;
+            Phase = EDuelPhase::Finished;
+        }
+        else if (bResume && MatchTracker.Stats.MatchId.IsValid())
+        {
             // A disconnect ends a last-ball attempt. Resolve a regulation tie
             // before restarting so a kickoff cannot add time at zero.
             if (!bOvertime && Clock <= 0.) EndRegulation();
@@ -733,14 +735,52 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
     }
 }
 
-void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
+void APaddleGameMode::UpdateSeries(APaddleLanState& State, float DeltaSeconds)
+{
+    auto& Series = State.Series;
+    if (Series.Record(State.Lobby, State.Score))
+    {
+        BreakRemaining = Series.Remaining;
+        State.ForceNetUpdate();
+        return;
+    }
+    if (Series.Complete(State.Lobby.BestOf) || Series.Totals.MatchId != State.Score.Stats.MatchId) return;
+
+    BreakRemaining = FMath::Max(0.f, BreakRemaining - DeltaSeconds);
+    Series.Remaining = FMath::CeilToInt(BreakRemaining);
+    if (Series.Remaining) return;
+    for (const auto& Seat : State.Lobby.Players)
+        if (Seat.bChoosingCar) return;
+    AdvanceGame(State);
+}
+
+void APaddleGameMode::AdvanceGame(APaddleLanState& State)
+{
+    // Reuse the lobby load acknowledgements. Nobody drives on the previous court.
+    State.RematchVotes = State.LobbyVotes = 0;
+    if (State.Lobby.BestOf > 1) State.Lobby.Arena = State.Series.NextArena();
+    else State.Lobby.ShuffleTeams();
+    State.Series.Remaining = 0;
+    Phase = EDuelPhase::Training;
+    MatchTracker = {};
+    BlueGoals = OrangeGoals = 0;
+    bOvertime = false;
+    Clock = State.Lobby.Minutes * 60.;
+    State.Lobby.bAdvancing = true;
+    State.Lobby.ResetReady();
+    State.Score.Capture(*this);
+    State.ForceNetUpdate();
+}
+
+void APaddleGameMode::LanReady(APlayerController* Sender, const FGuid& Match, bool bRematch)
 {
     auto* State = GetGameState<APaddleLanState>();
     if (!State || !Sender || Phase != EDuelPhase::Finished || !IsValid(Drivers[1]) || !IsValid(Drivers[0])) return;
     const int32 Index = SeatFor(Sender);
     if (Index == INDEX_NONE || Sender->GetPawn() != Drivers[Index].Get()) return;
 
-    if (!State->Lobby.Occupied(Index) || State->Lobby.Players[Index].bChoosingCar) return;
+    if (!State->Lobby.Human(Index) || State->Lobby.Players[Index].bChoosingCar ||
+        Match != MatchTracker.Stats.MatchId || (State->Lobby.BestOf > 1 && State->Series.Totals.MatchId != Match)) return;
     // Keep the result visible until all players have responded. A rematch needs unanimity.
     const uint8 Seat = 1 << Index;
     const uint8 All = State->Lobby.HumanMask();
@@ -751,19 +791,23 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
     if ((State->RematchVotes | State->LobbyVotes) != All) return;
     const bool bRestart = State->RematchVotes == All;
     State->RematchVotes = State->LobbyVotes = 0;
+    if (bRestart && (State->Lobby.bShuffle ||
+        (State->Lobby.BestOf > 1 && !State->Series.Complete(State->Lobby.BestOf))))
+    {
+        AdvanceGame(*State);
+        return;
+    }
     if (bRestart)
     {
+        State->Series = {};
         StartDuel();
         UE_LOG(LogPaddleGame, Display, TEXT("LAN duel started"));
     }
     else
     {
         Phase = EDuelPhase::Training;
-        State->Lobby.ResetReady();
-        MatchTracker = {};
-        BlueGoals = OrangeGoals = 0;
-        bOvertime = false;
-        Clock = State->Lobby.Minutes * 60.;
+        ReleaseSeat(*State);
+        return;
     }
     State->Score.Capture(*this);
 }
@@ -779,6 +823,9 @@ void APaddleGameMode::ReleaseSeat(APaddleLanState& State)
     for (auto& Seat : GuestSeats)
         if (Seat.Waiting()) Seat = {};
     State.ReservedSeconds = 0;
+    State.Series = {};
+    bResumeResults = false;
+    State.Lobby.bAdvancing = false;
     State.Lobby.bResuming = false;
     State.Lobby.ResetReady();
     MatchTracker = {};
@@ -813,7 +860,8 @@ void APaddleGameMode::Logout(AController* Exiting)
         Drivers[Index] = nullptr;
         // A winning goal in overtime or at zero is already final, even
         // during the celebration. Never resume it as another regulation goal.
-        const bool bLive = IsDuel() && Phase != EDuelPhase::Finished &&
+        const bool bWasPlaying = IsDuel();
+        const bool bLive = bWasPlaying && Phase != EDuelPhase::Finished &&
             !((bOvertime || Clock <= 0.) && BlueGoals != OrangeGoals);
         Phase = EDuelPhase::Training;
         bKickoffPending = false;
@@ -825,8 +873,10 @@ void APaddleGameMode::Logout(AController* Exiting)
             State->Cars[Index] = nullptr;
             auto& Seat = GuestSeats[Index];
             Seat.bOrange = State->Lobby.Players[Index].bOrange;
-            State->Lobby.bResuming = (bLive || State->Lobby.bResuming) &&
+            if (bWasPlaying && !bLive && State->Lobby.BestOf > 1) bResumeResults = true;
+            State->Lobby.bResuming = (bLive || bResumeResults || State->Lobby.bAdvancing || State->Lobby.bResuming) &&
                 Seat.Hold(State->Lobby.Players[Index].Name, FPlatformTime::Seconds());
+            State->Lobby.bAdvancing = false;
             State->Lobby.DisconnectGuest(Index);
             if (State->Lobby.bResuming)
             {

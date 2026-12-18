@@ -40,6 +40,12 @@ struct FPaddleBot
     bool bJump = false;
     double Pitch = 0;
     double Roll = 0;
+    // The current waypoint and recovery timers, for traces in automation.
+    FString Describe() const
+    {
+        return FString::Printf(TEXT("target (%.0f,%.0f) reverse %.2f escape %.2f stuck %.2f"),
+            Target.X, Target.Y, ReverseTime, EscapeTime, StuckTime);
+    }
 
 private:
     enum class EMove : uint8 { None, Strike, Aerial };

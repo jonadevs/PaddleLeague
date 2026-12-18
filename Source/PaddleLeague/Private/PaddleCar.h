@@ -286,6 +286,7 @@ private:
     friend class FPaddleAirPressureTest;
     friend class FPaddleAirPressureReviewTest;
     friend class FPaddleControlTest;
+    friend class FPaddleBotWallTest;
     friend class FPaddleCameraMotionTest;
     friend class FPaddleSupersonicTest;
     friend struct FPaddleTraceAccess;

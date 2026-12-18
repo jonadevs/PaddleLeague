@@ -4292,6 +4292,94 @@ bool FPaddleBotInputsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBotWallTest, "PaddleLeague.Duel.BotTrappedBall",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleBotWallTest::RunTest(const FString& Parameters)
+{
+    using L = EPaddleBotLevel;
+    auto* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || Game->IsLan() || !Game->GetBall() || !P->GetPawn<APaddleCar>()) return false;
+    const auto Map = P->GetSelectedMap();
+    auto* Ball = Game->GetBall();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Standard);
+    P->ChooseHome(APaddlePlayerController::DuelRow);
+
+    // A ball parked against a wall, a post or a corner, where the bot starts and how long it may take.
+    // The bot attacks -X. The ball rolls off the curved bank, so each case is a slow-moving ball. Add
+    // -BotTrace to log the bot every eighth of a second while tuning.
+    struct FTrap { const TCHAR* Name; FVector Ball; FVector Car; double Yaw; double Budget; };
+    constexpr double R = APaddleBall::Radius;
+    constexpr double HL = APaddleArena::HalfLength, HW = APaddleArena::HalfWidth;
+    constexpr double Post = APaddleArena::GoalHalfWidth;
+    constexpr double Diagonal = HL + HW - APaddleArena::CornerCut - R * 1.41421356 - 20.;
+    const TArray<FTrap> Traps = {
+        {TEXT("side wall ahead"), {-500., HW-R-10., R}, {1800., 0., 0.}, 180., 5.2},
+        {TEXT("side wall behind"), {600., HW-R-10., R}, {-900., HW-700., 0.}, 180., 6.5},
+        {TEXT("beside the far post"), {-HL+R+10., Post+R+40., R}, {-2600., 0., 0.}, 180., 3.2},
+        {TEXT("beside the own post"), {HL-R-10., -(Post+R+40.), R}, {2000., 0., 0.}, 180., 4.7},
+        {TEXT("far corner"), {-(HL-650.), Diagonal-(HL-650.), R}, {-2200., 900., 0.}, 180., 5.4},
+        {TEXT("own corner"), {HL-650., -(Diagonal-(HL-650.)), R}, {2200., -600., 0.}, 180., 5.2},
+    };
+    const TArray<L> Levels = {L::Amateur, L::AllStar};
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Stage=-1,Frames=0,Since=0.,Close=false,Misses=0]() mutable
+    {
+        const double Now = World->GetTimeSeconds();
+        auto* Bot = Game->GetBot();
+        if (++Frames > 40000)
+        {
+            AddError(TEXT("Trapped ball walkthrough timed out"));
+            Stage = Traps.Num() * Levels.Num();
+        }
+        if (Stage == -1)
+        {
+            if (!Bot || Game->GetPhase()!=EDuelPhase::Playing) return false;
+            Stage = 0;
+        }
+        else if (Stage < Traps.Num() * Levels.Num())
+        {
+            const auto& Trap = Traps[Stage % Traps.Num()];
+            if (FParse::Param(FCommandLine::Get(),TEXT("BotTrace")) && Frames % 15 == 0)
+                AddInfo(FString::Printf(TEXT("  %s t=%.2f pos %s vel %.0f up %.2f yaw %.0f"),Trap.Name,Now-Since,
+                    *Bot->GetActorLocation().ToCompactString(),Bot->GetVelocity().Size2D(),Bot->GetActorUpVector().Z,Bot->GetActorRotation().Yaw) + TEXT(" ") + Bot->Driver.Describe() + FString::Printf(TEXT(" ball (%.0f,%.0f)"),Ball->GetActorLocation().X,Ball->GetActorLocation().Y));
+            const bool Hit = Ball->GetLastCarHitTime() >= Since;
+            // A pass within 3.5 m that ends 6.5 m away without a touch counts as a miss.
+            const double Gap = FVector::Dist2D(Bot->GetActorLocation(),Ball->GetActorLocation());
+            if (Gap < 350.) Close = true;
+            else if (Close && Gap > 650. && !Hit) { Close = false; ++Misses; }
+            if (!Hit && Now - Since < Trap.Budget + 1.) return false;
+            AddInfo(FString::Printf(TEXT("%s bot, ball %s: %s"), PaddleBotName(Levels[Stage / Traps.Num()]), Trap.Name,
+                Hit ? *FString::Printf(TEXT("touched after %.2f s, %d misses"), Ball->GetLastCarHitTime() - Since, Misses) : TEXT("no touch")));
+            TestTrue(FString::Printf(TEXT("%s bot reaches a ball %s within %.1f s and at most one miss"),
+                PaddleBotName(Levels[Stage / Traps.Num()]),Trap.Name,Trap.Budget),
+                Hit && Ball->GetLastCarHitTime() - Since <= Trap.Budget && Misses <= 1);
+            Close = false;
+            Misses = 0;
+            ++Stage;
+        }
+        if (Stage >= Traps.Num() * Levels.Num())
+        {
+            P->ShowHome();
+            SelectPracticeMap(*P,Map);
+            P->ChooseHome(0);
+            return true;
+        }
+        if (Game->GetPhase() != EDuelPhase::Playing && Game->GetPhase() != EDuelPhase::Kickoff) return false;
+        const auto& Trap = Traps[Stage % Traps.Num()];
+        Bot->BotLevel = Levels[Stage / Traps.Num()];
+        Bot->ResetTo(APaddleCar::PlacementFor({Trap.Car.X,Trap.Car.Y,APaddleCar::RestMassHeight},Trap.Yaw));
+        P->GetPawn<APaddleCar>()->ResetTo(APaddleCar::PlacementFor({0.,-3600.,APaddleCar::RestMassHeight},0));
+        Ball->ResetTo({Trap.Ball.X,Trap.Ball.Y,R+1.});
+        Since = Now;
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.3));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleBotLevelTest, "PaddleLeague.Duel.BotLevels",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

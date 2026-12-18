@@ -19,7 +19,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Review [bot predictions](Source/PaddleLeague/Private/PaddleBot.cpp) when the ball is trapped near a wall or post. Improve tight turns where the bot repeatedly misses the ball.
 - [ ] Give opponents, the ball and impacts directional audio and distance falloff. Replace the fixed reduction for bot hits in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp).
 - [ ] Add lower-detail meshes for Modern Rally’s body and wheels in the [asset importer](Tools/Art/BuildMatchAssets.py).
 
@@ -78,6 +77,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Driving and ball control
 
+- [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.
 - [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.

@@ -31,6 +31,8 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 
 ### Multiplayer
 
+- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all five host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
+
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.

@@ -223,7 +223,14 @@ void APaddleLanState::RunSmokeTest()
         constexpr int32 Rows[] = {PaddleLobbyUI::Arena, PaddleLobbyUI::Duration, PaddleLobbyUI::Boost, PaddleLobbyUI::Team};
         if (Game && bPrivate && SmokeStep == 0 && Setup < UE_ARRAY_COUNT(Rows))
         {
-            Player->ChooseLobby(Rows[Setup++]);
+            const int32 Row = Rows[Setup++];
+            Player->FocusLobby(Row);
+            Tap(EKeys::Gamepad_FaceButton_Bottom);
+            if (Row != PaddleLobbyUI::Team)
+            {
+                Tap(EKeys::Gamepad_DPad_Down);
+                Tap(EKeys::Gamepad_FaceButton_Bottom);
+            }
             return;
         }
         if (bPrivate && (!Lobby.Players[0].bOrange || !Lobby.bUnlimited || Lobby.Minutes != 10)) return;
@@ -232,8 +239,9 @@ void APaddleLanState::RunSmokeTest()
             if (Game)
             {
                 Player->FocusLobby(PaddleLobbyUI::Map);
-                Key(EKeys::Enter, IE_Pressed);
-                Key(EKeys::Enter, IE_Released);
+                Tap(EKeys::Enter);
+                for (int32 I = 0; I < int32(ExpectedMap); ++I) Tap(EKeys::Down);
+                Tap(EKeys::Enter);
             }
             return;
         }
@@ -294,6 +302,68 @@ void APaddleLanState::RunSmokeTest()
         if (!Game && !Lobby.Players[0].bReady) return;
         if (SmokeStep == 0)
         {
+            // Exercise the same paths as a host browsing while the other driver watches.
+            static int32 Picker = 0;
+            constexpr int32 Fields[] = {PaddleLobbyUI::Format, PaddleLobbyUI::Arena, PaddleLobbyUI::Map,
+                PaddleLobbyUI::Duration, PaddleLobbyUI::Boost};
+            if (Game && Picker < UE_ARRAY_COUNT(Fields))
+            {
+                const int32 Row = Fields[Picker];
+                static uint32 Seen = 0;
+                static int32 Frames = 0;
+                const bool Capture = FParse::Param(FCommandLine::Get(), TEXT("LanScreens"));
+                if (!Frames)
+                {
+                    Seen = Lobby.Revision;
+                    Player->FocusLobby(Row);
+                    Tap(EKeys::Gamepad_FaceButton_Bottom);
+                    const int32 Initial = Player->LobbyOption;
+                    if (Initial == INDEX_NONE) UE_LOG(LogTemp, Error, TEXT("LAN TEST picker failed to open"));
+                    if (Row == PaddleLobbyUI::Arena)
+                        for (int32 I = 0; I < int32(EPaddleVisualStyle::Count); ++I) Tap(EKeys::Gamepad_DPad_Down);
+                    else Tap(Initial ? EKeys::Gamepad_DPad_Up : EKeys::Gamepad_DPad_Down);
+                    Tap(EKeys::Gamepad_DPad_Right);
+                    if (Initial == Player->LobbyOption || Row != Player->LobbyChoice)
+                        UE_LOG(LogTemp, Error, TEXT("LAN TEST picker did not capture navigation"));
+                }
+                ++Frames;
+                if (Capture && Frames < 6) return;
+                if (Capture && Frames == 6)
+                {
+                    FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("LobbyPicker%d.png"), Picker), true, false);
+                    return;
+                }
+                if (Capture && FScreenshotRequest::IsScreenshotRequested()) return;
+                Tap(EKeys::Gamepad_FaceButton_Right);
+                Tap(EKeys::Enter);
+                Tap(EKeys::Enter); // Accept the current value.
+                if (Player->LobbyOption != INDEX_NONE || Player->LobbyChoice != Row || Lobby.Revision != Seen)
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST picker changed lobby on cancel or reselect"));
+                if (Capture && Row == PaddleLobbyUI::Arena)
+                {
+                    // Use the lobby's design resolution to check hit testing with and without the park row.
+                    const auto Widget = SNew(SPaddleLobby).Player(Player);
+                    const float Extra = Player->ShowParkSettings() ? 82.f : 0.f;
+                    const auto G = FGeometry::MakeRoot(FVector2f(1120,678+Extra), FSlateLayoutTransform());
+                    const auto Click = [&](FVector2D P)
+                    {
+                        Widget->OnMouseButtonDown(G,FPointerEvent(0,P,P,TSet<FKey>{EKeys::LeftMouseButton},
+                            EKeys::LeftMouseButton,0,{}));
+                    };
+                    Click({200,397});
+                    const FVector2D Top(200,113);
+                    Widget->OnMouseWheel(G,FPointerEvent(0,Top,Top,TSet<FKey>{},EKeys::Invalid,-1,{}));
+                    if (Player->FirstLobbyOption != 1 || Player->LobbyOption != 1)
+                        UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect arena scroll"));
+                    Click({200,525+Extra}); // Clicking over Ready cancels without voting.
+                    if (Player->LobbyOption != INDEX_NONE || Player->LobbyChoice != Row ||
+                        Lobby.Revision != Seen || Lobby.Players[Seat].bReady)
+                        UE_LOG(LogTemp, Error, TEXT("LAN TEST click passed through picker"));
+                }
+                Frames = 0;
+                ++Picker;
+                return;
+            }
             static const double Start = FPlatformTime::Seconds();
             static bool bShot = false;
             if (!bShot && FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
@@ -342,7 +412,7 @@ void APaddleLanState::RunSmokeTest()
             Tap(EKeys::Four);
             Tap(EKeys::One); // Silence the guest on this PC only.
             const uint32 Revision = Lobby.Revision;
-            Player->ServerLobbyAction(EPaddleLobbyAction::Map, Revision, {});
+            Game->LobbyAction(Player, EPaddleLobbyAction::Map, Revision, {}, int32(PaddleMap::Cycle(Lobby.Map)));
             if (Lobby.Revision != Revision) UE_LOG(LogTemp, Error, TEXT("LAN TEST changed map after kickoff"));
         }
         Key(EKeys::F3, IE_Pressed);
@@ -748,7 +818,12 @@ void APaddleLanState::RunDoublesTest()
     {
         if (bSplit && Lobby.Map != EPaddleMap::SplitGoals)
         {
-            if (Game && !Lobby.bResuming) Player->ChooseLobby(PaddleLobbyUI::Map);
+            if (Game && !Lobby.bResuming)
+            {
+                Player->ChooseLobby(PaddleLobbyUI::Map);
+                for (int32 I = 0; I < int32(EPaddleMap::SplitGoals); ++I) Player->LobbyInput(EKeys::Down);
+                Player->LobbyInput(EKeys::Enter);
+            }
             return;
         }
         if (Game && !Lobby.bDoubles)
@@ -756,6 +831,8 @@ void APaddleLanState::RunDoublesTest()
             DrivingSeats = 0;
             Game->SetMatchSeed(16);
             Player->ChooseLobby(PaddleLobbyUI::Format);
+            Player->LobbyInput(EKeys::Gamepad_DPad_Down);
+            Player->LobbyInput(EKeys::Gamepad_FaceButton_Bottom);
             UE_LOG(LogTemp, Display, TEXT("LAN TEST doubles open"));
             return;
         }

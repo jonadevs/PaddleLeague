@@ -50,7 +50,52 @@ FString FPaddleLobby::CleanName(const FString& Text)
     return Name.TrimStartAndEnd();
 }
 
-bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text)
+namespace
+{
+    constexpr int32 MatchMinutes[] = {3, 5, 10};
+}
+
+int32 FPaddleLobby::OptionCount(EPaddleLobbyAction Action)
+{
+    switch (Action)
+    {
+    case EPaddleLobbyAction::Arena: return int32(EPaddleVisualStyle::Count);
+    case EPaddleLobbyAction::Map: return int32(EPaddleMap::Count);
+    case EPaddleLobbyAction::Duration: return UE_ARRAY_COUNT(MatchMinutes);
+    case EPaddleLobbyAction::Format:
+    case EPaddleLobbyAction::Boost: return 2;
+    default: return 0;
+    }
+}
+
+int32 FPaddleLobby::CurrentOption(EPaddleLobbyAction Action) const
+{
+    switch (Action)
+    {
+    case EPaddleLobbyAction::Arena: return Arena;
+    case EPaddleLobbyAction::Map: return int32(Map);
+    case EPaddleLobbyAction::Duration: return MakeArrayView(MatchMinutes).IndexOfByKey(Minutes);
+    case EPaddleLobbyAction::Format: return bDoubles;
+    case EPaddleLobbyAction::Boost: return bUnlimited;
+    default: return INDEX_NONE;
+    }
+}
+
+FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
+{
+    if (Option < 0 || Option >= OptionCount(Action)) return {};
+    switch (Action)
+    {
+    case EPaddleLobbyAction::Arena: return PaddleStyle::GetName(EPaddleVisualStyle(Option));
+    case EPaddleLobbyAction::Map: return PaddleMap::Name(EPaddleMap(Option));
+    case EPaddleLobbyAction::Duration: return FString::Printf(TEXT("%d minutes"), MatchMinutes[Option]);
+    case EPaddleLobbyAction::Format: return Option ? TEXT("2v2") : TEXT("1v1");
+    case EPaddleLobbyAction::Boost: return Option ? TEXT("Unlimited") : TEXT("Standard");
+    default: return {};
+    }
+}
+
+bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text, int32 Option)
 {
     if (!Occupied(Seat)) return false;
     auto& Player = Players[Seat];
@@ -66,6 +111,8 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
     if (!bEquip && Seen != Revision) return false;
     if (!bEquip && bResuming && Action != EPaddleLobbyAction::Loaded && Action != EPaddleLobbyAction::Ready &&
         Action != EPaddleLobbyAction::Unready && Action != EPaddleLobbyAction::Rename) return false;
+    const int32 Options = OptionCount(Action);
+    if (Options && (Seat != 0 || Option < 0 || Option >= Options || Option == CurrentOption(Action))) return false;
     switch (Action)
     {
     case EPaddleLobbyAction::EquipCar:
@@ -108,26 +155,22 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         break;
     }
     case EPaddleLobbyAction::Format:
-        if (Seat != 0 || Players.Num() > 2) return false;
-        bDoubles = !bDoubles;
+        if (Players.Num() > 2) return false;
+        bDoubles = Option != 0;
         if (!bDoubles && Occupied(1)) Players[1].bOrange = !Players[0].bOrange;
         break;
     case EPaddleLobbyAction::Arena:
-        if (Seat != 0) return false;
-        Arena = (Arena + 1) % static_cast<int32>(EPaddleVisualStyle::Count);
+        Arena = uint8(Option);
         break;
     case EPaddleLobbyAction::Map:
-        if (Seat != 0) return false;
-        Map = PaddleMap::Cycle(Map);
+        Map = EPaddleMap(Option);
         LayoutSeed = Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0;
         break;
     case EPaddleLobbyAction::Duration:
-        if (Seat != 0) return false;
-        Minutes = Minutes == 5 ? 10 : Minutes == 10 ? 3 : 5;
+        Minutes = MatchMinutes[Option];
         break;
     case EPaddleLobbyAction::Boost:
-        if (Seat != 0) return false;
-        bUnlimited = !bUnlimited;
+        bUnlimited = Option != 0;
         break;
     default: return false;
     }

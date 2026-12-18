@@ -644,7 +644,8 @@ bool APaddleGameMode::RemoveLobbyGuest(APlayerController* Sender, int32 Target, 
     return true;
 }
 
-void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
+void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision,
+    const FString& Text, int32 Option)
 {
     auto* State = GetGameState<APaddleLanState>();
     if (!bLan || !State || !Sender || !Sender->GetPawn()) return;
@@ -671,7 +672,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
         return;
     }
-    if (!State->Lobby.Apply(Index, Action, Revision, Text)) return;
+    if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
     State->ForceNetUpdate();
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {

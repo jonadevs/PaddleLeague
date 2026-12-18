@@ -42,8 +42,9 @@ Play on two or four PCs
    friends. Anyone with the code can try to join an open seat.
 3. Each guest selects Online, pastes with Ctrl+V or Paste, then chooses
    Join match. A typed code works with or without the dashes.
-4. Choose names and sides. The host selects Standard, Raised Goals
-   or Reshuffle under Map and can also change the arena, clock and boost rules.
+4. Choose names and sides. The host can preview maps and arenas and set the
+   duration and boost. Press Cross / A / Enter to open a list, move up or
+   down, then confirm or press Circle / B / Esc to cancel.
    On Reshuffle, all players get a new obstacle layout after every goal.
    Each player chooses Ready up. A change to the teams or rules clears all votes.
 5. Check that all players see the same scores. Each chooses L / Y for the

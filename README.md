@@ -53,7 +53,7 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 
 ## Multiplayer map selection
 
-In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
+In the LAN or private online lobby, the host opens **Map** to preview **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the confirmed map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
 ### Quick Chat
 
@@ -107,6 +107,8 @@ Each row covers about one second. The host records one row per guest link. Each 
 Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free ports. It runs private loopback tests at 30, 50, 100 and 150 ms target round trip with jitter and packet loss. It alternates double jumps and flips and drops both input presses in two cases. Each run checks the per-player traces and saves a summary in `Saved/LanTest`. Scripted goal and demolition setups move bodies deliberately, so use the named kickoff and jump measurements in the guest log when comparing gameplay.
 
 ### Match lobby
+
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration** or **Boost** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
 LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 

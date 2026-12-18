@@ -4,10 +4,11 @@ Use the same extracted build on two or four PCs on the same trusted local networ
 No account, rented server or internet matchmaking is needed.
 
 1. One player opens Host LAN.cmd. Copy the IPv4 address for the active network.
-   In the match lobby, select Format to switch from 1v1 to 2v2.
+   In the match lobby, open Format and confirm 2v2 for four players.
 2. Each guest opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
-   Edit your names or switch teams. The host selects Standard, Raised Goals
-   or Reshuffle under Map and can also change the arena, time and boost.
+   Edit your names or switch teams. The host can preview maps and arenas
+   and set the duration and boost. Press Cross / A / Enter to open a list,
+   move up or down, then confirm or press Circle / B / Esc to cancel.
    On Reshuffle, all players get a new obstacle layout after every goal.
    All choose Ready up to start. Settings and side changes reset all votes.
 3. Each player chooses Enter or A / Cross for a rematch or L / Y for the lobby.

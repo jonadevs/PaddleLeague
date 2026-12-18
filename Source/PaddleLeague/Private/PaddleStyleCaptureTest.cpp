@@ -125,6 +125,15 @@ namespace PaddleBaseline
         const FPose Wall{TEXT("Wall"), {2000, Side-H, 627}, {2360, Side-R, 693},
             {1693, Side-233, 727}, {2360, Side-R, 693}, true};
         const bool bLighting = FParse::Param(FCommandLine::Get(), TEXT("StyleLighting"));
+        // Lobby stills use a higher sideline view for scenery and a shared end-on view for goal layouts.
+        if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("LobbyPreviews")))
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("ClubReview")))
+                return {{TEXT("Venue"), {-1850,-1100,H}, {0,0,R}, {-3720,-2910,1220}, {900,300,840}}};
+            if (FParse::Param(FCommandLine::Get(), TEXT("Reshuffle")))
+                return {{TEXT("Layout"), Start, {0,0,R}, {-4560,0,1800}, {400,0,45}}};
+            return {{TEXT("Layout"), {3210,-520,H}, {4210,950,R}, {2180,0,550}, {5120,0,520}}};
+        }
         if (!bTiming && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals")))
         {
             return {Kickoff,
@@ -533,7 +542,9 @@ namespace PaddleBaseline
             static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
             static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
             const bool WhaleReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview"));
-            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) : (WhaleReview || bGoalFilm) ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
+            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) :
+                FParse::Param(FCommandLine::Get(), TEXT("LobbyPreviews")) ? FIntPoint(640,360) :
+                (WhaleReview || bGoalFilm) ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
             if (Size != Target || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
             {
                 Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));

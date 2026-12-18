@@ -55,7 +55,8 @@ public:
     bool RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision);
     void LanReady(APlayerController* Sender, bool bRematch = true);
     void SendQuickChat(APlayerController* Sender, uint8 Id, uint32 Revision);
-    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
+    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text,
+        int32 Option = INDEX_NONE);
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);

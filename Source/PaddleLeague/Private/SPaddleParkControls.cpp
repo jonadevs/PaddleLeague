@@ -103,7 +103,8 @@ void SPaddleParkControls::Construct(const FArguments& Args)
     // Match the centered design coordinates used by the underlying menu's paint and hit tests.
     SetVisibility(TAttribute<EVisibility>::CreateLambda([Player]
     {
-        return Player.IsValid() && Player->ShowParkSettings() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+        return Player.IsValid() && Player->LobbyOption == INDEX_NONE && Player->ShowParkSettings()
+            ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
     }));
     ChildSlot
     [

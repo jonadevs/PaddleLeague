@@ -72,7 +72,10 @@ struct FPaddleLobby
     void Connect(int32 Seat);
     void DisconnectGuest(int32 Seat = 1);
     void ResetReady();
-    bool Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text = {});
+    static int32 OptionCount(EPaddleLobbyAction Action);
+    int32 CurrentOption(EPaddleLobbyAction Action) const;
+    static FString OptionLabel(EPaddleLobbyAction Action, int32 Option);
+    bool Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text = {}, int32 Option = INDEX_NONE);
     bool CanStart() const;
     static FString CleanName(const FString& Text);
 };

@@ -315,6 +315,12 @@ public:
     uint32 RemoveRevision = 0;
     double ConfirmUntil = 0.;
     int32 LobbyChoice = 0;
+    // Local draft. Browsing never changes the replicated lobby.
+    int32 LobbyOption = INDEX_NONE;
+    int32 FirstLobbyOption = 0;
+    uint32 OptionRevision = 0;
+    void HighlightLobbyOption(int32 Index);
+    void CloseLobbyOptions(bool bConfirm);
     bool bEditingName = false;
     FString NameDraft;
     void TypeName(TCHAR C);

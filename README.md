@@ -31,23 +31,23 @@ Use the open pitch for walking. At a bank, move back toward the pitch to make ro
 
 ## Split Goals
 
-Press **Up** from Free Play, then **Left** once from Standard to select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
+Open **Change court** and select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
 
 Each end has two 10 m openings, each centred 13 m from the middle of the end wall. Either goal scores one point once the whole ball crosses the line. Drive up the 16 m divider or play a rebound off it. In Free Play, **Defend shot** targets the nearer opening on the selected end. Move the ball across the pitch to practice both sides.
 
 ## Reshuffle
 
-Press **Up** from Free Play, then **Left** twice from Standard to select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
+Open **Change court** and select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
 
 Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
-Select Reshuffle to tune it on the home screen, in Free Play pause, or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
+Select Reshuffle to tune it in **Change court** or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
 
 - **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
 - **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
 
-Changing a slider during Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
+Applying changed obstacle settings in Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
 In a duel, the old park stays in place during the goal celebration. The next layout appears at the kickoff reset. In multiplayer, the host sends all drivers the same layout seed and obstacle settings. All players need the updated build.
 
@@ -190,19 +190,27 @@ Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tuto
 
 **Bike** uses a narrower hitbox in Free Play and offline 1v1. Steer to bank into a turn, or hold Powerslide while steering to lean independently. The bot keeps a car. Network matches use Kestrel when Bike is equipped and preserve your choice for offline play.
 
-Press **Up** from Free Play to highlight **Map**. Use Left / Right, confirm, or click the row to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. Then choose Free Play or Play 1v1. Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. The selection lasts for this offline session and works with all 13 visual styles. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+### Court selection
 
-The cyan bar marks the selected action. In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+Choose **Free Play** to start immediately. To switch courts, click the **Change court** card below Quit or choose **Change court** in the Free Play pause menu. **C** or **X / Square** opens the picker from either menu. Up from Free Play also wraps to the card.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each cue has its own switch.
+Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings. Use the arrows, D-pad or left stick to move and Enter or A / Cross to preview. The shoulder buttons switch maps directly. **Random scenery** picks another venue without changing the map.
+
+**Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the menu so you can choose **Play 1v1**. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
+
+Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+
+In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off.
 
 **View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
-In **Settings → Video**, change court and graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
+In **Settings → Video**, change graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
-Choose **Cove**, **Glasshouse** or **Pocket League** under **Settings → Video → Visual style**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. After an editor build, [PlayVenues.cmd](PlayVenues.cmd) opens Free Play in any of the 13 arenas. Use **1–9** for the scenery venues or **C** for Classic, **S** for Stadium, **A** for Alpine Dusk and **B** for Breakwater. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
+Choose **Cove**, **Glasshouse** or **Pocket League** under **Change court → Scenery**. Cove overlooks a Mediterranean bay, Glasshouse brings play indoors on oak, and Pocket League puts the match on a writing desk. After an editor build, [PlayVenues.cmd](PlayVenues.cmd) opens Free Play in any of the 13 arenas. Use **1–9** for the scenery venues or **C** for Classic, **S** for Stadium, **A** for Alpine Dusk and **B** for Breakwater. The [gallery](Planung/Concepts/StandardScenery/Compare.html) includes game captures and the original artwork.
 
-Choose **Breakwater** in **Settings → Video** to play on the headland. Look for the lighthouse to the left of the orange goal and the clubhouse on the right. Run `PlayBreakwater.cmd` after building the editor target to start directly in Free Play with a separate profile. The [four venue designs](Planung/Concepts/StandardScenery/README.md) include car views and full surroundings.
+Choose **Breakwater** in **Change court** to play on the headland. Look for the lighthouse to the left of the orange goal and the clubhouse on the right. Run `PlayBreakwater.cmd` after building the editor target to start directly in Free Play with a separate profile. The [four venue designs](Planung/Concepts/StandardScenery/README.md) include car views and full surroundings.
 
 On outdoor courts, **Environment detail** controls activity around the pitch. Low keeps the scenery still. Medium adds spectators and moving clouds, plus floodlight haze in Stadium and Alpine Dusk. High adds moving flags or windsocks, crowd motion and occasional birds. In Stadium and Breakwater, select Sparse or Dense grass to see blades bend under the tires. Medium and High environment detail also add wind and powerslide clippings.
 
@@ -255,7 +263,7 @@ To run the automated tests against cooked content, package Development and start
 
 Results go to `Build\Windows\Development\PaddleLeague\Saved\Logs\PaddleLeague.log`. Search it for `Test Completed`.
 
-To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It uses keyboard input to equip Modern Rally in the Garage, drive in Free Play, boost in a 1v1, enable **Show FPS** in **Settings → Video**, cycle through Classic and Alpine Dusk, then quit. On the second launch check for the FPS counter, Alpine Dusk and Modern Rally marked **Equipped**. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder.
+To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps1` (add `-Configuration Development` for that build). It uses keyboard input to equip Modern Rally in the Garage, drive in Free Play, boost in a 1v1, enable **Show FPS** in **Settings → Video**, preview Classic and Alpine Dusk in Change court, then quit. On the second launch check for the FPS counter, Alpine Dusk and Modern Rally marked **Equipped**. Don't type while it runs, because the game has keyboard focus. Screenshots go to `Saved\PackageSmoke\<time>\`. Both launches use an isolated `-UserDir` inside the screenshot folder.
 
 With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, the preview, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
 

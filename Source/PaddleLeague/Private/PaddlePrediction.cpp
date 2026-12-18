@@ -260,7 +260,9 @@ private:
             Guest.SmallPadPickups = Server.Cars[Seat].SmallPadPickups;
             ReceivedStep = Server.Step;
             Reconcile(Server, Lan->NetworkStats.Pending);
-            Guest.ResetNoticeSteps = Server.Cars[Seat].ResetNoticeSteps;
+            // Every visible car uses the confirmed notice for its underbody pulse.
+            for (int32 I = 0; I < Lan->Lobby.Capacity(); ++I)
+                Bodies.Cars[I]->ResetNoticeSteps = Server.Cars[I].ResetNoticeSteps;
             StaleSteps = 0;
         }
         else ++StaleSteps;

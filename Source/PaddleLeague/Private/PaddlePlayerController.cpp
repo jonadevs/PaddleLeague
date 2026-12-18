@@ -31,6 +31,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/InputSettings.h"
 #include "InputKeyEventArgs.h"
+#include "PaddleCourtPicker.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
@@ -350,6 +351,7 @@ void FPaddlePreferences::Clamp()
     if (!MakeArrayView(RenderScales).Contains(RenderScale)) RenderScale = FPaddlePreferences{}.RenderScale;
     // A resolution needs both sides. The controller checks it against the monitor's modes.
     if (ResolutionX <= 0 || ResolutionY <= 0) ResolutionX = ResolutionY = 0;
+    if (OfflineMap >= EPaddleMap::Count) OfflineMap = EPaddleMap::Standard;
     if (VisualStyle < 0 || VisualStyle >= PaddleGraphics::StyleCount) VisualStyle = NoStyleChosen;
     // Saves from before graphics settings have no entries, and a damaged one may have too few or too many.
     // Missing styles start at Quality; the styles that were saved keep their choice.
@@ -645,7 +647,6 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case DemoRow: return TEXT("Time to move to your respawn point after a demolition. Zero cuts straight there.");
     case PreviewRow:
     case PreviewChangeRow: return TEXT("Hold 1–4 during the respawn view to preview a spot. Spawning stays random.");
-    case StyleRow: return IsLan() ? TEXT("The host chooses the court in the match lobby.") : TEXT("Switch courts without restarting the current game.");
     case QualityRow:
         if (Preferences.GetGraphics(Active).IsCustom())
             return FString::Printf(TEXT("Custom settings based on %s. Press Enter or A to restore that preset."),
@@ -1049,6 +1050,17 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
             Args.Event = IE_Pressed;
     }
 
+    if (bPickingCourt)
+    {
+        if (Args.Event == IE_Pressed) HandleCourtInput(Args.Key);
+        return true;
+    }
+    if (Args.Event == IE_Pressed && ((bFreePlayPause && !InTutorial()) || (bHome && !bControlsMenuOpen && !bGarage && !bOnlineMenu
+        && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
+    {
+        OpenCourtPicker();
+        return true;
+    }
     if (bGarage)
     {
         HandleHomeInput(Args);
@@ -1170,17 +1182,20 @@ void APaddlePlayerController::ShowLessonResult()
 void APaddlePlayerController::ChoosePause(int32 Choice)
 {
     if (!bFreePlayPause) return;
+    // Lessons omit Change court. Keep Settings, Main Menu and Retry in the same order.
+    if (Choice > 0 && InTutorial()) ++Choice;
     PlayMenuConfirm();
     if (Choice == 0) ToggleControlsMenu();
-    else if (Choice == 1)
+    else if (Choice == 1) OpenCourtPicker();
+    else if (Choice == 2)
     {
         bFreePlayPause = false;
         SelectDevice(bMenuGamepad ? EDevice::Gamepad : EDevice::Keyboard);
         MenuFeedback.Reset();
         SetMenuVisible(true);
     }
-    else if (Choice == 2) RequestHome();
-    else if (Choice == 3)
+    else if (Choice == 3) RequestHome();
+    else if (Choice == 4)
     {
         if (InTutorial())
         {
@@ -1198,7 +1213,7 @@ void APaddlePlayerController::BackFromSettings()
 {
     if (bHome || IsInDuel()) return ToggleControlsMenu();
     bFreePlayPause = true;
-    PauseChoice = 1;
+    PauseChoice = InTutorial() ? 1 : 2;
     MenuFeedback.Reset();
     SetMenuVisible(true);
 }
@@ -1274,14 +1289,14 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     SetShowMouseCursor(bVisible);
     if (bVisible)
     {
-        if (bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
+        if (bPickingCourt || bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
         else if (bLobbyOpen) ControlsMenu = SNew(SPaddleLobby).Player(this);
         else if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
             ControlsMenu = SNew(SPaddleHome).Player(this);
         else
             ControlsMenu = SNew(SPaddleControlsMenu).Player(this);
         const auto Focus = ControlsMenu;
-        if (bLobbyOpen || bFreePlayPause || (bHome && !bControlsMenuOpen))
+        if (bLobbyOpen || bPickingCourt)
         {
             ControlsMenu = SNew(SOverlay)
                 + SOverlay::Slot()[Focus.ToSharedRef()]
@@ -1425,16 +1440,10 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         SetVolume(Row, Preferences.Volume[Row - MasterRow] + 5 * Direction);
         return;
     }
-    if (Row >= StyleRow && Row < MasterRow)
+    if (Row >= QualityRow && Row < MasterRow)
     {
         const auto Active = GetActiveVisualStyle();
         const auto Next = [Direction](int32 Level) { return (Level+Direction+3)%3; };
-        if (Row == StyleRow)
-        {
-            constexpr int32 Count = PaddleGraphics::StyleCount;
-            SelectStyle(static_cast<EPaddleVisualStyle>((static_cast<int32>(Active) + Direction + Count) % Count));
-            return;
-        }
         auto Choice = Preferences.GetGraphics(Active);
         const auto Detail = PaddleGraphics::Resolve(Choice,Active);
         if (Row == QualityRow) Choice.SelectPreset(static_cast<EPaddleGraphicsPreset>(Next(Choice.Preset)));
@@ -1615,11 +1624,11 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     const FKey Key = Args.Key;
     if (bFreePlayPause)
     {
-        if (HandleParkInput(Key, PauseChoice, 4)) return;
         const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
         const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-        if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : 3)) % 4;
-        else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) PauseChoice = 3;
+        const int32 Rows = InTutorial() ? 4 : 5;
+        if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : Rows-1)) % Rows;
+        else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) PauseChoice = Rows-1;
         else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) PauseChoice = 0;
         else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChoosePause(PauseChoice);
         else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right) ChoosePause(0);
@@ -2152,8 +2161,7 @@ bool APaddlePlayerController::ShowParkSettings() const
 {
     if (bLobbyOpen)
         if (const auto* State = GetWorld()->GetGameState<APaddleLanState>(); State && State->Lobby.bResuming) return false;
-    return !bGarage && !IsConfirmingLeave() && (bLobbyOpen || bFreePlayPause ||
-        (bHome && !bControlsMenuOpen && HomeRows() == MapRow + 1)) && GetSelectedMap() == EPaddleMap::Reshuffle;
+    return !bGarage && !IsConfirmingLeave() && (bLobbyOpen || bPickingCourt) && GetSelectedMap() == EPaddleMap::Reshuffle;
 }
 
 FPaddleParkSettings APaddlePlayerController::GetParkSettings() const
@@ -2175,8 +2183,7 @@ void APaddlePlayerController::SetParkStep(int32 Row, int32 Step)
     {
         // Skip the two disabled manual rows even when switching from keys to mouse.
         if (bLobbyOpen) LobbyChoice = PaddleLobbyUI::Count + 2;
-        else if (bFreePlayPause) PauseChoice = 4 + 2;
-        else HomeChoice = HomeRows() + 2;
+        else CourtChoice = PaddlePicker::Park + 2;
     }
     if (bLobbyOpen)
     {
@@ -2190,17 +2197,13 @@ void APaddlePlayerController::SetParkStep(int32 Row, int32 Step)
     else if (GetWorld()->IsPaused())
     {
         Game->SetParkSettings(Settings);
-        // The new solids may cover the car or ball. Resume from a safe kickoff.
-        if (bFreePlayPause)
-        {
-            if (auto* Car = Cast<APaddleCar>(GetPawn())) Game->ResetPractice(*Car);
-        }
+        ReleaseMenuPreview();
     }
 }
 
 int32 APaddlePlayerController::ParkSelection() const
 {
-    return bLobbyOpen ? LobbyChoice - PaddleLobbyUI::Count : bFreePlayPause ? PauseChoice - 4 : HomeChoice - HomeRows();
+    return bLobbyOpen ? LobbyChoice - PaddleLobbyUI::Count : CourtChoice - PaddlePicker::Park;
 }
 
 bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 First)
@@ -2239,13 +2242,6 @@ EPaddleMap APaddlePlayerController::GetSelectedMap() const
     if (const auto* State = GetWorld()->GetGameState<APaddleLanState>()) return State->Lobby.Map;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     return Game && Game->GetArena() ? Game->GetArena()->GetMap() : EPaddleMap::Standard;
-}
-
-void APaddlePlayerController::CycleHomeMap(int32 Direction)
-{
-    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    if (Game && bHome && BlendRemaining <= 0 && !bControlsMenuOpen && Game->CycleMap(Direction))
-        BuildParkedCar();
 }
 
 void APaddlePlayerController::HighlightHome(int32 Choice)
@@ -2300,7 +2296,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
     else if (Choice == MapRow)
     {
-        CycleHomeMap(1);
+        OpenCourtPicker();
     }
     else if (Choice == 2) ToggleControlsMenu();
     else if (Choice == 3)
@@ -2368,9 +2364,6 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
         }
     }
     const int32 Count = HomeRows();
-    if (HandleParkInput(Key, HomeChoice, Count)) return;
-    if (GetHomeChoice() == MapRow && (Key == EKeys::Left || Key == EKeys::Right ||
-        Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)) return CycleHomeMap(Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1);
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
         HighlightHome((GetHomeChoice() + 1) % Count);

@@ -231,7 +231,12 @@ void APaddleArena::BuildObstacles()
 
 void APaddleArena::RefreshObstacles(uint32 Seed, FPaddleCourtQuery& Query, const FPaddleParkSettings& Settings)
 {
-    if (Layout != EPaddleMap::Reshuffle || (LayoutSeed == Seed && ParkSettings == Settings)) return;
+    if (LayoutSeed == Seed && ParkSettings == Settings) return;
+    if (Layout != EPaddleMap::Reshuffle)
+    {
+        ParkSettings = Settings;
+        return;
+    }
     ParkSettings = Settings;
     LayoutSeed = Seed;
     Obstacles->DestroyComponent();

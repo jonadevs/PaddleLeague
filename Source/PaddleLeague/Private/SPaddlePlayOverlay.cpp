@@ -44,16 +44,17 @@ namespace
         }
     };
 
-    Vec Button(int32 I) { return I == 3 ? Vec(879,474) : Vec(64,255+62*I); }
+    Vec Button(int32 I, int32 Side) { return I == Side ? Vec(879,474) : Vec(64,255+62*I); }
 
-    int32 Hit(const FGeometry& G, const FPointerEvent& E)
+    int32 Hit(const FGeometry& G, const FPointerEvent& E, bool Learning)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
-        for (int32 I=0; I<4; ++I)
+        const int32 Side = Learning ? 3 : 4;
+        for (int32 I=0; I<=Side; ++I)
         {
-            const Vec D = P-Button(I);
-            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==3 ? 325 : 308) && D.Y < (I==3 ? 44 : 56)) return I;
+            const Vec D = P-Button(I,Side);
+            if (D.X >= 0 && D.Y >= 0 && D.X <= (I==Side ? 325 : 308) && D.Y < (I==Side ? 44 : 56)) return I;
         }
         return INDEX_NONE;
     }
@@ -766,11 +767,14 @@ namespace
         Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),Learning ? TEXT("Tutorial") : TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
         Label(O+Vec(218,183),Learning ? FString(Won ? TEXT("Goal!") : TEXT("Paused")) :
             FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
-        const TCHAR* Actions[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
+        const TCHAR* Practice[] = {TEXT("Resume"),TEXT("Change court"),TEXT("Settings"),TEXT("Main Menu")};
+        const TCHAR* Lesson[] = {TEXT("Resume"),TEXT("Settings"),TEXT("Main Menu")};
+        auto* Actions = Learning ? Lesson : Practice;
+        const int32 Side = Learning ? UE_ARRAY_COUNT(Lesson) : UE_ARRAY_COUNT(Practice);
         if (Won) Actions[0] = Game->GetLesson() == EPaddleLesson::Goal ? TEXT("Raised Goals") : TEXT("Finish");
-        for (int32 I=0; I<3; ++I)
+        for (int32 I=0; I<Side; ++I)
         {
-            const Vec B = O+Button(I);
+            const Vec B = O+Button(I,Side);
             const bool Active = Player.GetPauseChoice()==I;
             const auto Ink = Active ? Pine : Cream;
             if (Active) Box(B,{308,56},Honey,0,&Touring::Button);
@@ -779,18 +783,20 @@ namespace
         if (Learning)
         {
             LessonCard(Player,*Game,true);
-            const Vec Retry = O+Button(3);
-            const bool Active = Player.GetPauseChoice()==3;
+            const Vec Retry = O+Button(Side,Side);
+            const bool Active = Player.GetPauseChoice()==Side;
             if (Active) Box(Retry,{325,44},Honey,0,&Touring::Button);
             Label(Retry+Vec(162,22),TEXT("Retry lesson"),18,Active ? Pine : Cream,.5f);
         }
         else
         {
+            const TCHAR* Shortcut = !Player.UsesMenuGamepad() ? TEXT("C") : Player.UsesPlayStation() ? TEXT("Square") : TEXT("X");
+            Key(O+Vec(418,345),Shortcut,26,Player.UsesMenuGamepad() && !Player.UsesPlayStation());
             Label(O+Vec(879,190),TEXT("Ball controls"),22,Cream);
             const bool Show = Player.GetPreferences().bShowBallControls;
-            const Vec T = O+Button(3);
-            if (Player.GetPauseChoice()==3) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
-            Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==3 ? Pine : Cream);
+            const Vec T = O+Button(Side,Side);
+            if (Player.GetPauseChoice()==Side) Box(T-Vec(10,0),{345,44},Honey,0,&Touring::Button);
+            Label(T+Vec(0,22),TEXT("Show while driving"),14,Player.GetPauseChoice()==Side ? Pine : Cream);
             Box(T+Vec(285,11),{40,22},Show ? Pine : Touring::Surface,0,&Round);
             Box(T+Vec(Show ? 306 : 288,14),{16,16},Show ? Honey : Cream,0,&Round);
             Label(T+Vec(0,66),Player.GetMenuFeedback(),13,Cream);
@@ -982,7 +988,7 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
 {
     if (!Player.IsValid() || Mode != EPaddleOverlay::Pause || E.GetCursorDelta().IsNearlyZero()) return FReply::Unhandled();
     Player->UseMenuPointer();
-    const int32 I = Hit(G,E);
+    const int32 I = Hit(G,E,Player.IsValid() && Player->InTutorial());
     if (I!=INDEX_NONE) Player->FocusPauseChoice(I);
     return FReply::Handled();
 }
@@ -990,7 +996,7 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
 FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
     if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
-    Pressed = Hit(G,E);
+    Pressed = Hit(G,E,Player.IsValid() && Player->InTutorial());
     if (Player.IsValid() && Pressed!=INDEX_NONE) Player->FocusPauseChoice(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
@@ -998,7 +1004,7 @@ FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerE
 FReply SPaddlePlayOverlay::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
     if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
-    const int32 I = Hit(G,E);
+    const int32 I = Hit(G,E,Player.IsValid() && Player->InTutorial());
     const bool Click = I!=INDEX_NONE && I==Pressed;
     Pressed = INDEX_NONE;
     if (Click && Player.IsValid()) Player->ChoosePause(I);

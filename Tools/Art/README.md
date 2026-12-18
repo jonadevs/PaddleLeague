@@ -28,26 +28,29 @@ The original collision box and suspension stay in place. At game scale the low r
 
 To rebuild just these two meshes, build PaddleLeagueEditor, close the editor in this checkout and run `.\Tools\Art\BuildMatchAssets.ps1 -NVision74 -ToolsPort 58194` with an unused port. Run the [strict fit checks](../FitChecks.md) with `-CarBody=NVision74`.
 
-## Kestrel Line playtest
+## Kestrel playtest
 
 [PlayKestrel.cmd](../../PlayKestrel.cmd) enters Free Play with Kestrel. [PlayGarage.cmd](../../PlayGarage.cmd) opens the main menu and respects the last equipped car. Both use `Saved/KestrelPlaytest`. They prefer a local Windows Development package and otherwise launch the built UE 5.9 editor game. Repackage if you have an older package.
 
 New profiles and saves without a recognized body use Kestrel. **Garage → Equip** saves a stable identifier. Each player sees their choice on both teams. For a one-session override or a comparison run, launch with `-Kestrel` or `-ModernRally`. The orange and blue team parameters still come from `PaddleSkins::CarPaint`.
 
-### Rebuilding from the Line scene
+### Rebuilding from Stage 06
 
-Build PaddleLeagueEditor and close the editor in this checkout first. Supply the original 128-part Line scene. Git LFS may mark the existing Kestrel assets read-only. Check that they are writable in your dedicated worktree before reimporting. [The exporter](Car/BuildKestrel.py) only reads it. It writes FBX files into `Saved/Art/Match`. The output assets in `Content/PaddleLeague/Styles/Match` include all materials and LODs needed at runtime.
+The runtime assets are in `Content/PaddleLeague/Styles/Match`. The external Stage 06 asset pack is only needed to regenerate them. Build PaddleLeagueEditor and close the editor in this checkout first. Make sure the Kestrel assets in your own worktree are writable and choose two unused ports.
 
 ```powershell
-.\Tools\Art\BuildMatchAssets.ps1 -Kestrel -Blend 'D:\Art\Kestrel-Line\Kestrel.blend' -ToolsPort 18791
-.\Tools\CaptureStyle.ps1 -CarReview -Style Stadium -Kestrel -ToolsPort 18793
+Expand-Archive -LiteralPath 'D:\Art\Kestrel-06-Assets.zip' -DestinationPath '.\Saved\Kestrel\Stage06'
+.\Tools\Art\BuildMatchAssets.ps1 -Kestrel -Stage06 '.\Saved\Kestrel\Stage06' -ToolsPort 29751
+.\Tools\CaptureStyle.ps1 -CarReview -Style Stadium -Kestrel -ToolsPort 29753
 ```
 
-The first level uses 199,899 triangles for the assembled car. The next levels total 67,967, 16,990 and 10,403 triangles when all parts reach the corresponding screen thresholds. Wheels keep their third level at long distance for roundness. Each component selects its level independently.
+Pass the directory containing `Layout.json`, `FBX` and `Textures`. [The Blender adapter](Car/BuildKestrel.py) works on copies in memory and writes to `Saved/Art/Match`. It adapts the inner wheel wells, ducts and undertray for steering, separates the fixed brake hardware from the body and moves the outlet pivot to the boost origin. The steering brackets cancel wheel spin so the calipers follow the front wheels through turns.
 
-The exporter reduces the body, glazing, one wheel and one outlet separately. The game places the wheel on four hubs and mirrors the outlet on the left. UVs 2–5 carry linear surface data compatible with the court shaders. UV5.y carries coat weight. Real sky and arena lighting combine with a material-local horizon and soft strip reflection. Alpine Dusk retains its stylized paint override.
+The assembled car uses 158,915 triangles at full detail. The body, smoked glass and two outlets have four levels of detail. The four wheels and four brake assemblies keep their third level at long distance. Each component selects its level independently.
 
-The model is scaled uniformly to about 145 × 65 × 46 cm. The visual nose projects 8 cm past the collision box and the tail projects 17 cm past it. The flanks sit about 11 cm inside the box. The low roof is about 11 cm below the physical top, so a carried ball can show a gap. Wheel contact rays, hitbox and camera remain unchanged. The [fit checks](../FitChecks.md) measure the visual envelope separately and still check the physics box exactly.
+The materials sample the Stage 06 DirectX normals and local occlusion from UV0. Full-precision UVs 2–5 carry linear color, roughness, metallic, lamp intensity, paint mask and coat weight. These preserve thin trim and LEDs at a distance. Opaque smoked glass and clear coat combine arena lighting with a material-local horizon and soft strip reflection. Alpine Dusk retains its stylized paint override.
+
+The visible car measures about 148 × 66 × 47 cm including the tires. The nose extends about 9 cm past the collision box and the tail about 19 cm. The body sides sit about 11 cm inside the box. The roof is about 10 cm below the physical top, so a carried ball can show a gap. Wheel contact rays, hitbox and camera remain unchanged. The [fit checks](../FitChecks.md) verify the visual envelope, component counts, brake orientation, steering clearance and boost alignment separately from the physics box.
 
 ## Modern Rally and Orbit
 

@@ -14,7 +14,7 @@ TConstArrayView<FPaddleCarModel> PaddleSkins::Models()
 {
     static const FPaddleCarModel Roster[] = {
         {TEXT("Kestrel"), TEXT("Kestrel"), TEXT("SM_Kestrel"), TEXT("SM_KestrelWheel"), TEXT("SM_KestrelOutlet"),
-            {69.56, 38.07, -114.5, 22., -39.4, true, 21.009, -8.5, {102.68, -115.82, 48.53, 12.02}}},
+            {69.56, 38.07, -115.804, 25.603, -40.308, true, 20.975, -8.5, {104.36, -118.52, 48.19, 13.70}}},
         {TEXT("ModernRally"), TEXT("Modern Rally"), TEXT("SM_ModernRally"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"), {}},
         {TEXT("Vesper"), TEXT("Vesper"), TEXT("SM_Vesper"), TEXT("SM_RallyWheel"), TEXT("SM_RallyOutlet"),
             {68.27, 43.5, -103.08, 24.3, -11.5, false, 25., 0., {106., -104.46, 52.89}}},
@@ -114,6 +114,7 @@ namespace
                 FVector(1.81, 1.30, 0.58)), Assets.Surface, Paint, Root);
         }
 
+        UStaticMesh* Brake = Layout.bKestrel ? MatchMesh(TEXT("SM_KestrelBrake")) : nullptr;
         for (USceneComponent* Hub : Target.Hubs)
         {
             // The authored rim faces +Y. Turn the whole wheel on the left without mirroring its normals.
@@ -122,6 +123,18 @@ namespace
             {
                 const double Phase = Layout.bKestrel && Hub->GetRelativeLocation().X > 0. ? 6.3 : 0.;
                 MatchPart(Car, Wheel, FTransform(FRotator(Phase, Yaw, 0)), Paint, Hub, Assets);
+            }
+            if (Brake)
+            {
+                // The bracket follows steering. PaddleCar cancels hub spin on this child.
+                auto* Bracket = NewObject<USceneComponent>(&Car);
+                Car.AddInstanceComponent(Bracket);
+                Bracket->SetupAttachment(Hub);
+                Bracket->ComponentTags.Add(TEXT("PaddleBrake"));
+                Bracket->RegisterComponent();
+                const bool bFront = Hub->GetRelativeLocation().X > 0.;
+                const double Flip = bFront == (Yaw == 0.) ? 0. : 180.;
+                MatchPart(Car, Brake, FTransform(FRotator(Flip, Yaw, 0)), Paint, Bracket, Assets);
             }
         }
 

@@ -5,6 +5,7 @@
 #include "PaddleCourtQuery.h"
 #include "PaddleStyle.h"
 #include "PaddleLobby.h"
+#include "PaddleMatchStats.h"
 #include "PaddleReconnect.h"
 #include "PaddleGameMode.generated.h"
 
@@ -64,6 +65,7 @@ public:
     bool CanDrive() const { return (!bLan && !IsDuel()) || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
     bool IsOvertime() const { return bOvertime; }
     int32 GetBlueGoals() const { return BlueGoals; }
+    const FPaddleMatchStats& GetMatchStats() const { return MatchTracker.Stats; }
     int32 GetOrangeGoals() const { return OrangeGoals; }
     // Offline tests and training refer to the two scores by driver.
     int32 GetPlayerGoals() const { return BlueGoals; }
@@ -148,6 +150,7 @@ private:
     // Steps since the last kickoff arrived (or since play began in training). Pad and touch timers use it, so
     // their exact values don't depend on how long the session ran before the match.
     int64 RuleSteps = 0;
+    FPaddleMatchTracker MatchTracker;
     double LastBallVz = 0.0;
     int32 MatchSeed = DefaultMatchSeed;
     FRandomStream MatchRandom{DefaultMatchSeed};

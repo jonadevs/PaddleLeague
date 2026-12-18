@@ -153,7 +153,7 @@ try {
         $log = "$run\$side.log"
         if ($Doubles) {
             $seat = [array]::IndexOf($sides, $side)
-            foreach ($event in "doubles ready seat $seat", 'four cars drove', 'doubles rematch vote', 'guest pair demolition and respawn') {
+            foreach ($event in "doubles ready seat $seat", 'four cars drove', 'stats guest goal', 'doubles rematch vote', 'guest pair demolition and respawn') {
                 if (!(Select-String -Quiet -SimpleMatch "LAN TEST $event" $log)) { throw "Missing $event in $log" }
             }
         }

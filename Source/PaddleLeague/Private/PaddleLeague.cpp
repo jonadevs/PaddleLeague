@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Older controllers don't understand the host removal RPC.
-        FNetworkVersion::SetGameNetworkProtocolVersion(7);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(7);
+        // The score snapshot now includes per-seat totals and goal attribution.
+        FNetworkVersion::SetGameNetworkProtocolVersion(8);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(8);
     }
 };
 

@@ -18,6 +18,9 @@ struct FPaddleMatchHUD
     bool bVotedRematch = false;
     bool bVotedLobby = false;
     bool bDoubles = false;
+    int32 LocalSeat = 0;
+    uint8 OrangeSeats = 0;
+    FString Names[4];
     struct FTag
     {
         FVector2f Position;

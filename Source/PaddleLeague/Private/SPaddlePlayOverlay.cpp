@@ -112,6 +112,7 @@ namespace
 
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
+        void MatchStats(const FPaddleMatchHUD& Match, bool Finished);
         void MatchDetails(const FPaddleMatchHUD& Match);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
@@ -188,8 +189,17 @@ namespace
             const bool Goal = Match.Notice == ENotice::Goal;
             const bool Strong = Goal || Match.Notice == ENotice::Go;
             const auto Accent = (Goal && !Match.Score.bBlueScored) || Match.Notice == ENotice::LastBall ? Orange : Ice;
-            const int32 Pt = Strong ? 23 : 15;
-            const float W = FMath::Max(106.f, Width(Match.Message,Pt) + (Strong ? 62 : 42));
+            int32 Pt = Strong ? 23 : 15;
+            while (Pt > 12 && Width(Match.Message,Pt) > 592) --Pt;
+            FString Detail;
+            if (Goal)
+            {
+                const auto& Stats = Match.Score.Stats;
+                if (Stats.Assist != INDEX_NONE) Detail = TEXT("Assist   ") + Match.Names[Stats.Assist] + TEXT("     /     ");
+                if (Stats.OwnGoal != INDEX_NONE) Detail = TEXT("Own goal by ") + Match.Names[Stats.OwnGoal] + TEXT("     /     ");
+                Detail += FString::Printf(TEXT("%d km/h"),Stats.GoalKmh);
+            }
+            const float W = FMath::Max(Goal ? Width(Detail,14)+40 : 106.f, Width(Match.Message,Pt) + (Strong ? 62 : 42));
             const float H = Strong ? 48 : 34;
             const Vec P((L.Size.X-W)*.5f,94-9*(1-Match.Opacity));
             const auto SavedTint = Tint;
@@ -197,6 +207,11 @@ namespace
             Box(P,{W,H},Strong ? Accent : Panel,-.34f);
             if (Strong) Box(P-Vec(11,0),{5,H},Accent,-.34f);
             Label(P+Vec(W,H)*.5f,Match.Message,Pt,Strong ? Navy : Accent,.5f);
+            if (Goal)
+            {
+                Box(P+Vec(-14,H),{W,32},Panel,-.34f);
+                Label(P+Vec(W*.5f-14,H+16),Detail,14,White,.5f);
+            }
             Tint = SavedTint;
         }
 
@@ -213,7 +228,9 @@ namespace
                 P.Y -= 32;
             if (P.Y < 8) continue;
             if (Match.bOnline && P.X+W > L.Size.X-275 && P.Y < (Match.bDoubles ? 170 : 120)) continue;
-            if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < 225+W*.5f && P.Y < (ShowNotice ? 150 : 92)) continue;
+            const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
+            if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < (Goal ? 360 : 225)+W*.5f &&
+                P.Y < (Goal ? 180 : ShowNotice ? 150 : 92)) continue;
             float Alpha = 1.f;
             if (Match.BallRadius > 0)
             {
@@ -230,6 +247,58 @@ namespace
             Box(P+Vec(-4,24),{W,2.5f},Team,-.34f);
             Label(P+Vec(W*.5f,12),Driver.Name,12,Team,.5f);
             Tint = SavedTint;
+        }
+    }
+
+    void FPainter::MatchStats(const FPaddleMatchHUD& Match, bool Finished)
+    {
+        const auto& Score = Match.Score;
+        const auto& Stats = Score.Stats;
+        const int32 Count = Match.bDoubles ? 4 : 2;
+        const uint8 All = (1 << Count) - 1;
+        const uint8 Winners = Score.Blue > Score.Orange ? All ^ Match.OrangeSeats : Match.OrangeSeats;
+        const uint8 Mvp = Finished ? Stats.MvpMask(Winners) : 0;
+        const float Height = 140 + Count*54;
+        const Vec O = L.Origin + Vec(Finished ? 504 : 284,360-Height*.5f);
+        Box(O,{712,Height},Panel);
+        Label(O+Vec(21,32),TEXT("MATCH STATS"),21,White);
+        const TCHAR* Headings[] = {TEXT("POINTS"),TEXT("GOALS"),TEXT("ASSISTS"),TEXT("SAVES"),TEXT("SHOTS")};
+        for (int32 I=0; I<UE_ARRAY_COUNT(Headings); ++I)
+            Label(O+Vec(320+I*86,33),Headings[I],11,White,.5f,false);
+
+        float Y = 62;
+        for (int32 Team=0; Team<2; ++Team)
+        {
+            const auto Color = Team ? Orange : Ice;
+            Box(O+Vec(0,Y),{712,29},Color.CopyWithNewOpacity(.15f));
+            Label(O+Vec(21,Y+14),Team ? TEXT("ORANGE") : TEXT("BLUE"),13,Color);
+            Y += 29;
+            for (int32 Seat=0; Seat<Count; ++Seat)
+            {
+                if (int32(!!(Match.OrangeSeats & (1 << Seat))) != Team) continue;
+                const Vec Row = O+Vec(0,Y);
+                Box(Row,{4,53},Color);
+                const bool Star = (Mvp & (1 << Seat)) != 0;
+                const FString Suffix = Match.bOnline && Seat == Match.LocalSeat ? TEXT(" (you)") : TEXT("");
+                FString Name = Match.Names[Seat];
+                const float Limit = Star ? 187 : 245;
+                if (Width(Name+Suffix,15) > Limit)
+                {
+                    while (!Name.IsEmpty() && Width(Name+TEXT("...")+Suffix,15) > Limit) Name.LeftChopInline(1);
+                    Name += TEXT("...");
+                }
+                Label(Row+Vec(21,27),Name+Suffix,15,White);
+                if (Star)
+                {
+                    Box(Row+Vec(219,15),{49,24},Color,-.25f);
+                    Label(Row+Vec(244,27),TEXT("MVP"),12,Navy,.5f);
+                }
+                const auto& S = Stats.Players[Seat];
+                const int32 Values[] = {S.Points(),S.Goals,S.Assists,S.Saves,S.Shots};
+                for (int32 I=0; I<UE_ARRAY_COUNT(Values); ++I)
+                    Label(Row+Vec(320+I*86,27),FString::FromInt(Values[I]),I ? 16 : 19,I ? White : Color,.5f);
+                Y += 54;
+            }
         }
     }
 
@@ -597,6 +666,13 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     {
         Paint.Scoreboard(Match);
         if (!Finished) Paint.MatchDetails(Match);
+        if (Finished || Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left))
+            Paint.MatchStats(Match,Finished);
+        else if (Match.Score.Phase == EDuelPhase::Countdown)
+        {
+            const auto Key = !Player->UsesMenuGamepad() ? TEXT("TAB") : Player->UsesPlayStation() ? TEXT("CREATE") : TEXT("VIEW");
+            Paint.Label({Paint.L.Size.X-28,185},FString(Key)+TEXT("    Match stats"),12,White,1,true,true);
+        }
     }
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {

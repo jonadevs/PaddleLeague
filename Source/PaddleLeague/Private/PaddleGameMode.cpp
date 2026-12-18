@@ -352,6 +352,14 @@ void APaddleGameMode::FinishStep(double DeltaTime)
 {
     const auto Bodies = MatchBodies();
     Bodies.Finish(DeltaTime);
+    if ((Phase != EDuelPhase::Kickoff && Phase != EDuelPhase::Playing) || !Bodies.Ball || !Arena) return;
+    const auto& StepBall = *Bodies.Ball;
+    const int32 Seat = StepBall.ContactSeat;
+    if (Seat == INDEX_NONE || !Bodies.Cars[Seat]) return;
+    const auto* Body = StepBall.GetStepBody();
+    if (!Body || FVector::DistSquared(StepBall.IncomingVelocity, FVector(Body->V())) < FMath::Square(30.)) return;
+    MatchTracker.Touch(Seat, Bodies.Cars[Seat]->IsOrange(), RuleSteps * PaddlePhysics::StepSeconds,
+        Arena->GetMap(), Body->X(), StepBall.IncomingVelocity, Body->V());
 }
 
 void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall)
@@ -403,6 +411,7 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
     if (IsBallScored(Location, Arena->GetMap()))
     {
         bBlueScored = Location.X > 0;
+        MatchTracker.Goal(bBlueScored, RuleSteps * PaddlePhysics::StepSeconds, FVector(Body->V()).Size());
         if (bBlueScored) ++BlueGoals;
         else ++OrangeGoals;
         Car.PlayGoal();
@@ -697,6 +706,7 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
     {
         Phase = EDuelPhase::Training;
         State->Lobby.ResetReady();
+        MatchTracker = {};
         BlueGoals = OrangeGoals = 0;
         bOvertime = false;
         Clock = State->Lobby.Minutes * 60.;
@@ -717,6 +727,7 @@ void APaddleGameMode::ReleaseSeat(APaddleLanState& State)
     State.ReservedSeconds = 0;
     State.Lobby.bResuming = false;
     State.Lobby.ResetReady();
+    MatchTracker = {};
     BlueGoals = OrangeGoals = 0;
     bOvertime = false;
     Clock = State.Lobby.Minutes * 60.;
@@ -798,6 +809,7 @@ void APaddleGameMode::StartDuel()
     }
     const auto* State = GetGameState<APaddleLanState>();
     Clock = State ? State->Lobby.Minutes * 60. : 300.;
+    MatchTracker = {};
     bOvertime = false;
     BlueGoals = OrangeGoals = 0;
     GoalAnnouncementUntil = 0;
@@ -846,6 +858,7 @@ void APaddleGameMode::PlaceKickoff(APaddleBall& StepBall)
     if (auto* Lan = GetGameState<APaddleLanState>()) Lan->NextRound();
     // Every match-long rule restarts here, so from this step the match goes on the same way every time.
     RuleSteps = 0;
+    if (Phase != EDuelPhase::Finished) MatchTracker.Kickoff();
     LastBallVz = 0.0;
     AddEvent(FString::Printf(TEXT("kickoff %d-%d%s%s"), BlueGoals, OrangeGoals,
         bOvertime ? TEXT(" overtime") : TEXT(""), Phase == EDuelPhase::Finished ? TEXT(" final") : TEXT("")));

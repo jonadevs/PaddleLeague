@@ -43,6 +43,14 @@ In a duel, the old park stays in place during the goal celebration. The next lay
 
 In the LAN or private online lobby, the host selects **Map** to cycle through **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
+### Match statistics
+
+Hold **Tab** or **View / Create** in a duel, 1v1 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.
+
+The goal banner shows the scorer, any assist and ball speed at the line in km/h. The last different teammate to touch the ball within five seconds gets the assist if the other team hasn't taken possession. A deflection that stays on target keeps the attacker's credit. An own goal counts for the opposing team without earning an individual goal.
+
+Shots and saves are estimates. After a hit the host checks for a direct path into a goal within three seconds, including floor bounces. This forecast ignores other cars and obstacles. Turning an opponent's on-target attempt away earns a save. A bank shot also counts if it scores. Rejoining a reserved seat keeps your totals. A rematch starts at zero.
+
 ### Reconnecting
 
 If an established connection drops, the guest returns to the menu and tries the same host up to three times. The waits are 2, 4 and 8 seconds, plus the time spent connecting. Press **Esc / B** to cancel. If the attempts fail, retry from the menu. The private code or LAN endpoint stays in memory only until you leave.

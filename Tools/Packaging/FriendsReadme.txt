@@ -33,6 +33,12 @@ votes. Teammates can bump each other. Only opponents can demolish your car.
 At the result, everyone must choose Rematch to play again immediately.
 If anyone chooses Lobby, everyone returns there after all votes are in.
 The scoreboard shows each guest's ping to the host. Dots mean it is measuring.
+Hold Tab or View / Create for match stats. Results show the table and MVP.
+Goals earn 100 points, assists and saves 50 each, and shots 10 each.
+The host estimates shots and saves from the ball's path. An assist requires
+a teammate's touch within five seconds of the goal. The goal banner shows
+the ball's speed in km/h at the goal line. Rejoining keeps your stats.
+Rematches reset them.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
 For guests, F3 counts corrections of at least 1 cm in the last second.
 After a match or disconnect, open %LOCALAPPDATA%\PaddleLeague\Saved\Network

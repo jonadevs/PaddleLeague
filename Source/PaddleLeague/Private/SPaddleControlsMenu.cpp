@@ -214,15 +214,6 @@ namespace
             TEXT("Demo transition time"),
             TEXT("Preview spawn transition time"),
             TEXT("Change spawn preview time"),
-            TEXT("Free look (controller)"),
-            TEXT("Free look (mouse)"),
-            TEXT("Only free look when ball cam is off"),
-            TEXT("Free look smoothing"),
-            TEXT("Free look speed"),
-            TEXT("Free look acceleration"),
-            TEXT("Free look deceleration"),
-            TEXT("Free look deadzone"),
-            TEXT("Mouse free look deadzone"),
             TEXT("Center dot"),
             TEXT("Stick dead zone"),
             TEXT("Display mode"),
@@ -625,15 +616,6 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     if (Row == FPlayer::DemoRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.DemoTime * 0.01));
     if (Row == FPlayer::PreviewRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.PreviewTime * 0.01));
     if (Row == FPlayer::PreviewChangeRow) return FText::FromString(FString::Printf(TEXT("%.2f s"), P.PreviewChangeTime * 0.01));
-    if (Row == FPlayer::FreePadRow) return FText::FromString(P.bFreePad ? TEXT("On") : TEXT("Off"));
-    if (Row == FPlayer::FreeMouseRow) return FText::FromString(P.bFreeMouse ? TEXT("On") : TEXT("Off"));
-    if (Row == FPlayer::FreeChaseRow) return FText::FromString(P.bFreeChaseOnly ? TEXT("On") : TEXT("Off"));
-    if (Row == FPlayer::FreeSmoothRow) return FText::FromString(P.bFreeSmooth ? TEXT("On") : TEXT("Off"));
-    if (Row == FPlayer::FreeSpeedRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeSpeed * 0.1));
-    if (Row == FPlayer::FreeAccelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeLookRate(P.FreeAcceleration)));
-    if (Row == FPlayer::FreeDecelerationRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeLookRate(P.FreeDeceleration)));
-    if (Row == FPlayer::FreeDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.FreeDeadZone * 0.01));
-    if (Row == FPlayer::MouseDeadZoneRow) return FText::FromString(FString::Printf(TEXT("%.2f"), P.MouseDeadZone * 0.01));
     if (Row == FPlayer::DotRow) return FText::FromString(P.bCenterDot ? TEXT("On") : TEXT("Off"));
     if (Row == FPlayer::DeadZoneRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.DeadZonePercent));
     if (Row == FPlayer::GameFpsRow || Row == FPlayer::IdleFpsRow)

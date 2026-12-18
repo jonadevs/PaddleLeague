@@ -258,8 +258,7 @@ Both cars use the same boost pads. Hitting the other car at supersonic speed dem
 | Air roll modifier | Left Ctrl | Unbound |
 | Air roll left / right | Q / C | Left stick click / L3 and right stick click / R3 |
 | Ball camera | V | Y / Triangle |
-| Look around | Hold Left Alt and move the mouse | Right stick |
-| Recenter free look | Middle mouse button | D-pad down if unbound |
+| Swivel camera (returns on release) | — | Right stick |
 | Preview a respawn spot | Hold 1, 2, 3 or 4 during the respawn view | — |
 | Rear view (hold) | B | X / Square |
 | Reset the car and ball | R | View / Create |
@@ -283,7 +282,7 @@ Press **Esc** or **Menu / Options** to pause and see your ball controls, goal co
 
 Tap **Right** and then **B / Circle** while the ball is high to practise an aerial save. Tap **Left** to call it back. The two placements match your speed. If a wall blocks one placement, the game tries the other. **R / View** still resets the car and ball together.
 
-If free look is off-centre, **Down** recentres it first. Tap again for possession. If you have assigned a shortcut to a driving or camera control, that binding wins and the Free Play guide shows the keyboard key instead. These shortcuts are inactive in menus, 1v1 and LAN.
+If you have assigned a shortcut to a driving or camera control, that binding wins and the Free Play guide shows the keyboard key instead. These shortcuts are inactive in menus, 1v1 and LAN.
 
 ### Settings
 
@@ -295,11 +294,11 @@ Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Eng
 
 In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
 
-The named **Default** preset still selects the original 90° camera. Try **Balanced** for 100° or **Wide Angle** for a higher 110° view. **Legacy** uses a shorter, softer camera. **Modern** enables mouse free look and makes V a hold button. Selecting **Custom** keeps your current values.
+The named **Default** preset still selects the original 90° camera. Try **Balanced** for 100° or **Wide Angle** for a higher 110° view. **Legacy** uses a shorter, softer camera. **Modern** sets the keyboard ball camera key (V by default) to Hold and leaves the controller setting unchanged. Selecting **Custom** keeps your current values.
 
 - **Stiffness** controls how tightly chase cam follows turns and how far both cameras pull back at speed. At 0.00 the boom can extend by 114.7 cm. At 1.00 it stays fixed. **Transition speed** controls the switch between chase and ball cam. Set it to 2.00 for an instant switch.
-- **Swivel speed** controls how quickly the right stick moves the view and how quickly it centers on release. **Free look** keeps your viewing direction on release. Enable it independently for controller and mouse. Hold **Left Alt** for a temporary mouse look, then release to restore the prior direction. Hold **B** or **X / Square** for rear view.
-- Ball cam aims at the ball unless you look around. It tilts up for a high ball, which can move the car below the frame. Near a wall it can glide sideways to keep the ball visible. Obstructing sections of the walls, goal frame and ceiling fade independently.
+- **Swivel speed** controls how quickly the right stick moves the view and how quickly it centers on release. Hold **B** or **X / Square** for rear view.
+- Ball cam aims at the ball unless you swivel or hold rear view. It tilts up for a high ball, which can move the car below the frame. Near a wall it can glide sideways to keep the ball visible. Obstructing sections of the walls, goal frame and ceiling fade independently.
 - **Demo transition time** controls the flight to the respawn point. **Preview spawn transition time** and **Change spawn preview time** control the first manual preview and the move between previews. Release the number key to return to the actual random spawn. Previewing a spot leaves the match unchanged.
 
 Older saves keep the chosen field of view and stick dead zone. Distance is converted to the nearest 10 cm, height starts at 120 cm, and the old switch setting maps to transition speed. See the [camera research notes](Planung/RLFeelResearch.md#camera-settings-december-2026) for the measurements and approximations.
@@ -390,7 +389,7 @@ Use `PaddleLeague.Practice.RoofDribble` for roof carries: a centred ball balanci
 
 Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows the ball's height. Add `-HeightScreens` with rendering enabled to capture normal carry and 20 cm higher in car cam and ball cam, plus the marker over a bank.
 
-Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold, swivel and free look. `PaddleLeague.Practice.ControllerBindings` tests presets, saving and restoring. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
+Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, saving and restoring. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
 
 Use `PaddleLeague.Camera` for the view during wall play. The playable boundary is a cable enclosure (side walls, corners, goal backs and sides, and the whole ceiling) with a solid recessed room 5 m beyond it; `Enclosure` checks that the cables have no collision, cover the boundary, fade locally and restore, and that the collision shapes are unchanged. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
 

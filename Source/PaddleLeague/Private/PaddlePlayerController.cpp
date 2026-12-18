@@ -132,7 +132,7 @@ namespace
     bool KeyboardKeyAllowed(FKey Key)
     {
         return Key.IsValid() && !Key.IsGamepadKey() && !Key.IsMouseButton() && !Key.IsAnalog()
-            && Key != EKeys::Escape && Key != EKeys::BackSpace && Key != EKeys::LeftAlt
+            && Key != EKeys::Escape && Key != EKeys::BackSpace
             && Key != EKeys::F1 && Key != EKeys::F3 && Key != EKeys::Tilde
             && Key != EKeys::One && Key != EKeys::Two && Key != EKeys::Three
             && Key != EKeys::Four && Key != EKeys::Five;
@@ -298,8 +298,7 @@ void FPaddleCameraSettings::CycleCameraPreset(int32 Direction)
     const int32 Next = ((Current == INDEX_NONE ? Count : Current) + Direction + Count + 1) % (Count + 1);
     bCustomPreset = Next == Count;
     if (bCustomPreset) return;
-    // The Modern preset pairs mouse free look with hold-to-track on the keyboard only.
-    bFreeMouse = bHoldBallCam = Next == Count - 1;
+    bHoldBallCam = Next == Count - 1; // Modern uses hold-to-track on the keyboard.
     const auto& P = CameraPresets[Next];
     FieldOfView = P.Fov;
     Distance = P.Distance;
@@ -340,11 +339,6 @@ void FPaddlePreferences::Clamp()
     DemoTime = FMath::Clamp(DemoTime, 0, 100);
     PreviewTime = FMath::Clamp(PreviewTime, 0, 50);
     PreviewChangeTime = FMath::Clamp(PreviewChangeTime, 0, 50);
-    FreeSpeed = FMath::Clamp(FreeSpeed, 10, 100);
-    FreeAcceleration = FMath::Clamp(FreeAcceleration, 0.f, 100.f);
-    FreeDeceleration = FMath::Clamp(FreeDeceleration, 0.f, 100.f);
-    FreeDeadZone = FMath::Clamp(FreeDeadZone, 0, 100);
-    MouseDeadZone = FMath::Clamp(MouseDeadZone, 0, 100);
     DeadZonePercent = FMath::Clamp(DeadZonePercent, 0, 40);
     if (!MakeArrayView(GameRates).Contains(GameFPS)) GameFPS = FPaddlePreferences{}.GameFPS;
     if (!MakeArrayView(IdleRates).Contains(IdleFPS)) IdleFPS = FPaddlePreferences{}.IdleFPS;
@@ -632,18 +626,12 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case EffectsRow: return TEXT("Driving effects, impacts, goals and menu clicks.");
     case AmbienceRow: return TEXT("Soft background wind in the arena.");
     case CrowdRow: return TEXT("Spectators and goal cheers. Set to 0% to silence the crowd.");
-    case CameraPresetRow: return TEXT("Modern enables mouse look and hold-to-track on the ball camera key.");
+    case CameraPresetRow: return TEXT("Choose a preset or adjust the settings below for a custom view. Modern sets keyboard ball cam to Hold.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
     case FieldOfViewRow: return TEXT("Wider angles show more of the court.");
     case InvertRow: return TEXT("Reverse the vertical direction of the camera stick.");
     case BallModeRow: return TEXT("Hold the assigned key to track the ball or tap it to switch cameras.");
     case PadBallModeRow: return TEXT("Hold the ball cam button to track the ball or tap it to switch cameras.");
-    case FreePadRow: return TEXT("Keep your view on release. D-pad down centres it before taking possession in Free Play.");
-    case FreeChaseRow: return TEXT("Limit free look to the chase camera.");
-    case FreeSmoothRow: return TEXT("Ease into and out of free look instead of changing speed instantly.");
-    case FreeSpeedRow: return TEXT("How quickly free look moves around the car.");
-    case FreeDeadZoneRow: return TEXT("Ignore small stick movements while using free look.");
-    case MouseDeadZoneRow: return TEXT("Ignore small mouse movements while using free look.");
     case DotRow: return TEXT("Mark the centre of the screen during play.");
     case DeadZoneRow: return TEXT("Ignore small stick movements to prevent drift.");
     case HeightRow: return TEXT("Camera height above the car in centimetres.");
@@ -655,9 +643,6 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case DemoRow: return TEXT("Time to move to your respawn point after a demolition. Zero cuts straight there.");
     case PreviewRow:
     case PreviewChangeRow: return TEXT("Hold 1–4 during the respawn view to preview a spot. Spawning stays random.");
-    case FreeMouseRow: return TEXT("Hold Left Alt for temporary mouse look. Middle click to recenter.");
-    case FreeAccelerationRow:
-    case FreeDecelerationRow: return TEXT("Higher values respond faster when smoothing is on.");
     case StyleRow: return IsLan() ? TEXT("The host chooses the court in the match lobby.") : TEXT("Switch courts without restarting the current game.");
     case QualityRow:
         if (Preferences.GetGraphics(Active).IsCustom())
@@ -1332,15 +1317,6 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
     if (Row == DemoRow) Preferences.DemoTime += Direction * 5;
     if (Row == PreviewRow) Preferences.PreviewTime += Direction * 5;
     if (Row == PreviewChangeRow) Preferences.PreviewChangeTime += Direction * 5;
-    if (Row == FreePadRow) Preferences.bFreePad = !Preferences.bFreePad;
-    if (Row == FreeMouseRow) Preferences.bFreeMouse = !Preferences.bFreeMouse;
-    if (Row == FreeChaseRow) Preferences.bFreeChaseOnly = !Preferences.bFreeChaseOnly;
-    if (Row == FreeSmoothRow) Preferences.bFreeSmooth = !Preferences.bFreeSmooth;
-    if (Row == FreeSpeedRow) Preferences.FreeSpeed += Direction;
-    if (Row == FreeAccelerationRow) Preferences.FreeAcceleration += Direction * 0.5f;
-    if (Row == FreeDecelerationRow) Preferences.FreeDeceleration += Direction * 0.5f;
-    if (Row == FreeDeadZoneRow) Preferences.FreeDeadZone += Direction;
-    if (Row == MouseDeadZoneRow) Preferences.MouseDeadZone += Direction;
     if (Row == DotRow) Preferences.bCenterDot = !Preferences.bCenterDot;
     if (Row == DeadZoneRow) Preferences.DeadZonePercent += Direction * 2;
     if (Row == DisplayModeRow)

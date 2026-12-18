@@ -162,7 +162,7 @@ void FPaddleShift::Reset()
     Form = EForm::Driving;
     Car.FormStep = 0;
     Car.CourtAudio->Inputs->OnFoot.Store(false);
-    Progress = Stride = Gait = HintTime = 0;
+    Progress = Stride = Gait = HintTime = Focus = 0;
     Run = Height = VerticalSpeed = Landing = 0;
     bBraking = false;
     Velocity = FVector::ZeroVector;
@@ -201,12 +201,17 @@ void FPaddleShift::Tick(float Delta, APaddlePlayerController& Player)
 
 FVector FPaddleShift::MoveInput(float Delta, APaddlePlayerController& Player)
 {
-    float X, Y;
-    Player.GetInputMouseDelta(X,Y);
-    const FVector2D Stick = Player.GetCameraStick();
-    const FVector2D Look = Stick.Size() > .2 ? Stick : FVector2D::ZeroVector;
-    OrbitYaw = FRotator::NormalizeAxis(OrbitYaw + X * .22 + Look.X * Delta * 145);
-    Pitch = FMath::Clamp(Pitch + Y * .18 + Look.Y * Delta * 95, -60., 14.);
+    // OrbitYaw also drives the walk axes sent to the server. In ball cam
+    // forward follows the ball's bearing, independent of the shoulder offset.
+    if (!Car.IsBallCameraActive())
+    {
+        float X, Y;
+        Player.GetInputMouseDelta(X,Y);
+        const FVector2D Stick = Player.GetCameraStick();
+        const FVector2D Look = Stick.Size() > .2 ? Stick : FVector2D::ZeroVector;
+        OrbitYaw = FRotator::NormalizeAxis(OrbitYaw + X * .22 + Look.X * Delta * 145);
+        Pitch = FMath::Clamp(Pitch + Y * .18 + Look.Y * Delta * 95, -60., 14.);
+    }
     FVector Axis(Player.GetInputAnalogKeyState(EKeys::Gamepad_LeftY),
                  Player.GetInputAnalogKeyState(EKeys::Gamepad_LeftX), 0);
     if (Axis.Size() < .18) Axis = FVector::ZeroVector;
@@ -419,21 +424,55 @@ void FPaddleShift::MatchTick(float Delta, APaddlePlayerController* Local)
     }
 }
 
-void FPaddleShift::Camera(FMinimalViewInfo& View) const
+void FPaddleShift::Camera(FMinimalViewInfo& View, float Delta, float SwitchSeconds, bool bTracking)
 {
     const double Blend = FMath::SmoothStep(.0,.92,Progress);
-    const FVector Target = Car.GetActorLocation() + FVector(0,0,94-Ground-.18*Height);
-    const FRotator Aim(Pitch,OrbitYaw,0);
-    View.Rotation += (Aim - View.Rotation).GetNormalized() * Blend;
+    const FVector Target = Car.GetViewPose().GetLocation() + FVector(0,0,94-Ground-.18*Height);
+    // CalcCamera has already resolved the local ball, smoothed its tilt and
+    // stabilized the heading when it passes directly overhead. Reuse those
+    // results for both solo play and the guest's visually corrected ball.
+    const double Step = Delta / FMath::Max(.08f, SwitchSeconds);
+    Focus = FMath::Clamp(Focus + (bTracking ? Step : -Step), 0., 1.);
+    if (bTracking)
+    {
+        const double Heading = Car.BallCameraHeading.Rotation().Yaw;
+        OrbitYaw = FRotator::NormalizeAxis(FMath::FixedTurn(OrbitYaw,Heading,180.*Step));
+    }
+    const double Lock = FMath::SmoothStep(0.,1.,Focus);
+    const FRotator FreeAim(Pitch,OrbitYaw,0);
+    const double Length = BoomLength + 35.*Run;
+    FVector Offset = -FreeAim.Vector()*Length;
+    if (Lock > 0.)
+    {
+        // Look over the right shoulder. A low, centered car boom puts the
+        // robot's chest directly between the lens and a rolling ball.
+        const FVector Forward = FRotator(0,OrbitYaw,0).Vector();
+        const FVector Right = FVector::CrossProduct(FVector::UpVector,Forward);
+        // Keep the feet in frame when looking across the pitch. Up close
+        // allow a steeper angle so the robot doesn't hide a low touch.
+        const double Range = FVector::Dist2D(Target, Car.LastBallPosition);
+        const double MaxTilt = FMath::Lerp(.90, .18, FMath::SmoothStep(350., 1100., Range));
+        const double Tilt = FMath::Clamp(Car.BallCamTilt, -.45, MaxTilt);
+        const double Reach = Length + 80.;
+        FVector Tracking = Right*115. - Forward*(Reach*FMath::Cos(Tilt));
+        Tracking.Z = FMath::Max(35.-Target.Z, Reach*FMath::Sin(Tilt));
+        Offset = FMath::Lerp(Offset,Tracking,Lock);
+    }
     View.FOV = FMath::Lerp(double(View.FOV),88.+6.*Run,Blend);
     // Orbit rather than travelling straight through the torso when the new
     // driving direction is opposite the walking camera.
     const FVector Boom = Target - View.Location;
     const FRotator From = Boom.Rotation();
-    const FRotator Direction = From + (Aim-From).GetNormalized()*Blend;
-    const FVector Desired = Target - Direction.Vector()*FMath::Lerp(Boom.Size(),BoomLength+35.*Run,Blend);
+    const FRotator Direction = From + ((-Offset).Rotation()-From).GetNormalized()*Blend;
+    const FVector Desired = Target - Direction.Vector()*FMath::Lerp(Boom.Size(),Offset.Size(),Blend);
     FHitResult Hit;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(ShiftCamera),false,&Car);
     View.Location = Car.GetWorld()->SweepSingleByChannel(Hit,Target,Desired,FQuat::Identity,ECC_Camera,
         FCollisionShape::MakeSphere(13),Query) ? Hit.Location : Desired;
+    // Aim from the actual eye after collision. On release keep the last
+    // bearing so free orbit and movement resume without a turn back.
+    FRotator Aim = FreeAim;
+    if (Lock > 0.)
+        Aim += ((Car.LastBallPosition-View.Location).Rotation()-Aim).GetNormalized()*Lock;
+    View.Rotation += (Aim-View.Rotation).GetNormalized()*Blend;
 }

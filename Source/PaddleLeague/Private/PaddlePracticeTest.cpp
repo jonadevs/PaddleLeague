@@ -7395,7 +7395,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
         [this, World, P, Car, Game, SavedModel, Original, Slot, ShiftIndex, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
             Last = -1., Timeout = 0, WalkYaw = 0.]() mutable
         {
-            if (++Timeout > 4000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
+            if (++Timeout > 6000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
             if (Stage == 0)
             {
                 if (Shots && ++Frame == 20) FScreenshotRequest::RequestScreenshot(TEXT("ShiftGarage.png"),true,false);
@@ -7416,12 +7416,19 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
             const double Now = World->GetTimeSeconds();
             if (Last < 0) Last = Now;
             const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,
-                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.4,.5,.25,1.25,.48,.48,1.45,.28,.32,.1};
+                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.4,.5,.25,1.25,.48,.48,1.45,
+                                   .28,1.4,.48,.46,.54,.36,.36,.40,.48,1.44,.28,1.44,.44,.30,.08,.28,.32,.1};
             if (Now - Last < Wait[Stage]) return false;
             Last = Now;
             auto Capture = [Shots](const TCHAR* Name)
             {
                 if (Shots) FScreenshotRequest::RequestScreenshot(FString(Name)+TEXT(".png"),true,false);
+            };
+            auto OnTarget = [P,Game]()
+            {
+                const auto& View = P->PlayerCameraManager->GetCameraCacheView();
+                const FVector ToBall = Game->GetBall()->GetSkinRoot()->GetComponentLocation() - View.Location;
+                return FVector::DotProduct(View.Rotation.Vector(), ToBall.GetSafeNormal()) > .999;
             };
             switch (Stage++)
             {
@@ -7590,9 +7597,84 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 Game->ResetPractice(*Car);
                 break;
             case 30:
-                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                P->Preferences.bHoldBallCam = P->Preferences.bHoldPadBallCam = false;
+                P->Preferences.TransitionSpeed = 15;
+                if (Car->IsBallCameraActive()) TapKey(*P,EKeys::V);
+                Start = Car->GetActorLocation();
+                Game->GetBall()->ResetTo(FVector(Start.X, Start.Y+2400., APaddleBall::Radius));
+                TapKey(*P,EKeys::T);
                 break;
             case 31:
+                TapKey(*P,EKeys::V);
+                break;
+            case 32:
+                TestTrue(TEXT("Keyboard locks on to a ball to the right"), Car->IsBallCameraActive() && OnTarget());
+                Capture(TEXT("ShiftBallCam"));
+                SendKey(*P,EKeys::W,IE_Pressed);
+                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                break;
+            case 33:
+                TestTrue(TEXT("Sprint follows ball cam bearing"), Car->GetActorLocation().Y > Start.Y+330 && OnTarget());
+                TapKey(*P,EKeys::E);
+                Game->GetBall()->Launch(FVector(500,0,1000));
+                break;
+            case 34:
+                TestTrue(TEXT("Tracks a moving lob during a jump"), Car->GetActorLocation().Z > Start.Z+150 && OnTarget());
+                Capture(TEXT("ShiftBallLob"));
+                SendKey(*P,EKeys::W,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Pressed);
+                break;
+            case 35:
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Released);
+                TestTrue(TEXT("Controller toggles back to free orbit"), !Car->IsBallCameraActive() && !OnTarget());
+                P->Preferences.bHoldPadBallCam = true;
+                break;
+            case 36:
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Pressed);
+                break;
+            case 37:
+                TestTrue(TEXT("Controller hold tracks on foot"), Car->IsBallCameraActive() && OnTarget());
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Released);
+                break;
+            case 38:
+                TestFalse(TEXT("Releasing hold returns to orbit"), Car->IsBallCameraActive());
+                P->Preferences.bHoldPadBallCam = false;
+                TapKey(*P,EKeys::V);
+                TapKey(*P,EKeys::T);
+                break;
+            case 39:
+                TestTrue(TEXT("Ball cam survives folding"), !Car->IsShiftActive() && Car->IsBallCameraActive() && OnTarget());
+                Game->ResetPractice(*Car);
+                Start = FVector(0,APaddleArena::HalfWidth-320,APaddleCar::RideHeight);
+                Car->ResetTo(FTransform(Start));
+                Game->GetBall()->ResetTo(FVector(0,Start.Y-480,APaddleBall::Radius));
+                break;
+            case 40:
+                TapKey(*P,EKeys::T);
+                break;
+            case 41:
+                TestTrue(TEXT("Ball cam survives unfolding near the bank"), Car->IsShiftActive() && OnTarget());
+                Capture(TEXT("ShiftBallBank"));
+                break;
+            case 42:
+                WalkYaw = P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw;
+                Game->GetBall()->ResetTo(Car->GetActorLocation() + FVector(0,-150,540));
+                Game->GetBall()->Launch(FVector(0,600,0));
+                break;
+            case 43:
+                TestTrue(TEXT("Close overhead pass holds the camera bearing"), OnTarget() &&
+                    FMath::Abs(FRotator::NormalizeAxis(P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw-WalkYaw)) < 45.);
+                Capture(TEXT("ShiftBallOverhead"));
+                break;
+            case 44:
+                TapKey(*P,EKeys::V);
+                Game->ResetPractice(*Car);
+                break;
+            case 45:
+                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                break;
+            case 46:
                 TapKey(*P,EKeys::T);
                 TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
                 P->ShowHome();

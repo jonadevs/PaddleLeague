@@ -36,6 +36,14 @@ void APaddleCar::UpdateCameraInput(float DeltaTime, const APaddlePlayerControlle
         else if (bPressed) ToggleBallCamera();
     }
     bGamepadCameraHeld = bPressed;
+    // The walker handles its own orbit. Keep both ball cam bindings live,
+    // but do not feed a second swivel or a stale rear view into the fold.
+    if (IsShiftActive())
+    {
+        bRearView = false;
+        Swivel = FVector2D::ZeroVector;
+        return;
+    }
 
     bRearView = Player.GetGamepadValue(EPaddleControl::RearView) > 0.5f || GetInputAxisValue(TEXT("RearView")) > 0.5f;
 

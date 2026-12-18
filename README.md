@@ -10,14 +10,14 @@ See the [0.10.1 playtest notes](Planung/Online1v1Release.md) for controller and 
 
 Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in Free Play, bot duels, LAN and private online matches. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
-On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
+On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press **V / Y / Triangle** to track the ball over the robot’s shoulder. Forward now moves toward the ball. Toggle off to resume free orbit from that heading. Both forms share your Ball camera binding, Hold or Toggle preference and indicator. You can switch cameras while transforming or jumping.
 
 - Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
 - Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-Use the open pitch for walking. At a bank, move back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
+Use the open pitch for walking. At a bank, move back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint, jump and ball camera views.
 
 ## Split Goals
 

@@ -728,6 +728,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(C-Vec(3,3),{6,6},Panel);
         Paint.Box(C-Vec(2,2),{4,4},Cream);
     }
+    if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
+        Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Car->HasShift())
     {
         const bool Pad = Player->UsesMenuGamepad();
@@ -762,8 +764,6 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         }
     }
     Paint.Meter(Pref.BoostMeter,FMath::Clamp(FMath::RoundToInt(Car->GetBoostCharge()),0,100),Car->IsSupersonic());
-    if (!Car->IsLookingBack() && !Car->IsOut() && !Player->IsFreePlayPaused())
-        Paint.BallCam(*Player,bBallCam,float(Player->GetWorld()->GetTimeSeconds()-BallCamChangedAt));
     if (Game && !Player->IsInDuel())
     {
         if (Pref.bShowBallControls) Paint.Shortcuts(*Player,false);

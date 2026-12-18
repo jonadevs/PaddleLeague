@@ -289,7 +289,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     APaddleGameMode* Mode = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetController());
     const bool bLocal = Player && Player->IsLocalController() && !bBot;
-    if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
+    if (bLocal) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -1836,7 +1836,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
     else bRearInitialized = false;
     ApplyCameraEffects(DeltaTime, Settings, OutResult);
-    if (IsShiftActive()) Shift->Camera(OutResult);
+    if (IsShiftActive() && !IsOut()) Shift->Camera(OutResult, DeltaTime, SwitchSeconds, Ball != nullptr);
 }
 
 void APaddleCar::ClearSpeedTrails()

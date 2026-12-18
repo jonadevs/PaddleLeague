@@ -50,7 +50,7 @@ struct FPaddleShift : FPaddleShiftRig
     bool Kinematic() const { return Capsule != nullptr; }
     void Reset();
     double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
-    void Camera(FMinimalViewInfo& View) const;
+    void Camera(FMinimalViewInfo& View, float Delta, float SwitchSeconds, bool bTracking);
 
     APaddleCar& Car;
     EForm Form = EForm::Driving;
@@ -59,6 +59,7 @@ struct FPaddleShift : FPaddleShiftRig
     double HintTime = 0;
     FString Hint;
     double OrbitYaw = 0, Pitch = -13;
+    double Focus = 0;
     double VerticalSpeed = 0;
     FVector Velocity = FVector::ZeroVector;
 

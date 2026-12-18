@@ -34,13 +34,22 @@ To rebuild just these two meshes, build PaddleLeagueEditor, close the editor in 
 
 New profiles and saves without a recognized body use Kestrel. **Garage → Equip** saves a stable identifier. Each player sees their choice on both teams. For a one-session override or a comparison run, launch with `-Kestrel` or `-ModernRally`. The orange and blue team parameters still come from `PaddleSkins::CarPaint`.
 
-### Sunburst boost
+### Garage boost effects
 
-Kestrel uses Sunburst by default. Launch with `-Kestrel -Training -StockBoost` for the previous effect. Other bodies keep their own boost. Both Sunburst assets live in the always-cooked Match directory. To regenerate the material and tileable noise texture, close the editor in your worktree and run `.\Tools\Art\BuildMatchAssets.ps1 -Sunburst -ToolsPort 30681` with an unused port. Make the two Sunburst assets writable first if Git LFS locked them.
+**Garage → Boost** previews the selected effect on the parked vehicle, even while the game is paused. Done and Back store a stable boost ID in the local preferences separately from the body. The selection applies to cars on both teams on that player's screen. Existing saves without a selection keep Sunburst on Kestrel and Stock on other vehicles until a loadout is saved.
 
-[PaddleSunburst.cpp](../../Source/PaddleLeague/Private/PaddleSunburst.cpp) controls separation, length, lifetimes and motion. The heads follow the car's direction through its centre of mass, so a roll leaves the pair level. They ease back into alignment with the wheels on landing. World-space curls and embers share a single translucent mesh. [BuildSunburst.py](BuildSunburst.py) defines the premultiplied fire shader, using two UV pairs for age, noise phase, strength and layer.
+Launch with `-Training -CarBody=ModernRally -BoostEffect=TwinWraiths` to try a pairing without changing the saved selection. Valid effect IDs are `Sunburst`, `Riptide`, `StarNursery`, `Brushfire`, `TwinWraiths` and `Stock`. The older `-StockBoost` flag still takes precedence at startup.
 
-Run `PaddleLeague.Sunburst.Motion` in the editor game with `-Training -Kestrel` to check the timing and roll. Repeat with `-StockBoost` and `-ModernRally` to check the fallback. For a live drive, run `PaddleLeague.Sunburst.Review` with `-Training -Kestrel -SunburstScreens -UseFixedTimeStep -FPS=60` and an isolated user directory. Add `-SunburstMovie` to save every frame to the profile's `Saved/Sunburst` folder. This sequence uses the regular boost, jump and air roll inputs.
+[PaddleBoost.cpp](../../Source/PaddleLeague/Private/PaddleBoost.cpp) holds the roster and the shared world-space particle pool. Each effect uses one translucent mesh, a premultiplied material and the existing boost light. The heads follow the car's direction through its centre of mass and ease back into alignment with the wheels on landing. Stock uses the body's original cones instead.
+
+The Match directory is always cooked. To regenerate the assets, build PaddleLeagueEditor, close the editor in your worktree, make the output assets writable if locked, and run these commands with an unused tools port. The first builds the shared noise texture and fire. The second builds the other four materials and dragon mask. Both use [BoostMaterial.py](BoostMaterial.py) for the material graph.
+
+```powershell
+.\Tools\Art\BuildMatchAssets.ps1 -Sunburst -ToolsPort 30681
+.\Tools\Art\BuildMatchAssets.ps1 -Boosts -ToolsPort 30681
+```
+
+Run `PaddleLeague.Menu.Garage` to test the tabs, wraparound, saving with Back and save reload. Add `-GarageScreens` with rendering enabled to capture previews and test mouse clicks. The existing `PaddleLeague.Sunburst.Motion` test now exercises the current effect. For a live drive run `PaddleLeague.Sunburst.Review` with `-Training -BoostEffect=Riptide -SunburstScreens -UseFixedTimeStep -FPS=60` and an isolated user directory. Add `-SunburstMovie` to save every frame to the profile's `Saved/Sunburst` folder.
 
 ### Rebuilding from Stage 06
 

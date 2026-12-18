@@ -1,7 +1,7 @@
 #include "PaddleCar.h"
 #include "PaddleJumpInput.h"
 #include "PaddleShift.h"
-#include "PaddleSunburst.h"
+#include "PaddleBoost.h"
 #include "PaddleLan.h"
 #include "PaddleScript.h"
 
@@ -1338,7 +1338,7 @@ void APaddleCar::ResetPresentation()
     Chase = {};
     bRearInitialized = false;
     ResetGlide();
-    if (Sunburst) Sunburst->Reset();
+    if (BoostFX) BoostFX->Reset();
     BoostVisualStrength = 0.0;
     EmberDelay = 0.0;
     for (FBoostEmber& Ember : Embers)
@@ -1957,10 +1957,10 @@ void APaddleCar::UpdateBoostVisuals(float DeltaSeconds, bool bShowBoost)
 {
     UpdateSpeedTrails();
     BoostVisualStrength = FMath::FInterpTo(BoostVisualStrength, bShowBoost ? 1.0 : 0.0, DeltaSeconds, 18.0);
-    if (VisualLayout.bKestrel && Sunburst)
+    if (BoostFX)
     {
-        Sunburst->SetBoost(bShowBoost);
-        BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * 5200.));
+        BoostFX->SetBoost(bShowBoost);
+        BoostLight->SetIntensity(static_cast<float>(BoostVisualStrength * BoostIntensity));
         return;
     }
     UpdatePlumes();
@@ -2130,19 +2130,21 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     Target.Car = this;
     Target.Root = SkinRoot;
     VisualLayout = Skin.Layout;
-    if (VisualLayout.bKestrel && !Sunburst && !FParse::Param(FCommandLine::Get(), TEXT("StockBoost")))
-        Sunburst = UPaddleSunburstComponent::Create(*this);
-    if (Sunburst)
+    const auto& BoostStyle = PaddleBoost::Equipped(GetWorld(), VisualLayout.bKestrel);
+    if (BoostFX && BoostFX->Kind() != BoostStyle.Kind)
     {
-        Sunburst->Reset();
-        Sunburst->SetComponentTickEnabled(VisualLayout.bKestrel);
-        if (VisualLayout.bKestrel)
-        {
-            BoostLight->SetIntensity(0);
-            BoostEmbers->SetVisibility(false);
-            EmberDelay = 0;
-            for (FBoostEmber& Ember : Embers) Ember.Life = 0;
-        }
+        BoostFX->DestroyComponent();
+        BoostFX = nullptr;
+    }
+    if (!BoostFX) BoostFX = UPaddleBoostComponent::Create(*this, BoostStyle);
+    if (BoostFX)
+    {
+        BoostFX->Reset();
+        BoostIntensity = BoostStyle.Intensity;
+        BoostLight->SetIntensity(0);
+        BoostEmbers->SetVisibility(false);
+        EmberDelay = 0;
+        for (FBoostEmber& Ember : Embers) Ember.Life = 0;
     }
     for (int32 Index = 0; Index < WheelHubs.Num(); ++Index)
     {
@@ -2162,17 +2164,17 @@ void APaddleCar::ApplySkin(const FPaddleCarSkin& Skin)
     // The emissive engine material isn't enabled for instanced meshes, so use the same shape material as the embers.
     PaddleVisuals::SetColor(*JumpBurst, ColorMaterial, Skin.JumpBurst);
     // Reuse the stock light on the roll axis, between the first few curls.
-    const bool bFire = VisualLayout.bKestrel && Sunburst;
-    BoostLight->SetRelativeLocation(bFire ? FVector(VisualLayout.BodyBounds.RearX * VisualScale - 62., 0, MassOffset().Z)
+    const bool bFire = BoostFX != nullptr;
+    BoostLight->SetRelativeLocation(bFire ? FVector(PaddleBoost::Rear(VisualLayout) - 62., 0, RestMassHeight - BodyRideHeight())
         : bBike ? FVector(-73, 0, 5) : FVector(-175 * LengthScale * VisualScale, 0, 2));
-    BoostLight->SetLightColor(bFire ? FColor(255, 142, 31) : Skin.BoostLight);
+    BoostLight->SetLightColor(bFire ? BoostStyle.Light : Skin.BoostLight);
     BoostLight->SetAttenuationRadius(bFire ? 148.f : 400.f);
     // Show the new plumes as the old ones were, so a paused swap keeps a boosting car's flame.
     UpdatePlumes();
-    if (VisualLayout.bKestrel && Sunburst)
+    if (BoostFX)
     {
-        Sunburst->SetBoost(bBoosting);
-        Sunburst->Update(*this, 0, bBoosting);
+        BoostFX->SetBoost(bBoosting);
+        BoostFX->Update(*this, 0, bBoosting);
     }
 }
 
@@ -2181,14 +2183,6 @@ void APaddleCar::UpdatePlumes()
     for (int32 Index = 0; Index < BoostPlumes.Num(); ++Index)
     {
         UStaticMeshComponent* Plume = BoostPlumes[Index];
-        const bool bCore = Index % 2 == 1;
-        const double Strength = VisualLayout.bKestrel && Sunburst ? 0.0 : BoostVisualStrength;
-        const double Length = (bCore ? 1.32 : 1.85) * Strength;
-        Plume->SetVisibility(Strength > 0.018);
-        Plume->SetRelativeLocation(FVector(VisualLayout.ExhaustX - 50.0 * Length,
-            (Index < 2 ? -1.0 : 1.0) * VisualLayout.ExhaustOffset, VisualLayout.ExhaustZ));
-        const double Width = (bCore ? 0.095 : 0.124) * FMath::Sqrt(Strength);
-        const double Height = VisualLayout.bKestrel ? Width * .48 : Width;
-        Plume->SetRelativeScale3D(FVector(Height, VisualLayout.bKestrel ? Width * 1.5 : Width, FMath::Max(0.01, Length)));
+        PaddleBoost::SetStockPlume(*Plume, Index, VisualLayout, BoostFX ? 0.0 : BoostVisualStrength);
     }
 }

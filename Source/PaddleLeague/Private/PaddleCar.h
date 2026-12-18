@@ -9,7 +9,7 @@
 
 namespace PaddleBaseline { class FCapture; }
 struct FPaddleShift;
-class UPaddleSunburstComponent;
+class UPaddleBoostComponent;
 class APaddleBall;
 class FPaddleCourtQuery;
 class UBoxComponent;
@@ -340,6 +340,7 @@ private:
     uint8 ResetNoticeSteps = 0;
     double BoostCharge = StartingBoost;
     double BoostVisualStrength = 0.0;
+    float BoostIntensity = 0;
     // Sampled each frame on the game thread, then handed to the steps of that frame by the game mode.
     FPaddleControls Controls;
     // What the current physics step uses.
@@ -486,7 +487,7 @@ private:
     void UpdateMatchShape(PaddlePhysics::FBody& Body);
     void StepWalker(PaddlePhysics::FBody& Body, double Delta);
     UPROPERTY(Transient)
-    TObjectPtr<UPaddleSunburstComponent> Sunburst;
+    TObjectPtr<UPaddleBoostComponent> BoostFX;
 
     // The skin's body parts hang here, at the chassis.
     FPaddleCarLayout VisualLayout;

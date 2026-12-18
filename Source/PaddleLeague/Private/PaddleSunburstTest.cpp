@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "PaddleSunburst.h"
+#include "PaddleBoost.h"
 #include "PaddleCar.h"
 #include "PaddleGameMode.h"
 #include "Camera/CameraActor.h"
@@ -25,16 +25,21 @@ bool FPaddleSunburstTest::RunTest(const FString& Parameters)
     APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
     auto* Car = PC ? Cast<APaddleCar>(PC->GetPawn()) : nullptr;
     if (!TestNotNull(TEXT("Car"), Car)) return false;
-    const bool bActive = Car->GetVisualLayout().bKestrel && !FParse::Param(FCommandLine::Get(), TEXT("StockBoost"));
+    const bool bActive = PaddleBoost::Equipped(World, Car->GetVisualLayout().bKestrel).Kind != PaddleBoost::EKind::Stock;
     Car->UpdateBoostVisuals(.1f, true);
-    TestEqual(TEXT("Only Kestrel uses Sunburst"), Car->Sunburst && Car->Sunburst->IsComponentTickEnabled(), bActive);
+    TestEqual(TEXT("Selected boost is active"), Car->BoostFX && Car->BoostFX->IsComponentTickEnabled(), bActive);
     for (UStaticMeshComponent* Plume : Car->GetBoostPlumes())
         TestEqual(TEXT("Stock cones exclusive"), Plume->IsVisible(), !bActive);
     Car->ResetPresentation();
-    if (!bActive || !Car->Sunburst) return !HasAnyErrors();
-    auto& Jet = *Car->Sunburst;
-    TestNotNull(TEXT("Fire material"), Jet.GetMaterial(0));
-    const double Rear = Car->GetVisualLayout().BodyBounds.RearX * Car->VisualScale;
+    if (!bActive || !Car->BoostFX) return !HasAnyErrors();
+    auto& Jet = *Car->BoostFX;
+    TestNotNull(TEXT("Boost material"), Jet.GetMaterial(0));
+    TestTrue(TEXT("Active style matches selected effect"),
+        Jet.Kind() == PaddleBoost::Equipped(World, Car->GetVisualLayout().bKestrel).Kind);
+    Jet.bBike = Car->IsBike();
+    FVector Offset = Car->MassOffset();
+    Offset.Z -= Car->BodyRideHeight() - Car->RideHeight;
+    const double Rear = PaddleBoost::Rear(Car->GetVisualLayout());
     for (int32 Hz : {30, 60, 120})
     {
         Jet.Reset();
@@ -43,7 +48,7 @@ bool FPaddleSunburstTest::RunTest(const FString& Parameters)
         {
             const FQuat Q(FVector::ForwardVector, UE_TWO_PI * Frame / Hz);
             const FVector Mass(2300. * Dt * Frame, 0, 700);
-            Jet.Advance(FTransform(Q, Mass - Q.RotateVector(Car->MassOffset())), FVector(2300,0,0), Rear, false, Dt, bHeld);
+            Jet.Advance(FTransform(Q, Mass - Q.RotateVector(Offset)), FVector(2300,0,0), Rear, false, Dt, bHeld);
             return Jet.Last->Centre - Mass;
         };
         const FVector Start = Roll(0, true);
@@ -152,10 +157,10 @@ bool FPaddleSunburstReviewTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     auto* PC = World ? World->GetFirstPlayerController() : nullptr;
     auto* Car = PC ? Cast<APaddleCar>(PC->GetPawn()) : nullptr;
-    if (!Game || !Car || !Car->GetVisualLayout().bKestrel) return false;
-    if (auto* Jet = Car->FindComponentByClass<UPaddleSunburstComponent>())
+    if (!Game || !Car) return false;
+    if (auto* Jet = Car->FindComponentByClass<UPaddleBoostComponent>())
         Jet->GetMaterial(0)->EnsureIsComplete();
-    else if (!FParse::Param(FCommandLine::Get(), TEXT("StockBoost"))) return false;
+    else if (PaddleBoost::Equipped(World, Car->GetVisualLayout().bKestrel).Kind != PaddleBoost::EKind::Stock) return false;
     ADD_LATENT_AUTOMATION_COMMAND(FSunburstReview(*this, *Game, *PC, *Car));
     return true;
 }

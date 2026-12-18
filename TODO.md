@@ -69,7 +69,8 @@ Reviewed against [0.9.2 at `5258144`](https://github.com/jonadevs/PaddleLeague/c
 ### Graphics and performance
 
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
-- [ ] Compare [Kestrel’s Sunburst](Tools/Art/README.md#sunburst-boost) with `-StockBoost` on both teams. Watch plume separation through taps, rolls, landings and resets. Check outlet alignment on the other cars.
+- [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
+- [ ] On two PCs, save different car and boost pairings with Done and Back. Restart and join a match. Verify both players see the same car bodies and each sees their own boost choice on every car.
 - [ ] Compare tinted and opaque cabins at native 4K in chase view, a duel and the parked preview.
 - [ ] Repeat the [native 4K benchmark](Planung/Graphics4K.md) for Classic, Alpine Dusk and Stadium at kickoff, close to the grass and on the wall. Compare Standard and Raised Goals against the previous build. Report median and p95 frame times against 200 FPS on Performance and 60 FPS on Quality, including Classic’s slower views.
 - [ ] Test Lumen on Stadium Quality only. Keep it off unless the visual improvement is clear and every native 4K view sustains 60 FPS.
@@ -127,15 +128,6 @@ The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reac
 - [ ] **Breakwater** — Break a wave against the rocks at the scoring end.
 - [ ] **Glasshouse** — Open the brass vents and stir the leaves along the gallery.
 - [ ] **Pocket League** — Add a train carriage in the scorer’s colour and replay the goal order at the final whistle.
-
-### Twin boost effects
-
-Keep the plumes distinct through rolls and leave a gap behind the bumper. The four remaining designs are in `Planung/Concepts/Boost/README.md` on the local branch `docs/dual-boost-concepts` at `82da967`.
-
-- [ ] **Riptide** — Turquoise barrel waves with white crests and spray.
-- [ ] **Star Nursery** — Pink and violet clouds with four-point stars.
-- [ ] **Brushfire** — Red brushstrokes with black hooks and gold flecks.
-- [ ] **Twin Wraiths** — Emerald ghost fire that forms dragon heads during sustained boost.
 
 ### Graphics and audio options
 

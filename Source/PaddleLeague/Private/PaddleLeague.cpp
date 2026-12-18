@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Seat models, transformation steps and the rounded court change snapshots and prediction.
-        FNetworkVersion::SetGameNetworkProtocolVersion(7);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(7);
+        // Protocol 8 combines the removal RPC with seat models, transformation and new court prediction.
+        FNetworkVersion::SetGameNetworkProtocolVersion(8);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(8);
     }
 };
 

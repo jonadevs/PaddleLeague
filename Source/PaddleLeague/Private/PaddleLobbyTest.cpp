@@ -3,6 +3,28 @@
 #include "PaddleStyle.h"
 #include "Misc/AutomationTest.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRemoveTest, "PaddleLeague.Online.LobbyRemoval",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPaddleRemoveTest::RunTest(const FString& Parameters)
+{
+    FPaddleLobby Lobby;
+    Lobby.bDoubles = true;
+    for (int32 I = 0; I < 4; ++I) Lobby.Connect(I);
+    const uint32 Seen = Lobby.Revision;
+    TestFalse(TEXT("Protect host"), Lobby.CanRemove(0, Seen));
+    TestFalse(TEXT("Outside roster"), Lobby.CanRemove(4, Seen));
+    TestTrue(TEXT("Last guest"), Lobby.CanRemove(3, Seen));
+    Lobby.bResuming = true;
+    TestFalse(TEXT("Protect paused match"), Lobby.CanRemove(1, Seen));
+    Lobby.bResuming = false;
+    Lobby.DisconnectGuest(1);
+    TestFalse(TEXT("Vacant seat"), Lobby.CanRemove(1, Lobby.Revision));
+    Lobby.Connect(1);
+    TestFalse(TEXT("Confirmation cannot remove a replacement"), Lobby.CanRemove(1, Seen));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleLobbyTest, "PaddleLeague.Online.Lobby",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

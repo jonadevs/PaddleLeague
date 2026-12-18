@@ -4,6 +4,9 @@ void PaddleVenue::FScene::PaperValley()
 {
     const C Moss(143,149,81), Sage(109,131,95), Spruce(44,81,75), Kraft(185,132,81),
         Cream(247,223,174), Shadow(67,54,46), Gold(239,170,54);
+    const C Cut(218,173,104), Deep(50,72,61);
+    Coat(Finish::Paper,{Moss,Sage,Spruce,Kraft,Cream,Cut,Deep,Pine,Sea,Shadow,Oak,Walnut});
+    Coat(Finish::Brass,{Gold});
     Box({0,0,-450},{61200,62100,829},Sage);
     Box({0,0,-410},{27600,22600,770},Moss);
     Box({0,0,-133},{14400,10200,234},Cream);
@@ -25,7 +28,9 @@ void PaddleVenue::FScene::PaperValley()
                 auto& M = Parts.FindOrAdd(K%2 ? Spruce : J%2 ? Sage : Pine);
                 M.AddTriangle(A,B,Tip);
                 M.AddTriangle(Tip,B,A);
-                Beam(A,B,8,Cream);
+                // The exposed cream core sits in front of a recessed fold.
+                Beam(A,B,11,Cream);
+                Beam(A-12*Z,B-12*Z,8,Deep);
             }
         }
     };
@@ -69,14 +74,25 @@ void PaddleVenue::FScene::PaperValley()
         auto& Sheet = Unshadowed.Parts.FindOrAdd(J%2 ? Sea : Sage);
         Sheet.AddTriangle(L,Peak,R);
         Sheet.AddTriangle(L,R,Peak);
-        Unshadowed.Beam(L,Peak,33,Cream);
-        Unshadowed.Beam(R,Peak,33,Cream);
+        // A torn fiber edge on the distant sheets only.
+        for (const V Edge : {L,R})
+        {
+            V From = Edge;
+            for (int K=1; K<=16; ++K)
+            {
+                const V To = FMath::Lerp(Edge,Peak,K/16.) + (K==16 ? 0. : 17.*FMath::Sin(7*I+K*5.7+J))*Z;
+                Unshadowed.Beam(From,To,34,Cream);
+                From=To;
+            }
+        }
     }
     auto Bridge = [](double T) { return V(8760,3670+2770*T,81+967*(1.-T*T)); };
     for (int I=-16; I<16; ++I)
     {
         V A = Bridge(I/16.), B = Bridge((I+1)/16.);
         Beam(A,B,878,Cream,247);
+        Beam(A-135*Z,B-135*Z,851,Cut,45);
+        Beam(A-164*Z,B-164*Z,832,Cream,20);
         for (double D : {-1.,1.})
         {
             const V L = A+435*D*X, R = B+435*D*X;
@@ -130,10 +146,16 @@ void PaddleVenue::FScene::PaperValley()
     {
         const V A = (Z*864).RotateAngleAxis(I*10,Axis);
         const V B = (Z*864).RotateAngleAxis((I+1)*10,Axis);
-        Lights.Parts.FindOrAdd(I%9<3 ? C(194,124,39) : C(156,88,24)).AddTriangle(Sun+94*Axis,Sun+A,Sun+B);
-        Beam(Sun+A,Sun+B,38,Gold);
+        auto& Disc = Parts.FindOrAdd(Gold);
+        Disc.AddTriangle(Sun+94*Axis,Sun+A,Sun+B);
+        const auto Polar = [](double Angle)
+        {
+            return FVector2D(.5+.5*FMath::Cos(Angle),.5+.5*FMath::Sin(Angle));
+        };
+        Disc.UV0.Append({FVector2D(.5,.5),Polar(I*UE_PI/18),Polar((I+1)*UE_PI/18)});
+        Beam(Sun+A,Sun+B,38,Brass);
     }
-    Unshadowed.Lathe(Sun-37*Axis,Sun,855,855,Gold,36);
+    Unshadowed.Lathe(Sun-37*Axis,Sun,855,855,Brass,36);
     Beam(Sun+860*Z,Sun+1830*Z,42,Brass);
     Lathe(Sun+1770*Z,Sun+1770*Z+107*Axis,179,179,Brass);
     for (int I=-12; I<12; ++I)

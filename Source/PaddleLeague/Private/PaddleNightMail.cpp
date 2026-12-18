@@ -5,6 +5,11 @@ void PaddleVenue::FScene::NightMail()
     Hall(true);
     const C Snow(162,192,218), Ink(27,39,55), Glow(255,154,56), Twine(239,205,158),
         Van(182,33,32), Metal(89,101,109), Canvas(201,170,127);
+    const C Kraft(183,125,68), Shadow(33,24,28);
+    Coat(Finish::Canvas,{Canvas});
+    Coat(Finish::Paper,{Kraft,Twine});
+    Coat(Finish::Enamel,{Van,Red});
+    Coat(Finish::Alloy,{Metal});
     Box({0,0,-432},{38100,33100,598},Snow);
     for (int I=0; I<28; ++I)
     {
@@ -42,9 +47,9 @@ void PaddleVenue::FScene::NightMail()
     }
     auto Parcel = [&](V P,double S)
     {
-        Box(P+97*S*Z,V(283,197,194)*S,Random.FRand()>.27 ? Oak : Twine);
-        Box(P+97*S*Z,V(21,202,199)*S,Linen);
-        Box(P+97*S*Z,V(287,16,197)*S,Linen);
+        Box(P+97*S*Z,V(283,197,194)*S,Random.FRand()>.27 ? Kraft : Twine);
+        Box(P+97*S*Z,V(10,202,199)*S,Linen);
+        Box(P+97*S*Z,V(287,10,197)*S,Linen);
         Box(P+S*V(71,45,99),V(77,47,202)*S,Red);
     };
     // Dock scales, the work bench and rows of sorting pigeonholes.
@@ -60,10 +65,11 @@ void PaddleVenue::FScene::NightMail()
             Box(Bay-582*Z+624*D*Y,{148,169,1161},Walnut);
             if (D>0 || I%2)
             {
-                Box(Bay+1020*D*Y+769*Z,{1720,103,1590},Ink);
+                Box(Bay+1020*D*Y+769*Z,{1720,103,1590},Shadow);
                 for (int J=0; J<=5; ++J)
                 {
-                    Box(Bay+V(0,847*D,46.+311*J),{1730,350,42},Oak);
+                    Box(Bay+V(0,847*D,46.+311*J),{1730,350,42},Walnut);
+                    Box(Bay+V(0,672*D,49.+311*J),{1730,28,34},Oak);
                     Box(Bay+V(-853.+341*J,847*D,804),{38,333,1550},Walnut);
                     for (int K=-2; K<=2 && J<5; ++K)
                         if (Random.FRand()<.52) Parcel(Bay+V(K*341.,819*D,69.+311*J),.74);
@@ -78,9 +84,30 @@ void PaddleVenue::FScene::NightMail()
             if (D<0)
             {
                 const V Sack = Bay-185*D*Y+35*Z-580*X;
-                Round(Sack+249*Z,{206,201,275},Canvas);
-                Lathe(Sack+457*Z,Sack+571*Z,65,123,Twine);
-                Lathe(Sack+454*Z,Sack+488*Z,91,91,Red);
+                // A flat foot, one slouched shoulder and deep flutes at the drawstring.
+                const V Lean = X*(23.*FMath::Sin(I*2.7))+Y*19.;
+                const auto Fold = [&](int J,int K)
+                {
+                    constexpr double Heights[] = {0,20,85,217,338,418,467,501,562};
+                    constexpr double Radii[] = {139,184,205,202,173,116,67,81,120};
+                    const double A = K*UE_TWO_PI/32., T = Heights[J]/562.;
+                    const double Gather = .024+.092*T*T;
+                    const double Wrinkle = FMath::Cos(6.*A+T*3.+I)+.53*FMath::Sin(9.*A-.7*T);
+                    const double W = Radii[J]*(1.+Gather*Wrinkle+.065*FMath::Cos(3.*A+I+T));
+                    return Sack+Lean*T+W*Radial(A)*V(1.,.89,0.)+
+                        Z*(Heights[J]+(J==8 ? 12.*Wrinkle : 14.*FMath::Sin(T*3.8)*FMath::Sin(A+I)));
+                };
+                auto& Bag = Parts.FindOrAdd(Canvas);
+                for (int K=0; K<32; ++K)
+                {
+                    for (int J=0; J<8; ++J)
+                        Bag.AddFace(Fold(J,K),Fold(J,K+1),Fold(J+1,K+1),Fold(J+1,K));
+                    Bag.AddTriangle(Fold(8,K),Fold(8,K+1),Sack+Lean+520*Z);
+                }
+                const V Tie = Sack+Lean*.83+466*Z;
+                Lathe(Tie-12*Z,Tie+14*Z,84,82,Red,20);
+                Ball(Tie+84*Y,21,Twine);
+                Beam(Tie+84*Y,Tie+117*Y-62*Z-26*X,11,Twine);
                 Parcel(Sack-395*X,1.15);
             }
         }

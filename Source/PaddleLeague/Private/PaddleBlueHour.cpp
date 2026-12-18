@@ -3,6 +3,11 @@
 void PaddleVenue::FScene::BlueHour()
 {
     const C Porcelain(203,219,202), Steel(74,110,123), Teal(23,67,81), Light(255,195,96);
+    const C Gasket(23,51,65), Brushed(102,143,156), Kelp(27,98,91), KelpTip(82,138,88);
+    Coat(Finish::Enamel,{Porcelain,Teal});
+    Coat(Finish::Alloy,{Steel,Brushed});
+    Coat(Finish::Rubber,{Gasket});
+    Coat(Finish::Foliage,{Kelp,KelpTip});
     Lathe({0,0,-580},{0,0,-23},12400,12200,Steel,64);
     // A pressure dome with a narrow crown ring and broad laminated ribs.
     const auto Shell = [](double A, double T)
@@ -16,7 +21,13 @@ void PaddleVenue::FScene::BlueHour()
         {
             const V P = Shell(A,J*.066), Q = Shell(A,(J+1)*.066);
             Unshadowed.Beam(P,Q,165,Steel);
-            Unshadowed.Beam(.991*P,.991*Q,96,Porcelain);
+            Unshadowed.Beam(.993*P,.993*Q,132,Gasket);
+            Unshadowed.Beam(.989*P,.989*Q,94,Porcelain);
+            if (J%3==0)
+            {
+                const V D = (Q-P).GetSafeNormal();
+                Unshadowed.Beam(P*.989-25*D,P*.989+25*D,128,Brushed);
+            }
             if (J%3==0) Lights.Box(P*.985,{47,47,63},Light);
         }
     }
@@ -95,9 +106,24 @@ void PaddleVenue::FScene::BlueHour()
         for (int J=0; J<10; ++J)
         {
             V Q = P+H*.1*Z+132*Radial(A+J*.52);
-            Unshadowed.Beam(P,Q,38,Teal);
-            const V Tip = Q+Radial(J*2.4)*453+417*Z;
-            Unshadowed.Lathe(Q,Tip,127,0,J%2 ? Leaf : Pine,6);
+            Unshadowed.Beam(P,Q,23,Teal);
+            // Each blade unfurls from the stem and turns towards the light.
+            // A narrow twist breaks the silhouette against the water.
+            const double Phi = A+J*2.4;
+            const double Span = 650.+235.*FMath::Sin(A+J);
+            V L=P-5.*Radial(Phi+1.23),R=P+5.*Radial(Phi+1.23);
+            for (int K=1; K<=7; ++K)
+            {
+                const double T = K/7.;
+                const V Mid = P + Span*(Radial(Phi+.72*T)*(.51*T+.17*FMath::Sin(5*T))
+                    + Z*(T*T*.54+T*.51));
+                const V Edge = (5.+96.*FMath::Sin(T*UE_PI))*Radial(Phi+1.23+1.85*T);
+                auto& Blade = Unshadowed.Parts.FindOrAdd(K>5 && J%2 ? KelpTip : J%3 ? Kelp : Teal);
+                Blade.AddFace(L,R,Mid+Edge,Mid-Edge);
+                Blade.AddFace(R,L,Mid-Edge,Mid+Edge);
+                L=Mid-Edge;
+                R=Mid+Edge;
+            }
             P = Q;
         }
     }

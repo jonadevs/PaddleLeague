@@ -64,6 +64,10 @@ struct FPaddleLobby
 
     int32 Capacity() const { return bDoubles ? 4 : 2; }
     bool Occupied(int32 Seat) const { return Players.IsValidIndex(Seat) && !Players[Seat].Name.IsEmpty(); }
+    bool CanRemove(int32 Target, uint32 Seen) const
+    {
+        return !bResuming && Target > 0 && Target < Capacity() && Occupied(Target) && Seen == Revision;
+    }
     int32 Count() const;
     void Connect(int32 Seat);
     void DisconnectGuest(int32 Seat = 1);

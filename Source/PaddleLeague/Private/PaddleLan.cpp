@@ -117,7 +117,7 @@ void APaddleLanState::Publish(APaddleGameMode& Game, const FPaddleBodies& Bodies
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
     {
         Cars[I] = Bodies.Cars[I];
-        if (!I || !Cars[I] || Score.Phase != EDuelPhase::Training || !Lobby.Occupied(I)) continue;
+        if (!I || !Cars[I] || !Lobby.Occupied(I)) continue;
         const auto* State = Cars[I]->GetPlayerState();
         // Ignore the ping window that includes travel and synchronous loading.
         if (State && Cars[I]->GetGameTimeSinceCreation() >= 5.f && State->GetPingInMilliseconds() > 0)

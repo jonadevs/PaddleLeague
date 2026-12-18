@@ -13,6 +13,20 @@ void UPaddleOnline::RunMenuTest()
     static const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("PrivateLoopback")) &&
         FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
     static const bool bGuestExit = FParse::Param(FCommandLine::Get(), TEXT("TestGuestExit"));
+    if (bSmoke && GetWorld() && GetWorld()->GetNetMode() == NM_Standalone &&
+        (FParse::Param(FCommandLine::Get(), TEXT("TestOldBuild")) || FParse::Param(FCommandLine::Get(), TEXT("TestRemove"))))
+    {
+        const auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        const bool bOld = FParse::Param(FCommandLine::Get(), TEXT("TestOldBuild"));
+        if (Player && Player->IsHome() && Message.Contains(bOld ? TEXT("Version mismatch") : TEXT("removed you")))
+        {
+            if (IsBusy() || bTravel || Recovery.HasTarget() || !Player->IsOnlineMenu())
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST expected a clean online menu after refusal"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST %s returned to menu"), bOld ? TEXT("mismatch") : TEXT("removal"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+    }
     if ((bGuestExit || FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"))) && FParse::Param(FCommandLine::Get(), TEXT("LanSmoke")) && GetWorld())
     {
         static bool bShot = false;

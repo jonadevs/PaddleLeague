@@ -1,11 +1,12 @@
 #pragma once
 
-#include "PaddleVisuals.h"
+#include "PaddleSceneryFinish.h"
 
 // Local geometry in court coordinates. +X faces the orange goal, -Y the gallery.
 // Accumulate by finish so a leaf, railing or spectator never needs its own component.
 namespace PaddleVenue
 {
+    using Finish = PaddleScenery::EFinish;
     using V = FVector;
     using C = FColor;
     using FBatch = TMap<C, PaddleVisuals::FMesh>;
@@ -18,9 +19,24 @@ namespace PaddleVenue
     struct FShapes
     {
         FBatch Parts;
+        TMap<C, Finish> Finishes;
         void Box(V Center, V Size, C Color, FRotator Rotation = FRotator::ZeroRotator)
         {
-            Parts.FindOrAdd(Color).AddBox(Center,Rotation.Quaternion(),Size*.5);
+            auto& Mesh = Parts.FindOrAdd(Color);
+            const int32 First = Mesh.Vertices.Num();
+            Mesh.AddBox(Center,Rotation.Quaternion(),Size*.5);
+            if (Finishes.FindRef(Color)==Finish::Wood)
+            {
+                // Grain follows the longest axis even on sloping roof trusses.
+                const int32 Long = Size.X>Size.Y ? (Size.X>Size.Z ? 0 : 2) : (Size.Y>Size.Z ? 1 : 2);
+                for (int32 I=First; I<Mesh.Vertices.Num(); ++I)
+                {
+                    const V P = Rotation.UnrotateVector(Mesh.Vertices[I]-Center);
+                    const int32 N = ((I-First)/8);
+                    const int32 U = N==Long ? (N+1)%3 : Long;
+                    Mesh.UV0.Emplace(P[U]+Center.X+Center.Y,P[3-N-U]+Center.Z);
+                }
+            }
         }
         void Beam(V A, V B, double W, C Color, double H = 0)
         {
@@ -34,6 +50,14 @@ namespace PaddleVenue
     struct FScene : FShapes
     {
         FShapes People, Lights, Unshadowed, Flames;
+        void Coat(Finish Kind, std::initializer_list<C> Colors)
+        {
+            for (C Color : Colors)
+            {
+                Finishes.Add(Color,Kind);
+                Unshadowed.Finishes.Add(Color,Kind);
+            }
+        }
         FRandomStream Random{4421};
         double Jitter(double Range) { return Random.FRandRange(-Range,Range); }
         void Watch(V Seat, V Facing, double Scale=1., bool Standing=false);

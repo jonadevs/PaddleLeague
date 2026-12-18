@@ -34,6 +34,14 @@ To rebuild just these two meshes, build PaddleLeagueEditor, close the editor in 
 
 New profiles and saves without a recognized body use Kestrel. **Garage → Equip** saves a stable identifier. Each player sees their choice on both teams. For a one-session override or a comparison run, launch with `-Kestrel` or `-ModernRally`. The orange and blue team parameters still come from `PaddleSkins::CarPaint`.
 
+### Sunburst boost
+
+Kestrel uses Sunburst by default. Launch with `-Kestrel -Training -StockBoost` for the previous effect. Other bodies keep their own boost. Both Sunburst assets live in the always-cooked Match directory. To regenerate the material and tileable noise texture, close the editor in your worktree and run `.\Tools\Art\BuildMatchAssets.ps1 -Sunburst -ToolsPort 30681` with an unused port. Make the two Sunburst assets writable first if Git LFS locked them.
+
+[PaddleSunburst.cpp](../../Source/PaddleLeague/Private/PaddleSunburst.cpp) controls separation, length, lifetimes and motion. The heads follow the car's direction through its centre of mass, so a roll leaves the pair level. They ease back into alignment with the wheels on landing. World-space curls and embers share a single translucent mesh. [BuildSunburst.py](BuildSunburst.py) defines the premultiplied fire shader, using two UV pairs for age, noise phase, strength and layer.
+
+Run `PaddleLeague.Sunburst.Motion` in the editor game with `-Training -Kestrel` to check the timing and roll. Repeat with `-StockBoost` and `-ModernRally` to check the fallback. For a live drive, run `PaddleLeague.Sunburst.Review` with `-Training -Kestrel -SunburstScreens -UseFixedTimeStep -FPS=60` and an isolated user directory. Add `-SunburstMovie` to save every frame to the profile's `Saved/Sunburst` folder. This sequence uses the regular boost, jump and air roll inputs.
+
 ### Rebuilding from Stage 06
 
 The runtime assets are in `Content/PaddleLeague/Styles/Match`. The external Stage 06 asset pack is only needed to regenerate them. Build PaddleLeagueEditor and close the editor in this checkout first. Make sure the Kestrel assets in your own worktree are writable and choose two unused ports.

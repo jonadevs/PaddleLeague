@@ -49,6 +49,7 @@ public:
     void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& Error) override;
     void Logout(AController* Exiting) override;
     void GuestLeaving(APlayerController* Sender);
+    bool RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision);
     void LanReady(APlayerController* Sender, bool bRematch = true);
     void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     bool IsLan() const { return bLan; }
@@ -162,6 +163,8 @@ private:
     bool bLan = false;
     TWeakObjectPtr<AController> Controllers[4];
     FPaddleGuestSeat GuestSeats[4];
+    TWeakObjectPtr<APlayerController> RemovingGuest;
+    double RemoveDeadline = 0.;
     int32 AvailableSeat(const FString& Address) const;
     int32 SeatFor(const AController* Player) const;
     struct FPaddleBodies MatchBodies() const;

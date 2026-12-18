@@ -24,6 +24,43 @@ void APaddleLanState::RunSmokeTest()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     static const bool bDoubles = FParse::Param(FCommandLine::Get(), TEXT("TestDoubles"));
     if (bDoubles) return RunDoublesTest();
+    if (FParse::Param(FCommandLine::Get(), TEXT("TestRemove")))
+    {
+        auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        if (!Player || !Player->InLobby()) return;
+        if (!Game)
+        {
+            if (Player->LobbyRowEnabled(PaddleLobbyUI::Remove1))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST guest can remove"));
+            return;
+        }
+        if (!SmokeStep && Lobby.Occupied(1) && Lobby.Players[1].bLoaded)
+        {
+            Player->FocusLobby(PaddleLobbyUI::Garage);
+            Player->LobbyInput(EKeys::Gamepad_DPad_Up);
+            Player->LobbyInput(EKeys::Gamepad_DPad_Up);
+            if (Player->LobbyChoice != PaddleLobbyUI::Remove1)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot navigate to removal"));
+            Player->LobbyInput(EKeys::Gamepad_FaceButton_Bottom);
+            if (Player->ConfirmRemove != 1 || Game->RemovingGuest.IsValid())
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST removal did not require confirmation"));
+            Player->LobbyInput(EKeys::Gamepad_DPad_Down);
+            if (Player->ConfirmRemove != INDEX_NONE || Player->LobbyChoice != PaddleLobbyUI::Boost)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot cancel removal with controller"));
+            Player->ChooseLobby(PaddleLobbyUI::Remove1);
+            if (Game->RemovingGuest.IsValid()) UE_LOG(LogTemp, Error, TEXT("LAN TEST stale confirmation"));
+            Player->ChooseLobby(PaddleLobbyUI::Remove1);
+            ++SmokeStep;
+        }
+        if (SmokeStep && !Lobby.Occupied(1))
+        {
+            if (Lobby.bResuming || ReservedSeconds || Lobby.Count() != 1 || Lobby.Players[0].bReady)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST removed seat reserved"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST removal released seat"));
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
     // Two straight centre kickoffs so the smoke drivers can contest both by holding W.
     if (Game && SmokeStep == 0 && !Game->IsDuel()) Game->SetMatchSeed(16);
     static const bool bReconnect = FParse::Param(FCommandLine::Get(), TEXT("TestReconnect"));
@@ -650,6 +687,12 @@ void APaddleLanState::RunDoublesTest()
     static const bool bSplit = FParse::Param(FCommandLine::Get(), TEXT("TestSplitGoals"));
     static const bool bVehicles = FParse::Param(FCommandLine::Get(), TEXT("TestVehicles"));
     static uint8 DrivingSeats = 0;
+    static const int32 SoakSeconds = []()
+    {
+        int32 Seconds = 0;
+        FParse::Value(FCommandLine::Get(), TEXT("LanSoakSeconds="), Seconds);
+        return Seconds;
+    }();
     static double RespawnObserved = 0.;
     const int32 Seat = LocalSeat();
     if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
@@ -744,9 +787,74 @@ void APaddleLanState::RunDoublesTest()
             if (!(DrivingSeats & (1 << I)) || (Lobby.bUnlimited ? Frame.Cars[I].Boost != 10000 : Frame.Cars[I].Boost >= 3300))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST missing input for %d"), I);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST four cars drove"));
-        SmokeStep = 4;
+        SmokeStep = SoakSeconds ? 20 : 4;
+        SoakLastUpdate = SoakStarted = FPlatformTime::Seconds();
+        if (SoakSeconds) UE_LOG(LogTemp, Display, TEXT("LAN TEST soak started for %d s"), SoakSeconds);
     }
-    else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < 299.f)
+    else if (SmokeStep == 20)
+    {
+        // Keep four independent input streams active through real physics, goals
+        // and kickoffs. The host signals the end using the final ten seconds.
+        const double Now = FPlatformTime::Seconds();
+        if (Frame.Step != SoakFrame)
+        {
+            SoakFrame = Frame.Step;
+            SoakLastUpdate = Now;
+        }
+        if (Now - SoakLastUpdate > 3. || Frame.Ball.Position.ContainsNaN() || Lobby.Count() != 4)
+        {
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST stalled doubles soak or invalid ball"));
+            SoakLastUpdate = Now;
+        }
+        const int32 Pulse = int32((Now - SoakStarted) * 2.);
+        if (Pulse != SoakPulse)
+        {
+            SoakPulse = Pulse;
+            if (Pulse % 20 == 0)
+                UE_LOG(LogTemp, Display, TEXT("LAN TEST soak %.0f s phase %d clock %.1f frame %u"),
+                    Now - SoakStarted, int32(Score.Phase), Score.Clock, Frame.Step);
+            for (int32 I = 0; I < 4; ++I)
+                if (!IsValid(Cars[I]) || Frame.Cars[I].Body.Position.ContainsNaN() || Frame.Cars[I].Body.Velocity.ContainsNaN())
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid driver %d"), I);
+            // After a natural goal, drive straight to the next kickoff ball.
+            // Circling here can leave all four cars missing it indefinitely.
+            if (Score.Phase != EDuelPhase::Playing)
+            {
+                if (Game && Score.Phase == EDuelPhase::Goal) Game->MatchRandom.Initialize(16);
+                Key(EKeys::W, IE_Pressed);
+                Key(Seat % 2 ? EKeys::A : EKeys::D, IE_Released);
+                Key(EKeys::E, IE_Released);
+            }
+            else
+            {
+                if (Pulse % 8 == 0) Key(EKeys::W, IE_Pressed);
+                if (Pulse % 8 == 6) Key(EKeys::W, IE_Released);
+                if (Pulse % 4 == 0) Key(Seat % 2 ? EKeys::A : EKeys::D, IE_Pressed);
+                if (Pulse % 4 == 2) Key(Seat % 2 ? EKeys::A : EKeys::D, IE_Released);
+                if ((Pulse + Seat) % 10 == 0) Key(EKeys::E, IE_Pressed);
+                if ((Pulse + Seat) % 10 == 1) Key(EKeys::E, IE_Released);
+            }
+        }
+        if (Game && Score.Clock < 30 && Score.Clock > 11) Game->Clock = 240;
+        if (Game && Now - SoakStarted >= SoakSeconds && Score.Phase == EDuelPhase::Playing && Score.Clock > 11)
+        {
+            Game->BlueGoals = Game->OrangeGoals = 0;
+            Ball->ResetTo(FVector(0,0,500));
+            Game->Clock = 10.;
+        }
+        if (Score.Clock <= 11)
+        {
+            Key(EKeys::W, IE_Released);
+            Key(Seat % 2 ? EKeys::A : EKeys::D, IE_Released);
+            Key(EKeys::E, IE_Released);
+            for (int32 I = 1; I < 4; ++I)
+                if (Lobby.Players[I].Ping < 0) UE_LOG(LogTemp, Error, TEXT("LAN TEST missing live ping %d"), I);
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST soak complete %.1f s, pings %d %d %d"),
+                Now - SoakStarted, Lobby.Players[1].Ping, Lobby.Players[2].Ping, Lobby.Players[3].Ping);
+            SmokeStep = 4;
+        }
+    }
+    else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < (SoakSeconds ? 9.f : 299.f))
         Ball->ResetTo(FVector(-5400, bSplit ? 1300 : 0, 140));
     else if (SmokeStep == 4 && Game && Score.Phase == EDuelPhase::Goal)
         Game->Clock = 0;

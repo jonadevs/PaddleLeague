@@ -5,6 +5,8 @@
 void PaddleVenue::FScene::Hall(bool SortingOffice)
 {
     const C BeamWood(134,78,43), Roof(54,41,43), Metal(39,44,55), Glow(255,176,77);
+    Coat(Finish::Wood,{BeamWood,Roof});
+    Coat(Finish::Alloy,{Metal});
     Box({0,0,-160},{18100,15200,269},SortingOffice ? Walnut : C(85,67,61));
     for (double D : {-1.,1.})
     {
@@ -50,25 +52,50 @@ void PaddleVenue::FScene::Soundcheck()
     Hall(false);
     const C Velvet(96,23,42), Indigo(35,47,83), Stage(56,44,49), Black(24,25,33),
         Silver(152,147,133), Lamp(226,148,62);
-    // Gathered velvet with a scalloped edge along the stage.
-    for (int I=-80; I<=80; ++I)
+    Coat(Finish::Velvet,{Velvet,Indigo});
+    Coat(Finish::Rubber,{Black,Stage});
+    Coat(Finish::Alloy,{Silver});
+    Coat(Finish::Meter,{Lamp});
+    // Continuous folds flare out at the hem. The return curtain wraps the blue end.
+    auto Drape = [&](V Center,V Along,V Out,double Width,double Height,int Folds)
     {
-        const double T = I*.82;
-        const V P(I*107.,-7030+65*FMath::Cos(T),0);
-        const C Tint = FMath::Abs(I)>54 ? Velvet : Indigo;
-        Lathe(P,P+5900*Z,87,68,Tint,7,false);
-        if (FMath::Abs(I)>55)
-            Lathe({-8740.,(I-FMath::Sign(I)*55)*278.,0},{-8740.,(I-FMath::Sign(I)*55)*278.,5680},189,177,Velvet,9);
-    }
+        const auto Point = [&](int I,double H)
+        {
+            const double A = I*UE_TWO_PI/10.;
+            const double T = double(I)/(10*Folds);
+            const double Wave = FMath::Cos(A+.48*H+.41*FMath::Sin(3.*T))+.37*FMath::Sin(.19*A);
+            return Center+(T-.5)*Width*Along + Wave*(89.-32.*H)*Out
+                +(H*Height+26.*(1.-H)*FMath::Cos(A))*Z;
+        };
+        for (int I=0; I<10*Folds; ++I)
+        {
+            auto& Cloth = Parts.FindOrAdd(Out.X>0 || FMath::Abs(I-5*Folds)>3.4*Folds ? Velvet : Indigo);
+            for (int J=0; J<4; ++J)
+                Cloth.AddFace(Point(I,J*.25),Point(I,(J+1)*.25),Point(I+1,(J+1)*.25),Point(I+1,J*.25));
+        }
+    };
+    Drape({0,-7030,0},X,Y,17200,5900,43);
+    Drape({-8740,0,0},-Y,X,14100,5680,28);
     // Analogue VU meters. The scale and needles sit in front of the lit faces.
     Box({8750,0,2530},{270,14920,5190},Stage);
     for (int I=-2; I<=2; ++I)
     {
         const V P(8470,I*1970.,1480);
+        const V Dial = P+498*Z-178*X;
         Box(P+498*Z,{249,1925,1320},Walnut);
-        Box(P+498*Z-145*X,{60,1840,1210},Black);
-        Lights.Box(P+498*Z-187*X,{32,1730,1090},Lamp);
-        const V Hub = P-236*X;
+        Box(Dial+36*X,{60,1840,1210},Black);
+        for (double D : {-1.,1.})
+        {
+            Box(Dial+D*619*Z,{152,1910,75},Walnut);
+            Box(Dial+D*927*Y,{152,76,1210},Walnut);
+            Box(Dial+D*570*Z,{98,1776,22},Brass);
+            Box(Dial+D*878*Y,{98,22,1130},Brass);
+        }
+        auto& Face = Parts.FindOrAdd(Lamp);
+        Face.AddFace(Dial+858*Y-542*Z,Dial-858*Y-542*Z,Dial-858*Y+542*Z,Dial+858*Y+542*Z);
+        Face.UV0.Append({FVector2D(0,0),FVector2D(1,0),FVector2D(1,1),FVector2D(0,1)});
+        Box(Dial-52*X+542*Z,{12,1670,12},Silver);
+        const V Hub = P-212*X;
         for (int J=-12; J<=12; ++J)
         {
             const double A = .068*J;
@@ -79,7 +106,8 @@ void PaddleVenue::FScene::Soundcheck()
         }
         const double Angle = .56*FMath::Sin(2.4*I+.65);
         Beam(Hub,Hub+862*(Z*FMath::Cos(Angle)+Y*FMath::Sin(Angle)),33,Black);
-        Lathe(Hub,Hub-35*X,103,103,Black);
+        Lathe(Hub,Hub-35*X,94,94,Black,24);
+        Lathe(Hub-35*X,Hub-46*X,51,43,Brass,20);
     }
     Box({0,-5960,155},{14600,2100,342},Oak);
     Box({0,-5960,95},{14630,2120,210},Stage);
@@ -92,7 +120,10 @@ void PaddleVenue::FScene::Soundcheck()
             for (double E : {-1.,1.})
                 Box(P+292*D*X+199*E*Y+155*Z,{36,31,310},Silver);
             Box(P+155*Z+141*D*Z,{633,425,24},Silver);
-            Box(P+207*D*Y+167*Z,{151,16,36},Silver);
+            Box(P+207*D*Y+167*Z,{168,16,82},Iron);
+            Box(P+221*D*Y+178*Z,{119,19,21},Silver);
+            for (double E : {-1.,1.})
+                Box(P+E*277*X+D*191*Y+293*Z,{76,54,49},Silver);
         }
     };
     for (double D : {-1.,1.})

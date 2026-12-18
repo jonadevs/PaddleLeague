@@ -1,6 +1,6 @@
 # Paddle League 0.10.0 playtest notes
 
-Use the same build on every computer. Protocol 7 adds each seat’s car model and browsing status, the transformation phase, flip feedback and small-pad counts. The court profile also changed.
+Use the same build on every computer. Protocol 8 retains host removal and adds each seat’s car model and browsing status, the transformation phase, flip feedback and small-pad counts. The court profile also changed.
 
 ## What to try
 

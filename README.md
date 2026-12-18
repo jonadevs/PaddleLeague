@@ -55,7 +55,7 @@ The host can select **End match** during the wait to discard the score and open 
 
 ### Network display
 
-If updates stall, the guest sees **Waiting for host update** after 250 ms. The host sees **Waiting for guest input** after 500 ms without a control packet. These warnings clear automatically when data returns.
+During play the scoreboard lists each team, highlights your entry with **(you)**, and shows each guest's round-trip time to the host. **HOST** marks the machine running the match. The dots disappear when a ping sample is available after loading. After 250 ms without updates, guests see how long the host has been silent. After 500 ms without input the host sees the affected driver's name. Both warnings clear when data returns.
 
 Press **F3** during a match to toggle network diagnostics. All players see ping, jitter and incoming packet loss. In 2v2 the host sees the link with the highest ping. Guests also see the time since the last physics update and recent peak position corrections for the cars and ball in centimetres. The peaks fade as the simulation settles.
 
@@ -73,7 +73,11 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Match lobby
 
-LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All four players need the same build. The 0.10 network messages include car models and transformation state. Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses an arena, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
+LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
+
+Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses an arena, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
+
+In an ordinary lobby the host can select **Remove** next to a guest and **Confirm** within five seconds. Moving focus, going back or changing the roster cancels confirmation. The guest returns to the menu without an automatic retry. Removal opens the seat and clears ready votes. Anyone who knows the code can try joining again. Open a new room for a different code. Removal is unavailable in a match or during a reconnect pause.
 
 Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All drivers choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. On the results screen, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
 
@@ -88,6 +92,10 @@ Normal packages ship the template only. Run `.\Tools\PackageWindows.ps1 -Friends
 Run `.\Tools\TestLan.ps1 -PrivateLoopback -Render` to exercise the Online menu, code entry, team swap, court selection, ten-minute clock, unlimited boost and return to the lobby. This development-only test checks that the Epic SDK, net driver and connection classes load, then substitutes a loopback connection for the live service. It cannot verify authentication, lobby access or relay connectivity. For the live check, follow the two-PC steps in the guide on different networks.
 
 ### Four-PC playtest
+
+For automated checks, reserve five consecutive free ports and run `.\Tools\TestDoublesStress.ps1 -Port 20631`. The first match exercises Standard for five minutes with guest round trips of 30, 75 and 150 ms. The second runs Split Goals with 150, 100 and 50 ms. Both add jitter and packet loss, drive four cars, check live pings, rematch and exercise reconnect. The emulator shares one outgoing host delay and adds the rest at each guest. Read the per-guest summary under `Saved/LanTest`. Use `-SoakSeconds 900` for a 15-minute first match. The driver script extends the clock when needed and sets up the final goal.
+
+Run `.\Tools\TestLan.ps1 -Port 20631 -LobbyTest Remove` and then `-LobbyTest Mismatch` on the same free ports. The first checks cancellation, confirmation and seat release. The second launches a guest advertising an older version and checks for a clean return to the menu.
 
 Use the same Friends ZIP on four different PCs. Select **Online → Host match → Format → 2v2**, then share the code. Have each guest enter a different name. Switch teams until the pairings are right and verify everyone sees the same four names, colours and ready states. Try simultaneous kickoffs, collisions between guests and a goal from each team. Check each driver sees three other nameplates in their team colours when in view. Test a unanimous rematch, then interrupt one guest's connection and rejoin without closing the room. Check the remaining guests keep their cars and the host can resume with the original score and clock.
 

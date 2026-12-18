@@ -176,6 +176,10 @@ private:
     double LocalJumpMs = -1;
     double ServerJumpMs = -1;
     bool bCheckedLanding = false;
+    double SoakStarted = 0.;
+    double SoakLastUpdate = 0.;
+    uint32 SoakFrame = 0;
+    int32 SoakPulse = -1;
     int32 RapidStage = 0;
     bool bSawLocalMove = false;
     bool bSawServerMove = false;

@@ -4,6 +4,9 @@ void PaddleVenue::FScene::Glasshouse()
 {
     const C Frame(88,124,111), Edge(142,165,137), Stone(177,163,127), Soil(68,63,45),
         Lamp(255,215,127), Fern(53,118,69);
+    Coat(Finish::Enamel,{Frame,Edge});
+    Coat(Finish::Plaster,{Stone,Soil});
+    Coat(Finish::Foliage,{Fern});
     Box({0,0,-169},{20800,17600,300},Stone);
     // The paths continue outside the glazing, below the misted skyline.
     Box({0,0,-332},{68000,68000,280},Leaf);

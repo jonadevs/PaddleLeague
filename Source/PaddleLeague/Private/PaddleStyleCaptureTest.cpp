@@ -10,6 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PaddleSkins.h"
+#include "PaddleSunburst.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -168,6 +169,8 @@ namespace PaddleBaseline
         {
             if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
             {
+                if (Venue==EPaddleVisualStyle::BlueHour && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview")))
+                    return {{TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}}};
                 // Stay below the timber trusses and inside the glass vaults.
                 const bool Hall = Venue == EPaddleVisualStyle::Soundcheck || Venue == EPaddleVisualStyle::NightMail;
                 const bool Glass = Venue == EPaddleVisualStyle::Glasshouse || Venue == EPaddleVisualStyle::BlueHour;
@@ -456,6 +459,10 @@ namespace PaddleBaseline
                 Entered = Now;
                 if (FParse::Param(FCommandLine::Get(), TEXT("VenueReview")))
                 {
+                    // Start each still review at the opening pose, independent of
+                    // shader compilation and automation startup time.
+                    if (Index==0)
+                        if (auto* Hour = Cast<APaddleBlueHour>(Game.GetStyle())) Hour->Passage = 7.;
                     const bool Overview = FCString::Strcmp(Pose.Name,TEXT("Overview")) == 0;
                     const bool Chase = FCString::Strcmp(Pose.Name,TEXT("Chase")) == 0;
                     Camera->GetCameraComponent()->SetFieldOfView(Overview ? (Pose.Eye.Z < 6400 ? 121.f : Pose.Eye.Z < 9000 ? 113.f : 90.f) : Chase ? 103.f : 86.f);
@@ -478,6 +485,15 @@ namespace PaddleBaseline
             {
                 Car.BoostVisualStrength = 1.0;
                 Car.UpdatePlumes();
+                if (Car.GetVisualLayout().bKestrel && Car.Sunburst)
+                {
+                    // This pose resets every frame. Reconstitute a held jet for the still.
+                    Car.Sunburst->SetBoost(true);
+                    for (int32 Step = 0; Step < 20; ++Step)
+                        Car.Sunburst->Advance(Car.GetActorTransform(), FVector::ZeroVector,
+                            Car.GetVisualLayout().BodyBounds.RearX * Car.VisualScale, false, 1. / 60., true);
+                    Car.Sunburst->Draw(Car);
+                }
             }
             Game.GetBall()->ResetTo(Pose.Ball);
 
@@ -496,7 +512,9 @@ namespace PaddleBaseline
             static auto* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
             static auto* VSync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
             static auto* Dynamic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
-            if (Size != (bTiming ? FIntPoint(3840, 2160) : FIntPoint(2560, 1440)) || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
+            const bool WhaleReview = !bTiming && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview"));
+            const FIntPoint Target = bTiming ? FIntPoint(3840,2160) : WhaleReview ? FIntPoint(1920,1080) : FIntPoint(2560,1440);
+            if (Size != Target || (Scale->GetFloat() != 100 && !bProfile) || Dynamic->GetInt() != 0)
             {
                 Test.AddError(FString::Printf(TEXT("Unexpected capture settings: %dx%d scale %.1f dynamic %d"), Size.X, Size.Y, Scale->GetFloat(), Dynamic->GetInt()));
                 return Finish();
@@ -546,6 +564,30 @@ namespace PaddleBaseline
                     ProfileFrames = 0;
                     return false;
                 }
+            }
+            else if (WhaleReview)
+            {
+                auto* Hour = Cast<APaddleBlueHour>(Game.GetStyle());
+                if (!Hour || Views.Num()!=1 || !FApp::UseFixedTimeStep() ||
+                    !FMath::IsNearlyEqual(FApp::GetFixedDeltaTime(),1./30.,1.e-6))
+                    return Finish(TEXT("Whale review requires Blue Hour, -VenueReview and a fixed 30 Hz clock"));
+                const int32 FilmFrame = SettleFrames-60;
+                if (FilmFrame==0)
+                {
+                    OriginalDetail = Hour->GetDetail();
+                    auto Detail = OriginalDetail.GetValue();
+                    Detail.Environment = 2;
+                    Hour->Passage = 0.;
+                    Hour->ApplyDetail(Detail);
+                }
+                else if (GFrameCounter!=PreviousFrame+1 || FScreenshotRequest::IsScreenshotRequested()
+                    || IFileManager::Get().FileSize(*PendingImage)<=0 || !FMath::IsNearlyEqual(Hour->Passage,FilmFrame/30.,.001))
+                    return Finish(TEXT("Missing frame or unexpected animation time in whale passage"));
+                if (FilmFrame==30*23) return Finish();
+                PreviousFrame = GFrameCounter;
+                PendingImage = Folder / FString::Printf(TEXT("Whale_%04d.png"),FilmFrame);
+                FScreenshotRequest::RequestScreenshot(PendingImage,false,false);
+                return false;
             }
             else if (PendingImage.IsEmpty())
             {

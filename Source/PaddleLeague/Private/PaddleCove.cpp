@@ -4,6 +4,12 @@ void PaddleVenue::FScene::Cove()
 {
     const C Stucco(237,201,155), Sand(204,166,123), Tile(161,71,41), Shutter(46,93,82),
         Pink(208,50,109), Stone(151,123,101), Lamp(255,172,78);
+    const C Sailcloth(243,220,180), Stripe(186,102,57), Sunlit(126,149,67), Eave(108,53,38);
+    Coat(Finish::Canvas,{Sailcloth,Stripe});
+    Coat(Finish::Plaster,{Linen,Stucco,Sand,Tile,C(224,160,103),C(197,99,61),C(188,151,115)});
+    Coat(Finish::Stone,{Stone});
+    Coat(Finish::Wood,{Shutter});
+    Coat(Finish::Foliage,{Sunlit,C(81,105,48),C(61,97,51),Pink,C(234,96,129)});
     // The stone quay stops just beyond the orange pocket. Its outside edge
     // stays low so a driver at either kickoff can see the sail and the horizon.
     Box({-4700,0,-410},{24000,19700,780},Sand);
@@ -41,12 +47,28 @@ void PaddleVenue::FScene::Cove()
             const V B = P+H*((Umbrella ? .61 : .28)*Radial(I*2.4)+(.93+Jitter(.11))*Z);
             Lathe(Fork,A,H*.028,H*.018,Walnut,7);
             Lathe(A,B,H*.018,H*.011,Walnut,7);
-            const double R = H*(Umbrella ? .38 : .27);
-            Round(B,{R,R,R*.58},I%2 ? Pine : C(81,105,48),10);
-            Round(B+.12*H*Z,{R*.88,R*.86,R*.55},I%3 ? Leaf : C(116,139,56),9);
-            if (!Umbrella)
+            if (Umbrella)
+            {
+                // Dark lower pads and smaller, offset sprays catch the sunset.
+                const V In = (-.21+.09*FMath::Cos(1.7*I))*H*Radial(I*2.4);
+                const V Pad = B+In*.55;
+                const double R = H*(.21+.068*FMath::Sin(I*4.3));
+                Lathe(A,Pad,H*.016,H*.009,Walnut,7);
+                Round(Pad,{R*1.35,R*1.19,R*.53},I%2 ? Pine : C(81,105,48),9);
+                for (int J=0; J<5; ++J)
+                {
+                    const V Spray = Pad+R*(.83*Radial(J*2.4+I)+(.28+.14*FMath::Sin(double(J+I)))*Z);
+                    Round(Spray,{R*.73,R*.62,R*.39},(I+J)%3 ? Leaf : Sunlit,7);
+                }
+            }
+            else
+            {
+                const double R = H*.27;
+                Round(B,{R,R,R*.58},I%2 ? Pine : C(81,105,48),10);
+                Round(B+.12*H*Z,{R*.88,R*.86,R*.55},I%3 ? Leaf : Sunlit,9);
                 for (int J=0; J<5; ++J)
                     Ball(B+R*(.93*Radial(2.4*J)+Jitter(.3)*Z),15,C(248,161,29));
+            }
         }
     };
     // Façades face the sidelines. Each has a tiled pitched roof, shutters,
@@ -62,6 +84,7 @@ void PaddleVenue::FScene::Cove()
             const V A = Eaves+300*Z, B = Eaves+780*Roof*Y+28*Z;
             const V Span = B-A;
             Box((A+B)*.5,{W+158,Span.Size(),47},Tile,FRotator(0,0,Roof*19.2));
+            Box(B-18*Z,{W+141,32,28},Eave);
             const int N = int(W/42);
             for (int I=0; I<=N; ++I)
             {
@@ -92,7 +115,13 @@ void PaddleVenue::FScene::Cove()
             else Box(Glass,{137,14,Size},Iron);
             Box(Glass-8*D*Y,{10,16,Size},Walnut);
             Box(Glass-8*D*Y,{142,16,10},Walnut);
-            for (double S : {-1.,1.}) Box(A+S*121*X-15*D*Y,{66,27,Size+11},Shutter);
+            for (double S : {-1.,1.})
+            {
+                const V LeafCenter = A+S*121*X-15*D*Y;
+                Box(LeafCenter,{66,27,Size+11},Shutter);
+                for (int K=-2; K<=2; ++K)
+                    Box(LeafCenter-15*D*Y+K*.18*Size*Z,{54,10,14},Shutter,FRotator(0,0,23*D));
+            }
         }
         if (Balcony)
         {
@@ -107,7 +136,9 @@ void PaddleVenue::FScene::Cove()
             const V A = Front+(.45*W-22*FMath::Max(0,I-23)+Jitter(55))*X
                 -(71+Jitter(33))*D*Y+(FMath::Min(1.,I/23.)*H+Jitter(65))*Z;
             Ball(A,72,Pine);
-            Ball(A-49*D*Y+30*Z,55,I%3 ? Pink : C(234,96,129));
+            for (int K=0; K<3; ++K)
+                Round(A-54*D*Y+V(31*FMath::Cos(2.1*K+I),0,29+27*FMath::Sin(2.1*K+I)),
+                    {37,41,33},(I+K)%3 ? Pink : C(234,96,129),6);
         }
     };
 
@@ -139,8 +170,14 @@ void PaddleVenue::FScene::Cove()
             for (int K=-3; K<=3; ++K)
             {
                 const V Stem = Bed+K*117*X+Z*(190+Jitter(65));
-                Ball(Stem,114,Pine);
-                Ball(Stem-76*D*Y+Z*64,62,(I+K)%3 ? Pink : C(255,154,92));
+                Round(Stem,{103,110,93},Pine,7);
+                for (int J=0; J<5; ++J)
+                {
+                    const double A = 2.4*J+1.6*K+I;
+                    const V Bloom = Stem+V(60.*FMath::Cos(A),-D*(74.+6.*J),65.+49.*FMath::Sin(A));
+                    const C Petals = (I+K)%3 ? (J%2 ? Pink : C(234,96,129)) : C(255,154,92);
+                    Round(Bloom,{39,38,33},Petals,5);
+                }
             }
         }
     }
@@ -148,10 +185,27 @@ void PaddleVenue::FScene::Cove()
     for (int I=0; I<29; ++I)
     {
         const V A(920+I*105.,-6690,747), B = A+930*Y-117*Z;
-        const C Canvas = I%2 ? Linen : C(186,102,57);
-        Box((A+B)*.5,{106,945,25},Canvas,FRotator(0,0,7.2));
-        Box(B-31*Z,{105,19,64},Canvas);
-        Round(B-57*Z,{52,11,30},Canvas);
+        const C Canvas = I%2 ? Sailcloth : Stripe;
+        auto& Sheet = Parts.FindOrAdd(Canvas);
+        const auto Cloth = [&](double T, double U)
+        {
+            return FMath::Lerp(A,B,T)+105.*(U-.5)*X-
+                (121.*T*(1.-T)+9.*FMath::Sin(U*UE_PI)*T)*Z;
+        };
+        for (int K=0; K<6; ++K)
+        {
+            const double U=K/6., Next=(K+1)/6.;
+            const auto Hem = [&](double S){return Cloth(1.,S)-(49.+31.*FMath::Sin(S*UE_PI))*Z;};
+            Sheet.AddFace(Cloth(1.,U),Cloth(1.,Next),Hem(Next),Hem(U));
+            Sheet.AddFace(Hem(U),Hem(Next),Cloth(1.,Next),Cloth(1.,U));
+            for (int J=0; J<5; ++J)
+            {
+                const V L=Cloth(.2*J,U), R=Cloth(.2*J,Next);
+                const V P=Cloth(.2*(J+1),U), Q=Cloth(.2*(J+1),Next);
+                Sheet.AddFace(L,R,Q,P);
+                Sheet.AddFace(P,Q,R,L);
+            }
+        }
     }
     for (double A : {879.,3914.}) Beam({A,-5760,315},{A,-5760,630},18,Iron);
     Rail({680,-4880,340},{5650,-4880,340},91,Iron,87);

@@ -4,6 +4,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputKeyEventArgs.h"
 #include "PaddleLan.h"
+#include "PaddleGameMode.h"
 #include "PaddleOnline.h"
 #include "PaddlePlayerController.h"
 #include "Styling/CoreStyle.h"
@@ -18,7 +19,16 @@ namespace
         {52,306,211,78}, {275,306,230,78}, {517,306,194,78}, {723,306,197,78},
         {817,44,103,44}, {812,445,108,62}, {337,42,126,56}, {607,445,193,62}
     };
-    static_assert(UE_ARRAY_COUNT(Buttons) == Count);
+    static_assert(UE_ARRAY_COUNT(Buttons) == Remove1);
+
+    FButton RemoveButton(const FPaddleLobby& Lobby, int32 Seat)
+    {
+        const bool Orange = Lobby.Players[Seat].bOrange;
+        int32 Row = 0;
+        for (int32 I = 0; I < Seat; ++I)
+            if (Lobby.Occupied(I) && Lobby.Players[I].bOrange == Orange) ++Row;
+        return {52.f + 443.f * Orange + 331.f, Lobby.bDoubles ? 161.f + Row * 44.f : 180.f, 82.f, 33.f};
+    }
 
     struct FLayout
     {
@@ -37,12 +47,14 @@ namespace
             if (B.Y == 445) B.Y += Extra;
             return B;
         }
-        int32 Hit(const FGeometry& G, const FPointerEvent& E) const
+        int32 Hit(const FGeometry& G, const FPointerEvent& E, const APaddlePlayerController& Player) const
         {
             const FVector2f Mouse = FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / Scale - Origin;
+            const auto* State = Player.GetWorld()->GetGameState<APaddleLanState>();
             for (int32 I = 0; I < Count; ++I)
             {
-                const auto B = Button(I);
+                if (I >= Remove1 && (!State || !Player.LobbyRowEnabled(I))) continue;
+                const auto B = I < Remove1 ? Button(I) : RemoveButton(State->Lobby, I - Remove1 + 1);
                 if (Mouse.X >= B.X && Mouse.X < B.X+B.W && Mouse.Y >= B.Y && Mouse.Y < B.Y+B.H) return I;
             }
             return INDEX_NONE;
@@ -58,6 +70,7 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     bLobbyOpen = bShow;
     if (bGarage && !bHome) CloseGarage();
     LobbyChoice = Ready;
+    ConfirmRemove = INDEX_NONE;
     bEditingName = false;
     NameDraft.Reset();
     LobbyNotice.Reset();
@@ -66,11 +79,20 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     SetMenuVisible(bShow);
 }
 
+void APaddlePlayerController::FocusLobby(int32 Row)
+{
+    if (!LobbyRowEnabled(Row)) return;
+    if (LobbyChoice != Row) ConfirmRemove = INDEX_NONE;
+    LobbyChoice = Row;
+}
+
 bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
 {
     if (Row < 0 || Row >= Count || !bLobbyOpen) return false;
     if (Row == Copy) return HasAuthority() && IsPrivateMatch();
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (Row >= Remove1)
+        return HasAuthority() && State && State->Lobby.CanRemove(Row - Remove1 + 1, State->Lobby.Revision);
     if (Row == Format) return HasAuthority() && State && !State->Lobby.bResuming && State->Lobby.Players.Num() <= 2;
     if (State && State->Lobby.bResuming)
     {
@@ -96,13 +118,32 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     FPaddleLobby& Lobby = State->Lobby;
     const int32 Seat = State->LocalSeat();
     if (!Lobby.Players.IsValidIndex(Seat)) return;
-    LobbyChoice = Row;
+    FocusLobby(Row);
     if (bEditingName)
     {
         bEditingName = false;
         if (Row == Name && !FPaddleLobby::CleanName(NameDraft).IsEmpty())
             ServerLobbyAction(EPaddleLobbyAction::Rename, Lobby.Revision, NameDraft);
         NameDraft.Reset();
+        return;
+    }
+    if (Row >= Remove1)
+    {
+        const int32 Target = Row - Remove1 + 1;
+        const double Now = FPlatformTime::Seconds();
+        if (ConfirmRemove == Target && RemoveRevision == Lobby.Revision && Now < ConfirmUntil)
+        {
+            ConfirmRemove = INDEX_NONE;
+            if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>())
+                Game->RemoveLobbyGuest(this, Target, RemoveRevision);
+            FocusLobby(Ready);
+        }
+        else
+        {
+            ConfirmRemove = Target;
+            RemoveRevision = Lobby.Revision;
+            ConfirmUntil = Now + 5.;
+        }
         return;
     }
     using A = EPaddleLobbyAction;
@@ -144,6 +185,11 @@ void APaddlePlayerController::LobbyInput(FKey Key)
         }
         return;
     }
+    if (ConfirmRemove != INDEX_NONE && (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right))
+    {
+        ConfirmRemove = INDEX_NONE;
+        return;
+    }
     const bool Up = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
     const bool Down = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     const bool Left = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;
@@ -155,7 +201,7 @@ void APaddlePlayerController::LobbyInput(FKey Key)
     }
     if (Key == EKeys::Tab || Key == EKeys::Gamepad_FaceButton_Top)
     {
-        HandleParkInput(Key, LobbyChoice, Count);
+        if (HandleParkInput(Key, LobbyChoice, Count)) ConfirmRemove = INDEX_NONE;
         return;
     }
     if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return ChooseLobby(LobbyChoice);
@@ -163,14 +209,25 @@ void APaddlePlayerController::LobbyInput(FKey Key)
     if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return FocusLobby(Leave);
     if (!Up && !Down && !Left && !Right) return;
     // Search in screen space, skipping disabled controls and entire host-only rows.
-    const auto From = Buttons[LobbyChoice];
+    const auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (!State) return;
+    if (LobbyChoice >= Remove1 && !LobbyRowEnabled(LobbyChoice))
+    {
+        ConfirmRemove = INDEX_NONE;
+        LobbyChoice = Ready;
+    }
+    const auto Bounds = [&](int32 I)
+    {
+        return I < Remove1 ? Buttons[I] : RemoveButton(State->Lobby, I - Remove1 + 1);
+    };
+    const auto From = Bounds(LobbyChoice);
     const bool Horizontal = Left || Right;
     int32 Target = INDEX_NONE;
     float Best = TNumericLimits<float>::Max();
     for (int32 I = 0; I < Count; ++I)
     {
         if (I == LobbyChoice || !LobbyRowEnabled(I)) continue;
-        const auto To = Buttons[I];
+        const auto To = Bounds(I);
         const float DX = (To.X + To.W*.5f) - (From.X + From.W*.5f);
         const float DY = To.Y - From.Y;
         const bool SameRow = FMath::Abs(DY) < 30;
@@ -217,14 +274,14 @@ FReply SPaddleLobby::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEv
 FReply SPaddleLobby::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
     if (Player.IsValid() && !Player->bEditingName && !E.GetCursorDelta().IsNearlyZero())
-        Player->FocusLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E));
+        Player->FocusLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E,*Player));
     return FReply::Handled();
 }
 
 FReply SPaddleLobby::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
     if (Player.IsValid() && E.GetEffectingButton() == EKeys::LeftMouseButton)
-        Player->ChooseLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E));
+        Player->ChooseLobby(FLayout(G, Player->ShowParkSettings()).Hit(G,E,*Player));
     return FReply::Handled();
 }
 
@@ -262,7 +319,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     Box(-L.Origin.X,-L.Origin.Y,Size.X,Size.Y,{.002f,.01f,.025f,.46f});
     Box(0,0,972,574+L.Extra,{.003f,.016f,.043f,.958f});
     Box(0,0,972,4,Ice);
-    Label(52,30,bPrivate ? TEXT("PRIVATE MATCH") : TEXT("LOCAL NETWORK"),13,Ice);
+    Label(52,30,FString::Printf(TEXT("%s    /    v%s"), bPrivate ? TEXT("PRIVATE MATCH") : TEXT("LOCAL NETWORK"), *UPaddleOnline::Release()),13,Ice);
     Label(48,51,Lobby.bResuming ? TEXT("Match paused") : TEXT("Match lobby"),27,White,true);
     if (bPrivate && bHost)
     {
@@ -275,6 +332,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Label(663,62,bHost ? TEXT("Share your LAN address") : TEXT("Waiting for drivers"),14,White);
     }
 
+    const bool Confirming = Lobby.CanRemove(Player->ConfirmRemove, Player->RemoveRevision) &&
+        Player->ConfirmUntil > FPlatformTime::Seconds();
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const float X = 52 + 443*Side;
@@ -290,11 +349,20 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             const bool bEditing = Seat == Local && Player->bEditingName;
             const FString Title = bEditing ? Player->NameDraft + TEXT("|") : P.Name;
             const float Y = Lobby.bDoubles ? 167 + Row * 44 : 186;
-            Label(X+21,Y,Title,Title.Len() > 12 ? 11 : 15,Seat == Local ? White : Tone,true);
-            Label(X+218,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
-            Label(X+258,Y+2,P.bChoosingCar ? TEXT("Choosing car") : !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
+            const bool Manage = bHost && Seat > 0 && !Lobby.bResuming;
+            Label(X+16,Y,Title,Title.Len() > 12 ? (Manage ? 9 : 11) : Manage ? 11 : 15,Seat == Local ? White : Tone,true);
+            if (!Manage) Label(X+218,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
+            Label(X+(Manage ? 164 : 258),Y+2,P.bChoosingCar ? TEXT("Choosing car") : !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),11,P.bReady ? Mint : Muted);
             if (Seat > 0)
-                Label(X+354,Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted);
+                Label(X+(Manage ? 263 : 354),Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted);
+            if (Manage)
+            {
+                const auto B = RemoveButton(Lobby,Seat);
+                const bool Focus = Player->LobbyChoice == Remove1 + Seat - 1;
+                const bool Confirm = Confirming && Player->ConfirmRemove == Seat;
+                Box(B.X,B.Y,B.W,B.H,Confirm ? Copper : Focus ? Ice : Navy);
+                Label(B.X+11,B.Y+7,Confirm ? TEXT("Confirm") : TEXT("Remove"),11,Focus ? Navy : White);
+            }
             ++Row;
         }
         for (; Row < Lobby.Capacity()/2; ++Row)
@@ -316,8 +384,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
         Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car")};
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST")};
-    static_assert(UE_ARRAY_COUNT(Captions) == Count && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
-    for (int32 I = 0; I < Count; ++I)
+    static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Boost - Arena + 1);
+    for (int32 I = 0; I < Remove1; ++I)
     {
         if (I == Copy && !(bPrivate && bHost)) continue;
         const auto B = L.Button(I);
@@ -344,7 +412,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
     const FString Resume = FString::Printf(TEXT("Blue %d - %d Orange    %s%d:%02d    %s"),
         State->Score.Blue,State->Score.Orange,State->Score.bOvertime ? TEXT("OT +") : TEXT(""),Seconds/60,Seconds%60,
         bWaiting ? TEXT("Waiting for reconnect.") : TEXT("Ready up to resume at kickoff."));
-    const FString Status = !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
+    const FString Status = Confirming ? FString::Printf(TEXT("Remove %s from the lobby? Select Confirm or go back to cancel."), *Lobby.Players[Player->ConfirmRemove].Name) :
+        !Player->LobbyNotice.IsEmpty() ? Player->LobbyNotice :
         Player->bEditingName ? TEXT("Type a name and press Enter to save. Esc cancels.") :
         Lobby.bResuming ? Resume :
         Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d players    Invite friends to fill the open seats."),Lobby.Count(),Lobby.Capacity()) :

@@ -2,12 +2,14 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
+Reviewed against [0.9.2 at `5258144`](https://github.com/jonadevs/PaddleLeague/commit/5258144ac7f504fdec7785a30e3764ec2307af73). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+
 ## Open work
 
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Revisit [bot predictions](Source/PaddleLeague/Private/PaddleBot.cpp) and tight turns near walls and posts where the bot needs several attempts to reach the ball.
+- [ ] Review [bot predictions](Source/PaddleLeague/Private/PaddleBot.cpp) when the ball is trapped near a wall or post. Improve tight turns where the bot repeatedly misses the ball.
 - [ ] Give opponents, the ball and impacts directional audio and distance falloff. Replace the fixed reduction for bot hits in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp).
 - [ ] Add lower-detail meshes for Modern Rally’s body and wheels in the [asset importer](Tools/Art/BuildMatchAssets.py).
 
@@ -17,21 +19,23 @@
 
 - [ ] Reduce shimmer and breaks in distant enclosure cables at shallow camera angles.
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
-- [ ] Refine Classic’s edges, shadows and floor reflections. Preserve the contact shadows under the ball and cars.
+- [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 - [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
 
-### Test tools
+### Test tools and documentation
 
 - [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
 - [ ] Add `PaddleLeague.Fit` to the focused checks in [ValidateProject.ps1](Tools/ValidateProject.ps1).
 - [ ] Run [CompareStylePerformance.ps1](Tools/CompareStylePerformance.ps1) on the latest fullscreen capture during validation. Keep offscreen results separate.
+- [ ] Update the [Mac review instructions](README.md#on-a-mac-with-the-editor-module-built) and `Settings.StyleSwitch` notes in the README to match the [13 arena styles](Source/PaddleLeague/Private/PaddleStyle.h) and 39 style and preset combinations.
 
 ## Tests still needed
 
 ### Multiplayer
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
-- [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, nameplates, team changes, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
+- [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
+- [ ] In a [private lobby](README.md#match-lobby), cancel a guest removal and then confirm one. Check that the seat opens, ready votes clear and the removed guest stays out until they manually rejoin. Try a mismatched build and check the version message.
 - [ ] On separate PCs over LAN and online, compare rebounds, scores and clocks. Open local settings during play, disconnect a guest, then rejoin before the reservation expires. Verify the match resumes with the same score, time, seats and local preferences. Check host departure too.
 
 <a name="11-start-pitch-side"></a>
@@ -47,6 +51,8 @@
 - [ ] Compare mirrored roof starts at rest and at speed, including 1 cm offsets and diagonals. Try a catch, S-turn, hood pickup and flick. Record drift and separation times at native scale. Treat the [older measurements](Planung/RoofDribbleMeasurements.md) as historical.
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
 - [ ] Cross each Standard goal taper in both directions, diagonally, in reverse and while sliding. Roll the ball across the join. Shoot just inside and outside every Raised Goals corner at both ends and check for one score per valid shot.
+- [ ] In [Split Goals](README.md#split-goals), score through both openings at each end and rebound off the divider. Check that each valid crossing counts once on both peers and that Free Play’s Defend shot picks the nearer opening.
+- [ ] In [Reshuffle](README.md#reshuffle), compare obstacle placement and collision across peers after a goal and a reconnect. Check that the park changes at kickoff and the host’s slider settings persist.
 - [ ] Follow the [bike playtest](Planung/BikePlaytest.md). Compare automatic and manual lean, stock and +10% acceleration, shoulder contact, saves, side landings, wall transitions and respawns.
 
 <a name="8-keep-the-pitch-visible-through-wall-dribbles"></a>
@@ -55,19 +61,22 @@
 
 - [ ] Check height-marker contrast on grass and indoor floors in both cameras during carries, bounces and lobs. Decide whether side ticks help.
 - [ ] Recheck `Camera.WallView` at 120 FPS and mirrored roof exits in rendered and headless runs. If either diverges, capture test order, reset ticks, camera travel and the first differing physics step.
-- [ ] Compare 86°, 90° and 110° views against matched footage. Check wall framing, wheel visibility, local fading, high balls, swivel and switching. Measure input, physics response and display delay separately. If steering feels sluggish, compare `p.AsyncInterpolationMultiplier 1` for delay and smoothness.
+- [ ] In Free Play, try powerslides, aerial recoveries, reverse flight and close overhead passes. Check for an early camera turn, a jump when switching views or a wrong heading after rear view. Compare with the [camera measurements](Planung/RLFeelResearch.md#camera-motion-checks-18-december-2026).
+- [ ] Review the Sport badge, Focus icon and Off settings during play. Check that the badge reflects remapped controls and Hold or Toggle mode, and that the indicator disappears in car cam.
+- [ ] Compare 86°, 90° and 110° views against matched footage. Measure wall framing, wheel visibility, swivel, shake and switching. Separate input, simulation and display delay before trying `p.AsyncInterpolationMultiplier 1`.
 - [ ] Listen for missing or doubled impacts, overlapping bounces, engine ducking, boost transitions and slider clicks. Check relative opponent volume and confirm that muting the host leaves guest audio unchanged.
 
 ### Graphics and performance
 
-- [ ] Replay identical contacts, pickups and goals across all seven arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
-- [ ] Review both team colours and twin exhausts under boost and through air rolls. Compare tinted and opaque cabins at native 4K in chase view, a duel and the parked preview.
-- [ ] Repeat the [native 4K benchmark](Planung/Graphics4K.md) at kickoff, close to the grass and on the wall. Compare Standard and Raised Goals against the previous build. Report median and p95 frame times against 200 FPS on Performance and 60 FPS on Quality, including Classic’s slower views.
+- [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
+- [ ] Compare [Kestrel’s Sunburst](Tools/Art/README.md#sunburst-boost) with `-StockBoost` on both teams. Watch plume separation through taps, rolls, landings and resets. Check outlet alignment on the other cars.
+- [ ] Compare tinted and opaque cabins at native 4K in chase view, a duel and the parked preview.
+- [ ] Repeat the [native 4K benchmark](Planung/Graphics4K.md) for Classic, Alpine Dusk and Stadium at kickoff, close to the grass and on the wall. Compare Standard and Raised Goals against the previous build. Report median and p95 frame times against 200 FPS on Performance and 60 FPS on Quality, including Classic’s slower views.
 - [ ] Test Lumen on Stadium Quality only. Keep it off unless the visual improvement is clear and every native 4K view sustains 60 FPS.
 
 ### Physics reference checks
 
-Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. For short paired runs, start with one tick for isolated events, 2% for nonzero speeds and distances, and 2° for directions. Document absolute tolerances near zero. Repeated local runs should agree on discrete outcomes.
+Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use Standard for comparisons with RocketSim. Check the other maps against their own rules. For short paired runs, start with one tick for isolated events, 2% for nonzero speeds and distances, and 2° for directions. Document absolute tolerances near zero. Repeated local runs should agree on discrete outcomes.
 
 - [ ] **P01 · Independent traces.** Run [RocketSim at the pinned revision](https://github.com/ZealanL/RocketSim/tree/c2baacb8f4b441dd8505e63c2aeb5a1679b60b02) with standard Soccar and Octane settings. Save matched 120 Hz inputs, starting poses, body motion, wheel and jump states, boost and event ticks separately from local calculations.
 - [ ] **P02 · Geometry.** Verify axes, handedness and rotations. Measure ceiling contact, banks, joins, corners, posts and both nets with rays, sweeps and wheel probes. Confirm the checks reject a shifted plane or rotated corner.
@@ -101,29 +110,28 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. For
 - [ ] Explore original vehicle branding and decorative details.
 - [ ] Explore controller haptics, touchpad gestures and adaptive triggers.
 
-### Arena concepts
+### New arena
 
-The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) pair each setting with a goal celebration.
-
-- [ ] **Last Tram** — A hillside street under a tram viaduct. Ring the bell and light apartment windows up the hill.
-- [ ] **Soundcheck** — A midnight rehearsal hall. Kick the meters and add an instrument to the victory riff after each goal.
-- [ ] **Blue Hour** — An underwater station. Let a whale answer the goal as a shoal passes the windows.
-- [ ] **Kiln** — A pottery village. Light the kiln doors in sequence down the terraces.
-- [ ] **Paper Valley** — A paper theatre. Unfold another layer of landscape after each goal.
-- [ ] **Night Mail** — An Arctic sorting hall. Drop a team-coloured parcel down a chute and send the van away at full time.
-- [ ] **Totality** — A desert observatory during an eclipse. Turn the dishes toward the scoring end and brighten the corona.
+- [ ] **[Last Tram](Planung/Concepts/StandardScenery/LastTram.png)** — Build a hillside street under a tram viaduct. Ring the bell and light apartment windows up the hill after a goal.
 
 ### Goal celebrations for existing arenas
 
+The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reactions to goals. Keep the action clear of the pitch and let it settle before kickoff.
+
+- [ ] **Soundcheck** — Move the level meters and add an instrument to the victory riff after each goal.
+- [ ] **Blue Hour** — Let the whale call as a shoal passes the scoring team’s windows.
+- [ ] **Kiln** — Light the kiln doors in sequence down the terraces.
+- [ ] **Paper Valley** — Unfold another layer of landscape after each goal.
+- [ ] **Night Mail** — Drop a team-coloured parcel down a chute and send the van away at full time.
+- [ ] **Totality** — Turn the dishes toward the scoring end and brighten the corona.
 - [ ] **Breakwater** — Break a wave against the rocks at the scoring end.
 - [ ] **Glasshouse** — Open the brass vents and stir the leaves along the gallery.
 - [ ] **Pocket League** — Add a train carriage in the scorer’s colour and replay the goal order at the final whistle.
 
 ### Twin boost effects
 
-Start with Sunburst in Kestrel Free Play. Keep a visible gap behind the bumper and two distinct plumes through rolls. The concept gallery and Niagara plan are on `docs/dual-boost-concepts` at `82da967` under `Planung/Concepts/Boost/`.
+Keep the plumes distinct through rolls and leave a gap behind the bumper. The four remaining designs are in `Planung/Concepts/Boost/README.md` on the local branch `docs/dual-boost-concepts` at `82da967`.
 
-- [ ] **Sunburst** — White-gold cores, rolling amber fire and square embers.
 - [ ] **Riptide** — Turquoise barrel waves with white crests and spray.
 - [ ] **Star Nursery** — Pink and violet clouds with four-point stars.
 - [ ] **Brushfire** — Red brushstrokes with black hooks and gold flecks.

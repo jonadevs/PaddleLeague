@@ -120,7 +120,7 @@ namespace
             if (Lock > 0) { MetalAge = 0; MetalGain = Lock; }
             const float FxTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
-            const float CrowdTarget = Inputs->Crowd.Load();
+            const float CrowdTarget = Inputs->Crowd.Load() * (1.f + .72f * Inputs->CrowdLift.Load());
             const float Pedal = Inputs->Throttle.Load();
             const float Speed = Inputs->Speed.Load();
             const float Thrust = Inputs->Boost.Load();
@@ -473,6 +473,12 @@ ISoundGeneratorPtr UPaddleAudio::CreateSoundGenerator(const FSoundGeneratorInitP
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 
+// The offscreen cinema review runs without an audio device.
+ISoundGeneratorPtr MakePaddleReviewMixer(const UPaddleAudio& Audio)
+{
+    return MakeShared<FCourtMixer>(Audio.Inputs,48000.f);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleAudioTest, "PaddleLeague.Practice.CourtAudio",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -594,6 +600,13 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     Measure(40);
     const double CrowdOnly = Measure(20);
     TestTrue(TEXT("In-game crowd independent of effects and wind"), CrowdOnly > .001);
+    Inputs->CrowdLift.Store(1.f);
+    TestTrue(TEXT("Winner shot lifts the crowd"), Measure(20) > CrowdOnly * 1.15);
+    Inputs->Crowd.Store(0.f);
+    Measure();
+    TestEqual(TEXT("Crowd mute holds during winner shot"), Measure(), 0.);
+    Inputs->CrowdLift.Store(0.f);
+    Inputs->Crowd.Store(1.f);
     Inputs->Goal.Store(true);
     Measure(40);
     TestTrue(TEXT("Cheer follows crowd with effects muted"), Measure(20) > CrowdOnly * 2);

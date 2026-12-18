@@ -105,6 +105,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) on Soundcheck and Totality. Check the flyover, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.
 - [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Confirm ground-level goal floors and lines stay visible while obstructing posts and panels fade and restore. Check raised floors from below.
 - [ ] Start with headphones connected, change the Windows default output, disconnect and reconnect during play. Check the game in Volume Mixer and whether sound returns without restarting.

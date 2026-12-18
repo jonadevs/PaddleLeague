@@ -293,6 +293,9 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
             CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+        const auto& Cinema = Player->Cinema;
+        CourtAudio->Inputs->CrowdLift.Store(Cinema.Shot==FPaddleCinema::EShot::Victory ? 1.f :
+            Cinema.bOvertime ? .72f : Cinema.Active() ? .38f : 0.f);
         UpdateCameraInput(DeltaSeconds, *Player);
     }
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
@@ -1617,7 +1620,7 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
 void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     const auto* Player = Cast<APaddlePlayerController>(GetController());
-    if (Player && Player->Replay.Camera(OutResult))
+    if (Player && (Player->Replay.Camera(OutResult) || Player->Cinema.Camera(OutResult)))
     {
         bCameraInitialized = false;
         return;

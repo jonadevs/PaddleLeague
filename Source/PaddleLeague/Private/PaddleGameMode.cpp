@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleCinema.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleScript.h"
 #include "PaddleLan.h"
@@ -152,6 +153,13 @@ void APaddleGameMode::StartPlay()
         return;
     }
     const TCHAR* Args = FCommandLine::Get();
+    if (FParse::Param(Args, TEXT("CinemaDuel")))
+    {
+        StartDuel();
+        UE_LOG(LogPaddleGame, Display, TEXT("Cinema duel on %s, %.2f seconds to kickoff"),
+            Style ? PaddleStyle::GetName(Style->GetStyle()) : TEXT("unknown"), GetPhaseTime());
+        return;
+    }
     if (FParse::Param(Args, TEXT("Training")) || FParse::Param(Args, TEXT("StyleScreens"))
         || FParse::Param(Args, TEXT("StyleFrames")) || FCString::Stristr(Args, TEXT("Automation RunTests"))) return;
     if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
@@ -926,6 +934,14 @@ void APaddleGameMode::StartDuel()
     Trace = {.bKeepStates = Trace.bKeepStates};
     MatchRandom.Initialize(MatchSeed);
     RequestKickoff();
+    const auto Venue = State ? EPaddleVisualStyle(State->Lobby.Arena) : Style ? Style->GetStyle() : EPaddleVisualStyle::Count;
+    if (FPaddleCinema::Supports(Venue)) PhaseSteps += PaddlePhysics::StepsFor(FPaddleCinema::Intro);
+}
+
+void APaddleGameMode::SkipIntroduction()
+{
+    if (!bLan && Phase==EDuelPhase::Countdown)
+        PhaseSteps = FMath::Min(PhaseSteps,PaddlePhysics::StepsFor(FPaddleCinema::Countdown));
 }
 
 void APaddleGameMode::ReturnToTraining()
@@ -959,7 +975,7 @@ void APaddleGameMode::RequestKickoff()
 {
     Replay = {};
     Phase = EDuelPhase::Countdown;
-    PhaseSteps = PaddlePhysics::StepsFor(3.0);
+    PhaseSteps = PaddlePhysics::StepsFor(FPaddleCinema::Countdown);
     bKickoffPending = true;
 }
 

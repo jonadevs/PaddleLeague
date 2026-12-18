@@ -708,7 +708,17 @@ void APaddlePlayerController::UpdateHiddenComponents(const FVector& ViewLocation
 {
     Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
     // The active style's fade. After a style swap it is the new style's, so no part of the old one stays hidden.
-    if (auto* Style = PaddleLan::LocalStyle(GetWorld())) Style->GetSightFade().AddHidden(HiddenComponents);
+    if (auto* Style = PaddleLan::LocalStyle(GetWorld()))
+    {
+        Style->GetSightFade().AddHidden(HiddenComponents);
+        // Keep the high bank clear of the meter wall and telescope for the flyover only.
+        if (Cinema.Shot == FPaddleCinema::EShot::Venue)
+            Style->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* Part)
+            {
+                if (Part->ComponentHasTag(TEXT("ClubBank")) || Part->ComponentHasTag(TEXT("CeilingBankMark")))
+                    HiddenComponents.Add(Part->GetPrimitiveSceneId());
+            });
+    }
 }
 
 void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
@@ -722,7 +732,11 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
         if (BlendRemaining > 0 && (BlendRemaining -= Dt) <= 0) FinishEntry();
         return;
     }
-    if (IsLocalController()) Replay.Update(*this, DeltaSeconds);
+    if (IsLocalController())
+    {
+        Replay.Update(*this, DeltaSeconds);
+        Cinema.Update(*this, DeltaSeconds);
+    }
     Super::UpdateCameraManager(DeltaSeconds);
     if (!IsLocalController()) return;
     auto* Style = PaddleLan::LocalStyle(GetWorld());
@@ -731,7 +745,8 @@ void APaddlePlayerController::UpdateCameraManager(float DeltaSeconds)
     // Keep the whole car body and the middle of the ball in sight. Each cone stops short of its target,
     // so the wall a car drives on, or a ball rolls along, stays solid when the camera is inside the court.
     TArray<FPaddleSightFade::FTarget, TInlineAllocator<2>> Targets;
-    if (Replay.Active())
+    if (Cinema.Active()) Targets.Add({Cinema.Focus,80.,120.});
+    else if (Replay.Active())
     {
         // Keep the frame of the goal visible as the ball passes through the opening.
         const double Depth = FMath::Max(0., FMath::Abs(Replay.Target().X) - (APaddleArena::HalfLength - 150.));
@@ -956,6 +971,7 @@ float APaddlePlayerController::ReadGamepadKey(EPaddleControl Control, const FKey
 
 bool APaddlePlayerController::ResultsActive() const
 {
+    if (Cinema.Active()) return false;
     if (const auto* State = GetWorld()->GetGameState<APaddleLanState>())
         return State->Score.Phase == EDuelPhase::Finished;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -1098,6 +1114,13 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         {
             DeflectedAxes.Add(Args.Key);
         }
+    }
+
+    if (Cinema.Active() && !bControlsMenuOpen && !IsConfirmingLeave() && Args.Event==IE_Pressed &&
+        (Args.Key==EKeys::Enter || Args.Key==EKeys::Gamepad_FaceButton_Bottom))
+    {
+        Cinema.Skip(*this);
+        return true;
     }
 
     // Handle physical presses before menu auto-repeat turns them into synthetic taps.
@@ -1352,6 +1375,7 @@ void APaddlePlayerController::ToggleControlsMenu()
 void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     Replay.Reset();
+    Cinema.Reset();
     if (FSlateApplication::IsInitialized())
     {
         FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
@@ -2060,6 +2084,7 @@ void APaddlePlayerController::ShowHome()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
     Replay.Reset();
+    Cinema.Reset();
     const auto Drill = Game->Challenges.Active;
     Game->ReturnToTraining();
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();

@@ -10,6 +10,7 @@
 #include "PaddleLobby.h"
 #include "PaddleQuickChat.h"
 #include "PaddleReplay.h"
+#include "PaddleCinema.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -344,6 +345,7 @@ public:
     UFUNCTION(Server, Reliable)
     void ServerSkipReplay(FGuid Match, int32 Goals);
     FPaddleReplay Replay;
+    FPaddleCinema Cinema;
     const PaddleChat::FChat& GetQuickChat() const { return Chat; }
     UFUNCTION(Client, Reliable)
     void ClientQuickChat(uint8 Seat, uint8 Id, uint32 Revision);

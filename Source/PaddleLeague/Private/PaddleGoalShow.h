@@ -61,6 +61,8 @@ private:
     void BuildScenery(APaddleCourtStyle& Court, UMaterialInterface* Paint, UMaterialInterface* Glow);
     void UpdateScenery(double T, double End, FLinearColor Team);
     bool bPlaying = false;
+    bool bAccent = false;
+    void Accent(double Time, float Amount, FLinearColor Color);
     void Sample(double Age, const FVector& Crossing);
     friend class FPaddleGoalShowTest;
 };

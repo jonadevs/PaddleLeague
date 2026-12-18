@@ -77,7 +77,7 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
-- [ ] Score at both ends of [Soundcheck and Blue Hour](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Compare the net ripple, glass pulse, meter movement or shoal, and the riff or whale call from both cameras. Check a host and guest with different venue settings and verify the effect settles before kickoff.
+- [ ] Score at both ends in [Totality, Breakwater, Kiln, Soundcheck and Blue Hour](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Check the net ripple, glass pulse and sound from both cameras. Watch for moving dishes and the corona, spray along the shoreline, the order of the kiln fires, the meter swing and the shoal. Check a host and guest with different venue settings and verify the effects settle before kickoff.
 - [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
@@ -163,11 +163,8 @@ These priorities reflect the game review. They suggest what to explore first and
 The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reactions to goals. Keep the action clear of the pitch and let it settle before kickoff.
 
 - [ ] **Soundcheck** — Build on the four-note victory riff by adding an instrument after each goal.
-- [ ] **Kiln** — Light the kiln doors in sequence down the terraces.
 - [ ] **Paper Valley** — Unfold another layer of landscape after each goal.
 - [ ] **Night Mail** — Drop a team-coloured parcel down a chute and send the van away at full time.
-- [ ] **Totality** — Turn the dishes toward the scoring end and brighten the corona.
-- [ ] **Breakwater** — Break a wave against the rocks at the scoring end.
 - [ ] **Glasshouse** — Open the brass vents and stir the leaves along the gallery.
 - [ ] **Pocket League** — Add a train carriage in the scorer’s colour and replay the goal order at the final whistle.
 

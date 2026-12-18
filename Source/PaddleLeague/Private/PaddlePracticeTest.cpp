@@ -7254,7 +7254,8 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
     const auto Detail = Game->GetStyle()->GetDetail();
     const auto Map = Game->GetArena()->GetMap();
     const int32 Goals = Game->GetGoalsScored();
-    for (const auto Venue : {EPaddleVisualStyle::Soundcheck,EPaddleVisualStyle::BlueHour,EPaddleVisualStyle::Classic})
+    using E = EPaddleVisualStyle;
+    for (const auto Venue : {E::Soundcheck,E::BlueHour,E::Breakwater,E::Kiln,E::Totality,E::Classic})
     {
         if (!TestTrue(TEXT("Load court"),Game->SetVisualStyle(Venue,Detail))) break;
         auto Show = Game->GetStyle()->GoalShow;
@@ -7264,11 +7265,28 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             continue;
         }
         if (!TestTrue(TEXT("Pilot has a celebration"),Show.IsValid())) break;
-        const bool bStage = Venue==EPaddleVisualStyle::Soundcheck;
-        auto* Feature = bStage ? Show->Stage.Get() : Show->Fish.Get();
-        if (!TestNotNull(TEXT("Venue animation"),Feature)) break;
-        TestFalse(TEXT("No new collider"),Feature->IsCollisionEnabled());
-        TestFalse(TEXT("Hidden at kickoff"),Feature->IsVisible());
+        TArray<UProceduralMeshComponent*> Features;
+        switch (Venue)
+        {
+        case E::Soundcheck: Features.Add(Show->Stage.Get()); break;
+        case E::BlueHour: Features.Append({Show->Fish.Get(),Show->Fins.Get()}); break;
+        case E::Breakwater: Features.Append({Show->Swell.Get(),Show->Foam.Get(),Show->Spray.Get()}); break;
+        case E::Kiln:
+            TestEqual(TEXT("Three kiln doors"),Show->Fires.Num(),3);
+            for (const auto& Fire : Show->Fires) Features.Append({Fire.Mouth.Get(),Fire.Sparks.Get()});
+            break;
+        case E::Totality:
+            TestEqual(TEXT("Three moving dishes"),Show->Dishes.Num(),3);
+            TestTrue(TEXT("Live sky"),Show->Eclipse.IsValid());
+            break;
+        default: break;
+        }
+        if (Features.Contains(nullptr)) { AddError(TEXT("Missing venue animation")); break; }
+        for (auto* Feature : Features)
+        {
+            TestFalse(TEXT("No new collider"),Feature->IsCollisionEnabled());
+            TestFalse(TEXT("Hidden at kickoff"),Feature->IsVisible());
+        }
         const auto Read = [&](UMaterialInstanceDynamic* Material, FName Parameter)
         {
             FLinearColor Value = FLinearColor::Black;
@@ -7282,7 +7300,14 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             const auto Goal = APaddleArena::GoalAt(Map,Direction);
             const FVector Hit(End*5240.,Goal.CenterY+Direction*160.,Goal.Base+240.);
             Show->Sample(.24,Hit);
-            TestTrue(TEXT("Venue joins in"),Feature->IsVisible());
+            if (Venue==E::Kiln)
+            {
+                for (int32 I=0; I<Show->Fires.Num(); ++I)
+                    TestEqual(TEXT("Nearest door ignites first"),Show->Fires[I].Mouth->IsVisible(),I==(End>0. ? 2 : 0));
+            }
+            else if (Venue==E::Totality)
+                TestTrue(TEXT("Corona flares"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R>.9f);
+            else for (auto* Feature : Features) TestTrue(TEXT("Venue joins in"),Feature->IsVisible());
             const auto Pulse = Read(Show->Glass.Get(),TEXT("GoalWave"));
             TestTrue(TEXT("Pulse begins at the scoring end"),Pulse.R==End*APaddleArena::HalfLength && Pulse.G==Hit.Y);
             int32 Ripples = 0, Lit = 0;
@@ -7302,9 +7327,20 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Light confined to the scored pocket"),Lamp.End==End && Lamp.Opening.CenterY==Goal.CenterY);
             }
             TestTrue(TEXT("Scoring lights surge"),Lit>0);
-            Show->Sample(.78,Hit);
+            Show->Sample(.65,Hit);
+            for (auto* Feature : Features) TestTrue(TEXT("All layers active"),Feature->IsVisible());
+            for (const auto& Dish : Show->Dishes)
+            {
+                const auto Hub = Dish.Pivot->GetRelativeLocation();
+                const auto Aim = (FVector(End*APaddleArena::HalfLength,0.,0.)-Hub).GetSafeNormal2D();
+                const auto Axis = Dish.Pivot->GetRelativeRotation().RotateVector(Dish.Axis);
+                TestTrue(TEXT("Bowl tracks the scored end"),Axis.GetSafeNormal2D().Dot(Aim)>.99);
+            }
             Show->Sample(1.6,Hit);
-            TestFalse(TEXT("Settled before kickoff"),Feature->IsVisible());
+            for (auto* Feature : Features) TestFalse(TEXT("Settled before kickoff"),Feature->IsVisible());
+            for (const auto& Dish : Show->Dishes)
+                TestTrue(TEXT("Dish returns to its mount angle"),Dish.Pivot->GetRelativeRotation().IsNearlyZero());
+            if (Venue==E::Totality) TestEqual(TEXT("Corona settles"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R,0.f);
             TestTrue(TEXT("Glass is clear again"),Read(Show->Glass.Get(),TEXT("GoalWave")).R==0.f);
             for (const auto& Lamp : Show->Lamps)
                 TestTrue(TEXT("Original lamp colour restored"),Read(Lamp.Material.Get(),TEXT("Color")).Equals(Lamp.Rest));

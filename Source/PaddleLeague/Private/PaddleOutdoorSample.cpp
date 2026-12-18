@@ -1,4 +1,5 @@
 #include "PaddleCourtStyle.h"
+#include "PaddleGoalShow.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -617,6 +618,19 @@ namespace
                 float halo = exp(-max(0.,r-.049)*(43.+ray*8.));
                 float ring = 3.4*exp(-abs(r-.049)*450.);
                 float3 corona = float3(1.,.84,.77)*(halo*.86+ring);
+                // The disk stays eclipsed as the corona throws off a fading front.
+                if (Flare.x>0. && r<.52)
+                {
+                    float theta = atan2(q.y,q.x);
+                    float d = max(0.,r-.049);
+                    float curl = theta+Flare.y*.38+sin(11.*theta-17.*d)*.054;
+                    float jets = pow(saturate(.51+.32*sin(13.*curl)+.27*sin(23.*curl+4.*Flare.y)),3.);
+                    float strands = .66+.34*sin(73.*curl+15.*d);
+                    float plume = exp(-d*(25.-17.*jets))*strands*(1.-smoothstep(.24,.45,d));
+                    float front = exp(-abs(d-.29*Flare.y-.005*sin(6.*theta))*155.)*(1.-smoothstep(.18,.95,Flare.y));
+                    float3 fire = Flare.z>0. ? float3(.19,.62,1.8) : float3(1.9,.47,.09);
+                    corona += Flare.x*(fire*(plume*(1.+3.*jets)+.45*front)+float3(2.,1.4,.85)*exp(-d*68.));
+                }
                 return lerp(float3(.003,.004,.014),paint*1.15+corona,smoothstep(.045,.049,r));
             }
             // Pocket League. Falling drops refract the apartment lights.
@@ -631,6 +645,7 @@ namespace
             float fade = max(smoothstep(.49,.74,e),smoothstep(.19,.42,-e));
             return lerp(c*1.85+drop*float3(.07,.12,.17),float3(.012,.019,.036),fade);
         )"), {{TEXT("Horizon"), Map}, {TEXT("SkyUV"), Graph.UV(0)},
+            {TEXT("Flare"),Graph.Parameter(TEXT("SolarPulse"))},
             {TEXT("Eye"), Graph.Node<UMaterialExpressionCameraPositionWS>()},
             {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()}, {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
         return Graph.Finish();
@@ -1506,6 +1521,7 @@ void APaddleOutdoorSample::BuildVenue()
     else if (IsCoast()) BuildBreakwater();
     else BuildStands();
     BuildSky();
+    if (GetStyle()==EPaddleVisualStyle::Totality) GoalShow->SetSky(*SkyInstance);
     Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
     Birds->SetVisibility(false);
     if (IsDusk())

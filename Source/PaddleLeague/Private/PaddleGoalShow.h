@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "PaddleArena.h"
 
+namespace PaddleVisuals { struct FMesh; }
 class APaddleCourtStyle;
+class USceneComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
@@ -16,6 +18,8 @@ struct FPaddleGoalShow
     void AddLamp(double Side, const FPaddleGoal& Goal, UProceduralMeshComponent& Mesh, FLinearColor Rest);
     void AddNet(double Side, const FPaddleGoal& Goal, UProceduralMeshComponent& Mesh);
     void Tick(UWorld& World);
+    void SetSky(UMaterialInstanceDynamic& Sky);
+    void AddDish(USceneComponent& Pivot, FVector Axis, UMaterialInstanceDynamic& Beacon);
 
 private:
     struct FSurface
@@ -28,6 +32,27 @@ private:
     TArray<FSurface> Lamps, Nets;
     TWeakObjectPtr<UMaterialInstanceDynamic> Glass;
     TWeakObjectPtr<UProceduralMeshComponent> Needles, Stage, Fish, Fins;
+    struct FDish
+    {
+        TWeakObjectPtr<USceneComponent> Pivot;
+        FVector Axis;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Beacon;
+    };
+    TArray<FDish> Dishes;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Eclipse;
+    TWeakObjectPtr<UProceduralMeshComponent> Swell, Foam, Spray;
+    struct FFire
+    {
+        TWeakObjectPtr<UProceduralMeshComponent> Mouth, Sparks;
+        TWeakObjectPtr<class UPointLightComponent> Light;
+    };
+    TArray<FFire> Fires;
+    static void Animate(UProceduralMeshComponent& Mesh, const PaddleVisuals::FMesh& Shape, FLinearColor Color);
+    void BuildWave(APaddleCourtStyle& Court, UMaterialInterface* Glow);
+    void BuildFires(APaddleCourtStyle& Court, UMaterialInterface* Glow);
+    void UpdateWave(double T, double End, double EntryY);
+    void UpdateFires(double T, double End);
+    void UpdateEclipse(double T, double End, FLinearColor Team);
     bool bPlaying = false;
     void Sample(double Age, const FVector& Crossing);
     friend class FPaddleGoalShowTest;

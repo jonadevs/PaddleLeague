@@ -29,6 +29,11 @@ enum class EPaddleVisualStyle : uint8
 namespace PaddleStyle
 {
     const TCHAR* GetName(EPaddleVisualStyle Style);
+    constexpr bool HasGoalShow(EPaddleVisualStyle Style)
+    {
+        using E = EPaddleVisualStyle;
+        return Style==E::Soundcheck || Style==E::BlueHour || Style==E::Totality || Style==E::Breakwater || Style==E::Kiln;
+    }
     // Accept display names with or without spaces, ignoring case. Alpine is a legacy alias.
     bool Parse(const FString& Text, EPaddleVisualStyle& OutStyle);
 }

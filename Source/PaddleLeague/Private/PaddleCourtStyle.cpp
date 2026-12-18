@@ -187,7 +187,7 @@ bool APaddleCourtStyle::Build(APaddleArena& InCourt, const FPaddleGraphicsDetail
         Settings.AutoExposureBias = 0;
     }
     Post->RegisterComponent();
-    if (GetStyle() == EPaddleVisualStyle::Soundcheck || GetStyle() == EPaddleVisualStyle::BlueHour)
+    if (PaddleStyle::HasGoalShow(GetStyle()))
         GoalShow = MakeShared<FPaddleGoalShow>();
     BuildCourt();
     BuildVenue();

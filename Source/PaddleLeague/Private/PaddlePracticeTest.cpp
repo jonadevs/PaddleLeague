@@ -323,7 +323,7 @@ bool FPaddleBikeTest::RunTest(const FString& Parameters)
         {
             TapKey(*Controller, EKeys::Right);
             TapKey(*Controller, EKeys::Escape);
-            TestTrue(TEXT("Cancelled preview keeps the bike"), Bike->IsBike());
+            TestFalse(TEXT("Back equips the next car after the bike"), Bike->IsBike());
             Controller->ChooseHome(APaddlePlayerController::GarageRow);
             TapKey(*Controller, EKeys::Gamepad_DPad_Right);
             TapKey(*Controller, EKeys::Gamepad_FaceButton_Bottom);
@@ -736,6 +736,7 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
             }));
         ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
             [=, this, Start = -1.0, JumpAt = -1.0, SteeringAt = -1.0, Peak = 0.0, InitialRight = FVector::ZeroVector,
+                JumpNormal = FVector::ZeroVector, JumpPlane = FVector::ZeroVector,
                 Stage = EDriveStage::Approach, bLost = false, bJumpCaptured = false, bDescentCaptured = false]() mutable
             {
                 const double Now = World->GetTimeSeconds();
@@ -751,7 +752,21 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 }
                 const FVector Position = Car->GetActorLocation();
                 const FVector Up = Car->GetActorUpVector();
-                const double WallGap = FVector::DotProduct(Wall - Position, Outward);
+                // The boosted line reaches the rounded shoulder. Measure
+                // separation from the local playing face throughout the turn.
+                static const auto Walls = PaddleCourtGeometry::WallSegments(EPaddleMap::Standard);
+                double WallGap = TNumericLimits<double>::Max();
+                FVector FaceNormal = Outward;
+                for (const auto& Face : Walls)
+                {
+                    const double Gap = FVector2D::DotProduct(FVector2D(Position) - Face.A, Face.Inside)
+                        - PaddleCourtGeometry::WallThickness * .5;
+                    if (Gap < WallGap)
+                    {
+                        WallGap = Gap;
+                        FaceNormal = -FVector(Face.Inside, 0);
+                    }
+                }
                 Peak = FMath::Max(Peak, Position.Z);
                 const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
                 const FVector ToBall = Game->GetBall()->GetActorLocation() - View.Location;
@@ -803,7 +818,7 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                         bBlocked, View.FOV, Boom, Target));
                 }
                 if ((Stage == EDriveStage::Approach || Stage == EDriveStage::Boost)
-                    && Position.Z > 730.0 && WallGap < 85.0 && FVector::DotProduct(Up, Outward) < -0.93)
+                    && Position.Z > 730.0 && WallGap < 85.0 && FVector::DotProduct(Up, FaceNormal) < -0.93)
                 {
                     Stage = EDriveStage::Steer;
                     SteeringAt = Now;
@@ -827,18 +842,25 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                     TapKey(*Player, EKeys::E);
                     Stage = EDriveStage::Jump;
                     JumpAt = Now;
+                    JumpNormal = FaceNormal;
+                    JumpPlane = Position + FaceNormal * WallGap;
                 }
-                if (Stage == EDriveStage::Jump && bCapture && !bJumpCaptured && WallGap > 165.0)
+                // Compare the jump to the takeoff plane. The next part of
+                // the turn curves back underneath an obliquely jumping car.
+                const double JumpGap = FVector::DotProduct(JumpPlane - Position, JumpNormal);
+                if (Stage == EDriveStage::Jump && bCapture && !bJumpCaptured && JumpGap > 165.0)
                 {
                     bJumpCaptured = true;
                     FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Jump%d.png"), Run), true, false);
                     return false;
                 }
-                if (Stage == EDriveStage::Jump && (WallGap > 200.0 || Now - JumpAt > 0.65))
+                if (Stage == EDriveStage::Jump && (JumpGap > (Run == BoostApproach ? 165. : 200.) || Now - JumpAt > 0.65))
                 {
-                    AddInfo(FString::Printf(TEXT("Run %d peak %.0f, distance from wall %.0f"), Run, Peak, WallGap));
-                    TestTrue(TEXT("Wall jump moves toward the field"),
-                        WallGap > 160.0 && FVector::DotProduct(Car->GetVelocity(), Outward) < -240.0);
+                    AddInfo(FString::Printf(TEXT("Run %d peak %.0f, takeoff distance %.0f, clearance %.0f"), Run, Peak, JumpGap, WallGap));
+                    TestTrue(FString::Printf(TEXT("Wall jump moves toward the field, speed away %.1f"),
+                        -FVector::DotProduct(Car->GetVelocity(), JumpNormal)),
+                        JumpGap > 160.0 && WallGap > APaddleCar::RideHeight &&
+                        FVector::DotProduct(Car->GetVelocity(), JumpNormal) < -240.0);
                     if (Run != Right)
                     {
                         return true;
@@ -871,7 +893,7 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                     }
                     return false;
                 }
-                if (Now - Start > 4.5)
+                if (Stage != EDriveStage::Jump && Now - Start > 4.5)
                 {
                     SendKey(*Player, EKeys::LeftShift, IE_Released);
                     SendKey(*Player, EKeys::D, IE_Released);
@@ -1809,11 +1831,10 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
     if (!Car || !Game || Game->IsDuel()) return false;
 
-    // 180 s on the clock, compared over the first 240 s of match steps: goals, kickoffs and the final whistle. Each
-    // goal stops the clock for its break and countdown, and the native-scale bots score several, so the window
-    // leaves room for about ten of them.
+    // The clock stops through the goal break, countdown and drive to the
+    // first touch. Allow for multiple short kickoffs before the final whistle.
     constexpr double MatchClock = 180.0;
-    constexpr int64 CompareSteps = 240 * PaddlePhysics::StepsPerSecond;
+    constexpr int64 CompareSteps = 300 * PaddlePhysics::StepsPerSecond;
     // Frame lengths that never line up with the 1/120 s steps: from several steps per frame to none.
     static constexpr double Uneven[] = {1 / 37.0, 1 / 240.0, 1 / 90.0, 1 / 16.0, 1 / 200.0, 1 / 144.0, 1 / 60.0, 1 / 333.0, 1 / 75.0};
     const double EvenDelta = FApp::GetFixedDeltaTime();
@@ -1869,6 +1890,7 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
                 // A different warm-up between the matches: training play, so the bodies and the clocks start elsewhere.
                 if (Now < WarmUntil) return false;
                 WarmUntil = -1.0;
+                Started = Now; // The stall timeout applies to each replay independently.
                 Begin();
                 return false;
             }
@@ -2890,7 +2912,10 @@ bool FPaddleChassisTest::RunTest(const FString& Parameters)
             if (Part != Body) TestFalse(TEXT("Cosmetic parts cannot collide"), Part->IsCollisionEnabled());
 
         int32 Tires = 0;
-        for (USceneComponent* Hub : Body->GetAttachChildren())
+        TestTrue(TEXT("Body and tires share the corrected pose"),
+            Car->GetSkinRoot()->GetAttachParent() == Car->GetPresentationRoot() &&
+            Car->GetPresentationRoot()->GetAttachParent() == Body);
+        for (USceneComponent* Hub : Car->GetPresentationRoot()->GetAttachChildren())
         {
             if (!Hub->ComponentHasTag(TEXT("WheelHub"))) continue;
             for (USceneComponent* Part : Hub->GetAttachChildren())
@@ -4805,6 +4830,22 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Restore defaults uses the full default layout"), Player->Bindings == ExpectedDefaults);
     TapKey(*Player, EKeys::Gamepad_RightShoulder);
     TestEqual(TEXT("Right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
+    const int32 FirstAirRow = Player->GetSelectedRow();
+    SendAxis(*Player, EKeys::Gamepad_LeftX, .64f);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, -.95f);
+    Player->ProcessMenuStick();
+    Player->ProcessMenuStick();
+    TestTrue(TEXT("Dominant vertical flick moves once and stays on the same tab"),
+        Player->GetMenuSection() == 1 && Player->GetSelectedRow() == FirstAirRow + 1);
+    Player->NextStickStep = 0;
+    Player->ProcessMenuStick();
+    TestEqual(TEXT("Holding repeats after the delay"), Player->GetSelectedRow(), FirstAirRow + 2);
+    SendAxis(*Player, EKeys::Gamepad_LeftX, 0);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, .95f);
+    Player->ProcessMenuStick();
+    TestEqual(TEXT("A clean reversal needs no extra neutral sample"), Player->GetSelectedRow(), FirstAirRow + 1);
+    SendAxis(*Player, EKeys::Gamepad_LeftY, 0);
+    Player->SelectMenuSection(1);
     SendAxis(*Player, EKeys::Gamepad_LeftX, -0.85f);
     SendAxis(*Player, EKeys::Gamepad_LeftX, 0.0f);
     TestEqual(TEXT("The left stick opens driving bindings"), Player->GetMenuSection(), 0);
@@ -5671,8 +5712,9 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
         {FVector(0, 2000, 1000), FVector(1, 0, 0), APaddleArena::HalfLength, TEXT("end wall")},
         {FVector(0, 0, 1500), FVector(0, 0, 1), APaddleArena::RoofHeight - 1500, TEXT("ceiling")},
         {FVector(2667, 1333, 1667), FVector(0, 0, 1), APaddleArena::RoofHeight - 1667, TEXT("ceiling by a beam")},
-        {FVector(0, 0, 1500), FVector(1, 1, 0).GetSafeNormal(),
-            (APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut) / UE_SQRT_2, TEXT("corner")},
+        {FVector(0, 0, 1500), FVector(1, 1, 0).GetSafeNormal(), 5637.9, TEXT("rounded corner")},
+        {FVector(APaddleArena::HalfLength-APaddleArena::HalfWidth,0,1500), FVector(1,1,0).GetSafeNormal(),
+            (2*APaddleArena::HalfWidth-APaddleArena::CornerCut)/UE_SQRT_2, TEXT("corner centre")},
         {FVector(APaddleArena::HalfLength - 200, 0, APaddleArena::GoalHeight * 0.5), FVector(1, 0, 0), APaddleArena::GoalDepth + 200, TEXT("goal back")},
         // The native goal is a flat opening in the end wall, so above it a ray meets the wall itself.
         {FVector(APaddleArena::HalfLength - 400, 0, 1000), FVector(1, 0, 0), 400, TEXT("wall above the goal")},
@@ -5875,8 +5917,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Collision shapes are not drawn"), Primitive->IsVisible());
         TestTrue(TEXT("Collision belongs to the arena"), Primitive->GetOwner() == Arena);
     }
-    TestTrue(FString::Printf(TEXT("Collision shapes are unchanged (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
-        Shapes == 29 && Fingerprint == 359199185u);
+    TestTrue(FString::Printf(TEXT("Rounded court collision bounds (%d shapes, fingerprint %u)"), Shapes, Fingerprint),
+        Shapes == 34 && Fingerprint == 4190115579u);
 
     // The enclosure reaches every part of the boundary: walls, corner faces, goal backs and sides, above the goal and the ceiling.
     const auto Covered = [&](const FVector& Point)
@@ -5894,6 +5936,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
     constexpr double Diagonal = APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut;
     const double Mouth = APaddleArena::HalfLength;
     const double Back = APaddleArena::HalfLength + APaddleArena::GoalDepth;
+    constexpr double CornerX = APaddleArena::HalfLength - APaddleArena::CornerCut * .5;
+    constexpr double CornerY = APaddleArena::HalfWidth - APaddleArena::CornerCut * .5;
     const TArray<TPair<const TCHAR*, FVector>> Boundary = {
         {TEXT("right wall"), FVector(600, APaddleArena::HalfWidth + 5, 1500)},
         {TEXT("left wall"), FVector(-2000, -APaddleArena::HalfWidth - 5, 1600)},
@@ -5901,8 +5945,8 @@ bool FPaddleEnclosureTest::RunTest(const FString& Parameters)
         {TEXT("right wall top"), FVector(-2667, APaddleArena::HalfWidth + 5, APaddleArena::RoofHeight - 200)},
         {TEXT("end wall"), FVector(Mouth + 5, 2333, 1000)},
         {TEXT("far end wall"), FVector(-Mouth - 5, -2333, 1733)},
-        {TEXT("corner face"), FVector(Diagonal * 0.5 + 5 / UE_SQRT_2 * 0.0 + 3, Diagonal * 0.5, 1500)},
-        {TEXT("opposite corner"), FVector(-Diagonal * 0.5 - 3, Diagonal * 0.5, 900)},
+        {TEXT("corner face"), FVector(CornerX + 3, CornerY + 3, 1500)},
+        {TEXT("opposite corner"), FVector(-CornerX - 3, CornerY + 3, 900)},
         {TEXT("above the goal"), FVector(Mouth + 5, 0, 1333)},
         {TEXT("goal back"), FVector(Back + 5, 0, 500)},
         {TEXT("goal back, other end"), FVector(-Back - 5, 533, 467)},
@@ -7285,7 +7329,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
     P->BindingsSlot = TEXT("ShiftGarageTest-") + FGuid::NewGuid().ToString();
     P->ShowHome();
     P->ChooseHome(APaddlePlayerController::GarageRow);
-    TestEqual(TEXT("Only Equip and Back in Garage"), P->HomeRows(), 2);
+    TestEqual(TEXT("Done saves the preview"), P->HomeRows(), 1);
     const int32 ShiftIndex = PaddleSkins::ModelIndex(TEXT("Shift01"));
     for (int32 I = 0; I < PaddleSkins::Models().Num() && P->PreviewModel() != ShiftIndex; ++I)
         TapKey(*P, EKeys::Left);

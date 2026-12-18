@@ -1023,6 +1023,79 @@ bool FPaddleRefRoofTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleCornerDriveTest, "PaddleLeague.Reference.CornerDrive",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleCornerDriveTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this,W)) return false;
+    using namespace PaddleCourtGeometry;
+    for (EPaddleMap Map : {EPaddleMap::Standard, EPaddleMap::RaisedGoals, EPaddleMap::SplitGoals, EPaddleMap::Reshuffle})
+    {
+        const auto Walls = WallSegments(Map);
+        int32 Goals = 0;
+        double Worst = 1.;
+        for (int32 I=0; I<Walls.Num(); ++I)
+        {
+            if (Walls[I].bGoalLine) ++Goals;
+            const auto& A = Walls[I];
+            const auto& B = Walls[(I+1)%Walls.Num()];
+            Worst = FMath::Min(Worst,FVector2D::DotProduct(A.Inside,B.Inside));
+            TestTrue(TEXT("Playing edges and banks meet"), A.B.Equals(B.A,.01) && A.InsetB.Equals(B.InsetA,.001));
+        }
+        TestEqual(TEXT("Rounded tangents leave every goal open"), Goals, Map==EPaddleMap::SplitGoals ? 4 : 2);
+        TestTrue(TEXT("No heading discontinuity above three degrees"), Worst > FMath::Cos(UE_PI/60.));
+    }
+    // Both routes over each corner, starting high enough to clear the goal.
+    for (double X : {-1.,1.})
+    for (double Y : {-1.,1.})
+    for (bool FromEnd : {false,true})
+    for (double Entry : {1000., 2000., 2100.})
+    {
+        const bool bBoost = Entry > 2000.;
+        const FVector Forward = FromEnd ? FVector(0,Y,0) : FVector(X,0,0);
+        const FVector Up = FromEnd ? FVector(-X,0,0) : FVector(0,-Y,0);
+        const double Rest = Ref::CarRestHeight;
+        const FVector Start = FromEnd ? FVector(X*(APaddleArena::HalfLength-Rest),Y*2110,1420) :
+            FVector(X*3134,Y*(APaddleArena::HalfWidth-Rest),1420);
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = bBoost ? 198 : Entry == 2000. ? 222 : 322;
+        Script->Setup = [=](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, Start, FRotationMatrix::MakeFromXZ(Forward,Up).Rotator(), Forward*Entry);
+            PlaceBall(Ball,FVector(0,0,Ref::BallRadius));
+        };
+        Script->Player = [bBoost](int64, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.Throttle = 1.;
+            C.bBoost = bBoost;
+            return C;
+        };
+        RunScript(*this,W,Script,[=,this](const FPaddleScript& S)
+        {
+            int32 Gap=0, Longest=0;
+            double Slowest=2300.;
+            for (const auto& Row : S.Trace)
+            {
+                if (Row.Car.WheelContacts < 2) ++Gap;
+                else Gap=0;
+                Longest=FMath::Max(Longest,Gap);
+                Slowest=FMath::Min(Slowest, Row.Car.Velocity.Size2D());
+            }
+            const auto& Exit = S.Trace.Last().Car;
+            AddInfo(FString::Printf(TEXT("Corner %.0f %.0f from end %d entry %.0f gap %d min %.0f exit %s speed %s"),
+                X,Y,FromEnd,Entry,Longest,Slowest,*Exit.Position.ToCompactString(),*Exit.Velocity.ToCompactString()));
+            TestTrue(TEXT("No launch or snag through wall turn"), Longest <= 3 && Slowest > (Entry < 2000. ? 800. : 1600.));
+            TestTrue(TEXT("Drives onto the adjoining wall"), Exit.Velocity.Dot(Up) > (Entry < 2000. ? 1000. : 1600.) &&
+                Exit.Rotation.GetUpVector().Dot(-Forward) > .95);
+        });
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddlePinchTest, "PaddleLeague.Reference.Pinches",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -1068,6 +1141,11 @@ bool FPaddlePinchTest::RunTest(const FString& Parameters)
                 for (int32 I=0; I<S.Trace.Num(); ++I)
                     if (S.Trace[I].BallVelocity.Size() > 350.) { First = I; break; }
                 if (!Trial) *Single = Out.Size();
+                if (Trial == 2)
+                {
+                    TestTrue(TEXT("A well-timed pinch beats a single hit"), Out.Size() > *Single*1.05);
+                    TestTrue(TEXT("The ball escapes sideways"), Out.Dot(Escape) > Out.Size()*.85);
+                }
                 const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Out.Dot(Escape), Out.Dot(Axis)));
                 AddInfo(FString::Printf(TEXT("Pinch %s trial %d input %.0f offset %.0f step %d exit %.0f tangent %.0f angle %.1f"),
                     *Name, Trial, Speed, Offset, First, Out.Size(), Out.Dot(Escape), Angle));
@@ -1161,6 +1239,43 @@ bool FPaddleRefCarsTest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("Respawn height (%.1f)"), Spawn.Position.Z), Near(Spawn.Position.Z, Ref::CarRespawnHeight, 0.0, 2.0));
             TestTrue(TEXT("Respawn faces the far goal"), Spawn.Rotation.GetForwardVector().X < -0.999);
             TestTrue(TEXT("Respawn restores the spawn charge"), Near(Spawn.Boost, Ref::BoostSpawn, 0.0, 0.01));
+        });
+    }
+    // Exercise the same contact path with the match capsule. At sprint
+    // speed a square hit bumps both a car and another walking opponent.
+    for (const bool bBothWalking : {false, true})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 70;
+        Script->Setup = [bBothWalking](APaddleGameMode&, APaddleCar& Car, APaddleCar* Rival, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-420, LaneY, Ref::CarRestHeight), FRotator::ZeroRotator, FVector(1350, 0, 0));
+            Car.FormStep = APaddleCar::WalkStep;
+            if (Rival)
+            {
+                PlaceCar(*Rival, FVector(0, LaneY, Ref::CarRestHeight), FRotator(0, 90, 0));
+                if (bBothWalking) Rival->FormStep = APaddleCar::WalkStep;
+            }
+            PlaceBall(Ball, BallParking);
+        };
+        Script->Player = [](int64, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.Throttle = 1.;
+            C.bBoost = true;
+            return C;
+        };
+        RunScript(*this, W, Script, [this,bBothWalking](const FPaddleScript& S)
+        {
+            double Lift = 0.;
+            bool bOut = false;
+            for (const auto& Row : S.Trace)
+            {
+                Lift = FMath::Max(Lift, Row.Rival.Velocity.Z);
+                bOut |= Row.Rival.bOut;
+            }
+            TestTrue(FString::Printf(TEXT("Sprint bumps a %s without a demo (lift %.1f)"),
+                bBothWalking ? TEXT("walker") : TEXT("car"), Lift), Lift > 150. && !bOut);
         });
     }
     Then([W] { W.Game->ReturnToTraining(); });
@@ -1298,7 +1413,9 @@ bool FPaddleRefCourtTest::RunTest(const FString& Parameters)
         double Tolerance = 0.05;
         double Degrees = 0.5;
     };
-    const double Corner = Ref::CornerSum * 0.5;
+    // Ray along the bisector of the old side/end intersection.
+    const double CX = Ref::HalfLength - APaddleArena::CornerCut*.5;
+    const double CY = Ref::CornerSum - CX;
     const TArray<FProbe> Probes = {
         {TEXT("Floor"), {0, 0, 300}, {0, 0, -100}, {0, 0, 0}, {0, 0, 1}, 2},
         {TEXT("Ceiling"), {0, 0, 1000}, {0, 0, 3000}, {0, 0, Ref::Ceiling}, {0, 0, -1}, 2},
@@ -1323,9 +1440,11 @@ bool FPaddleRefCourtTest::RunTest(const FString& Parameters)
             {5080, 1186.755, 35.0484}, FVector(-.6875, -.305, .7262).GetSafeNormal(), 2, .1, 2.},
         {TEXT("Bevel inside the +X pocket"), {5400, 817.755, 320}, {6100, 817.755, 320},
             {5925, 817.755, 320}, FVector(-1, -1, 0).GetSafeNormal(), 0},
-        {TEXT("Corner +X +Y"), {3000, 3000, 1000}, {5000, 5000, 1000}, {Corner, Corner, 1000}, FVector(-1, -1, 0).GetSafeNormal(), 0},
-        {TEXT("Corner -X -Y"), {-3000, -3000, 1000}, {-5000, -5000, 1000}, {-Corner, -Corner, 1000}, FVector(1, 1, 0).GetSafeNormal(), 0},
-        {TEXT("Corner +X -Y"), {3000, -3000, 1000}, {5000, -5000, 1000}, {Corner, -Corner, 1000}, FVector(-1, 1, 0).GetSafeNormal(), 0},
+        {TEXT("Corner +X +Y"), {4024,3000,1000}, {6024,5000,1000}, {CX,CY,1000}, FVector(-1,-1,0).GetSafeNormal(),0},
+        {TEXT("Corner -X -Y"), {-4024,-3000,1000}, {-6024,-5000,1000}, {-CX,-CY,1000}, FVector(1,1,0).GetSafeNormal(),0},
+        {TEXT("Corner +X -Y"), {4024,-3000,1000}, {6024,-5000,1000}, {CX,-CY,1000}, FVector(-1,1,0).GetSafeNormal(),0},
+        {TEXT("Side to bevel blend"), {3000,3000,1000}, {5000,5000,1000}, {3986.60,3986.60,1000},
+            FVector(-.45,-.89,0).GetSafeNormal(),0,.5,1.5},
     };
     auto Hits = MakeShared<TArray<TOptional<FPaddleCourtQuery::FHit>>>();
     auto Script = MakeShared<FPaddleScript>();

@@ -78,6 +78,14 @@ bool FPaddleLobbyTest::RunTest(const FString& Parameters)
     Lobby.Connect(1);
     TestTrue(TEXT("Replacement inherits open side and settings"), !Lobby.Players[1].bOrange &&
         Lobby.Minutes == 10 && Lobby.bUnlimited && Lobby.Arena == 1 && Lobby.Map == EPaddleMap::RaisedGoals && !Lobby.CanStart());
+    TestTrue(TEXT("A replacement brings their own model and late load cannot replace it"),
+        Lobby.Apply(1, A::Loaded, Lobby.Revision, TEXT("Shift01")) &&
+        Lobby.Apply(1, A::Loaded, Lobby.Revision, TEXT("Kestrel")) && Lobby.Players[1].CarModel == TEXT("Shift01"));
+    TestTrue(TEXT("Simultaneous browsing does not cross seats"),
+        Act(0, A::BrowseCar) && Act(1, A::BrowseCar) &&
+        Lobby.Apply(0, A::EquipCar, Lobby.Revision, TEXT("ModernRally")) && Lobby.Players[1].bChoosingCar &&
+        Lobby.Apply(1, A::EquipCar, Lobby.Revision, TEXT("Shift01")) &&
+        Lobby.Players[0].CarModel == TEXT("ModernRally") && Lobby.Players[1].CarModel == TEXT("Shift01"));
     Act(0, A::Arena);
     TestTrue(TEXT("Host can select Breakwater without changing layout"), Act(0, A::Arena)
         && Lobby.Arena == static_cast<uint8>(EPaddleVisualStyle::Breakwater) && Lobby.Map == EPaddleMap::RaisedGoals);

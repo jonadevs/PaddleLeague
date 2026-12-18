@@ -187,6 +187,11 @@ void APaddleOutdoorSample::BuildScenery()
         PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key));
     for (const auto& Pair : Site.People.Parts)
         Crowd.Add(PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key)));
+    for (const auto& Pair : Site.Flames.Parts)
+    {
+        Flames.Add(PaddleVisuals::AddMesh(*this,Pair.Value,GlowMaterial,FLinearColor::FromSRGBColor(Pair.Key)*2.65f));
+        FlameRest.Add(Pair.Value.Vertices);
+    }
     for (const auto& Pair : Site.Lights.Parts)
         PaddleVisuals::AddMesh(*this,Pair.Value,GlowMaterial,FLinearColor::FromSRGBColor(Pair.Key)*4.f);
 }

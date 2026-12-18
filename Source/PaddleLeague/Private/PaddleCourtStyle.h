@@ -125,6 +125,8 @@ protected:
         FVector V = FVector::UpVector;
         TArray<double> UCuts;
         TArray<double> VCuts;
+        // Optional plan view of the cable wall, sampled at uniform intervals.
+        TArray<FVector2D> Turn;
         // Optional convex region the panel is clipped to, in panel coordinates.
         TArray<PaddleCourtGeometry::FHalfPlane> Region;
         FLinearColor Rail = FLinearColor::White;
@@ -287,6 +289,10 @@ private:
     TArray<TObjectPtr<UPrimitiveComponent>> Crowd;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInstanceDynamic>> Lamps;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UProceduralMeshComponent>> Flames;
+    TArray<TArray<FVector>> FlameRest;
+    double NextFireUpdate = 0.;
     TArray<FVector> FlagPoles;
     PaddleVisuals::FMesh Cloth[2];
     void UpdateFlags(double Time);

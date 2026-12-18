@@ -122,7 +122,15 @@ namespace
             if (Wheel)
             {
                 const double Phase = Layout.bKestrel && Hub->GetRelativeLocation().X > 0. ? 6.3 : 0.;
-                MatchPart(Car, Wheel, FTransform(FRotator(Phase, Yaw, 0)), Paint, Hub, Assets);
+                // The imported Kestrel tyre measures 41.93 by 41.95 cm.
+                // Match both radial axes to its rolling radius before hub spin.
+                FVector Scale = FVector::OneVector;
+                if (Layout.bKestrel)
+                {
+                    const FVector Extent = Wheel->GetBounds().BoxExtent;
+                    Scale = FVector(Layout.TyreRadius / Extent.X, 1., Layout.TyreRadius / Extent.Z);
+                }
+                MatchPart(Car, Wheel, FTransform(FRotator(Phase, Yaw, 0), FVector::ZeroVector, Scale), Paint, Hub, Assets);
             }
             if (Brake)
             {

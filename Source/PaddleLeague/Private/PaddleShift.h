@@ -40,6 +40,7 @@ private:
 // The style may rebuild the visuals mid-stride without resetting gameplay.
 struct FPaddleShift : FPaddleShiftRig
 {
+    static constexpr float Radius = 43;
     explicit FPaddleShift(APaddleCar& Owner) : Car(Owner) {}
     enum class EForm { Driving, Unfolding, Walking, Folding };
     bool Active() const { return Form != EForm::Driving; }
@@ -48,6 +49,7 @@ struct FPaddleShift : FPaddleShiftRig
     void MatchTick(float Delta, APaddlePlayerController* Local);
     bool Kinematic() const { return Capsule != nullptr; }
     void Reset();
+    double DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const;
     void Camera(FMinimalViewInfo& View) const;
 
     APaddleCar& Car;

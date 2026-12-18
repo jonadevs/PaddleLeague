@@ -372,6 +372,7 @@ void APaddleCourtStyle::BuildCourt()
         }
     };
     FBankPaint Lower, Upper;
+    FCableSpec Turn;
     for (const FWallSegment& Wall : Walls)
     {
         const double BaseZ = Wall.Goal.Base;
@@ -453,7 +454,26 @@ void APaddleCourtStyle::BuildCourt()
         else
         {
             AddBankLine(LineMesh, Lower.Ticks, A, B, Wall.InsetA, Wall.InsetB, false);
-            AddCableWall(Plane(A, Wall.InsetA), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
+            if (Wall.TurnStep == INDEX_NONE)
+                AddCableWall(Plane(A, Wall.InsetA), Plane(B, Wall.InsetB), 0.0, RoofHeight, Trim, false);
+            else
+            {
+                // A whole blend is one bay. Subdividing the simulation must
+                // not add a fence post or a new fade patch at every sample.
+                if (Wall.TurnStep == 0) Turn.Turn.Add(Plane(A,Wall.InsetA));
+                Turn.Turn.Add(Plane(B,Wall.InsetB));
+                if (Wall.TurnStep == TurnSteps-1)
+                {
+                    Turn.Origin = FVector(Turn.Turn[0],0.);
+                    Turn.U = FVector((Turn.Turn.Last()-Turn.Turn[0]).GetSafeNormal(),0.);
+                    Turn.UCuts = {0., (Turn.Turn[1]-Turn.Turn[0]).Size()*TurnSteps};
+                    for (int32 J=0; J<=4; ++J) Turn.VCuts.Add(RoofHeight*J/4.);
+                    Turn.Rail = Trim * .7f;
+                    Turn.bTopRail = true;
+                    AddCablePanel(MoveTemp(Turn));
+                    Turn = {};
+                }
+            }
         }
     }
     Grid.Reset();
@@ -676,6 +696,24 @@ void APaddleCourtStyle::AddCablePanel(FCableSpec Spec)
             const FVector2D End = From + (To - From) * T1;
             const double Length = (End - Start).Size();
             if (Length < 8.0) return;
+            if (!Spec.Turn.IsEmpty())
+            {
+                const double Step = U1 / (Spec.Turn.Num()-1);
+                const bool Vertical = Start.X == End.X;
+                const int32 First = FMath::Clamp(FMath::FloorToInt(Start.X / Step), 0, Spec.Turn.Num()-2);
+                for (int32 K=First; K+1<Spec.Turn.Num(); ++K)
+                {
+                    const FVector2D Edge = Spec.Turn[K+1] - Spec.Turn[K];
+                    const FVector2D XY = Vertical ? Spec.Turn[K] + Edge*(Start.X/Step-K) : Spec.Turn[K] + Edge*.5;
+                    const FQuat Local = Turn.Inverse() * FRotationMatrix::MakeFromXZ(FVector(Edge,0.), Spec.V).ToQuat();
+                    FVector Centre = Turn.UnrotateVector(FVector(XY,(Start.Y+End.Y)*.5-V0) - Spec.Origin);
+                    Centre += Local.GetRightVector() * Offset;
+                    const FVector Size = Vertical ? FVector(Width,Depth,Length) : FVector(Edge.Size()+.3,Depth,Width);
+                    Mesh.AddBox(Centre, Local, Size*.5, bEnds);
+                    if (Vertical) break;
+                }
+                return;
+            }
             const FVector2D Along = (End - Start) / Length;
             const FVector2D Middle = (Start + End) * 0.5;
             const FQuat Orientation = FRotationMatrix::MakeFromXY(FVector(Along.X, 0, Along.Y), FVector(-Along.Y, 0, Along.X)).ToQuat();

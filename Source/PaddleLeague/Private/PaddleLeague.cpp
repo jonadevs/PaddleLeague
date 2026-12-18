@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Older peers cannot build or predict the Split Goals court selected by the host.
-        FNetworkVersion::SetGameNetworkProtocolVersion(6);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(6);
+        // Seat models, transformation steps and the rounded court change snapshots and prediction.
+        FNetworkVersion::SetGameNetworkProtocolVersion(7);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(7);
     }
 };
 

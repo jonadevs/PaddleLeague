@@ -934,6 +934,18 @@ void APaddlePlayerController::ProcessMenuStick()
         StickDirection = EKeys::Invalid;
         return;
     }
+    // A quick reversal can cross neutral between polls. Allow a new
+    // cardinal direction only after the previous axis has clearly released.
+    if (StickDirection.IsValid())
+    {
+        const bool bVertical = StickDirection == EKeys::Gamepad_DPad_Up || StickDirection == EKeys::Gamepad_DPad_Down;
+        const double Along = StickDirection == EKeys::Gamepad_DPad_Down ? -MenuStick.Y :
+            StickDirection == EKeys::Gamepad_DPad_Up ? MenuStick.Y :
+            StickDirection == EKeys::Gamepad_DPad_Left ? -MenuStick.X : MenuStick.X;
+        if (Along < .32 && FMath::Max(X,Y) > .78 && FMath::Min(X,Y) < .24)
+            StickDirection = EKeys::Invalid;
+        else if (Along < .5 || (bVertical ? Y < X : X < Y)) return;
+    }
     const double Now = FPlatformTime::Seconds();
     if (!StickDirection.IsValid())
     {
@@ -946,10 +958,6 @@ void APaddlePlayerController::ProcessMenuStick()
     else
     {
         if (Now < NextStickStep) return;
-        const double Along = StickDirection == EKeys::Gamepad_DPad_Down ? -MenuStick.Y :
-            StickDirection == EKeys::Gamepad_DPad_Up ? MenuStick.Y :
-            StickDirection == EKeys::Gamepad_DPad_Left ? -MenuStick.X : MenuStick.X;
-        if (Along < .5) return;
         NextStickStep = Now + .135;
     }
     InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
@@ -984,10 +992,10 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
 {
     FInputKeyEventArgs Args = Raw;
 #if WITH_DEV_AUTOMATION_TESTS
-    // The LAN harness injects keyboard events without a viewport. A connected
-    // gamepad can still send native input to a hidden game window.
+    // Only the LAN harness may inject gamepad input into a hidden test
+    // window. Native events from connected devices stay out of the replay.
     static const bool bLanSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
-    if (bLanSmoke && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
+    if (bLanSmoke && (Args.Viewport || (Args.Key.IsGamepadKey() && !bTestControllerInput))) return true;
     // Keep live viewport input out of offscreen captures. The wall replay
     // drives through SendKey, which supplies no viewport for scripted keys.
     static const bool bWallReplay = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));
@@ -1595,7 +1603,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
             return SelectMenuRow(FirstRow);
         if (Key != EKeys::Gamepad_LeftShoulder && Key != EKeys::Gamepad_RightShoulder && Key != EKeys::Tab) return;
     }
-    if (IsLan() && ((bUp && SelectedRow == FirstRow) || (bDown && SelectedRow == ControlCount + 1)))
+    if (!bHome && IsInDuel() && ((bUp && SelectedRow == FirstRow) || (bDown && SelectedRow == ControlCount + 1)))
     {
         bLeaveFocused = true;
         return;

@@ -33,7 +33,7 @@ namespace PaddleVenue
 
     struct FScene : FShapes
     {
-        FShapes People, Lights, Unshadowed;
+        FShapes People, Lights, Unshadowed, Flames;
         FRandomStream Random{4421};
         double Jitter(double Range) { return Random.FRandRange(-Range,Range); }
         void Watch(V Seat, V Facing, double Scale=1., bool Standing=false);

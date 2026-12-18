@@ -383,6 +383,8 @@ void APaddleBall::ClearTouches()
     bHasExpectedVelocity = false;
     PendingPush = FVector::ZeroVector;
     LastPush = FVector::ZeroVector;
+    LastPinch = Steps - 100;
+    PinchSpeed = 0.;
     PushTurns.Reset();
 }
 
@@ -425,6 +427,15 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
     Chaos::FGeometryParticleHandle* BallHandle = Pending.IsReady() ? PaddlePhysics::StepHandle(Body->BodyInstance) : nullptr;
     const PaddlePhysics::FBody* Ball = BallHandle ? PaddlePhysics::StepBody(Body->BodyInstance) : nullptr;
     if (!Ball) return;
+    // Capture simultaneous compressive contacts before Chaos solves each
+    // pair separately. The normal points from the obstacle into the ball.
+    struct FSupport
+    {
+        FVector Normal, Velocity;
+        double MassRatio;
+        bool bCar;
+    };
+    TArray<FSupport,TInlineAllocator<6>> Supports;
     for (Chaos::FContactPairModifier& Pair : Modifier.GetContacts(BallHandle))
     {
         if (Pair.GetIsProbe()) continue;
@@ -435,6 +446,23 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
             if (Car && !Car->IsOut() && Car->GetStepHandle() == Other) Hitter = Car;
         }
         const PaddlePhysics::FBody* CarBody = Hitter ? Hitter->GetStepBody() : nullptr;
+        if (Steps > LastPinch + 6 && Pair.GetNumContacts() && Other &&
+            (CarBody || Other->ObjectState() == Chaos::EObjectStateType::Static))
+        {
+            const int32 Index = Pair.GetDeepestContactIndex();
+            if (Pair.GetSeparation(Index) <= PushTouchGap)
+            {
+                Chaos::FVec3 A,B;
+                Pair.GetWorldContactLocations(Index,A,B);
+                const FVector Point = (FVector(A)+FVector(B))*.5;
+                FVector Normal = Pair.GetWorldNormal(Index);
+                if (Normal.Dot(PaddlePhysics::MassCenter(*Ball)-Point)<0.) Normal = -Normal;
+                const FVector Arm = CarBody ? Point-PaddlePhysics::MassCenter(*CarBody) : FVector::ZeroVector;
+                Supports.Add({Normal, CarBody ? PaddlePhysics::PointVelocity(*CarBody,Arm) : FVector::ZeroVector,
+                    CarBody ? PaddlePhysics::BallMassKg*PaddlePhysics::InverseMassAlong(*CarBody,Arm,Normal) : 0.,
+                    CarBody != nullptr});
+            }
+        }
         if (!CarBody) continue;
         Pair.ModifyRestitution(CarContactRestitution);
         Pair.ModifyStaticFriction(CarContactFriction);
@@ -466,15 +494,51 @@ void APaddleBall::ModifyCarContacts(Chaos::FCollisionContactModifier& Modifier, 
         LastPush = Direction * (Speed * PushScale(Speed));
         PendingPush += LastPush;
     }
+
+    // Solve the two normal constraints together. A single bumper impact,
+    // a roof carry, and a head-on deadlock have no squeeze or escape path.
+    // Keep only the outgoing tangent component lost to the high tyre friction.
+    const FVector Velocity(Ball->V());
+    for (int32 I=0; I<Supports.Num(); ++I)
+    for (int32 J=I+1; J<Supports.Num(); ++J)
+    {
+        const auto& A = Supports[I];
+        const auto& B = Supports[J];
+        if (!A.bCar && !B.bCar) continue;
+        const double Dot = A.Normal.Dot(B.Normal);
+        if (Dot > -.6 || Dot < -.998) continue;
+        const double Closing = (A.Velocity-B.Velocity).Dot((A.Normal-B.Normal).GetSafeNormal());
+        if (Closing < 850.) continue;
+        const double IntoA = (A.Velocity-Velocity).Dot(A.Normal);
+        const double IntoB = (B.Velocity-Velocity).Dot(B.Normal);
+        const double D = (1.+A.MassRatio)*(1.+B.MassRatio)-Dot*Dot;
+        const double ImpulseA = ((1.+B.MassRatio)*IntoA-Dot*IntoB)/D;
+        const double ImpulseB = ((1.+A.MassRatio)*IntoB-Dot*IntoA)/D;
+        if (ImpulseA <= 0. || ImpulseB <= 0.) continue;
+        const FVector Escape = (!A.bCar ? B.Normal-A.Normal*Dot :
+            !B.bCar ? A.Normal-B.Normal*Dot : A.Normal+B.Normal).GetSafeNormal();
+        const FVector Out = Velocity + (1.+Restitution)*(ImpulseA*A.Normal+ImpulseB*B.Normal);
+        const double Target = Out.Dot(Escape);
+        if (Target <= PinchSpeed) continue;
+        PinchSpeed = Target;
+        PinchDirection = Escape;
+    }
 }
 
 void APaddleBall::FinishStep()
 {
     PaddlePhysics::FBody* Ball = GetStepBody();
-    const FVector Push = PendingPush;
+    FVector Exit = Ball ? FVector(Ball->V()) : FVector::ZeroVector;
+    if (PinchSpeed > 0.)
+    {
+        Exit += PinchDirection * FMath::Max(0., PinchSpeed-Exit.Dot(PinchDirection));
+        LastPinch = Steps;
+        PinchSpeed = 0.;
+    }
+    Exit += PendingPush;
     PendingPush = FVector::ZeroVector;
     if (!Ball) return;
-    Ball->SetV((FVector(Ball->V()) + Push).GetClampedToMaxSize(PaddlePhysics::BallLimit));
+    Ball->SetV(Exit.GetClampedToMaxSize(PaddlePhysics::BallLimit));
     Ball->SetW(FVector(Ball->W()).GetClampedToMaxSize(PaddlePhysics::BallMaxSpin));
 }
 

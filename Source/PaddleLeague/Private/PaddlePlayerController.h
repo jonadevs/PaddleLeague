@@ -270,7 +270,7 @@ public:
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
     static constexpr int32 MapRow = 6;
-    int32 HomeRows() const { return IsConfirmingLeave() || bLanRecovery || bGarage ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
+    int32 HomeRows() const { return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
@@ -353,6 +353,8 @@ protected:
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class APaddleLanState;
+    bool bTestControllerInput = false;
     friend class FPaddleHomeTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;

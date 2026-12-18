@@ -12,6 +12,7 @@
 #include "PaddleBall.h"
 #include "PaddleCar.h"
 #include "PaddleSkins.h"
+#include "Components/SceneComponent.h"
 #include "PaddleCourtStyle.h"
 #include "PaddlePlayerController.h"
 #include "SPaddleLobby.h"
@@ -85,6 +86,25 @@ void APaddleLanState::RunSmokeTest()
             Button, Event, FPlatformTime::Cycles64()));
     };
     const bool bPrivate = Player->IsPrivateMatch();
+    TGuardValue<bool> AllowController(Player->bTestControllerInput, true);
+    const auto Tap = [&](FKey Button) { Key(Button,IE_Pressed); Key(Button,IE_Released); };
+    const auto Flick = [&](FKey Axis, float Value)
+    {
+        for (float V : {Value,Value,0.f})
+            Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                Axis, V, 1.f/60.f, 1, FPlatformTime::Cycles64()));
+    };
+    const auto LeaveButton = [&](bool bConfirm)
+    {
+        Player->SelectMenuSection(2);
+        Flick(EKeys::Gamepad_LeftY,1);
+        if (!Player->IsLeaveFocused()) UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot focus Leave"));
+        Tap(EKeys::Gamepad_FaceButton_Bottom);
+        if (!Player->IsConfirmingLeave() || Player->GetHomeChoice()!=0)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST no safe leave confirmation"));
+        if (bConfirm) Flick(EKeys::Gamepad_LeftY,-1);
+        Tap(bConfirm ? EKeys::Gamepad_FaceButton_Bottom : EKeys::Gamepad_FaceButton_Right);
+    };
     const float Duration = bPrivate ? 600.f : 300.f;
     const auto CheckPark = [&]
     {
@@ -142,6 +162,8 @@ void APaddleLanState::RunSmokeTest()
         }
         else if (SmokeStep == 13 && Score.Phase == EDuelPhase::Countdown)
         {
+            if (bVehicles && (!Cars[1]->HasShift() || Cars[0]->HasShift()))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST stale model after rejoin"));
             if (!bScoreMatches || Lobby.bResuming)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong match after rejoin"));
             UE_LOG(LogTemp, Display, TEXT("LAN TEST %s after rejoin"), bResume ?
@@ -207,7 +229,14 @@ void APaddleLanState::RunSmokeTest()
             if (!Game && !bSelected && Lobby.Players[0].bReady)
             {
                 bSelected = true;
-                Player->ChooseLobby(PaddleLobbyUI::Garage);
+                Player->FocusLobby(PaddleLobbyUI::Ready);
+                for (int32 Row : {PaddleLobbyUI::Team,PaddleLobbyUI::Name,PaddleLobbyUI::Garage})
+                {
+                    Flick(EKeys::Gamepad_LeftX,1);
+                    if (Player->LobbyChoice != Row) UE_LOG(LogTemp, Error, TEXT("LAN TEST stick skipped a lobby field"));
+                }
+                Tap(EKeys::Gamepad_FaceButton_Bottom);
+                if (!Player->IsGarage()) UE_LOG(LogTemp, Error, TEXT("LAN TEST garage did not open"));
                 const int32 Target = PaddleSkins::ModelIndex(TEXT("Shift01"));
                 for (int32 I=0; I<PaddleSkins::Models().Num() && Player->PreviewModel()!=Target; ++I)
                     Player->BrowseCar(1);
@@ -281,6 +310,18 @@ void APaddleLanState::RunSmokeTest()
         (bPrivate ? Cars[0]->GetBoostCharge() > 99 && Cars[1]->GetBoostCharge() > 99 :
             Cars[0]->GetBoostCharge() < 30 && Cars[1]->GetBoostCharge() < 30) && Score.Clock < Duration - .2)
     {
+        if (!Game)
+        {
+            // The same correction must reach all four hubs on the same frame.
+            const auto* Skin = Car->GetSkinRoot();
+            for (const auto& Hub : Car->GetWheelHubs())
+            {
+                const FVector Expected = Car->GetPresentationRoot()->GetComponentTransform().TransformPosition(Hub->GetRelativeLocation());
+                if (Hub->GetAttachParent()!=Skin->GetAttachParent() || !Expected.Equals(Hub->GetComponentLocation(),.05))
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST detached wheel during prediction"));
+            }
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST guest hubs aligned"));
+        }
         if (!Game && !Ball->HasKickoffTouch())
             UE_LOG(LogTemp, Error, TEXT("LAN TEST guest did not simulate the kickoff hit"));
         if (!Game)
@@ -346,6 +387,29 @@ void APaddleLanState::RunSmokeTest()
     }
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == (bPark ? 2 : 1))
     {
+        // The guest votes first. The host can still preview and equip a
+        // different car without clearing the guest's choice or the score.
+        if (bVehicles && Game)
+        {
+            if (!(RematchVotes & 2)) return;
+            static bool bChanged = false;
+            if (!bChanged)
+            {
+                bChanged = true;
+                Flick(EKeys::Gamepad_LeftY,-1);
+                Tap(EKeys::Gamepad_FaceButton_Bottom);
+                if (!Player->IsGarage() || !Lobby.Players[0].bChoosingCar)
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST missing results garage"));
+                Flick(EKeys::Gamepad_LeftX,1);
+                Tap(EKeys::Gamepad_FaceButton_Right);
+                Flick(EKeys::Gamepad_LeftY,1);
+                if (Player->IsGarage() || Player->GetResultChoice()!=0 || !(RematchVotes & 2))
+                    UE_LOG(LogTemp, Error, TEXT("LAN TEST lost selection or opponent vote"));
+                return;
+            }
+            if (Cars[0]->SeatModel != PaddleSkins::ModelIndex(TEXT("ModernRally"))) return;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST changed car on results screen"));
+        }
         // A split decision must return both players to the lobby.
         const FKey Result = bPrivate && Game ? EKeys::L : EKeys::Enter;
         Key(Result, IE_Pressed);
@@ -401,8 +465,10 @@ void APaddleLanState::RunSmokeTest()
     else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && !Game &&
         Score.Blue == 0 && Score.Orange == 0 && Score.Clock == Duration && !RematchVotes)
     {
-        Key(EKeys::Escape, IE_Pressed);
-        Key(EKeys::Escape, IE_Released);
+        if (bVehicles && Cars[0]->SeatModel != PaddleSkins::ModelIndex(TEXT("ModernRally")))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST remote result car never arrived"));
+        Tap(EKeys::Gamepad_Special_Right);
+        LeaveButton(false);
         Player->SelectMenuSection(2);
         if (!Player->IsControlsMenuOpen() || GetWorld()->IsPaused() ||
             (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Player->RefreshMenuPreview()))
@@ -506,14 +572,25 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Display, TEXT("LAN TEST requested transformation"));
             ++Stage;
         }
-        else if (Stage == 1 && Cars[1]->FormStep == APaddleCar::WalkStep)
+        else if (Stage == 1 && Frame.Cars[1].FormStep == APaddleCar::WalkStep)
+        {
+            Tap(EKeys::T);
+            ++Stage;
+        }
+        else if (Stage == 2 && !Frame.Cars[1].FormStep && !Cars[1]->IsShiftActive())
+        {
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST folded back to driving"));
+            Tap(EKeys::T);
+            ++Stage;
+        }
+        else if (Stage == 3 && Cars[1]->FormStep == APaddleCar::WalkStep)
         {
             Charge = Cars[1]->GetBoostCharge();
             Key(EKeys::W, IE_Pressed);
             Key(EKeys::LeftShift, IE_Pressed);
             ++Stage;
         }
-        else if (Stage == 2 && Frame.Cars[1].Body.Velocity.Size2D() > 610)
+        else if (Stage == 4 && Frame.Cars[1].Body.Velocity.Size2D() > 610)
         {
             if (Cars[1]->GetBoostCharge() < Charge)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST sprint spent boost"));
@@ -537,8 +614,8 @@ void APaddleLanState::RunSmokeTest()
         if (bGuestExit)
         {
             ++SmokeStep;
-            Player->RequestHome();
-            Player->ChooseHome(1);
+            Tap(EKeys::Gamepad_Special_Right);
+            LeaveButton(true);
             return;
         }
         if (bReconnect)
@@ -562,6 +639,7 @@ void APaddleLanState::RunDoublesTest()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
     static const bool bSplit = FParse::Param(FCommandLine::Get(), TEXT("TestSplitGoals"));
+    static const bool bVehicles = FParse::Param(FCommandLine::Get(), TEXT("TestVehicles"));
     static uint8 DrivingSeats = 0;
     static double RespawnObserved = 0.;
     const int32 Seat = LocalSeat();
@@ -665,13 +743,39 @@ void APaddleLanState::RunDoublesTest()
         Game->Clock = 0;
     else if (SmokeStep == 4 && Score.Phase == EDuelPhase::Finished && Score.Orange == 1 && !Score.Blue)
     {
+        // Drivers on opposite teams browse at the same time. Everyone can
+        // still vote independently, including while both Garages are open.
+        if (bVehicles && (Seat == 0 || Seat == 3))
+        {
+            Player->OpenMatchGarage();
+            const int32 Target = PaddleSkins::ModelIndex(TEXT("Shift01"));
+            for (int32 I = 0; I < PaddleSkins::Models().Num() && Player->PreviewModel() != Target; ++I)
+                Player->BrowseCar(1);
+            Player->CloseGarage();
+        }
         Key(EKeys::Enter, IE_Pressed);
         Key(EKeys::Enter, IE_Released);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST doubles rematch vote"));
         SmokeStep = 5;
     }
-    else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Kickoff)
+    else if (bVehicles && SmokeStep == 5 && Score.Phase == EDuelPhase::Kickoff)
     {
+        for (int32 I = 0; I < 4; ++I)
+            if (Cars[I]->HasShift() != (I == 0 || I == 3))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong SHIFT-01 assignment for seat %d"), I);
+        Key(EKeys::T, IE_Pressed);
+        Key(EKeys::T, IE_Released);
+        SmokeStep = 15;
+    }
+    else if ((SmokeStep == 5 || SmokeStep == 15) && Score.Phase == EDuelPhase::Kickoff)
+    {
+        if (bVehicles)
+        {
+            if (Frame.Cars[0].FormStep != APaddleCar::WalkStep || Frame.Cars[3].FormStep != APaddleCar::WalkStep) return;
+            if (Frame.Cars[1].FormStep || Frame.Cars[2].FormStep)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST non-transforming car changed shape"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST simultaneous host and guest SHIFT-01"));
+        }
         if (Seat == 2)
         {
             Key(EKeys::W, IE_Pressed);
@@ -720,8 +824,15 @@ void APaddleLanState::RunDoublesTest()
             GetWorld()->GetNetDriver()->ServerConnection->Close();
         }
     }
-    else if (SmokeStep == 7 && Score.Phase == EDuelPhase::Countdown)
+    // RequestKickoff starts the clock before the physics step places the
+    // cars. Check both the fresh host frame and the applied client pose.
+    else if (SmokeStep == 7 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < 2.5)
     {
+        if (bVehicles && (!Cars[0]->HasShift() || !Cars[3]->HasShift() ||
+            Cars[0]->FormStep || Cars[3]->FormStep || Frame.Cars[0].FormStep || Frame.Cars[3].FormStep))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect doubles model or form after reconnect: models %d/%d steps %d/%d frame %d/%d"),
+                Cars[0]->SeatModel, Cars[3]->SeatModel, Cars[0]->FormStep, Cars[3]->FormStep,
+                Frame.Cars[0].FormStep, Frame.Cars[3].FormStep);
         if (Score.Blue != 2 || Score.Orange != 1 || Score.Clock != 87.25f || Lobby.bResuming)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST invalid doubles resume"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST resumed 2-1 with 87.25 seconds after rejoin"));

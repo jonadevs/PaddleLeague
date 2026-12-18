@@ -21,7 +21,7 @@ namespace
     constexpr double TakeoffSpeed = 720;
     constexpr double Gravity = 1300; // 2 m apex in 0.55 s, below the Standard goal crossbar.
     constexpr double BoomLength = 285;
-    constexpr float WalkerRadius = 43, HalfHeight = 91;
+    constexpr float WalkerRadius = FPaddleShift::Radius, HalfHeight = 91;
     constexpr double Ground = APaddleCar::RideHeight;
 }
 
@@ -32,7 +32,8 @@ bool APaddleCar::HasShift() const
 
 bool APaddleCar::IsShiftActive() const
 {
-    return FormStep || (Shift && Shift->Active());
+    // A form snapshot may arrive before the corresponding skin.
+    return Shift && (FormStep || Shift->Active());
 }
 
 void APaddleCar::RequestShift()
@@ -309,6 +310,15 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
 // In matches the walker keeps the car's dynamic physics particle. This is the
 // handle used for touches, bumps, demos, respawns and network prediction.
 // The tall shape is offset above the same chassis origin as the folded rig.
+double FPaddleShift::DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const
+{
+    const FVector Local = Pose.InverseTransformPositionNoScale(Point);
+    const double Z = FMath::Clamp(Local.Z, WalkerRadius-Ground, 2.*HalfHeight-WalkerRadius-Ground);
+    const FVector Delta = Local-FVector(0,0,Z);
+    OutNormal = Pose.TransformVectorNoScale(Delta.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector));
+    return FMath::Max(0., Delta.Size()-WalkerRadius);
+}
+
 void APaddleCar::UpdateMatchShape(PaddlePhysics::FBody& Body)
 {
     if (bool(FormStep) == bool(DrivingShape)) return;

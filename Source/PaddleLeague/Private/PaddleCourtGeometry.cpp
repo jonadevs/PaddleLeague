@@ -13,7 +13,7 @@ namespace PaddleCourtGeometry
         constexpr double X = HalfLength + Offset;
         constexpr double Y = HalfWidth + Offset;
         constexpr double Cut = APaddleArena::CornerCut + (2.0 - UE_SQRT_2) * Offset;
-        const TArray<FVector2D> Boundary = {
+        const TArray<FVector2D> Corners = {
             {X - Cut, -Y}, {X, -Y + Cut}, {X, Y - Cut}, {X - Cut, Y},
             {-X + Cut, Y}, {-X, Y - Cut}, {-X, -Y + Cut}, {-X + Cut, -Y}
         };
@@ -24,12 +24,35 @@ namespace PaddleCourtGeometry
             return FVector2D(-Along.Y, Along.X);
         };
 
+        // Each old intersection joins two lines at 45 degrees. Move back
+        // along the first by R tan(22.5), then rotate around its inward normal.
+        // Offset the centre line so the driving face has the intended radius.
+        constexpr double Radius = TurnRadius + Offset;
+        constexpr double Trim = Radius * (UE_SQRT_2 - 1.);
+        TArray<FVector2D> Boundary;
+        for (int32 I=0; I<Corners.Num(); ++I)
+        {
+            const FVector2D V = Corners[I];
+            const FVector2D Previous = Corners[(I + Corners.Num() - 1) % Corners.Num()];
+            const FVector2D Start = V - (V-Previous).GetSafeNormal() * Trim;
+            const FVector2D Centre = Start + Inward(Previous,V) * Radius;
+            // Keep the four principal walls exactly axis-aligned. Trig
+            // round-off at either tangent must never close a goal opening.
+            Boundary.Add(Start);
+            for (int32 J=1; J<TurnSteps; ++J)
+                Boundary.Add(Centre + (Start-Centre).GetRotated(45. * J / TurnSteps));
+            const FVector2D Next = Corners[(I+1)%Corners.Num()];
+            Boundary.Add(V + (Next-V).GetSafeNormal() * Trim);
+        }
+
         TArray<FWallSegment> Walls;
         const int32 Count = Boundary.Num();
         for (int32 Index = 0; Index < Count; ++Index)
         {
             const FVector2D Previous = Boundary[(Index + Count - 1) % Count];
             FWallSegment Wall{};
+            const int32 Turn = Index % (TurnSteps + 1);
+            Wall.TurnStep = Turn == TurnSteps ? INDEX_NONE : Turn;
             Wall.A = Boundary[Index];
             Wall.B = Boundary[(Index + 1) % Count];
             const FVector2D Next = Boundary[(Index + 2) % Count];
@@ -111,11 +134,13 @@ namespace PaddleCourtGeometry
 
     TArray<FHalfPlane> CourtPlanes()
     {
-        constexpr double HalfLength = APaddleArena::HalfLength;
-        constexpr double HalfWidth = APaddleArena::HalfWidth;
-        constexpr double Diagonal = HalfLength + HalfWidth - APaddleArena::CornerCut;
-        return {{1, 0, HalfLength}, {-1, 0, HalfLength}, {0, 1, HalfWidth},
-            {0, -1, HalfWidth}, {1, 1, Diagonal}, {1, -1, Diagonal}, {-1, 1, Diagonal}, {-1, -1, Diagonal}};
+        TArray<FHalfPlane> Planes;
+        for (const auto& Wall : WallSegments(EPaddleMap::Standard))
+        {
+            const FVector2D Out = -Wall.Inside;
+            Planes.Add({Out.X, Out.Y, FVector2D::DotProduct(Wall.A, Out) - WallThickness * .5});
+        }
+        return Planes;
     }
 
     void AddStripMesh(PaddleVisuals::FMesh& Mesh, const FVector2D& From, const FVector2D& To, double Height, double Width,
@@ -241,15 +266,19 @@ namespace PaddleCourtGeometry
 
     TArray<PaddleVisuals::FMesh> BankMeshes(EPaddleMap Map)
     {
-        // Four extra post tapers put a single Split Goals mesh over 32k triangles.
-        // Keep each half in its own collision body, with the original resolution.
+        // Keep straight walls and goal tapers in the original groups. Each
+        // quadrant's two round blends fit under 32k triangles at full detail.
         const auto Walls = WallSegments(Map);
+        const int32 StraightGroups = Map == EPaddleMap::SplitGoals ? 2 : 1;
         TArray<PaddleVisuals::FMesh> Meshes;
-        Meshes.SetNum(Map == EPaddleMap::SplitGoals ? 2 : 1);
-        for (int32 I = 0; I < Walls.Num(); ++I)
+        Meshes.SetNum(StraightGroups + 4);
+        int32 Curve = 0;
+        for (int32 I=0; I<Walls.Num(); ++I)
         {
-            const FWallSegment& Wall = Walls[I];
-            auto& Banks = Meshes[I * Meshes.Num() / Walls.Num()];
+            const auto& Wall = Walls[I];
+            const int32 Group = Wall.TurnStep == INDEX_NONE ? I * StraightGroups / Walls.Num()
+                : StraightGroups + Curve++ / (2 * TurnSteps);
+            auto& Banks = Meshes[Group];
             AddRamp(Banks, Wall.A, Wall.B, Wall.InsetA, Wall.InsetB, true);
             if (Wall.bGoalLine && Wall.Goal.Base == 0.)
             {

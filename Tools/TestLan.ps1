@@ -138,7 +138,8 @@ try {
                 throw "Missing guest $Jump check"
             }
         }
-        if ($Vehicles -and !(Select-String -Quiet -SimpleMatch 'LAN TEST SHIFT-01 sprint' -Path $log)) {
+        $vehicleEvent = if ($Doubles) { 'LAN TEST simultaneous host and guest SHIFT-01' } else { 'LAN TEST SHIFT-01 sprint' }
+        if ($Vehicles -and !(Select-String -Quiet -SimpleMatch $vehicleEvent -Path $log)) {
             throw "Missing $side vehicle check"
         }
         if ($SplitGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Split Goals' -Path $log)) {

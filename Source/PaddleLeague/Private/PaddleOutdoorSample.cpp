@@ -372,7 +372,7 @@ void APaddleOutdoorSample::BuildLighting()
     }
     else if (GetStyle() == EPaddleVisualStyle::PocketLeague)
     {
-        Accent({4380,-4720,2010},6300,6.8f,SampleColor(255,196,111));
+        Accent({3300,-5980,2580},5300,3.2f,SampleColor(255,196,111));
         Accent({3130,3200,2540},8050,3.8f,SampleColor(255,207,152));
         Accent({-4200,0,2250},9040,3.1f,SampleColor(248,215,181));
     }
@@ -1315,6 +1315,22 @@ void APaddleOutdoorSample::Tick(float DeltaSeconds)
         const double Time = GetWorld()->GetTimeSeconds();
         for (int32 I = 0; I < Crowd.Num() && GetStyle() != EPaddleVisualStyle::PocketLeague && GetStyle() != EPaddleVisualStyle::PaperValley; ++I)
             Crowd[I]->SetRelativeLocation(FVector(0, 0, 4 * FMath::Sin(Time * 2.4 + (IsCoast() || IsScenic() ? 0 : I / 5))));
+        if (Flames.Num() && Time >= NextFireUpdate)
+        {
+            NextFireUpdate = Time + 1./30.;
+            for (int32 Layer=0; Layer<Flames.Num(); ++Layer)
+            {
+                TArray<FVector> Points = FlameRest[Layer];
+                for (auto& V : Points)
+                {
+                    const double Weight = FMath::SmoothStep(540.,925.,V.Z);
+                    const double Wave = 7.3*Time + V.X*.025 - V.Z*.013;
+                    V.X += 17.*Weight*FMath::Sin(Wave);
+                    V.Z += Weight*(22.*FMath::Sin(Wave*.73) + 10.*FMath::Sin(Wave*1.72));
+                }
+                Flames[Layer]->UpdateMeshSection_LinearColor(0,Points,{},{},{},{});
+            }
+        }
         UpdateFlags(Time);
         UpdateBirds(Time);
     }

@@ -63,18 +63,61 @@ void PaddleVenue::FScene::Kiln()
             Tier(70+J*211,88+J*211,1279-30*J,1277-30*J,Brick);
         const V Door = P+S*(1370*Y+324*Z);
         Lathe(Door,Door-450*Y,521*S,521*S,Deep,24);
-        Lights.Lathe(Door,Door+14*Y,371*S,371*S,Coal,24);
+        // Recessed mouth, warm firebrick lining and a dark sooty crown.
+        Lathe(Door,Door+6*Y,411*S,411*S,C(47,25,30),32);
+        // The coals light the lower bricks more than the crown of the arch.
+        for (int Ring=0; Ring<5; ++Ring)
+        {
+            const V Centre = Door+(7.+2.*Ring)*Y-29.*Ring*S*Z;
+            const double R = (352.-Ring*36.)*S;
+            Lights.Lathe(Centre,Centre+Y,R,R,C(56+Ring*20,13+Ring*6,10),32);
+        }
+        for (int J=-7; J<=7; ++J)
+        {
+            const double A = J*.212;
+            const V Paver = Door+S*V(389*FMath::Sin(A),28,389*FMath::Cos(A));
+            Box(Paver,V(74,49,60)*S,J%2 ? Brick : C(168,72,32),FRotator(-A*57.29578,0,0));
+        }
         for (int J=0; J<13; ++J)
         {
             const double A = (J-6)*.24166;
             Box(Door+(516*S*Z).RotateAngleAxis(A*57.29578,Y),V(121,285,182)*S,J%2 ? Brick : Stone,
                 FRotator(-A*57.29578,0,0));
         }
+        // Layers of curved tongues rise behind a bed of cracked embers.
+        // Generate sections in parallel planes so each ribbon curls to a tip.
+        for (int Layer=0; Layer<3; ++Layer)
         for (int J=-3; J<=3; ++J)
         {
-            const V Fire = Door+S*V(J*78.,33,-206);
-            Lights.Lathe(Fire,Fire+Z*(312+Jitter(128))*S,54*S,0,Honey,7);
-            Beam(Fire+95*Y,Fire+95*Y+504*S*Z,17,Iron);
+            const double X0 = J*82.+Jitter(15);
+            const double H = (450.-93.*Layer-41.*FMath::Abs(J)+Jitter(66))*S;
+            const double Bend = Jitter(44);
+            const double Phase = Jitter(3.);
+            const V Root = Door+S*V(X0,48+Layer*44.,-192.+Jitter(21));
+            auto Point = [&](double T, double Side)
+            {
+                const double Width = S*(78.-Layer*11.)*FMath::Pow(1.-T,.66)*(.76+.24*FMath::Sin(9*T+Phase));
+                return Root + X*(Side*Width+T*(Bend+33*FMath::Sin(7*T+Phase))) + Z*(H*T);
+            };
+            auto& Mesh = Flames.Parts.FindOrAdd(Layer == 0 ? Coal : Layer == 1 ? Honey : C(255,230,136));
+            for (int K=0; K<9; ++K)
+            {
+                const double A=K*.1, B=A+.1;
+                Mesh.AddFace(Point(A,-1),Point(B,-1),Point(B,1),Point(A,1));
+            }
+            Mesh.AddTriangle(Point(.9,-1),Point(1.,0),Point(.9,1));
+        }
+        for (int J=-6; J<=6; ++J)
+        {
+            const V Ember = Door+S*V(J*42.,174+Jitter(17),-189.+Jitter(32));
+            Lights.Round(Ember,S*V(55,24,34),J%2 ? Coal : Honey,7);
+            Round(Ember+17*Y-28*Z,S*V(50,27,34),Deep,7);
+        }
+        Beam(Door+S*V(-346,214,-222),Door+S*V(346,214,-222),59*S,Iron);
+        for (int J=-2; J<=2; ++J)
+        {
+            const V Bar = Door+S*V(139.*J,221,-218);
+            Beam(Bar,Bar+S*Z*(163+J%2*34),22*S,Iron);
         }
         for (double D : {-1.,1.}) Pot(P+D*1480*X+1010*Y-191*Z,125,true);
     }

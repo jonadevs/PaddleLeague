@@ -620,7 +620,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
             const auto Ink = Ready ? Ice : FLinearColor(.58f,.61f,.66f);
             Paint.Box(P,{114,25},Panel,-.25f);
             Paint.Box(P+Vec(9,7),{5,11},Ink,-.25f);
-            Paint.Label(P+Vec(63,12),Ready ? TEXT("FLIP READY") : TEXT("FLIP USED"),11,Ink,.5f);
+            Paint.Label(P+Vec(63,12),Ready ? TEXT("FLIP READY") : TEXT("NO FLIP"),11,Ink,.5f);
         }
         if (Pref.bResetNotice && Car->ResetNotice() > 0)
         {

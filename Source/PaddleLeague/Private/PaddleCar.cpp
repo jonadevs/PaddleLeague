@@ -83,7 +83,7 @@ APaddleCar::APaddleCar()
     SkinRoot->SetupAttachment(PresentationRoot);
     SkinRoot->SetRelativeScale3D(FVector(VisualScale));
 
-    BoostLight =CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
+    BoostLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BoostLight"));
     BoostLight->SetupAttachment(PresentationRoot);
     BoostLight->SetRelativeLocation(FVector(-175 * LengthScale * VisualScale, 0, 2));
     BoostLight->SetLightColor(FColor(68, 208, 255));
@@ -526,7 +526,12 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
         if (Toward <= Away) continue;
         // Only the front bumper bumps or demolishes.
         const FVector Forward = FQuat(Self->R()).GetForwardVector();
-        if ((Point - Center).Dot(Forward) <= BumpMinForward) continue;
+        // Keep the same front contact region on the shorter walking shape.
+        // The mass centre remains behind the origin in both forms.
+        const double MinForward = Hitter.FormStep
+            ? (BumpMinForward + MassOffset().X) * FPaddleShift::Radius / HalfLength - MassOffset().X
+            : BumpMinForward;
+        if ((Point - Center).Dot(Forward) <= MinForward) continue;
         // Teammates can bump each other but only opponents can be demolished.
         if (Hitter.bSupersonic && Hitter.IsOrange() != Other.IsOrange())
         {
@@ -1241,6 +1246,7 @@ void APaddleCar::Launch(const FVector& Velocity)
 
 double APaddleCar::DistanceToBody(const FTransform& Pose, const FVector& Point, FVector& OutNormal) const
 {
+    if (Shift && FormStep) return Shift->DistanceToBody(Pose, Point, OutNormal);
     const FVector Extent = Chassis->GetUnscaledBoxExtent();
     const FVector Local = Pose.InverseTransformPositionNoScale(Point);
     const FVector Delta = Local - Local.BoundToBox(-Extent, Extent);

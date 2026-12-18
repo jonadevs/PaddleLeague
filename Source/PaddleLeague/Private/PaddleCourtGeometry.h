@@ -13,6 +13,10 @@ namespace PaddleCourtGeometry
     constexpr double WallThickness = 120.0;
     // The cable enclosure sits just behind the playing face, inside the wall's collision, so nothing can touch it.
     constexpr double CableSetback = 5.0;
+    // A tangent blend into each end of the diagonal leaves room for the
+    // outer Split Goals tapers, including the full width of the bank.
+    constexpr double TurnRadius = 1120.;
+    constexpr int32 TurnSteps = 16;
     // Cable patches: two bays of the old gallery wide, and tiers of about 8 m. The lid is cut like the beams above it.
     constexpr double PatchTier = 540.0;
     constexpr double LidHeight = APaddleArena::RoofHeight + 8.0;
@@ -43,6 +47,7 @@ namespace PaddleCourtGeometry
         FVector2D InsetA;
         FVector2D InsetB;
         // An end wall with a goal in it. The posts' outer faces are at PostA and PostB on the centre line.
+        int32 TurnStep = INDEX_NONE;
         bool bGoalLine = false;
         FPaddleGoal Goal{};
         FVector2D PostA;

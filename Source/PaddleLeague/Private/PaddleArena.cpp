@@ -165,6 +165,7 @@ void APaddleArena::BuildCourt()
 {
     // The floor is one slab. The style draws the turf, which follows the playing outline.
     AddCollisionBox(FVector(0, 0, -40), FVector(2 * (HalfLength + GoalDepth + 100), 2 * HalfWidth + 150, 80));
+    PaddleVisuals::FMesh Turns;
     for (const FWallSegment& Wall : WallSegments(Layout))
     {
         if (Wall.bGoalLine)
@@ -184,11 +185,22 @@ void APaddleArena::BuildCourt()
             }
             BuildGoal(FMath::Sign(Wall.A.X), Wall.Goal);
         }
+        else if (Wall.TurnStep != INDEX_NONE)
+        {
+            // One continuous strip of faces without box end caps. Both edges
+            // meet the bank meshes at exactly the same mitred coordinates.
+            const FVector2D A = Wall.A + Wall.InsetA * (WallThickness * .5);
+            const FVector2D B = Wall.B + Wall.InsetB * (WallThickness * .5);
+            Turns.AddFace(FVector(A,0.), FVector(A,RoofHeight), FVector(B,RoofHeight), FVector(B,0.));
+        }
         else
         {
             AddWallCollision(Wall.A, Wall.B);
         }
     }
+    auto* Curves = PaddleVisuals::AddMesh(*this, Turns, ColorMaterial, FLinearColor::White, PaddleVisuals::EMeshRole::Solid);
+    Curves->SetPhysMaterialOverride(Surface);
+    Curves->SetVisibility(false);
     // The banks collide on both sides of their surface. Hidden: the style draws the same mesh, inward facing.
     for (const auto& Mesh : BankMeshes(Layout))
     {

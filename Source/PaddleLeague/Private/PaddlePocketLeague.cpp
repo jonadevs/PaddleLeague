@@ -55,9 +55,9 @@ void PaddleVenue::FScene::PocketLeague()
     }
 
     // Articulated anglepoise with twin links, tension spring, pivot screws
-    // and a tilted enamel shade. The warm disk is visible from the pitch.
-    const V Base(1090,-7440,-38), Hinge = Base+445*Z;
-    const V Elbow = Hinge-1320*X+2240*Z, Head = Elbow+3730*X+1380*Y+1021*Z;
+    // and a tilted enamel shade with a recessed, shaded bulb.
+    const V Base(810,-8110,-38), Hinge = Base+445*Z;
+    const V Elbow = Hinge-1320*X+2240*Z, Head = Elbow+3240*X+870*Y+1630*Z;
     Unshadowed.Lathe(Base,Base+210*Z,1100,1060,Yellow,44);
     Unshadowed.Lathe(Base+210*Z,Base+307*Z,1035,818,Gilt,44);
     Unshadowed.Lathe(Base+300*Z,Hinge+170*Z,298,228,Yellow,22);
@@ -81,15 +81,16 @@ void PaddleVenue::FScene::PocketLeague()
         Unshadowed.Beam(Last,Next,21,Iron);
         Last = Next;
     }
-    const V Axis = V(.42,.59,-1).GetSafeNormal();
+    const V Axis = V(.31,.38,-1).GetSafeNormal();
     const V Cap = Head+Axis*603, Rim = Cap+Axis*886;
     Unshadowed.Lathe(Head,Cap,337,348,Yellow,32);
     Unshadowed.Lathe(Head+Axis*231,Head+Axis*292,349,352,Iron,32);
     Unshadowed.Lathe(Cap,Cap+Axis*360,372,855,Yellow,42,false);
     Unshadowed.Lathe(Cap+Axis*360,Rim,855,1165,Yellow,42,false);
     Unshadowed.Lathe(Rim,Rim+Axis*74,1180,1180,Gilt,42,false);
-    Lights.Lathe(Rim+Axis*48,Rim+Axis*60,1144,1144,Cream,44);
-    Lights.Ball(Rim,277,Cream);
+    Unshadowed.Lathe(Rim-Axis*148,Rim-Axis*142,1058,1058,Maple,42);
+    Unshadowed.Lathe(Rim-Axis*142,Rim-Axis*126,690,680,C(227,173,105),32);
+    Lights.Ball(Rim-Axis*173,207,C(203,149,79));
 
     // A dovetailed cabinet at the right corner. Bottom two drawers pulled
     // out by different amounts to let each row see the game.
@@ -109,6 +110,110 @@ void PaddleVenue::FScene::PocketLeague()
         for (double D : {-1.,1.}) Box(Front+Extension*.5*X+D*1460*Y,{Extension,80,728},Maple);
         Box(Front+Extension*.5*X,{Extension,2850,307},Ink);
         for (int J=-3; J<=3; ++J) Watch(Front+J*378*Y+402*Z,-X,2.62);
+    }
+
+    // A modeller's pegboard above the cabinet. Hooks, pliers, a folding
+    // rule and a row of shallow drawers give the tools a familiar scale.
+    const V Board(10200,6300,4790);
+    Box(Board,{247,7740,5220},Stain);
+    for (double D : {-1.,1.})
+    {
+        Box(Board+D*3850*Y,{364,160,5430},Oak);
+        Box(Board+D*2630*Z,{364,7900,166},Oak);
+    }
+    for (int I=-15; I<=15; ++I)
+    for (int J=-10; J<=10; ++J)
+    {
+        const V Hole = Board+I*234*Y+J*233*Z;
+        Lathe(Hole-121*X,Hole-132*X,42,42,Ink,7);
+    }
+    for (int I=-2; I<=2; ++I)
+    {
+        const V Hook = Board-377*X+I*1398*Y+(I%2 ? 905 : 1277)*Z;
+        Beam(Hook+366*Z+266*X,Hook+366*Z-55*X,77,Brass);
+        if (I==0)
+        {
+            Box(Hook-459*Z,{106,204,2580},Maple);
+            Box(Hook+590*Z,{159,1180,237},Gilt);
+            for (int J=0; J<28; ++J)
+                Box(Hook-58*X+(342-J*73)*Z-41*Y,{14,J%5 ? 63. : 120.,12},Ink);
+            continue;
+        }
+        const C Grip = I%2 ? Red : Teal;
+        for (double D : {-1.,1.})
+        {
+            const V Bend = Hook+D*356*Y-698*Z;
+            Beam(Hook+D*190*Y+332*Z,Hook+D*72*Y+641*Z,149,Iron);
+            Beam(Hook+D*190*Y+332*Z,Hook,178,Iron);
+            Beam(Hook,Bend,132,Iron);
+            Lathe(Bend+D*33*Y-715*Z,Bend+255*Z-D*113*Y,111,113,Grip,10);
+        }
+        Lathe(Hook+128*X,Hook-132*X,203,203,Iron);
+        Lathe(Hook-131*X,Hook-154*X,98,98,Brass);
+    }
+    // The shallow drawers sit on a continuous bench under the pegboard.
+    Box({9670,6370,605},{1150,7230,1300},Stain);
+    Box({9630,6370,1207},{1390,7410,103},Maple);
+    Box({10090,6370,2076},{301,7240,1740},Walnut);
+    for (int I=-2; I<=2; ++I)
+    for (int J=0; J<3; ++J)
+    {
+        const V Drawer(9510,6370+I*1410.,1530+J*551.);
+        Box(Drawer,{924,1370,537},Wood);
+        Box(Drawer-466*X,{47,839,280},Brass);
+        Box(Drawer-501*X,{32,710,177},Linen);
+        Beam(Drawer-577*X-223*Y,Drawer-577*X+223*Y,86,Iron);
+    }
+
+    // Elevated clockwork railway, visible across the right touchline.
+    const V Track(0,6570,1450);
+    Box(Track-84*Z,{10440,847,163},Walnut);
+    for (int I=-5; I<=5; ++I)
+    {
+        const V Pier = Track+I*987*X-145*Z;
+        for (double D : {-1.,1.})
+        {
+            Beam(Pier+D*335*Y,Pier+D*501*Y-1340*Z,118,Wood);
+            if (I<5) Beam(Pier+D*338*Y, Pier+987*X+D*502*Y-1290*Z,77,Oak);
+            if (I>-5) Beam(Pier+D*338*Y, Pier-987*X+D*502*Y-1290*Z,77,Oak);
+        }
+        Box(Pier,{212,1000,171},Maple);
+    }
+    for (int I=-26; I<=26; ++I) Box(Track+193*I*X+32*Z,{97,785,66},Oak);
+    for (double D : {-1.,1.}) Box(Track+D*261*Y+88*Z,{10370,48,59},Iron);
+    const C Maroon(151,35,29), Glass(48,65,68);
+    for (int I=0; I<4; ++I)
+    {
+        const V Carriage = Track+(3480-I*2210)*X+246*Z;
+        Box(Carriage+86*Z,{2130,715,145},Iron);
+        Box(Carriage+452*Z,{2048,773,631},Maroon);
+        Box(Carriage+245*Z,{2067,799,138},Cream);
+        Box(Carriage+765*Z,{2050,808,102},Navy);
+        Round(Carriage+801*Z,{1010,406,122},Iron,16);
+        for (double D : {-1.,1.})
+        {
+            for (int J=-4; J<=4; ++J)
+            {
+                const V Window = Carriage+D*394*Y+J*210*X+555*Z;
+                Box(Window,{168,37,266},Brass);
+                if (I==0 && J<3) Box(Window+D*18*Y,{129,29,221},Glass);
+                else Lights.Box(Window+D*18*Y,{129,29,221},C(171,116,54));
+            }
+            for (int J : {-4,-3,3,4})
+            {
+                const V Hub = Carriage+D*337*Y+J*212*X;
+                Lathe(Hub-103*D*Y,Hub+65*D*Y,127,127,Iron);
+                Lathe(Hub+64*D*Y,Hub+79*D*Y,77,77,Brass);
+            }
+            if (!I)
+            {
+                const V Nose = Carriage+1040*X+D*199*Y;
+                Box(Nose+573*Z,{45,304,231},Glass);
+                Lathe(Nose+340*Z,Nose+42*X+340*Z,91,91,Brass);
+                Lights.Ball(Nose+60*X+340*Z,66,C(194,142,71));
+            }
+        }
+        if (!I) Round(Carriage+1003*X+304*Z,{231,380,212},Maroon,16);
     }
 
     // Two pencil boxes at the blue end and a glazed pencil cup.

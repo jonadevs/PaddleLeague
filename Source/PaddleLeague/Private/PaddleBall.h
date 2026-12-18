@@ -127,6 +127,10 @@ private:
     // A car pushes at most every other step, so a contact that lasts doesn't push on every step.
     int64 Steps = 0;
     FVector PendingPush = FVector::ZeroVector;
+    // A squeeze has a single escape direction for the current physics step.
+    FVector PinchDirection = FVector::ZeroVector;
+    double PinchSpeed = 0.;
+    int64 LastPinch = -100;
     FVector LastPush = FVector::ZeroVector;
     struct FPushTurn
     {

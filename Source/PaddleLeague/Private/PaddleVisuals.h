@@ -4,7 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "ProceduralMeshComponent.h"
+#include "PaddleCollisionMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace PaddleVisuals
@@ -109,7 +109,7 @@ namespace PaddleVisuals
     {
         const bool bSolid = Role == EMeshRole::Solid;
         const bool bShaded = Role != EMeshRole::Visual;
-        UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(&Owner);
+        UProceduralMeshComponent* Mesh = bSolid ? NewObject<UPaddleCollisionMesh>(&Owner) : NewObject<UProceduralMeshComponent>(&Owner);
         Owner.AddInstanceComponent(Mesh);
         Mesh->SetupAttachment(Parent ? Parent : Owner.GetRootComponent());
         Mesh->SetMobility(bShaded ? EComponentMobility::Static : EComponentMobility::Movable);

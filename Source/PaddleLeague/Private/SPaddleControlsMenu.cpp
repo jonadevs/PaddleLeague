@@ -899,7 +899,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     const FVector2f Cursor = FVector2f(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())) / Layout.Scale;
     if (Player->IsGarage())
     {
-        for (int32 I : {PreviousCar, NextCar, 0, 1})
+        for (int32 I : {PreviousCar, NextCar, 0})
         {
             const auto Point = Cursor - Layout.GarageButton(I);
             if (Point.Y >= 0 && Point.Y < 58 && Point.X >= 0 && Point.X < (I < 0 ? 52 : 316)) return I;
@@ -1077,11 +1077,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             const FVector2f B = Layout.GarageButton(I);
             const auto Color = I == Active ? Navy : White;
             Box(B, {316,58}, I == Active ? Ice : Surface, -.32f);
-            Label(B + FVector2f(24,11), I == 1 ? TEXT("Back") : bEquipped ? TEXT("Done") : TEXT("Equip"), 20, Color, -.18f);
+            Label(B + FVector2f(24,11), TEXT("Done"), 20, Color, -.18f);
             const bool Sony = bPad && Player->UsesPlayStation();
-            const TCHAR* Key = I == Active ? (Sony ? TEXT("Cross") : bPad ? TEXT("A") : TEXT("Enter"))
-                : I == 1 ? (Sony ? TEXT("Circle") : bPad ? TEXT("B") : TEXT("Esc")) : TEXT("");
-            Label(B + FVector2f(bPad && !Sony ? 278 : 241,18), Key, 13, I == Active ? Navy : Ice, 0);
+            const TCHAR* Key = Sony ? TEXT("Cross / Circle") : bPad ? TEXT("A / B") : TEXT("Enter / Esc");
+            Label(B + FVector2f(bPad && !Sony ? 241 : 160,18), Key, 13, I == Active ? Navy : Ice, 0);
         }
         if (!Player->GetMenuFeedback().IsEmpty())
             Label(O + FVector2f(0,334), *Player->GetMenuFeedback(), 14, White, 0);

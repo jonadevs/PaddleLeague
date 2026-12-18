@@ -303,9 +303,40 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
             return FSlateColor(Player.IsValid() && !Player->GetMenuFeedback().IsEmpty() ? Honey : Cream);
         })
     ];
+    using Choice = FPlayer::EBindingChoice;
+    const auto ConflictButton = [this](Choice Action, const TCHAR* Keyboard, const TCHAR* Xbox, const TCHAR* Sony)
+    {
+        return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
+            .Tag(FName(TEXT("BindingChoice"),int32(Action)+1))
+            .OnClicked_Lambda([this,Action]
+            {
+                if (Player.IsValid()) Player->ResolveGamepadConflict(Action);
+                return FReply::Handled();
+            })
+            [
+                SNew(SBorder).BorderImage(&Touring::Button).BorderBackgroundColor(Surface.CopyWithNewOpacity(.8f))
+                .Padding(FMargin(12,0)).VAlign(VAlign_Center).HAlign(HAlign_Center)
+                [
+                    Fit(SNew(STextBlock).Font(Font(14,true)).ColorAndOpacity(Cream).Text_Lambda([this,Keyboard,Xbox,Sony]
+                    {
+                        return FText::FromString(!Player.IsValid() || !Player->UsesMenuGamepad() ? Keyboard :
+                            Player->UsesPlayStation() ? Sony : Xbox);
+                    }))
+                ]
+            ];
+    };
     Page->AddSlot().Position(FVector2D(54,552)).Size(FVector2D(540,48))
     [
         SNew(SHorizontalBox)
+        .Visibility_Lambda([this]{ return Player.IsValid() && Player->HasGamepadConflict() ? EVisibility::Visible : EVisibility::Collapsed; })
+        + SHorizontalBox::Slot()[ConflictButton(Choice::Share, TEXT("Enter   Share"), TEXT("A   Share"), TEXT("Cross   Share"))]
+        + SHorizontalBox::Slot().Padding(8,0)[ConflictButton(Choice::Swap, TEXT("Space   Swap"), TEXT("X   Swap"), TEXT("Square   Swap"))]
+        + SHorizontalBox::Slot()[ConflictButton(Choice::Cancel, TEXT("Esc   Cancel"), TEXT("B   Cancel"), TEXT("Circle   Cancel"))]
+    ];
+    Page->AddSlot().Position(FVector2D(54,552)).Size(FVector2D(540,48))
+    [
+        SNew(SHorizontalBox)
+        .Visibility_Lambda([this]{ return Player.IsValid() && Player->HasGamepadConflict() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
         + SHorizontalBox::Slot().AutoWidth()[MakeAction(TEXT("Restore defaults"),FPlayer::ControlCount)]
         + SHorizontalBox::Slot().AutoWidth().Padding(16,0)[MakeAction(TEXT("Clear binding"),ClearAction)]
     ];
@@ -597,7 +628,7 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     if (Row < FPlayer::ControlCount)
     {
         if (Player->IsCapturingBinding() && Player->GetSelectedRow() == Row)
-            return FText::FromString(TEXT("Listening…"));
+            return FText::FromString(Player->HasGamepadConflict() ? TEXT("Already assigned") : TEXT("Listening…"));
         return FText::FromString(Player->GetBindingLabel(Player->EditingKey(Row)));
     }
     const FPaddlePreferences& P = Player->GetPreferences();

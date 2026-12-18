@@ -6,6 +6,31 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ## Open work
 
+### Friends playtest · P1 · Controls and visibility
+
+Start with the [shared bindings and court navigation playtests](#controls-and-windows-release). Continue with stick tuning, then camera and goal visibility.
+
+- [ ] Add independent steering and aerial sensitivity in [View & stick](README.md#settings). Try 1.00–3.00 with 1.00 as the default. Keep existing handling and saved dead zones (0–40%). Check aerial roll and dodge thresholds separately.
+- [ ] Offer native square and circular stick response alongside the current default. Show raw and processed stick positions live. Compare diagonals and cardinal directions against the player's Steam Input square profile with external shaping disabled for the native test.
+- [ ] Stabilize car cam when rocking back and forth along the top edge of a Reshuffle obstacle. Reproduce the sideways swing and check the transition between surface contact and flight.
+- [ ] Keep car cam upright and predictable when landing on the roof, sliding upside down and recovering. Preserve intentional wall and ceiling views.
+- [ ] Observe a new player switching ball cam without coaching. Identify whether the confusion comes from the active mode, controls or framing during overhead passes and sudden turns. Use the result to guide changes to the tutorial, indicator or tracking.
+- [ ] Fix disappearing floor tiles inside ground-level goals. Check which parts of the frame fade together and restore them when the view clears. Keep the floor visible and fade only geometry blocking the view.
+
+### Friends playtest · P2 · Free Play and training
+
+- [ ] In Free Play, let the car and camera continue for one second after scoring so players can watch the existing goal celebrations. Score once, then reset and regenerate Reshuffle once. Manual reset should skip the wait. Keep matches, tutorials and drills unchanged.
+- [ ] Give stalls a short, symmetric air-pressure burst with outward streaks. Keep it distinct from jump and flip effects, preserve ball visibility and leave physics unchanged.
+- [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
+- [ ] Tune [Reshuffle](README.md#reshuffle) at 100% randomness. Two tiny obstacles are possible today. Trial a minimum of six, favour medium density and avoid small sparse layouts while retaining occasional dense or large parks. Preserve low manual counts at 0% and gradual variation between settings.
+
+### Friends playtest · P3 · Venues and audio
+
+- [ ] Identify the venue with the fireplace and move the logs from in front of the oven into the firebox.
+- [ ] Close the visible gap at the base of the Blue Hour dome.
+- [ ] Stop Soundcheck ceiling lamps flickering and correct the protruding centres of the subwoofers.
+- [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. Prioritize automatic recovery if a device changes or disappears.
+
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
@@ -48,7 +73,8 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ### Controls and Windows release
 
-- [ ] Playtest [Change court](README.md#court-selection) with a physical controller and mouse. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
+- [ ] In [Settings](README.md#settings), share Air roll with Reverse on L2 / LT, then with Powerslide on L1 / LB. Verify partial reverse, full trigger, takeoff and landing while held, release and clearing one action. Check Share, Swap and Cancel by pad, keyboard and mouse, then restart and restore defaults.
+- [ ] Playtest [Change court](README.md#court-selection) with physical PlayStation and Xbox controllers and a mouse. On Reshuffle use Down, then try Triangle / Y. Adjust all three sliders, check focus at 100% randomness, lower it again and repeat as lobby host. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
 - [ ] Follow the [hardware checks](Planung/PlaytestPolish.md) with physical DualShock 4, DualSense and Xbox controllers over USB and Bluetooth. Test hot-plugging, held inputs on disconnect, triggers, prompts and duplicate input with controller mapping software.
 - [ ] Remap primary and alternate keyboard keys and controller bindings. Check conflicts, cancellation, Free Play shortcuts, old saves, restart and restored defaults in solo play and both network roles.
 - [ ] Playtest [Touring](Planung/Concepts/README.md#pitch-side-menu) with a controller. From the lobby and match results, open Change Car, switch between Vehicle and Boost, and confirm the preview with Done or Back. Check the focus on return, the host’s end-match warning and the readability of both flip cues above each boost meter.
@@ -64,12 +90,16 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
 - [ ] Cross each Standard goal taper in both directions, diagonally, in reverse and while sliding. Roll the ball across the join. Shoot just inside and outside every Raised Goals corner at both ends and check for one score per valid shot.
 - [ ] In [Split Goals](README.md#split-goals), score through both openings at each end and rebound off the divider. Check that each valid crossing counts once on both peers and that Free Play’s Defend shot picks the nearer opening.
+- [ ] Sample several hundred seeded Reshuffle layouts across randomness levels. Check counts, size distribution, symmetry, collision and clear routes to kickoff, goals, pads and respawns.
 - [ ] In [Reshuffle](README.md#reshuffle), compare obstacle placement and collision across peers after a goal and a reconnect. Check that the park changes at kickoff and the host’s slider settings persist.
 - [ ] Follow the [bike playtest](Planung/BikePlaytest.md). Compare automatic and manual lean, stock and +10% acceleration, shoulder contact, saves, side landings, wall transitions and respawns.
 
 <a name="8-keep-the-pitch-visible-through-wall-dribbles"></a>
 
 ### Camera and sound
+
+- [ ] Reproduce edge rocking and roof landings in car cam at low and high speed. Check recovery and wall exits. In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Confirm the ground stays visible while obstructing posts and panels fade and restore.
+- [ ] Start with headphones connected, change the Windows default output, disconnect and reconnect during play. Check the game in Volume Mixer and whether sound returns without restarting.
 
 - [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
 - [ ] Playtest [SHIFT-01](README.md#shift-01) ball cam with keyboard and controller in Free Play and as a guest. Track a low ball at the bank and a close overhead pass. Check visibility past the shoulders, forward movement and the return to free orbit when switching forms. At the bank, check whether losing sight of the robot during an overhead pass makes it hard to steer.
@@ -81,6 +111,10 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 - [ ] Listen for missing or doubled impacts, overlapping bounces, engine ducking, boost transitions and slider clicks. Check relative opponent volume and confirm that muting the host leaves guest audio unchanged.
 
 ### Graphics and performance
+
+- [ ] Check the fireplace, Blue Hour dome and Soundcheck lamps and speakers from floor, wall and elevated views on each graphics preset.
+- [ ] Verify Free Play celebrations last through the one-second delay, manual reset cancels any pending reset and the next goal counts once. Check Reshuffle timing and confirm drills and duels still use their own rules.
+- [ ] Compare stalls with neutral second jumps, flips and cancels in both cameras on both peers. Look for one clear burst per stall without hiding the ball.
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
@@ -171,6 +205,8 @@ The [scenery studies](Planung/Concepts/StandardScenery/Studies.md) describe reac
 - [ ] **Pocket League** — Replay the goal order with a train of team-coloured carriages at the final whistle.
 
 ### Graphics and audio options
+
+- [ ] Consider an audio output selector with a system-default option if headphone routing remains unreliable.
 
 - [ ] Offer separate controls for birds, clouds, flags and grass motion.
 - [ ] Recheck [DLSS and FSR compatibility](Planung/VisualStyles.md#36-optional-upscaling-investigation) before trying optional upscaling. Leave frame generation off.

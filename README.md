@@ -66,7 +66,7 @@ Open **Change court** and select **Reshuffle**. Choose **Free Play** or **Play 1
 
 Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
-Select Reshuffle to tune it in **Change court** or as the multiplayer host in the lobby. Drag the sliders, or press **Tab** / **Y** (Triangle on PlayStation), move up or down and adjust with left or right. Press Enter or the bottom face button to return to the first menu option.
+Select Reshuffle to tune it in **Change court** or as the multiplayer host in the lobby. In Change court, move **Down** from the selected Reshuffle map to reach the sliders. **Tab** / **Y** (Triangle on PlayStation) also works in both menus. Move up or down to select a slider and adjust with left or right, or drag with the mouse. At 100% randomness, lower Randomness to edit Size and Count. Enter or the bottom face button returns to the Reshuffle map in Change court or the first option in the lobby.
 
 - **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
@@ -326,7 +326,7 @@ To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps
 
 With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, the preview, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
 
-For just the menu review, run `PaddleLeague.Menu.Views` with `-MenuScreens` and rendering enabled. This captures Home, all four tabs, binding capture, 110° and 90° views, the last stick setting, pause and leave confirmation. It checks a Slate mouse click, changing input devices, idle and rapid preview updates, and resource cleanup. Use an isolated `-UserDir` for repeatable results.
+For just the menu review, run `PaddleLeague.Menu.Views` with `-MenuScreens` and rendering enabled. This captures Home, the settings tabs, binding capture and the controller conflict prompt on a fresh profile, 110° and 90° views, the last stick setting, pause and leave confirmation. It checks a Slate mouse click, changing input devices, idle and rapid preview updates, and resource cleanup. Use an isolated `-UserDir` for repeatable results.
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 
@@ -425,7 +425,11 @@ If you have assigned a shortcut to a driving or camera control, that binding win
 
 Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Click **Keyboard**, **Alternate key** or **Controller** above the diagram, or cycle through them with Space or a right stick click. Select a row with Enter or A / Cross, then press the desired key or gamepad input. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
 
-Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews. Controller inputs swap when already assigned. **Restore defaults** resets either both keyboard slots or the controller, depending on the selected input. Changes save automatically.
+Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews.
+
+When a controller input is already assigned, **Share** (A / Cross or Enter) keeps both actions, **Swap** (X / Square or Space) exchanges the selected action with the one named in the prompt, and **Cancel** (B / Circle or Esc) leaves the layout unchanged. For example, assign Air roll to L2 / LT and share with Reverse, or to L1 / LB and share with Powerslide. Clearing one action leaves the others assigned.
+
+**Restore defaults** resets either both keyboard slots or the controller, depending on the selected input. Changes save automatically.
 
 Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects**, **Ambience** or **Crowd**. Set **Crowd** to **0%** to silence spectators in the menu, on the court and after goals. The goal impact stays audible under Sound effects, alongside boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions and menu confirmation. Ambience controls the wind. All five levels apply locally and default to 100%. Older profiles start with Crowd at their saved Ambience level.
 

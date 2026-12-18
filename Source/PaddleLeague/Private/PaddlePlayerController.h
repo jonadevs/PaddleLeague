@@ -371,6 +371,9 @@ public:
     void ApplyGraphics();
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
+    enum class EBindingChoice { Share, Swap, Cancel };
+    bool HasGamepadConflict() const { return bCapturingBinding && BindingDevice == EDevice::Gamepad && PendingConflict.IsValid(); }
+    void ResolveGamepadConflict(EBindingChoice Choice);
     int32 GetSelectedRow() const { return SelectedRow; }
     int32 GetMenuSection() const { return MenuSection; }
     const FString& GetMenuFeedback() const { return MenuFeedback; }

@@ -195,20 +195,10 @@ namespace
             return false;
         }
 
-        TSet<FKey> Seen;
-        for (const FKey& Key : Bindings)
+        return !Bindings.ContainsByPredicate([](const FKey& Key)
         {
-            if (Key == EKeys::Invalid)
-            {
-                continue;
-            }
-            if (!IsBindableKey(Key) || Seen.Contains(Key))
-            {
-                return false;
-            }
-            Seen.Add(Key);
-        }
-        return true;
+            return Key != EKeys::Invalid && !IsBindableKey(Key);
+        });
     }
 
     float ApplyDeadZone(float Value, float DeadZone)
@@ -1655,6 +1645,17 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
             MenuFeedback = TEXT("Binding unchanged");
             return;
         }
+        if (HasGamepadConflict())
+        {
+            if (Args.Event != IE_Pressed) return;
+            if (Args.Key == EKeys::Gamepad_FaceButton_Bottom || Args.Key == EKeys::Enter)
+                ResolveGamepadConflict(EBindingChoice::Share);
+            else if (Args.Key == EKeys::Gamepad_FaceButton_Left || Args.Key == EKeys::SpaceBar)
+                ResolveGamepadConflict(EBindingChoice::Swap);
+            else if (Args.Key == EKeys::Gamepad_FaceButton_Right)
+                ResolveGamepadConflict(EBindingChoice::Cancel);
+            return;
+        }
         CaptureBinding(Args);
         return;
     }
@@ -1792,25 +1793,41 @@ void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
         return;
     }
 
-    TArray<FKey> NewBindings = Bindings;
-    const int32 OtherRow = NewBindings.Find(Key);
-    const bool bSwapping = OtherRow != INDEX_NONE && OtherRow != SelectedRow;
-    if (bSwapping)
+    const int32 OtherRow = Bindings.Find(Key);
+    if (OtherRow != INDEX_NONE && Bindings[SelectedRow] != Key)
     {
-        NewBindings.Swap(OtherRow, SelectedRow);
-    }
-    else
-    {
-        NewBindings[SelectedRow] = Key;
+        PendingConflict = Key;
+        const FString Other = GetControlLabel(static_cast<EPaddleControl>(OtherRow));
+        MenuFeedback = Bindings[SelectedRow].IsValid()
+            ? FString::Printf(TEXT("Share %s with %s, or swap to give %s to %s."),
+                *GetBindingLabel(Key), *Other, *GetBindingLabel(Bindings[SelectedRow]), *Other)
+            : FString::Printf(TEXT("Share %s with %s, or swap to leave %s unbound."), *GetBindingLabel(Key), *Other, *Other);
+        return;
     }
 
-    if (SaveBindings(MoveTemp(NewBindings)))
-    {
-        MenuFeedback = bSwapping
-            ? FString::Printf(TEXT("Swapped with %s"), *GetControlLabel(static_cast<EPaddleControl>(OtherRow)))
-            : TEXT("Binding saved");
-    }
+    TArray<FKey> NewBindings = Bindings;
+    NewBindings[SelectedRow] = Key;
+    if (SaveBindings(MoveTemp(NewBindings))) MenuFeedback = TEXT("Binding saved");
     bCapturingBinding = false;
+}
+
+void APaddlePlayerController::ResolveGamepadConflict(EBindingChoice Choice)
+{
+    if (!HasGamepadConflict()) return;
+    bCapturingBinding = false;
+    const int32 OtherRow = Bindings.Find(PendingConflict);
+    if (Choice == EBindingChoice::Cancel || OtherRow == INDEX_NONE)
+    {
+        MenuFeedback = TEXT("Binding unchanged");
+        return;
+    }
+
+    TArray<FKey> NewBindings = Bindings;
+    // Swap only the action named in the prompt, even if several already share this input.
+    if (Choice == EBindingChoice::Swap) NewBindings.Swap(OtherRow, SelectedRow);
+    else NewBindings[SelectedRow] = PendingConflict;
+    if (SaveBindings(MoveTemp(NewBindings)))
+        MenuFeedback = Choice == EBindingChoice::Swap ? TEXT("Bindings swapped") : TEXT("Binding shared");
 }
 
 bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
@@ -2250,30 +2267,37 @@ int32 APaddlePlayerController::ParkSelection() const
 bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 First)
 {
     if (!ShowParkSettings() || !HasAuthority()) return false;
+    const int32 ReshuffleRow = int32(EPaddleMap::Reshuffle);
+    const int32 ExitRow = bLobbyOpen ? 0 : ReshuffleRow;
     if (Choice >= First && (Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Escape || Key == EKeys::BackSpace))
     {
-        Choice = 0;
+        Choice = ExitRow;
         return true;
     }
     const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     const int32 Start = First + (GetParkSettings().Randomness == 100 ? 2 : 0);
     if (Key == EKeys::Tab || Key == EKeys::Gamepad_FaceButton_Top)
     {
-        Choice = Choice >= First ? 0 : Start;
+        Choice = Choice >= First ? ExitRow : Start;
         return true;
     }
     if (Choice < First)
     {
-        if (!bDown || Choice != First - 1) return false;
+        if (bLobbyOpen || !bDown || Choice != ReshuffleRow) return false;
         Choice = Start;
         return true;
     }
     const int32 Row = Choice - First;
     if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) SetParkStep(Row, GetParkSettings().Step(Row) - 1);
     else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) SetParkStep(Row, GetParkSettings().Step(Row) + 1);
-    else if (bDown) Choice = Row + 1 < FPaddleParkSettings::Rows ? Choice + 1 : 0;
-    else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up) Choice = Choice > Start ? Choice - 1 : bLobbyOpen ? int32(PaddleLobbyUI::Map) : First - 1;
-    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) Choice = 0;
+    else if (bDown)
+    {
+        if (Row + 1 < FPaddleParkSettings::Rows) ++Choice;
+        else Choice = bLobbyOpen ? 0 : PaddlePicker::Scenery + int32(GetActiveVisualStyle());
+    }
+    else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
+        Choice = Choice > Start ? Choice - 1 : bLobbyOpen ? int32(PaddleLobbyUI::Map) : ReshuffleRow;
+    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) Choice = ExitRow;
     else return false;
     return true;
 }

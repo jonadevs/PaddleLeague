@@ -4646,10 +4646,17 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Select Reshuffle"), Player->GetSelectedMap() == EPaddleMap::Reshuffle);
     const uint32 Seed = Game->GetArena()->GetLayoutSeed();
     const auto OriginalSettings = Player->GetParkSettings();
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Down from Reshuffle focuses Size"), Player->ParkSelection(), 0);
+    TapKey(*Player, EKeys::Gamepad_DPad_Right);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("D-pad reaches Randomness"), Player->ParkSelection(), 2);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    TestEqual(TEXT("Cancel returns to Reshuffle"), Player->CourtFocus(), int32(EPaddleMap::Reshuffle));
     TapKey(*Player, EKeys::Tab);
-    TapKey(*Player, EKeys::Right);
-    TapKey(*Player, EKeys::Down);
-    TapKey(*Player, EKeys::Left);
+    TestEqual(TEXT("Tab still opens Size"), Player->ParkSelection(), 0);
     TestTrue(TEXT("Home sliders"), Player->GetParkSettings().Size == 110 && Player->GetParkSettings().Count == 10);
     const bool bScreens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame=0]() mutable
@@ -4695,6 +4702,9 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
             for (int32 I = 0; I < 10; ++I) TapKey(*Player, EKeys::Gamepad_DPad_Right);
             TestTrue(TEXT("Pause randomizes"), Player->IsFreePlayPaused() && Player->GetParkSettings().Randomness == 100);
             TestEqual(TEXT("Tuning preserves seed"), Game->GetArena()->GetLayoutSeed(), Seed);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_DPad_Down);
+            TestEqual(TEXT("Down skips automatic sliders at 100%"), Player->ParkSelection(), 2);
         }
         if (bScreens && Frame < 12)
         {
@@ -5418,6 +5428,31 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The unbound modifier can be assigned"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Gamepad_FaceButton_Right);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestEqual(TEXT("Y clears the selected gamepad action"), Player->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
+
+    const auto Confirm = EKeys::Gamepad_FaceButton_Bottom;
+    TapKey(*Player, Confirm);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    TestTrue(TEXT("L1 offers a choice before editing"), Player->HasGamepadConflict() && Player->Bindings == ExpectedDefaults);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+    TestTrue(TEXT("Cancel keeps both bindings"), !Player->IsCapturingBinding() && Player->Bindings == ExpectedDefaults);
+    TapKey(*Player, Confirm);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, Confirm);
+    TestTrue(TEXT("L1 shares powerslide and air roll"), Player->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder
+        && Player->GetBinding(EPaddleControl::AirRoll) == EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, Confirm);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .8f);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .9f);
+    TestTrue(TEXT("Holding L2 cannot resolve its own conflict"), Player->HasGamepadConflict());
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+    TapKey(*Player, Confirm);
+    Player->Bindings = ExpectedDefaults;
+    Player->LoadSettings();
+    TestTrue(TEXT("L2 shares reverse and air roll after reload"), Player->GetBinding(EPaddleControl::Reverse) == EKeys::Gamepad_LeftTriggerAxis
+        && Player->GetBinding(EPaddleControl::AirRoll) == EKeys::Gamepad_LeftTriggerAxis
+        && Player->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
+    TestTrue(TEXT("Clearing a shared action preserves its partner"), Player->Bindings == ExpectedDefaults);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Delete);
     TestEqual(TEXT("Two bindings can be cleared"), Player->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
@@ -5463,6 +5498,8 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_LeftTrigger);
             TestTrue(TEXT("A small trigger movement does not finish capture"), Player->IsCapturingBinding());
             SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.8f);
+            TestTrue(TEXT("Occupied trigger awaits confirmation"), Player->HasGamepadConflict());
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
             TestEqual(TEXT("The newly captured input is bound"), Player->GetBinding(EPaddleControl::Accelerate),
                 EKeys::Gamepad_LeftTriggerAxis);
             TestEqual(TEXT("Assigning an occupied input swaps bindings"), Player->GetBinding(EPaddleControl::Reverse),
@@ -5470,6 +5507,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
 
             TapKey(*Player, EKeys::Enter);
             TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+            TapKey(*Player, EKeys::SpaceBar);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
@@ -5483,6 +5521,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             }
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Left);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Left); // Swap with rear view.
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_DPad_Left);
@@ -5652,10 +5691,36 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.2f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot, SavedPreferences]
+        [this, Player, Car, ExpectedDefaults]
         {
             TestTrue(TEXT("A remapped gamepad button jumps"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 55.0);
             SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Released);
+            Player->Bindings = ExpectedDefaults;
+            Player->Bindings[int32(EPaddleControl::AirRoll)] = EKeys::Gamepad_LeftTriggerAxis;
+            // The earlier swap left this trigger held across the settings menu.
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .7f);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .05f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player]
+        {
+            const float Reverse = Player->GetGamepadValue(EPaddleControl::Reverse);
+            TestTrue(FString::Printf(TEXT("Shared trigger retains partial reverse (%.3f)"), Reverse), Reverse > .5f && Reverse < 1.f);
+            TestEqual(TEXT("Air roll reads the same trigger"), Player->GetGamepadValue(EPaddleControl::AirRoll), Reverse);
+            SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+            Player->Bindings[int32(EPaddleControl::AirRoll)] = EKeys::Gamepad_LeftShoulder;
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .05f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, World, Player, Car, OriginalBindings, OriginalRow, OriginalSlot, SavedPreferences]
+        {
+            TestTrue(TEXT("Both actions read the held shoulder"), Player->GetGamepadValue(EPaddleControl::Powerslide) == 1.f
+                && Player->GetGamepadValue(EPaddleControl::AirRoll) == 1.f);
+            SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Released);
             World->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
             Player->FlushPressedKeys();
             UGameplayStatics::DeleteGameInSlot(Player->BindingsSlot, 0);
@@ -8044,7 +8109,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                 case 2: TapKey(*P, EKeys::Gamepad_FaceButton_Bottom); break;
                 case 3:
                 {
-                    TapKey(*P, EKeys::Escape);
+                    if (P->IsCapturingBinding()) TapKey(*P, EKeys::Escape);
                     TestTrue(TEXT("Hit rendered tab"),ClickMenuWidget(P->ControlsMenu,FName(TEXT("SettingsTab"),2)));
                     TestEqual(TEXT("Pointer selects Aerial & camera"),P->GetMenuSection(),1);
                     break;
@@ -8105,7 +8170,19 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                         Names[Stage], (FPlatformTime::Seconds()-Start)*1000./60., FPlatformMemory::GetStats().UsedPhysical / 1048576.);
                 FScreenshotRequest::RequestScreenshot(FString(Names[Stage])+TEXT(".png"), true, false);
             }
-            if (Frame < Count + (Stage == 0 ? 10 : 3)) return false;
+            if (Stage == 2 && P->GetBinding(EPaddleControl::Powerslide) == EKeys::Gamepad_LeftShoulder
+                && P->GetBinding(EPaddleControl::Accelerate) != EKeys::Gamepad_LeftShoulder)
+            {
+                if (Frame == Count+2) TapKey(*P, EKeys::Gamepad_LeftShoulder);
+                if (Frame == Count+6) FScreenshotRequest::RequestScreenshot(TEXT("BindingConflict.png"), true, false);
+                if (Frame == Count+9)
+                {
+                    TestTrue(TEXT("Hit rendered Cancel"), ClickMenuWidget(P->ControlsMenu,
+                        FName(TEXT("BindingChoice"),int32(Player::EBindingChoice::Cancel)+1)));
+                    TestFalse(TEXT("Cancel exits capture"), P->IsCapturingBinding());
+                }
+            }
+            if (Frame < Count + (Stage == 0 || Stage == 2 ? 10 : 3)) return false;
             if (Stage == 10)
             {
                 // Change only the in-memory pose, after the screenshot. The last

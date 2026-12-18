@@ -105,8 +105,7 @@ void APaddlePlayerController::HandleCourtInput(FKey Key)
     if (Key == EKeys::C || Key == EKeys::Gamepad_FaceButton_Left) return ChooseCourt(Play);
     if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder)
         return ChooseCourt(int32(PaddleMap::Cycle(GetSelectedMap(), Key == EKeys::Gamepad_LeftShoulder ? -1 : 1)));
-    if ((CourtChoice >= Park || Key == EKeys::Tab || Key == EKeys::Gamepad_FaceButton_Top)
-        && HandleParkInput(Key, CourtChoice, Park)) return;
+    if (HandleParkInput(Key, CourtChoice, Park)) return;
     if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right ||
         Key == EKeys::Gamepad_Special_Right) return ChooseCourt(Back);
     if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) return ChooseCourt(CourtChoice);

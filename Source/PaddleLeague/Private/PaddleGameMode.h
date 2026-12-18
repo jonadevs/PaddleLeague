@@ -35,6 +35,8 @@ struct FPaddleMatchTrace
     TArray<double> States;
 };
 
+enum class EPaddleLesson : uint8 { Off, Steer, Camera, Boost, Jump, Flip, Goal, Rebound };
+
 UCLASS()
 class APaddleGameMode : public AGameModeBase
 {
@@ -57,6 +59,12 @@ public:
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
+    bool StartTutorial();
+    bool AdvanceTutorial();
+    EPaddleLesson GetLesson() const { return Lesson; }
+    bool InTutorial() const { return Lesson != EPaddleLesson::Off; }
+    bool LessonScored() const { return bLessonScored; }
+    bool ReboundReady() const { return bRebounded; }
     void StartDuel();
     void ReturnToTraining();
     APaddleCar* GetRivalCar() const { return Drivers[1].Get(); }
@@ -132,6 +140,15 @@ private:
     friend class FPaddleRepeatableMatchTest;
 #endif
     APaddleCar* GetPlayerCar() const;
+    void TickTutorial(APaddleCar& Car, bool bScored);
+    void EndTutorial();
+    EPaddleLesson Lesson = EPaddleLesson::Off;
+    EPaddleMap PreviousMap = EPaddleMap::Standard;
+    uint32 PreviousSeed = 0;
+    bool bLessonScored = false;
+    bool bFeedStarted = false;
+    bool bRebounded = false;
+    bool bSawFlip = false;
     // The match rules, once per physics step, judged from the bodies themselves.
     void StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& StepBall);
     void StepRespawn(APaddleCar& Car);

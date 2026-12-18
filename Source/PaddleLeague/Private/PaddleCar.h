@@ -130,6 +130,9 @@ public:
     bool IsLookingBack() const { return bRearView; }
     // On at least three wheels, as the reference counts it.
     bool IsDriving() const { return bOnGround; }
+    bool IsBoosting() const { return bBoosting; }
+    bool HasJumped() const { return bHasJumped; }
+    bool HasFlipped() const { return bHasFlipped; }
     // The handbrake's analog value, 0..1: rises over 0.2 s while held and falls over 0.5 s.
     double GetSlideBlend() const { return Handbrake; }
     int32 GetWheelContacts() const { return WheelContacts; }

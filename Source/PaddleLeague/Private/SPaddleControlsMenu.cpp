@@ -1090,14 +1090,14 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
     const bool bBike = Driver && Driver->IsBikePrototype();
-    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Quit")};
+    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Quit")};
     if (bBike)
     {
         Main[0] = TEXT("Bike Free Play");
         Main[1] = TEXT("Bike vs Car");
         Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
         Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
-        TextAt(Axis+FVector2f(0,378),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
+        TextAt(Axis+FVector2f(0,432),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
     }
     static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};

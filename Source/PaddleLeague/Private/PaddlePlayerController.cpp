@@ -998,6 +998,9 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
 {
     FInputKeyEventArgs Args = Raw;
 #if WITH_DEV_AUTOMATION_TESTS
+    // The tutorial walkthrough sends keyboard events without a viewport. A connected
+    // stick can otherwise change the prompt device or turn a neutral jump into a flip.
+    if (GIsAutomationTesting && InTutorial() && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
     // Only the LAN harness may inject gamepad input into a hidden test
     // window. Native events from connected devices stay out of the replay.
     static const bool bLanSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
@@ -1126,7 +1129,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         HandleMenuInput(Args);
         return true;
     }
-    if (Args.Event == IE_Pressed && Args.Key == EKeys::T)
+    if (Args.Event == IE_Pressed && Args.Key == EKeys::T && !InTutorial())
     {
         if (auto* Car = Cast<APaddleCar>(GetPawn()); Car && Car->HasShift())
         {
@@ -1153,6 +1156,17 @@ void APaddlePlayerController::SwitchMode()
     if (IsInDuel()) RequestExit(EExit::Training);
 }
 
+bool APaddlePlayerController::InTutorial() const
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && Game->InTutorial();
+}
+
+void APaddlePlayerController::ShowLessonResult()
+{
+    if (!bControlsMenuOpen && InTutorial()) ToggleControlsMenu();
+}
+
 void APaddlePlayerController::ChoosePause(int32 Choice)
 {
     if (!bFreePlayPause) return;
@@ -1168,6 +1182,12 @@ void APaddlePlayerController::ChoosePause(int32 Choice)
     else if (Choice == 2) RequestHome();
     else if (Choice == 3)
     {
+        if (InTutorial())
+        {
+            GetWorld()->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*GetPawn<APaddleCar>());
+            ToggleControlsMenu();
+            return;
+        }
         Preferences.bShowBallControls = !Preferences.bShowBallControls;
         MenuFeedback.Reset();
         if (!SaveBindings(Bindings)) Preferences.bShowBallControls = !Preferences.bShowBallControls;
@@ -1196,6 +1216,11 @@ void APaddlePlayerController::FlushPressedKeys()
 void APaddlePlayerController::ToggleControlsMenu()
 {
     const bool bOpening = !bControlsMenuOpen;
+    if (!bOpening && bFreePlayPause && InTutorial())
+    {
+        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (Game->LessonScored() && !Game->AdvanceTutorial()) return ShowHome();
+    }
     if (bHome || IsLan() || SetPause(bOpening))
     {
         bControlsMenuOpen = bOpening;
@@ -2237,7 +2262,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         const EExit Destination = PendingExit;
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
-        else if (Destination == EExit::Quit) ChooseHome(GarageRow + 1);
+        else if (Destination == EExit::Quit) ChooseHome(QuitRow);
         else if (IsLan()) LeaveNetworkMatch();
         else if (Destination == EExit::Home) ShowHome();
         else
@@ -2268,6 +2293,11 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         return;
     }
     if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
+    else if (Choice == TutorialRow)
+    {
+        if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>(); Game && Game->StartTutorial())
+            LeaveHome(false);
+    }
     else if (Choice == MapRow)
     {
         CycleHomeMap(1);
@@ -2289,7 +2319,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         LastOrbit = 0;
         MenuFeedback.Reset();
     }
-    else if (Choice == GarageRow + 1)
+    else if (Choice == QuitRow)
     {
 #if WITH_EDITOR
         if (GetWorld()->WorldType == EWorldType::PIE)

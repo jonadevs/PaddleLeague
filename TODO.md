@@ -50,6 +50,8 @@ Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks 
 
 ### Driving and ball control
 
+- [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.
+
 - [ ] Compare mirrored roof starts at rest and at speed, including 1 cm offsets and diagonals. Try a catch, S-turn, hood pickup and flick. Record drift and separation times at native scale. Treat the [older measurements](Planung/RoofDribbleMeasurements.md) as historical.
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
 - [ ] Cross each Standard goal taper in both directions, diagonally, in reverse and while sliding. Roll the ball across the join. Shoot just inside and outside every Raised Goals corner at both ends and check for one score per valid shot.
@@ -104,7 +106,6 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Very high priority · Learning and solo play
 
-- [ ] **Interactive tutorial.** Guide a new player through steering, ball camera, boost, jumping, flipping and a first goal. Follow it with a wall rebound into [Raised Goals](README.md#start-pitch-side).
 - [ ] **Training challenges.** Build on Free Play’s ball controls with shooting, saves, aerials, dribbling and wall play. Offer demonstrations, instant retries, ratings and personal bests. Add advanced drills for flicks, double touches and flip resets.
 - [ ] **Bot difficulty.** Offer Rookie, Amateur, Pro and All-Star opponents. Vary reaction time, positioning and boost management. Teach stronger bots to flip into shots, follow wall rebounds and contest aerials at both ends, especially on Raised Goals.
 - [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.

@@ -137,8 +137,15 @@ void APaddleControlsHUD::DrawHUD()
         if (!IsValid(Other) || Other == Car) continue;
         if (Other->IsOrange() != Match.bOrange && Other->IsOut()) Rival = Other;
         if (Other->IsHidden() || Match.Score.Phase == EDuelPhase::Finished) continue;
-        const FVector Tag = Project(Other->GetSkinRoot()->GetComponentLocation() + FVector(0, 0, 162));
-        if (Tag.Z > 0 && Tag.X >= 0 && Tag.X < Canvas->ClipX && Tag.Y >= 0 && Tag.Y < Canvas->ClipY)
+        const FVector Centre = Other->GetSkinRoot()->GetComponentLocation();
+        FVector Tag = Project(Centre + FVector(0, 0, 162));
+        const auto InView = [this](const FVector& Point)
+        {
+            return Point.Z > 0 && Point.X >= 0 && Point.X < Canvas->ClipX && Point.Y >= 0 && Point.Y < Canvas->ClipY;
+        };
+        // At the top edge the anchor above a visible car can be outside the viewport.
+        if (!InView(Tag)) Tag = Project(Centre);
+        if (InView(Tag))
         {
             const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
             Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange()});

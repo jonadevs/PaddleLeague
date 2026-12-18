@@ -642,8 +642,10 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
     }
     else
     {
-        AddBox(FVector(PocketCenter, Y, 1.5), FVector(GoalDepth, 2 * Goal.HalfWidth, 3), Pocket);
-        AddBox(FVector(Mouth, Y, 3.5), FVector(20, 2 * Goal.HalfWidth, 2), Accent);
+        // Ground-level turf and the goal line cannot obstruct a view from below.
+        // Keep them out of the wall fade grid, even when the adjacent post fades.
+        MakeBox(FVector(PocketCenter, Y, 1.5), FVector(GoalDepth, 2 * Goal.HalfWidth, 3), Pocket, FRotator::ZeroRotator, false);
+        MakeBox(FVector(Mouth, Y, 3.5), FVector(20, 2 * Goal.HalfWidth, 2), Accent, FRotator::ZeroRotator, false);
     }
 
     for (const double End : {-1.0, 1.0})

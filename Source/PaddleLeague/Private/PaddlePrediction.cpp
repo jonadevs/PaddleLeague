@@ -85,7 +85,7 @@ private:
     FPaddleControls Local;
     FPaddleBodies Bodies{};
     bool bActive = false;
-    bool bCanDrive = false;
+    bool bLiveContacts = false;
     uint32 ReceivedStep = 0;
     uint32 Round = 0;
     uint32 Steps = 0;
@@ -280,7 +280,8 @@ private:
         GapSteps = StaleSteps;
         const auto Phase = Lan->Score.Phase;
         bActive = true;
-        bCanDrive = StaleSteps < 30 && (Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing);
+        bLiveContacts = StaleSteps < 30 && APaddleGameMode::IsLivePhase(Phase);
+        const bool bCanDrive = bLiveContacts || (StaleSteps < 30 && Phase == EDuelPhase::Goal);
         for (int32 I = 0; I < Lan->Lobby.Capacity(); ++I)
         {
             if (I == Seat)
@@ -308,7 +309,7 @@ private:
 
     void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
     {
-        if (bActive) Bodies.Contacts(Modifier, bCanDrive, false);
+        if (bActive) Bodies.Contacts(Modifier, bLiveContacts, false);
     }
 
     void OnPostSolve_Internal() override
@@ -346,7 +347,7 @@ void APaddleLanState::PresentPrediction(float DeltaSeconds)
 {
     if (Score.Phase == EDuelPhase::Replay) return;
     if (!Prediction || !IsValid(Ball)) return;
-    const bool bPlaying = Score.Phase == EDuelPhase::Kickoff || Score.Phase == EDuelPhase::Playing;
+    const bool bPlaying = APaddleGameMode::IsLivePhase(Score.Phase) || Score.Phase == EDuelPhase::Goal;
     auto Present = [&](USceneComponent* Skin, PaddleReconciliation::FVisualOffset& View, bool bOutOfPlay, double DecayTime)
     {
         if (!bPlaying || bOutOfPlay) View = {};

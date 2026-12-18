@@ -112,6 +112,7 @@ namespace
 
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
+        float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, float SidebarTop);
         void MatchDetails(const FPaddleMatchHUD& Match);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
@@ -159,6 +160,103 @@ namespace
                 Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
                 15,Team,.5f);
         }
+    }
+
+    float FPainter::QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top)
+    {
+        const auto& Chat = Player.GetQuickChat();
+        const int32 Local = Lan.LocalSeat();
+        if (!Lan.Lobby.Occupied(Local)) return Top;
+        const double Now = FPlatformTime::Seconds();
+        const bool Final = Lan.Score.Phase == EDuelPhase::Finished;
+        const bool Open = Chat.Open(Now,Final);
+        const bool Pad = Open ? Chat.Pad : Player.UsesMenuGamepad();
+        const TCHAR* Keys[] = {TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4")};
+        const TCHAR* Directions[] = {TEXT("Up"),TEXT("Right"),TEXT("Down"),TEXT("Left")};
+        const TCHAR* Groups[] = {TEXT("Team"),TEXT("Praise"),TEXT("Reply"),TEXT("Mute")};
+        const auto Shortcut = [&](int32 I) {
+            return Pad && (Final || !Player.IsBoundToControl(PaddleChat::Direction(I))) ? Directions[I] : Keys[I];
+        };
+        // The results screen has two free columns below the stats table.
+        Vec P = Final ? L.Origin+Vec(482,545) : Vec(26,Top);
+        constexpr float W = 364;
+        if (Open)
+        {
+            const auto Accent = Chat.Group == PaddleChat::Team ?
+                (Lan.Lobby.Players[Local].bOrange ? Orange : TeamBlue) : Honey;
+            const auto Scope = Chat.Group == PaddleChat::Team ? TEXT("Teammates only") :
+                Chat.Group == PaddleChat::Mute ? TEXT("Only you") : TEXT("Everyone");
+            const int32 Rows = Chat.Group == PaddleChat::Mute ?
+                (Chat.MuteAll ? 1 : Lan.Lobby.Count()) : PaddleChat::Choices;
+            const float Height = 46 + 30*Rows;
+            Box(P,{W,Height},Panel,0,&Touring::Button);
+            Label(P+Vec(16,19),Groups[Chat.Group],15,Accent);
+            Label(P+Vec(W-16,19),Scope,12,Touring::Muted,1,false);
+            const float Fraction = float((Chat.PickUntil-Now)/PaddleChat::PickSeconds);
+            Box(P+Vec(14,36),{(W-28)*Fraction,2},Accent);
+            int32 Row = 0;
+            for (int32 I=0; I<PaddleChat::Choices; ++I)
+            {
+                const FString Option = Chat.Option(Lan.Lobby,Local,I);
+                if (Option.IsEmpty()) continue;
+                const Vec R = P+Vec(0,55+30*Row++);
+                Box(R+Vec(14,-12),{66,24},Touring::Surface);
+                Label(R+Vec(47,0),Shortcut(I),12,Accent,.5f);
+                int32 Pt = 14;
+                while (Pt > 8 && Width(Option,Pt) > W-104) --Pt;
+                Label(R+Vec(92,0),Option,Pt,Cream);
+            }
+            P.Y += Height+8;
+        }
+        else if (Final || Lan.Score.Phase == EDuelPhase::Countdown)
+        {
+            Box(P,{W,Final ? 62.f : 98.f},Panel);
+            Label(P+Vec(16,17),TEXT("Quick chat"),14,Honey);
+            if (Chat.MuteAll) Label(P+Vec(W-16,17),TEXT("Muted"),12,Touring::Muted,1);
+            int32 Row = 0;
+            for (int32 I=0; I<PaddleChat::Choices; ++I)
+            {
+                if ((I == 0 && !Lan.Lobby.bDoubles) || (Final && (I==0 || I==2))) continue;
+                const Vec R = P+Vec(16+172*(Row%2),45+30*(Row/2));
+                ++Row;
+                Label(R,Shortcut(I),12,Honey);
+                Label(R+Vec(Pad ? 60 : 22,0),Groups[I],13,Cream);
+            }
+            P.Y += 106;
+        }
+        if (Final) P = L.Origin+Vec(858,545);
+        if (Now < Chat.NoticeUntil)
+        {
+            Box(P,{W,34},Panel);
+            Touring::Label(G,Out,Layer,L.Scale,P+Vec(W*.5f,17),Chat.Notice,Touring::Font(13),Honey*Tint,W-28);
+            P.Y += 39;
+        }
+        for (const auto& Line : Chat.Lines)
+        {
+            if (Now >= Line.Until || !Lan.Lobby.Occupied(Line.Seat)) continue;
+            const auto& Sender = Lan.Lobby.Players[Line.Seat];
+            const auto Color = Sender.bOrange ? Orange : TeamBlue;
+            const bool Team = Line.Id / PaddleChat::Choices == PaddleChat::Team;
+            const FString Text = PaddleChat::Phrase(Line.Id);
+            FString Name = Line.Seat == Local ? FString(TEXT("You")) : Sender.Name;
+            const float X = Team ? 70.f : 14.f;
+            const float Available = W-X-Width(Text,14)-30;
+            if (Width(Name,13) > Available)
+            {
+                while (!Name.IsEmpty() && Width(Name+TEXT("..."),13) > Available) Name.LeftChopInline(1);
+                Name += TEXT("...");
+            }
+            const float Alpha = Tint.A;
+            Tint.A *= FMath::Min(1.f,float(Line.Until-Now)*3);
+            Box(P,{W,35},Panel);
+            Box(P+Vec(1,4),{4,27},Color);
+            if (Team) Label(P+Vec(14,17),TEXT("TEAM"),10,Honey);
+            Label(P+Vec(X,17),Name,13,Color);
+            Label(P+Vec(X+Width(Name,13)+14,17),Text,14,Cream);
+            Tint.A = Alpha;
+            P.Y += 40;
+        }
+        return Final ? Top : P.Y;
     }
 
     void FPainter::PlayerPings(const APaddleLanState& Lan)
@@ -663,7 +761,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         return Paint.Layer;
     const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
     const bool ShowStats = Match.Score.Phase != EDuelPhase::Training &&
-        (Finished || Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left));
+        (Finished || (!Player->GetQuickChat().Open(FPlatformTime::Seconds(),false) &&
+            (Player->IsInputKeyDown(EKeys::Tab) || Player->IsInputKeyDown(EKeys::Gamepad_Special_Left))));
     if (Finished) Paint.Results(Match,*Player);
     if (Match.Score.Phase != EDuelPhase::Training)
     {
@@ -711,6 +810,9 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
             Paint.Label(P+Vec(17,17),Waiting,14,Orange);
         }
     }
+    if (Match.bOnline && Match.Score.Phase != EDuelPhase::Training && (!ShowStats || Finished))
+        if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
+            SidebarTop = Paint.QuickChat(*Lan,*Player,SidebarTop);
     if (ShowStats) Paint.MatchStats(Match,Finished,SidebarTop);
     if (!Car || Finished) return Paint.Layer;
     if (Car->IsBikePrototype() && Car->ShowsBikeOverlay() && !Car->IsOut())

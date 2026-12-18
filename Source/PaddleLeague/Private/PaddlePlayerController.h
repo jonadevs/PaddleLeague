@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "PaddleGraphics.h"
 #include "PaddleLobby.h"
+#include "PaddleQuickChat.h"
 #include "PaddlePlayerController.generated.h"
 
 class SWidget;
@@ -290,6 +291,9 @@ public:
     void CycleHomeMap(int32 Direction);
     UFUNCTION(Server, Reliable)
     void ServerLanReady();
+    const PaddleChat::FChat& GetQuickChat() const { return Chat; }
+    UFUNCTION(Client, Reliable)
+    void ClientQuickChat(uint8 Seat, uint8 Id, uint32 Revision);
     UFUNCTION(Server, Reliable)
     void ServerTransform();
     UFUNCTION(Server, Reliable)
@@ -396,6 +400,12 @@ private:
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
     bool bLobbyOpen = false;
+    PaddleChat::FChat Chat;
+    PaddleChat::FLimit HostChatLimit;
+    bool bMenuStickInput = false;
+    bool QuickChatInput(const FInputKeyEventArgs& Args);
+    UFUNCTION(Server, Reliable)
+    void ServerQuickChat(uint8 Id, uint32 Revision);
     bool bLeaveFocused = false;
     int32 ResultChoice = 0;
     bool ResultsActive() const;

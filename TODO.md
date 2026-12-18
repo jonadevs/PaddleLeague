@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.11.0 Quick Chat playtest](README.md#quick-chat). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -30,6 +30,8 @@ Reviewed for the [0.10.1 playtest](Planung/Online1v1Release.md). The checks belo
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
 - [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.

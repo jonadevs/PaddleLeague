@@ -476,12 +476,6 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
 
     FActorSpawnParameters SpawnParameters;
     SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    EPaddleMap Map = EPaddleMap::Standard;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
-    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
-    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
-
     // The look, before the ball and the cars, which take their skins from it.
     EPaddleVisualStyle Wanted = DefaultVisualStyle;
     FPaddlePreferences Startup;
@@ -501,6 +495,12 @@ void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, F
                 Wanted = static_cast<EPaddleVisualStyle>(Startup.VisualStyle);
         }
     }
+    EPaddleMap Map = bLan ? EPaddleMap::Standard : Startup.OfflineMap;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("RaisedGoals"))) Map = EPaddleMap::RaisedGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("SplitGoals"))) Map = EPaddleMap::SplitGoals;
+    if (!bLan && FParse::Param(FCommandLine::Get(), TEXT("Reshuffle"))) Map = EPaddleMap::Reshuffle;
+    Arena = APaddleArena::Spawn(*GetWorld(), Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0);
+
     FString Requested;
     if (FParse::Value(FCommandLine::Get(), TEXT("PaddleStyle="), Requested) && !PaddleStyle::Parse(Requested, Wanted))
     {
@@ -644,7 +644,8 @@ bool APaddleGameMode::RemoveLobbyGuest(APlayerController* Sender, int32 Target, 
     return true;
 }
 
-void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text)
+void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision,
+    const FString& Text, int32 Option)
 {
     auto* State = GetGameState<APaddleLanState>();
     if (!bLan || !State || !Sender || !Sender->GetPawn()) return;
@@ -671,7 +672,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
         return;
     }
-    if (!State->Lobby.Apply(Index, Action, Revision, Text)) return;
+    if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
     State->ForceNetUpdate();
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {
@@ -833,7 +834,7 @@ void APaddleGameMode::StartDuel()
 void APaddleGameMode::ReturnToTraining()
 {
     if (bLan) return;
-    EndTutorial();
+    EndGuidedPractice();
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
@@ -994,12 +995,17 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     // Just after a reset the shown positions can still be at the old spots, so skip those checks briefly.
     const bool bBallReady = IsValid(Ball) && !Ball->IsSettling();
     const bool bScored = bBallReady && IsBallScored(Ball->GetActorLocation(), Arena->GetMap());
-    if (InTutorial())
+    if (InGuidedPractice())
     {
         if (!Car || !bBallReady || Car->IsSettling()) return;
         if (!bScored && (IsOutsideArena(Ball->GetActorLocation()) || IsOutsideArena(Car->GetActorLocation())))
             ResetPractice(*Car);
-        else TickTutorial(*Car, bScored);
+        else if (InTutorial()) TickTutorial(*Car, bScored);
+        else if (Challenges.Tick(*Car, *Ball, bScored, GetWorld()->GetTimeSeconds()))
+        {
+            if (Challenges.Score) Car->PlayGoal();
+            if (auto* Player = Cast<APaddlePlayerController>(Car->GetController())) Player->ShowLessonResult();
+        }
         return;
     }
     if (bScored)
@@ -1044,6 +1050,12 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    if (Challenges.InProgress() && IsValid(Ball))
+    {
+        Challenges.Reset(Car, *Ball);
+        ResetBoostPads();
+        return;
+    }
     bLessonScored = bFeedStarted = bRebounded = bSawFlip = false;
     Car.ResetTo(CarStart);
     if (Lesson == EPaddleLesson::Rebound)

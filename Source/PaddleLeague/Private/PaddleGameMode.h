@@ -7,6 +7,7 @@
 #include "PaddleLobby.h"
 #include "PaddleMatchStats.h"
 #include "PaddleReconnect.h"
+#include "PaddleChallenges.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
@@ -55,11 +56,14 @@ public:
     bool RemoveLobbyGuest(APlayerController* Sender, int32 Target, uint32 Revision);
     void LanReady(APlayerController* Sender, bool bRematch = true);
     void SendQuickChat(APlayerController* Sender, uint8 Id, uint32 Revision);
-    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
+    void LobbyAction(APlayerController* Sender, EPaddleLobbyAction Action, uint32 Revision, const FString& Text,
+        int32 Option = INDEX_NONE);
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
-    bool StartTutorial();
+    FPaddleChallenges Challenges;
+    bool StartGuidedPractice(EPaddleDrill Drill = EPaddleDrill::None);
+    bool InGuidedPractice() const { return InTutorial() || Challenges.InProgress(); }
     bool AdvanceTutorial();
     EPaddleLesson GetLesson() const { return Lesson; }
     bool InTutorial() const { return Lesson != EPaddleLesson::Off; }
@@ -141,7 +145,7 @@ private:
 #endif
     APaddleCar* GetPlayerCar() const;
     void TickTutorial(APaddleCar& Car, bool bScored);
-    void EndTutorial();
+    void EndGuidedPractice();
     EPaddleLesson Lesson = EPaddleLesson::Off;
     EPaddleMap PreviousMap = EPaddleMap::Standard;
     uint32 PreviousSeed = 0;

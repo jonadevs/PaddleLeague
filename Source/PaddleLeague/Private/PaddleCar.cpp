@@ -342,7 +342,7 @@ void APaddleCar::Tick(float DeltaSeconds)
     const bool bMatch = !Mode || Mode->IsDuel() || Mode->IsLan();
     const bool bReadInput = bLocal && !Player->InLobby() && !Player->IsControlsMenuOpen() && !Player->IsGarage();
     if (Shift && !bBot && bMatch) Shift->MatchTick(DeltaSeconds, bReadInput ? Player : nullptr);
-    else if (bReadInput && HasShift() && !Mode->InTutorial()) Shift->Tick(DeltaSeconds, *Player);
+    else if (bReadInput && HasShift() && !Mode->InGuidedPractice()) Shift->Tick(DeltaSeconds, *Player);
     if (bReadInput && !Mode) Player->SendLanControls(Controls, DeltaSeconds);
     if (Shift && !bMatch && (Shift->Active() || Shift->bBraking))
     {

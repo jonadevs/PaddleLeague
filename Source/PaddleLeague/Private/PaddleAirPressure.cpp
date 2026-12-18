@@ -28,7 +28,16 @@ void APaddleCar::ClearAirPressure()
 
 void APaddleCar::UpdateAirPressure(double Dt)
 {
-    if (!bFlipping && PendingWaves.IsEmpty() && Waves.IsEmpty() && Sweep.IsEmpty()) return;
+    // The host's existing notice counts down once per physics step. Only its leading
+    // quarter-second lights the wheels, independent of the player's HUD preference.
+    constexpr int32 PulseSteps = PaddlePhysics::StepsFor(.275);
+    const int32 Elapsed = ResetNoticeDuration - ResetNoticeSteps;
+    const bool bPulse = Elapsed < PulseSteps;
+    if (!bPulse && !bFlipping && PendingWaves.IsEmpty() && Waves.IsEmpty() && Sweep.IsEmpty())
+    {
+        if (AirPressure->IsVisible()) AirPressure->SetVisibility(false);
+        return;
+    }
     if (IsOut() || !AirPressure->GetMaterial(0))
     {
         ClearAirPressure();
@@ -37,7 +46,7 @@ void APaddleCar::UpdateAirPressure(double Dt)
     constexpr int32 MaxWaves = 3;
     constexpr int32 Segments = 32;
     constexpr int32 StripSize = (Segments + 1) * 2;
-    constexpr int32 Capacity = (MaxWaves * 4 + 2) * StripSize;
+    constexpr int32 Capacity = (MaxWaves * 4 + 2 + 4) * StripSize; // waves, flip, reset
     for (FPressureWave& Wave : Waves)
         Wave.Age += Dt / (Wave.Kind == EPressure::Takeoff ? .25 : .18);
     Waves.RemoveAll([](const FPressureWave& Wave) { return Wave.Age >= 1.; });
@@ -53,7 +62,7 @@ void APaddleCar::UpdateAirPressure(double Dt)
     if (bOnGround || (!Sweep.IsEmpty() && Sweep.Last().Age >= SweepLifetime)) Sweep.Reset();
     if (bFlipping && !bCancelSweep && !FlipTorque.IsNearlyZero() && Dt > 0.)
         Sweep.Add({Pose.GetRotation(), 0.});
-    if (Waves.IsEmpty() && Sweep.Num() < 2)
+    if (!bPulse && Waves.IsEmpty() && Sweep.Num() < 2)
     {
         AirPressure->SetVisibility(false);
         return;
@@ -71,6 +80,34 @@ void APaddleCar::UpdateAirPressure(double Dt)
             AirStyles.Emplace(Profile, bOrange ? 1. : 0.);
         }
     };
+
+    if (bPulse)
+    {
+        // Four hooked strokes race out from the belly and curl round the tyres.
+        // Follow the rendered car as it separates from the ball or spends the new flip.
+        const double T = double(Elapsed) / PulseSteps;
+        const double Reach = 1. - FMath::Square(1. - FMath::Min(1., T * 2.6));
+        const double Tail = FMath::SmoothStep(.16, 1., T);
+        const double Alpha = 2.3 * (1. - FMath::SmoothStep(.24, 1., T));
+        for (double Axle : {-1., 1.})
+        {
+            for (double Side : {-1., 1.})
+            {
+                const double X = ShownAxleX(Axle);
+                const double Y = ShownTrackHalf() + 22.;
+                for (int32 I = 0; I <= Segments; ++I)
+                {
+                    const double U = double(I) / Segments;
+                    const double S = FMath::Lerp(.08 + .76 * Tail, .94 + .24 * Reach, U);
+                    const double Curl = FMath::Square(FMath::Max(0., S - .78) / .4);
+                    const FVector Point(X * S, Side * Y * (S - .12 * Curl),
+                        -BodyRideHeight() + 11. - 14. * S * S + 19. * Curl);
+                    const FVector Span(-Axle * 10., Side * 6., 8. - 14. * Curl);
+                    Pair(Pose.TransformPositionNoScale(Point), Pose.TransformVectorNoScale(Span), T, Alpha, 2.);
+                }
+            }
+        }
+    }
 
     for (const FPressureWave& Wave : Waves)
     {

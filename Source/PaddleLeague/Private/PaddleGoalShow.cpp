@@ -82,13 +82,13 @@ namespace
             }
         }
     }
+}
 
-    void Animate(UProceduralMeshComponent& Mesh, const FMesh& Shape, FLinearColor Color)
-    {
-        Mesh.UpdateMeshSection_LinearColor(0,Shape.Vertices,Shape.Normals,{},{},{});
-        CastChecked<UMaterialInstanceDynamic>(Mesh.GetMaterial(0))->SetVectorParameterValue(TEXT("Color"),Color);
-        Mesh.SetVisibility(true);
-    }
+void FPaddleGoalShow::Animate(UProceduralMeshComponent& Mesh, const FMesh& Shape, FLinearColor Color)
+{
+    Mesh.UpdateMeshSection_LinearColor(0,Shape.Vertices,Shape.Normals,{},{},{});
+    CastChecked<UMaterialInstanceDynamic>(Mesh.GetMaterial(0))->SetVectorParameterValue(TEXT("Color"),Color);
+    Mesh.SetVisibility(true);
 }
 
 void FPaddleGoalShow::Build(APaddleCourtStyle& Court, UMaterialInstanceDynamic* Panels,
@@ -103,7 +103,9 @@ void FPaddleGoalShow::Build(APaddleCourtStyle& Court, UMaterialInstanceDynamic* 
         Stage = PaddleVisuals::AddMesh(Court,Detail,Glow,FLinearColor::Black);
         Stage->SetVisibility(false);
     }
-    else
+    else if (Court.GetStyle()==EPaddleVisualStyle::Breakwater) BuildWave(Court,Glow);
+    else if (Court.GetStyle()==EPaddleVisualStyle::Kiln) BuildFires(Court,Glow);
+    else if (Court.GetStyle()==EPaddleVisualStyle::BlueHour)
     {
         Shoal(Main,Detail,.77,1.);
         Fish = PaddleVisuals::AddMesh(Court,Main,Glow,FLinearColor::Black);
@@ -165,7 +167,10 @@ void FPaddleGoalShow::Sample(double Age, const FVector& Crossing)
 
     FMesh Main, Detail;
     const double Strength = FMath::SmoothStep(0.,.15,T)*(1.-FMath::SmoothStep(.92,1.51,T));
-    if (Needles.IsValid())
+    if (Eclipse.IsValid()) UpdateEclipse(T,End,Team);
+    else if (Swell.IsValid()) UpdateWave(T,End,Crossing.Y);
+    else if (!Fires.IsEmpty()) UpdateFires(T,End);
+    else if (Needles.IsValid())
     {
         Meters(Main,Detail,T,Strength);
         Needles->UpdateMeshSection_LinearColor(0,Main.Vertices,Main.Normals,{},{},{});
@@ -173,13 +178,13 @@ void FPaddleGoalShow::Sample(double Age, const FVector& Crossing)
             Animate(*Stage,Detail,Team*float(Strength*(1.9+.68*FMath::Cos(UE_TWO_PI*(T-.105)/.18))));
         else Stage->SetVisibility(false);
     }
-    else if (Active)
+    else if (Fish.IsValid() && Active)
     {
         Shoal(Main,Detail,T,End);
         Animate(*Fish,Main,FLinearColor(.006f,.095f,.155f)+Team*float(.11*Strength));
         Animate(*Fins,Detail,(FLinearColor(.36f,.91f,1.f)+Team*.45f)*float(Strength));
     }
-    else
+    else if (Fish.IsValid())
     {
         Fish->SetVisibility(false);
         Fins->SetVisibility(false);

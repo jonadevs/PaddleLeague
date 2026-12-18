@@ -8,15 +8,16 @@
 #include "PaddlePlayerController.h"
 
 // The menu and the two goal breaks are paused. Swap collision only at those boundaries.
-bool APaddleGameMode::StartTutorial()
+bool APaddleGameMode::StartGuidedPractice(EPaddleDrill Drill)
 {
     auto* Car = GetPlayerCar();
-    if (bLan || IsDuel() || InTutorial() || !GetWorld()->IsPaused() || !Car || !Ball) return false;
+    if (bLan || IsDuel() || InGuidedPractice() || !GetWorld()->IsPaused() || !Car || !Ball) return false;
     PreviousMap = Arena->GetMap();
     PreviousSeed = Arena->GetLayoutSeed();
     if (PreviousMap != EPaddleMap::Standard &&
         !SetCourt(EPaddleMap::Standard, 0, Arena->GetParkSettings(), Style->GetStyle(), Style->GetDetail())) return false;
-    Lesson = EPaddleLesson::Steer;
+    Challenges.Active = Drill;
+    if (!Challenges.InProgress()) Lesson = EPaddleLesson::Steer;
     ResetPractice(*Car);
     return true;
 }
@@ -30,9 +31,10 @@ bool APaddleGameMode::AdvanceTutorial()
     return true;
 }
 
-void APaddleGameMode::EndTutorial()
+void APaddleGameMode::EndGuidedPractice()
 {
-    if (!InTutorial()) return;
+    if (!InGuidedPractice()) return;
+    Challenges.Active = EPaddleDrill::None;
     Lesson = EPaddleLesson::Off;
     if (Arena->GetMap() != PreviousMap)
         SetCourt(PreviousMap, PreviousSeed, Arena->GetParkSettings(), Style->GetStyle(), Style->GetDetail());

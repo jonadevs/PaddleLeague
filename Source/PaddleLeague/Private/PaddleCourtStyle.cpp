@@ -510,6 +510,7 @@ void APaddleCourtStyle::BuildCourt()
         if (ClubGlass)
         {
             const auto Goal = APaddleArena::GoalAt(Court->GetMap(),1.);
+            Bank->ComponentTags.Add(TEXT("ClubBank"));
             auto* Paint = CastChecked<UMaterialInstanceDynamic>(Bank->GetMaterial(0));
             Paint->SetVectorParameterValue(TEXT("RailTint"),PaddleClub::Linear(Finish.Rail));
             Paint->SetVectorParameterValue(TEXT("CourtSize"),FLinearColor(RoofHeight,APaddleArena::BankRadius,HalfLength));

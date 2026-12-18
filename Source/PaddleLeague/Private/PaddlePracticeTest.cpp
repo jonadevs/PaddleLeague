@@ -1813,6 +1813,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             case EStep::Extra:
                 if (Age < 0.35) return false;
                 TestEqual(TEXT("One completed win before rematch"), Career->Current().Tables[3].Games(), PreviousBots + 1);
+                if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) TapKey(*Player, EKeys::Enter);
                 TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
                     && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);

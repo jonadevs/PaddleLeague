@@ -112,6 +112,7 @@ namespace
             Label(P,Text,13,Ink,.5f,false);
         }
 
+        void Broadcast(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
@@ -127,6 +128,82 @@ namespace
         void LessonCard(const APaddlePlayerController& Player, const APaddleGameMode& Game, bool Paused);
         void Pause(const APaddlePlayerController& Player, const APaddleGameMode* Game);
     };
+
+    void FPainter::Broadcast(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player)
+    {
+        const auto& Film = Player.Cinema;
+        using Shot = FPaddleCinema::EShot;
+        const bool Venue = Film.Shot==Shot::Venue;
+        const bool Final = Film.Shot==Shot::Victory;
+        const bool Studio = Film.Venue==EPaddleVisualStyle::Soundcheck;
+        const auto Team = Film.bOrange ? Orange : TeamBlue;
+        const auto Accent = Final ? Honey : Venue ? (Studio ? Honey : TeamBlue) : Team;
+        const FLinearColor Ink(.005f,.011f,.02f,1.f);
+        const float W = L.Size.X, H = L.Size.Y, Mid = W*.5f;
+        const float In = FMath::SmoothStep(0.f,.14f,float(Film.Progress));
+        const float Outgoing = FMath::SmoothStep(.89f,1.f,float(Film.Progress));
+        const float Bar = L.Origin.Y+50.f;
+        Box({0,0},{W,Bar},Ink);
+        Box({0,H-Bar},{W,Bar},Ink);
+        const Vec Top(43,Bar-25);
+        for (int I=0; I<3; ++I)
+            Box(Top+Vec(I*10.f,-9),{6,18},I==2 ? Accent : Cream,-.34f);
+        Label(Top+Vec(42,0),TEXT("PADDLE LEAGUE"),14,Cream);
+        const FString Name = FString(PaddleStyle::GetName(Film.Venue)).ToUpper();
+        const FString Header = Final ? FString::Printf(TEXT("FULL TIME     %d   –   %d"),Match.Score.Blue,Match.Score.Orange) :
+            Venue ? (Studio ? TEXT("REHEARSAL HALL") : TEXT("SOLAR OBSERVATORY")) : Name;
+        Label({W-44,Top.Y},Header,14,Accent,1);
+        const float Base = H-Bar;
+        FSlateDrawElement::MakeGradient(Out,++Layer,Geo({0,Base-203},{W,203}),
+            {FSlateGradientStop(Vec(0,0),Ink.CopyWithNewOpacity(0.f)),
+             FSlateGradientStop(Vec(0,202),Ink.CopyWithNewOpacity(.94f))},Orient_Horizontal);
+        const FString Side = Film.bOrange ? TEXT("ORANGE") : TEXT("BLUE");
+        const FString Title = Venue ? Name : Final ? Side+TEXT(" WINS") : Side+TEXT(" TEAM");
+        const float Y = Base-88.f+(1.f-In)*15.f;
+        Touring::Label(G,Out,Layer,L.Scale,{Mid,Y},Title,Touring::Title(53),Cream,840);
+        FString Detail;
+        if (Venue) Detail = Match.bOnline ? TEXT("PRIVATE MATCH") : TEXT("BOT MATCH");
+        else
+        {
+            const auto Drivers = [&](uint8 Mask)
+            {
+                FString Names;
+                for (int32 I=0; I<Match.Drivers; ++I)
+                {
+                    if (!(Mask & (1<<I))) continue;
+                    if (!Names.IsEmpty()) Names += TEXT("    /    ");
+                    Names += Match.Names[I];
+                }
+                return Names;
+            };
+            Detail = Drivers(Film.Team);
+            if (Final && Film.Mvp)
+            {
+                // Both winners still get a name on screen if only one earned MVP.
+                const bool Shared = (Film.Mvp & (Film.Mvp-1))!=0;
+                Detail = FString(Shared ? TEXT("SHARED MVP     ") : TEXT("MVP     "))+Drivers(Film.Mvp);
+                if (Film.Team!=Film.Mvp) Detail += TEXT("     /     ")+Drivers(Film.Team & ~Film.Mvp);
+            }
+        }
+        int32 Pt = 18;
+        while (Pt>10 && Width(Detail,Pt)>W-280) --Pt;
+        const float Edge = Width(Detail,Pt)*.5f+22;
+        Label({Mid,Y+53},Detail,Pt,Cream,.5f);
+        for (float S : {-1.f,1.f})
+            Box({Mid+S*(Edge+29)-29,Y+52},{58*In,3},Accent,-.35f);
+
+        const float Time = Film.Shot==Shot::Venue ? Film.Progress*FPaddleCinema::Sweep :
+            FPaddleCinema::Sweep+FPaddleCinema::Lineup*(Film.Progress+(Film.bOrange ? 1. : 0.));
+        const float Portion = Final ? float(Film.Progress) : Time/FPaddleCinema::Intro;
+        Box({0,Base},{W,2},Rule);
+        Box({0,Base},{W*Portion,2},Accent);
+        Label({44,Base+25},Final ? TEXT("VICTORY") : Venue ? TEXT("ARENA") : TEXT("STARTING LINEUP"),13,Accent);
+        const auto Prompt = Player.UsesMenuGamepad() ? (Player.UsesPlayStation() ? TEXT("Cross") : TEXT("A")) : TEXT("Enter");
+        Key({W-176,Base+25},Prompt,70);
+        Label({W-128,Base+25},Final ? TEXT("Results") : Match.bOnline ? TEXT("Car view") : TEXT("Skip intro"),13,Cream);
+        const float Cut = FMath::Max(1.f-FMath::SmoothStep(0.f,.055f,float(Film.Progress)),Outgoing);
+        if (Cut>0) Box({0,0},L.Size,Ink.CopyWithNewOpacity(.82f*Cut));
+    }
 
     void FPainter::Scoreboard(const FPaddleMatchHUD& Match)
     {
@@ -953,6 +1030,11 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     }
     if (Player->IsHome() || Player->IsGarage() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
         return Paint.Layer;
+    if (Player->Cinema.Active())
+    {
+        Paint.Broadcast(Match,*Player.Get());
+        return Paint.Layer;
+    }
     const bool Finished = Match.Score.Phase == EDuelPhase::Finished;
     const bool ShowStats = Match.Score.Phase != EDuelPhase::Training &&
         (Finished || (!Player->GetQuickChat().Open(FPlatformTime::Seconds(),false) &&

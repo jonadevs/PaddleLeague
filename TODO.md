@@ -75,6 +75,7 @@ Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-
 
 ### Camera and sound
 
+- [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) on Soundcheck and Totality. Check the flyover, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
 - [ ] Playtest [SHIFT-01](README.md#shift-01) ball cam with keyboard and controller in Free Play and as a guest. Track a low ball at the bank and a close overhead pass. Check visibility past the shoulders, forward movement and the return to free orbit when switching forms. At the bank, check whether losing sight of the robot during an overhead pass makes it hard to steer.
 - [ ] Check height-marker contrast on grass and indoor floors in both cameras during carries, bounces and lobs. Decide whether side ticks help.

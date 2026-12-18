@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleCareer.h"
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
 #include "PaddlePlayerController.h"
@@ -125,6 +126,7 @@ void APaddleControlsHUD::DrawHUD()
         Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetPreferences().BotLevel) : TEXT("YOU");
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
+    if (!Lan && Player->Cinema.Active()) Match.Names[0] = Player->GetCareer()->Current().Name;
     Match.bOnline = Lan != nullptr;
     Match.bOrange = Lan && Car && Car->IsOrange();
     Match.bVotedRematch = Lan && (Lan->RematchVotes & Seat);

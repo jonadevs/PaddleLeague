@@ -80,6 +80,14 @@ In a duel, the old park stays in place during the goal celebration and replay. T
 
 In the LAN or private online lobby, the host opens **Map** to preview **Standard**, **Raised Goals**, **Reshuffle**, and **Split Goals**. **Arena** changes the venue independently. All players see the confirmed map and must ready up again after a change. Rematches and reconnects keep the host’s selection. New rooms start on Standard.
 
+### Cinematic match presentation
+
+Run [PlayCinematics.cmd](PlayCinematics.cmd) after building the editor. Choose **1** for Soundcheck or **2** for Totality to start a bot match with a separate playtest profile. You can also pick either venue in a regular duel or private match to see your own car and profile.
+
+Each match opens with a 6.4-second flyover and team introductions. Press **Enter** or **A / Cross** to go straight to the three-second countdown offline. In a private match, the same control returns you to your car while everyone shares the kickoff clock. Goals and overtime lead straight to the usual countdown when play resumes.
+
+Watch the stage meters at Soundcheck and the eclipse and dish lights at Totality. In overtime the lights pulse gently and the crowd gets louder. At full time the winning team gets four seconds on camera, including any shared MVP. Press **Enter** or **A / Cross** for immediate results.
+
 ### Instant goal replays
 
 Use the same **0.15.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.

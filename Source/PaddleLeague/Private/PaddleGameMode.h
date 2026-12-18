@@ -71,6 +71,7 @@ public:
     bool LessonScored() const { return bLessonScored; }
     bool ReboundReady() const { return bRebounded; }
     void StartDuel();
+    void SkipIntroduction();
     void ReturnToTraining();
     APaddleCar* GetRivalCar() const { return Drivers[1].Get(); }
     APaddleCar* GetBot() const { return bLan ? nullptr : Drivers[1].Get(); }
@@ -144,6 +145,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleDuelTest;
+    friend class FPaddleCinemaTest;
     friend class APaddleLanState;
     friend class FPaddleRepeatableMatchTest;
 #endif

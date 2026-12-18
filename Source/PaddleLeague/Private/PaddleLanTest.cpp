@@ -44,6 +44,33 @@ static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& 
 void APaddleLanState::RunSmokeTest()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    // Wait for the local winner shot before driving the results controls.
+    // The first replicated finish can arrive before the camera has ticked.
+    if (Score.Phase == EDuelPhase::Finished && FPaddleCinema::Supports(EPaddleVisualStyle(Lobby.Arena)))
+    {
+        static FGuid Observed;
+        const auto* PC = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+        if (!PC) return;
+        if (Observed != Score.Stats.MatchId)
+        {
+            Observed = Score.Stats.MatchId;
+            return;
+        }
+        const auto& Film = PC->Cinema;
+        static FGuid Checked;
+        if (Film.Shot == FPaddleCinema::EShot::Victory && Checked != Observed)
+        {
+            Checked = Observed;
+            uint8 Winners = 0;
+            for (int32 I = 0; I < Lobby.Capacity(); ++I)
+                if (Lobby.Occupied(I) && Lobby.Players[I].bOrange == (Score.Orange > Score.Blue))
+                    Winners |= 1 << I;
+            if (Film.Team != Winners || Film.Mvp != Score.Stats.MvpMask(Winners))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST wrong winner lineup"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST winner seats %d MVP %d"), Film.Team, Film.Mvp);
+        }
+        if (Film.Active()) return;
+    }
     static const bool Disable = FParse::Param(FCommandLine::Get(), TEXT("TestNoReplays"));
     if (Score.Phase == EDuelPhase::Replay)
     {

@@ -165,6 +165,7 @@ void APaddleLanState::RunSmokeTest()
     static uint32 FirstPark = 0;
     constexpr int32 ParkKickoff = -1;
     constexpr int32 ParkWinner = -2;
+    constexpr int32 Celebrate = -3;
     if (Game && SmokeStep == 8 && !Cars[1] && Score.Phase == EDuelPhase::Training)
     {
         if (bReconnect)
@@ -592,6 +593,21 @@ void APaddleLanState::RunSmokeTest()
         if (!Game && Ball->GetActorLocation().X > -5000) return;
         if (Game && !bPark) Game->Clock = 0;
         UE_LOG(LogTemp, Display, TEXT("LAN TEST orange scored"));
+        // Private loopback guarantees both players have boost left after kickoff.
+        SmokeStep = bPrivate ? Celebrate : 4;
+        if (bPrivate) Key(EKeys::LeftShift, IE_Pressed);
+    }
+    else if (SmokeStep == Celebrate && (Score.Phase != EDuelPhase::Goal || Score.PhaseTime < .6))
+    {
+        if (Score.Phase != EDuelPhase::Goal || !Car->IsBoosting() || (Game && !Cars[1]->IsBoosting()))
+        {
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST driver locked during celebration"));
+        }
+        else
+        {
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST celebration boost"));
+        }
+        Key(EKeys::LeftShift, IE_Released);
         SmokeStep = 4;
     }
     else if (bPark && SmokeStep == 4 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < 2.)
@@ -1000,6 +1016,9 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
             if (!Lobby.Human(I) && !Frame.Cars[I].Throttle) return;
         if (Game && Humans < 3 && Cars[1]->bCoverTeammate == Cars[3]->bCoverTeammate)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST both bots took same role"));
+        // Capture the wider scoreboard with a win marker and all active nameplates.
+        if (Screens && TestSeries && Series.Orange == 1)
+            FScreenshotRequest::RequestScreenshot(TEXT("SeriesKickoff.png"), true, false);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex kickoff seats %d"), Lobby.Capacity());
         SmokeStep = 3;
     }

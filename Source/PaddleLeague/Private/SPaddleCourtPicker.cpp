@@ -113,9 +113,11 @@ int32 SPaddleHome::PaintCourt(const FGeometry& G, FSlateWindowElementList& Out, 
     if (Image.GetResourceObject()) Box({44,164},{608,342},FLinearColor::White,Image);
     if (Player->ShowParkSettings())
     {
-        Text({175,531},Sony ? TEXT("Triangle    Tune obstacles") : Pad ? TEXT("Y    Tune obstacles") :
+        const bool Tuning = Player->ParkSelection() >= 0;
+        Text({175,531},Tuning ? TEXT("Up / Down    Select slider") :
+            Sony ? TEXT("Triangle    Tune obstacles") : Pad ? TEXT("Y    Tune obstacles") :
             TEXT("Tab    Tune obstacles"),15,Cream,262);
-        Text({476,531},TEXT("100% randomizes size, count and shapes."),12,Muted,352);
+        Text({476,531},Tuning ? TEXT("Left / Right    Adjust") : TEXT("100% randomizes size, count and shapes."),12,Muted,352);
     }
     else
     {

@@ -77,7 +77,9 @@ public:
     APaddleCar* GetBot() const { return bLan ? nullptr : Drivers[1].Get(); }
     EDuelPhase GetPhase() const { return Phase; }
     bool IsDuel() const { return Phase != EDuelPhase::Training; }
-    bool CanDrive() const { return (!bLan && !IsDuel()) || Phase == EDuelPhase::Kickoff || Phase == EDuelPhase::Playing; }
+    static bool IsLivePhase(EDuelPhase InPhase) { return InPhase == EDuelPhase::Kickoff || InPhase == EDuelPhase::Playing; }
+    bool IsLivePlay() const { return (!bLan && !IsDuel()) || IsLivePhase(Phase); }
+    bool CanDrive() const { return IsLivePlay() || Phase == EDuelPhase::Goal; }
     bool IsOvertime() const { return bOvertime; }
     int32 GetBlueGoals() const { return BlueGoals; }
     const FPaddleMatchStats& GetMatchStats() const { return MatchTracker.Stats; }

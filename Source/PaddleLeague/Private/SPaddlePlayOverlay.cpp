@@ -11,6 +11,9 @@
 #include "PaddleGameMode.h"
 #include "PaddlePhysics.h"
 #include "PaddlePlayerController.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 extern ENGINE_API float GAverageFPS;
 
@@ -117,7 +120,7 @@ namespace
         void PlayerPings(const APaddleLanState& Lan);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop);
-        void MatchDetails(const FPaddleMatchHUD& Match);
+        void MatchDetails(const FPaddleMatchHUD& Match, bool Shift);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
         void Meter(EPaddleBoostMeter Type, int32 Value, bool bFast);
@@ -381,7 +384,47 @@ namespace
             }
     }
 
-    void FPainter::MatchDetails(const FPaddleMatchHUD& Match)
+    // Keep a label near its car even when the ball, score or another label crosses its anchor.
+    Vec PlaceNameplate(Vec Anchor, float Width, Vec Screen, Vec Ball, float Radius, TConstArrayView<FBox2f> Reserved)
+    {
+        const Vec Size(Width,25);
+        const Vec Start(FMath::Clamp(Anchor.X-Width*.5f,10.f,Screen.X-Width-10),
+            FMath::Clamp(Anchor.Y-37,8.f,Screen.Y-Size.Y-8));
+        Vec Best = Start;
+        float BestCost = MAX_flt;
+        const auto Try = [&](Vec P)
+        {
+            if (P.Y < 8 || P.Y+Size.Y > Screen.Y-8 || P.X < 10 || P.X+Width > Screen.X-10) return;
+            const FBox2f Box(P,P+Size);
+            for (const FBox2f& Other : Reserved)
+                if (Other.Intersect(Box.ExpandBy(3.f))) return;
+            // A close ball can fill the screen. Keep the name visible even then.
+            const float Gap = Radius > 0 ? (Box.GetClosestPointTo(Ball)-Ball).Size() - Radius - 8 : 0;
+            const float Cost = (P-Start).Size() + (P.Y > Start.Y ? 16.f : 0.f) + FMath::Max(0.f,-Gap)*8;
+            if (Cost < BestCost)
+            {
+                BestCost = Cost;
+                Best = P;
+            }
+        };
+        Try(Start);
+        if (BestCost == 0) return Best;
+        if (Radius > 0)
+        {
+            Try({Start.X,Ball.Y-Radius-Size.Y-8});
+            Try({Start.X,Ball.Y+Radius+8});
+            Try({Ball.X-Radius-Width-8,Start.Y});
+            Try({Ball.X+Radius+8,Start.Y});
+        }
+        for (float Offset = 32; Offset < Screen.Y && Offset < BestCost; Offset += 32)
+        {
+            Try(Start-Vec(0,Offset));
+            Try(Start+Vec(0,Offset));
+        }
+        return Best;
+    }
+
+    void FPainter::MatchDetails(const FPaddleMatchHUD& Match, bool Shift)
     {
         using ENotice = FPaddleMatchHUD::ENotice;
         const bool ShowNotice = Match.Opacity > 0 && !Match.Message.IsEmpty();
@@ -415,37 +458,20 @@ namespace
             Tint = SavedTint;
         }
 
-        TArray<FBox2f, TInlineAllocator<3>> Placed;
+        TArray<FBox2f, TInlineAllocator<6>> Placed;
+        if (Match.bOnline && Shift) Placed.Emplace(Vec(26,L.Size.Y-155),Vec(466,L.Size.Y-108));
+        const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
+        // A series adds a win counter to each side of the scoreboard.
+        const float HalfWidth = Match.BestOf > 1 ? 380.f : Goal ? 360.f : 225.f;
+        Placed.Emplace(Vec(L.Size.X*.5f-HalfWidth,0),Vec(L.Size.X*.5f+HalfWidth,Goal ? 180 : ShowNotice ? 150 : 92));
+        if (Match.bOnline) Placed.Emplace(Vec(L.Size.X-275,0),Vec(L.Size.X,Match.bDoubles ? 170 : 120));
         for (const auto& Driver : Match.Tags)
         {
             const float W = FMath::Max(52.f,Width(Driver.Name,12)+24);
-            const Vec Tag = Driver.Position * L.Size;
-            if (Tag.Y < 46 || Tag.Y > L.Size.Y-18) continue;
-            Vec P(FMath::Clamp(Tag.X-W*.5f,10.f,L.Size.X-W-10),Tag.Y-37);
-            // Stack labels when cars line up in the camera.
-            while (Placed.ContainsByPredicate([&](const FBox2f& Other)
-                { return Other.Intersect(FBox2f(P-Vec(10,2), P+Vec(W+10,29))); }))
-                P.Y -= 32;
-            if (P.Y < 8) continue;
-            if (Match.bOnline && P.X+W > L.Size.X-275 && P.Y < (Match.bDoubles ? 170 : 120)) continue;
-            const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
-            if (FMath::Abs(P.X+W*.5f-L.Size.X*.5f) < (Goal ? 360 : 225)+W*.5f &&
-                P.Y < (Goal ? 180 : ShowNotice ? 150 : 92)) continue;
-            float Alpha = 1.f;
-            if (Match.BallRadius > 0)
-            {
-                const Vec Ball = Match.BallPosition * L.Size;
-                const Vec Nearest(FMath::Clamp(Ball.X,P.X-4,P.X+W+4),FMath::Clamp(Ball.Y,P.Y,P.Y+27));
-                Alpha = FMath::Clamp(((Nearest-Ball).Size()-Match.BallRadius*L.Size.X)/9.f,0.f,1.f);
-                if (Alpha <= 0) continue;
-            }
-            Placed.Emplace(P,P+Vec(W,27));
-            const auto Team = Driver.bOrange ? Orange : TeamBlue;
-            const auto SavedTint = Tint;
-            Tint.A *= Alpha;
+            const Vec P = PlaceNameplate(Driver.Position*L.Size,W,L.Size,Match.BallPosition*L.Size,Match.BallRadius*L.Size.X,Placed);
+            Placed.Emplace(P,P+Vec(W,25));
             Box(P,{W,25},Panel);
-            Label(P+Vec(W*.5f,12),Driver.Name,12,Team,.5f);
-            Tint = SavedTint;
+            Label(P+Vec(W*.5f,12),Driver.Name,12,Driver.bOrange ? Orange : TeamBlue,.5f);
         }
     }
 
@@ -991,6 +1017,33 @@ void SPaddlePlayOverlay::UpdateBallCam(bool bActive, double Now)
     BallCamChangedAt = Now;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleNameplateTest, "PaddleLeague.Menu.Nameplates",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleNameplateTest::RunTest(const FString& Parameters)
+{
+    const Vec Screen(1280,720);
+    const Vec Ball(640,320);
+    TArray<FBox2f> Reserved = {FBox2f(Vec(280,0),Vec(1000,180)), FBox2f(Vec(1005,0),Vec(1280,170))};
+    const auto Check = [&](Vec Anchor)
+    {
+        const Vec P = PlaceNameplate(Anchor,150,Screen,Ball,80,Reserved);
+        const FBox2f Box(P,P+Vec(150,25));
+        TestTrue(TEXT("Name stays on screen"), P.X >= 10 && P.Y >= 8 && Box.Max.X <= 1270 && Box.Max.Y <= 712);
+        TestTrue(TEXT("Name clears ball"), (Box.GetClosestPointTo(Ball)-Ball).Size() >= 88);
+        for (const FBox2f& Other : Reserved) TestFalse(TEXT("Name clears HUD and earlier names"), Box.Intersect(Other));
+        Reserved.Add(Box);
+    };
+    for (int32 I=0; I<3; ++I) Check({640,357});
+    Check({1279,1});
+    Check({1,719});
+    Check({640,20});
+    TestTrue(TEXT("Clear anchor is unchanged"), PlaceNameplate({200,337},150,Screen,Ball,80,Reserved).Equals({125,300}));
+    return true;
+}
+#endif
+
 void SPaddlePlayOverlay::Construct(const FArguments& Args)
 {
     Player = Args._Player;
@@ -1043,7 +1096,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (Match.Score.Phase != EDuelPhase::Training)
     {
         Paint.Scoreboard(Match);
-        if (!Finished && Match.Score.Phase != EDuelPhase::Replay) Paint.MatchDetails(Match);
+        if (!Finished && Match.Score.Phase != EDuelPhase::Replay) Paint.MatchDetails(Match,Car && Car->HasShift());
         if (!ShowStats && Match.Score.Phase == EDuelPhase::Countdown)
         {
             const auto Key = !Player->UsesMenuGamepad() ? TEXT("Tab") : Player->UsesPlayStation() ? TEXT("Create") : TEXT("View");
@@ -1053,8 +1106,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
             Paint.Label(P+Vec(94,20),TEXT("Match stats"),14,Cream);
         }
     }
-    // Stack the optional diagnostics, connection warning and SHIFT-01
-    // controls instead of drawing them over the same corner of the HUD.
+    // Stack diagnostics, connection warnings and quick chat in the top left.
     float SidebarTop = 24.f;
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {
@@ -1146,17 +1198,25 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         const bool Pad = Player->UsesMenuGamepad();
         const FString Hint = Car->ShiftHint();
         const bool ShowTransform = !Car->IsShiftActive() || Car->GetActorUpVector().Z > .997;
-        const float TextX = ShowTransform ? 218.f : 124.f;
-        const float W = Paint.Width(Hint,14) + TextX + 18;
+        // In matches, leave the aiming area clear even when chat and diagnostics are both open.
+        // Dock above the ball cam indicator and yield to the stats table or a full chat column.
+        const bool Compact = Match.bOnline;
+        const float TextX = Compact ? (ShowTransform ? (Pad ? 104.f : 58.f) : 16.f) : (ShowTransform ? 218.f : 124.f);
+        int32 Pt = 14;
+        while (Compact && Pt > 9 && Paint.Width(Hint,Pt) + TextX + 18 > 440) --Pt;
+        const float W = Paint.Width(Hint,Pt) + TextX + 18;
         const bool Wide = W + 36 > Paint.L.Size.X * .5f - 216;
         const float Top = Wide && Match.Score.Phase != EDuelPhase::Training ? 182.f : 34.f;
-        const Vec P = ShowStats ? Vec((Paint.L.Size.X-W)*.5f,Paint.L.Size.Y-80) :
-            Vec(36,FMath::Max(SidebarTop,Top));
-        Paint.Box(P,{W,44},Panel);
-        Paint.Box(P,{4,44},Honey);
-        Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Honey);
-        if (ShowTransform) Paint.Key(P+Vec(160,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
-        Paint.Label(P+Vec(TextX,22),Hint,14,Cream);
+        const Vec P = Compact ? Vec(26,Paint.L.Size.Y-154) :
+            ShowStats ? Vec((Paint.L.Size.X-W)*.5f,Paint.L.Size.Y-80) : Vec(36,FMath::Max(SidebarTop,Top));
+        if (!Compact || (!ShowStats && SidebarTop <= P.Y))
+        {
+            Paint.Box(P,{W,44},Panel);
+            Paint.Box(P,{4,44},Honey);
+            if (!Compact) Paint.Label(P+Vec(17,22),TEXT("SHIFT-01"),15,Honey);
+            if (ShowTransform) Paint.Key(P+Vec(Compact ? (Pad ? 54 : 31) : 160,22),Pad ? TEXT("L3 + R3") : TEXT("T"),Pad ? 78 : 32);
+            Paint.Label(P+Vec(TextX,22),Hint,Pt,Cream);
+        }
         if (Car->IsShiftActive()) return Paint.Layer;
     }
     if (!Car->IsOut() && (Pref.bFlipStatus || Pref.bResetNotice))

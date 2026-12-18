@@ -260,6 +260,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class PaddleBaseline::FCapture;
     friend class FPaddleControlTest;
+    friend class FPaddleCameraMotionTest;
     friend class FPaddleSupersonicTest;
     friend struct FPaddleTraceAccess;
 #endif
@@ -269,7 +270,15 @@ private:
     void UpdateCameraInput(float DeltaTime, const class APaddlePlayerController& Player);
     void UpdateRespawnView(float DeltaTime, const struct FPaddleCameraSettings& Settings);
     void ApplyCameraEffects(float DeltaTime, const FPaddleCameraSettings& Settings, FMinimalViewInfo& View);
-    FVector ResolveChasePosition(const FVector& DesiredPosition, float DeltaTime);
+    struct FChaseState
+    {
+        FRotator Orbit = FRotator::ZeroRotator;
+        double TravelRatio = 0.;
+        double Bank = 0.;
+        FVector Correction = FVector::ZeroVector;
+        double Side = 0.;
+    };
+    FVector ResolveChasePosition(FChaseState& State, const FVector& DesiredPosition, float DeltaTime);
     FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
     void QueueJump();
@@ -415,7 +424,6 @@ private:
     FVector PreviousVelocity = FVector::ZeroVector;
     double ShakeStrength = 0.;
     double SpeedRatio = 0.;
-    double TravelRatio = 0.;
 
     FVector RespawnPreview = FVector::ZeroVector;
     FVector DemoLocation = FVector::ZeroVector;
@@ -430,16 +438,17 @@ private:
     float CameraSwitchRemaining = 0;
     FVector SwitchOffset = FVector::ZeroVector;
     FRotator SwitchRotation = FRotator::ZeroRotator;
-    FRotator CameraOrbit = FRotator::ZeroRotator;
+    double SwitchOrbitYaw = 0.;
+    double SwitchViewYaw = 0.;
+    FChaseState Chase;
+    FChaseState Rear;
+    bool bRearInitialized = false;
     FRotator CameraView = FRotator::ZeroRotator;
     FVector BallCameraHeading = FVector::ForwardVector;
     FVector CameraOffset = FVector::ZeroVector;
     // Filtered car axes for the camera, so contact jitter on banks and walls doesn't shake the view.
     FVector CameraUp = FVector::UpVector;
     FVector CameraNose = FVector::ForwardVector;
-    double ChaseBank = 0.;
-    FVector ChaseCorrection = FVector::ZeroVector;
-    double CameraSide = 0.0;
     // Ball cam glide: orbit angle and its rate, the held world side, and how much the car shows its underside.
     double GlideAngle = 0.0;
     double GlideRate = 0.0;
@@ -456,6 +465,10 @@ private:
     // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
     double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
+    FVector LastBallDelta = FVector::ZeroVector;
+    FVector PassVelocity = FVector::ZeroVector;
+    double PassSide = 0.;
+    double PassFraming = 0.;
 
     UPROPERTY(VisibleAnywhere, Category = "Car")
     TObjectPtr<UBoxComponent> Chassis;

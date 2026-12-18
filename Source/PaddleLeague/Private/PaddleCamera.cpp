@@ -37,13 +37,7 @@ void APaddleCar::UpdateCameraInput(float DeltaTime, const APaddlePlayerControlle
     }
     bGamepadCameraHeld = bPressed;
 
-    const bool bBack = Player.GetGamepadValue(EPaddleControl::RearView) > 0.5f || GetInputAxisValue(TEXT("RearView")) > 0.5f;
-    if (bRearView != bBack)
-    {
-        bRearView = bBack;
-        bCameraInitialized = false;
-        CameraSide = 0.;
-    }
+    bRearView = Player.GetGamepadValue(EPaddleControl::RearView) > 0.5f || GetInputAxisValue(TEXT("RearView")) > 0.5f;
 
     FVector2D Stick = Player.GetCameraStick();
     if (P.bInvertSwivel) Stick.Y *= -1.;

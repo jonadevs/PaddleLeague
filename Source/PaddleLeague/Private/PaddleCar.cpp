@@ -48,7 +48,13 @@ namespace
     // Car cam heading follow on the ground, from the retail camera reference (Planung/RLFeelResearch.md).
     constexpr double CarCamTurnRate = 13.39;
     constexpr double CarCamStiffTurnScale = 3.427;
-    constexpr double BallCamFollow = 0.5;
+    // Retail ball cam, kept together: the ball pitch where the view starts to follow, the pitch of the full share, that
+    // share, how far the focus rises per degree of ball pitch (0.005 uu per rotator unit) and the rotation ease per second.
+    constexpr double BallCamPitchStart = 22.0;
+    constexpr double BallCamPitchFull = 43.9;
+    constexpr double BallCamPitchShare = 0.8;
+    constexpr double BallCamFocusRise = 0.91;
+    constexpr double BallCamEase = 8.59;
 
     // How loud and how far left or right a sound at Where is for the local player, heard from the camera.
     void Hear(const UWorld* World, const FVector& Where, float& Fade, float& Pan)
@@ -1515,15 +1521,14 @@ void APaddleCar::ResetGlide()
     GlideSurface = 0.0;
     RecentGlideSide = FVector::ZeroVector;
     RecentGlideAge = 0.0;
-    HeadingSwing = -1.0;
 }
 
-// Ball cam orbits sideways around the car, just far enough that the car doesn't cover the middle of the ball
+// Ball cam orbits sideways around its focus above the car, just far enough that the car doesn't cover the middle of the ball
 // and, on a wall or the ceiling, the view doesn't look flat onto the underside, but never so far that the car
 // leaves the lower middle of the frame. The side is chosen once, where less movement clears the view, and held
 // in world space until the view is clear and the camera is back. The aim stays on the ball, so the horizon
 // stays level, and the glide eases with a critically damped spring, so it never jumps.
-FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh,
+FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& Pivot, const FVector& BallPosition, double FrameWide, double FrameHigh,
     float DeltaTime)
 {
     constexpr double MostGlide = 0.7;           // 40 degrees
@@ -1545,7 +1550,7 @@ FVector APaddleCar::GlideBallCamera(const FVector& Offset, const FVector& BallPo
     const double Reach = Offset.Size();
     const auto EyeAt = [&](double Angle, double Side)
     {
-        return Position + Offset * FMath::Cos(Angle) + Axis * (Side * Reach * FMath::Sin(Angle));
+        return Pivot + Offset * FMath::Cos(Angle) + Axis * (Side * Reach * FMath::Sin(Angle));
     };
     // Car position in fractions of the half frame, with the camera aimed at the ball.
     const auto Framing = [&](double Angle, double Side)
@@ -1817,87 +1822,68 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     };
 
     FVector BallPosition;
+    FRotator BallView = FRotator::ZeroRotator;
     if (Ball)
     {
         BallPosition = Ball->GetSkinRoot()->GetComponentLocation();
-        const FVector Delta = BallPosition - Position;
-        // Keep yaw continuous through the instant a ball passes directly overhead.
-        // This only limits the orbit of the boom. Aim still follows the ball exactly.
-        if (!bCameraInitialized) BallCameraHeading = OrbitDirection;
-        if (Delta.Size2D() > 115.0)
-        {
-            const double TargetYaw = Delta.Rotation().Yaw;
-            const double CurrentYaw = BallCameraHeading.Rotation().Yaw;
-            // Even a small change in bearing can mean a large step on the first frame
-            // outside the overhead hold radius. Bound the orbit, never the aim.
-            const double MaxTurn = 360. * DeltaTime;
-            double Yaw = FMath::FixedTurn(CurrentYaw, TargetYaw, MaxTurn);
-            if (!bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f)
-            {
-                // A camera switch blends the whole view already.
-                HeadingSwing = -1.0;
-                Yaw = TargetYaw;
-            }
-            else
-            {
-                // A ball that crosses over the car, like one carried on the roof onto a wall, turns the heading
-                // most of a half turn at once. Swing the boom round with an eased start and stop instead of cutting.
-                const double Turn = FRotator::NormalizeAxis(TargetYaw - CurrentYaw);
-                if (HeadingSwing < 0.0 && FMath::Abs(Turn) > 45.0)
-                {
-                    HeadingSwing = 0.0;
-                    SwingStartYaw = CurrentYaw;
-                    SwingSign = Turn >= 0.0 ? 1.0 : -1.0;
-                    SwingSeconds = 0.25 + 0.45 * FMath::Abs(Turn) / 180.0;
-                }
-                if (HeadingSwing >= 0.0)
-                {
-                    HeadingSwing += DeltaTime;
-                    double Whole = FRotator::NormalizeAxis(TargetYaw - SwingStartYaw);
-                    if (Whole * SwingSign < -90.0) Whole += 360.0 * SwingSign;
-                    const double Progress = FMath::SmoothStep(0.0, 1.0, HeadingSwing / SwingSeconds);
-                    Yaw = FMath::FixedTurn(CurrentYaw, SwingStartYaw + Whole * Progress, MaxTurn);
-                    if (Progress >= 1.0) HeadingSwing = -1.0;
-                }
-            }
-            BallCameraHeading = FRotator(0, Yaw, 0).Vector();
-        }
-        else HeadingSwing = -1.0;
-        const double Distance = BoomDistance(Chase, BallCameraHeading);
-        Chase.Orbit = BallCameraHeading.Rotation();
-        int32 Width = 0, Height = 0;
-        if (Player) Player->GetViewportSize(Width, Height);
-        const double Aspect = Width > 0 && Height > 0 ? double(Height) / Width : 9.0 / 16.0;
-        const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)) * Aspect);
-        // The reference game's rig (Planung/RLFeelResearch.md): a boom of the set length from the car, turned toward
-        // the ball and raised by a set height. Its tilt follows a ball below the car fully, so the car stays below
-        // the ball in the frame, but only part of a ball's rise above it: a high ball tilts the view up and lets the
-        // car sink toward the bottom of the frame, or out of it, instead of sending the camera away. The aim always
-        // stays on the ball, and the camera never goes farther than the boom.
-        // The elevation is measured from the pivot above the car, so a ball on the ground beside the car is below it
-        // and the camera rises to look over the car instead of having it cover the ball. While the heading holds for
-        // a ball near overhead, or swings round, the ball can be behind the boom's plane. Measure its elevation in
-        // that plane once it is above the pivot, so the tilt stays on the right side.
-        const FVector FromPivot = BallPosition - TargetAnchor;
-        const double Above = FMath::SmoothStep(0., 100., FromPivot.Z);
-        const double Elevation = FMath::Lerp(FMath::Atan2(FromPivot.Z, FromPivot.Size2D()),
-            FMath::Atan2(FromPivot.Z, FMath::Max(1., FVector::DotProduct(FromPivot, BallCameraHeading))), Above);
-        const double TargetTilt = FMath::Clamp(FMath::Atan2(double(Settings.CameraHeight), Distance)
-            - FMath::DegreesToRadians(Pitch + 3.)
-            - Elevation * (Elevation < 0.0 ? 1.0 : BallCamFollow), -0.9, 1.45);
-        // A ball nearly overhead swings its elevation quickly, so the boom eases after it (about 0.1 s) while the
-        // aim stays exact. A reset ball or a camera switch is a cut.
+        // The retail rule (Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026). The focus sits at the
+        // camera height above the car, without lag, and rises a little with the ball's pitch. Yaw points straight at the
+        // ball, with no horizontal dead zone. Pitch holds the Angle setting until the ball is BallCamPitchStart above or
+        // below the lens, then follows a growing share of it. The whole rotation eases toward that target, and the camera
+        // sits behind the focus along it. A sideways ball runs briefly off centre, and a small bounce leaves the view alone.
+        // The ball's direction is measured from last frame's lens. Measured from the focus, the view rose far sooner than
+        // the retail telemetry, which stays near Angle until about 30 degrees.
         const bool bCut = !bCameraInitialized || bSwitch || CameraSwitchRemaining > 0.f || FVector::Dist(BallPosition, LastBallPosition) > 1000.;
         LastBallPosition = BallPosition;
-        BallCamTilt = bCut ? TargetTilt : FMath::Lerp(BallCamTilt, TargetTilt, 1. - FMath::Exp(-10. * DeltaTime));
-        // Stop the arc at floor clearance. Clamping Z after the rotation shortened the boom on high balls.
-        const double FloorTilt = FMath::Asin(FMath::Clamp((40. - Position.Z) / Distance, -1., 1.));
-        const double Tilt = FMath::Max(BallCamTilt, FloorTilt);
-        const FVector Boom = FVector::UpVector * FMath::Sin(Tilt) - BallCameraHeading * FMath::Cos(Tilt);
-        Destination = Position + Boom * Distance;
+        const double Distance = BoomDistance(Chase, BallCameraHeading);
+        const FVector Base = Position + FVector(0., 0., Settings.CameraHeight);
+        const auto Rule = [&](const FRotator& From, double& Rise)
+        {
+            const FVector Eye = Base + FVector(0., 0., Rise) - From.Vector() * Distance;
+            const FVector ToBall = BallPosition - Eye;
+            const FRotator Bearing = ToBall.Rotation();
+            Rise = FMath::Abs(Bearing.Pitch) * BallCamFocusRise;
+            const double Share = BallCamPitchShare * FMath::Clamp(
+                (FMath::Abs(Bearing.Pitch) - BallCamPitchStart) / (BallCamPitchFull - BallCamPitchStart), 0., 1.);
+            // Directly above the lens the bearing has no yaw. Hold the current one there.
+            const double Yaw = ToBall.Size2D() > 115. ? Bearing.Yaw : From.Yaw;
+            return FRotator(FMath::Lerp(Pitch, Bearing.Pitch, Share), Yaw, 0.);
+        };
+        if (bCut)
+        {
+            // Start from the car's heading and settle the rule on its own result.
+            BallCamRotation = FRotator(Pitch, (bCameraInitialized ? BallCameraHeading : OrbitDirection).Rotation().Yaw, 0.);
+            BallCamRise = 0.;
+            for (int32 Pass = 0; Pass < 8; ++Pass) BallCamRotation = Rule(BallCamRotation, BallCamRise);
+        }
+        else
+        {
+            const FRotator Target = Rule(BallCamRotation, BallCamRise);
+            const double Ease = 1. - FMath::Exp(-BallCamEase * DeltaTime);
+            BallCamRotation = (BallCamRotation + (Target - BallCamRotation).GetNormalized() * Ease).GetNormalized();
+        }
+        BallCameraHeading = FRotator(0., BallCamRotation.Yaw, 0.).Vector();
+        Chase.Orbit = BallCameraHeading.Rotation();
+        // Stop at floor clearance by placing the lens on a flatter pitch. The view keeps its rotation.
+        const FVector Focus = Base + FVector(0., 0., BallCamRise);
+        BallCamFocus = Focus;
+        const double Lowest = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((Focus.Z - 40.) / Distance, -1., 1.)));
+        Destination = Focus - FRotator(FMath::Min(BallCamRotation.Pitch, Lowest), BallCamRotation.Yaw, 0.).Vector() * Distance;
+        BallCamTilt = FMath::Asin(FMath::Clamp((Destination.Z - Position.Z) / FMath::Max(1., FVector::Dist(Destination, Position)), -1., 1.));
+        BallView = BallCamRotation;
         if (!IsOut())
-            Destination = Position + GlideBallCamera(Destination - Position, BallPosition,
+        {
+            int32 Width = 0, Height = 0;
+            if (Player) Player->GetViewportSize(Width, Height);
+            const double Aspect = Width > 0 && Height > 0 ? double(Height) / Width : 9.0 / 16.0;
+            const double HalfVertical = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)) * Aspect);
+            const FVector Placed = Destination;
+            Destination = Focus + GlideBallCamera(Destination - Focus, Focus, BallPosition,
                 FMath::Tan(FMath::DegreesToRadians(OutResult.FOV * 0.5)), FMath::Tan(HalfVertical), DeltaTime);
+            // A glide moves the lens sideways. Turn the view by the change in bearing, so the ball keeps its place on screen.
+            if (!Destination.Equals(Placed, 0.01))
+                BallView = (BallView + ((BallPosition - Destination).Rotation() - (BallPosition - Placed).Rotation()).GetNormalized()).GetNormalized();
+        }
     }
     else
     {
@@ -1919,11 +1905,11 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     const bool bCutCollision = bCutChase || CameraSwitchRemaining > 0.f;
     OutResult.Location = Ball ? Destination : ResolveChasePosition(Chase, Destination, bCutCollision ? 0.f : DeltaTime);
     CameraOffset = OutResult.Location - Position;
+    BoomLength = Ball ? FVector::Dist(OutResult.Location, BallCamFocus) : CameraOffset.Size();
     OutResult.PostProcessBlendWeight = 1.0f;
     OutResult.PostProcessSettings.bOverride_AutoExposureBias = true;
     OutResult.PostProcessSettings.AutoExposureBias = -0.5f;
-    const FVector Aim = (Ball ? BallPosition : ChaseTarget) - OutResult.Location;
-    const FRotator DesiredView = Aim.Rotation();
+    const FRotator DesiredView = Ball ? BallView : (ChaseTarget - OutResult.Location).Rotation();
     if (Blend < 1.)
     {
         if (bSwitch) SwitchViewYaw = SwitchOrbitYaw;

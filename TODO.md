@@ -6,18 +6,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ## Open work
 
-### Playtest 18 December · P1 · Driving and camera feel
-
-- [ ] **Rebuild ball cam on the retail rule.** This replaces the older aim, which kept the ball exactly at screen centre. The [retail ball cam reference](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026) gives the rule and its sources. In `CalcCamera` in `PaddleCar.cpp`:
-  - **Focus.** Use a focus `Height` above the car with no lag. It rises by |pitch to ball| × 0.005 uu per rotator unit.
-  - **Yaw** points straight at the ball. There is no horizontal dead zone.
-  - **Pitch** holds the Angle setting below the dead zone and follows part of the ball's pitch above it. The disassembled rule ramps from 22° to 44° up to an 80% share. The camera then sits at `Focus − Direction × Distance` and looks along that rotation, not at the ball.
-  - **Smoothing.** Ease the whole rotation at 8.59/s, framerate-independent.
-
-  Replace `BallCameraHeading`'s 360°/s limit, the swing easing, `BallCamTilt` and, if possible, `GlideBallCamera`. Keep floor clearance, the distance stretch and switch blending. Do not re-enable the triangle solve or the floor slide. Keep the five constants together.
-  - **Calibrate.** Retail telemetry tilts much less above 30° than the disassembled rule predicts. Test both ways of measuring the ball's pitch, from the focus and from the camera, against the telemetry table in the reference. Keep the one that matches. Then compare with RL clips of low bounces, lobs and overhead passes from Jona.
-  - **Tests.** Small bounces must leave the pitch unchanged. A ball moving sideways must lag about 0.12 s and then re-centre. Update `Control.BallCamAndPickup`, `Camera.WallView` and the README camera text.
-
 ### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
 
 - [ ] **Unlimited boost in Free Play.** Make it on by default, with a saved toggle in the Free Play pause menu. Pass it through `ConfigureMatch`'s infinite-boost flag, which LAN lobbies already use. Show the meter as full or unlimited. Tutorial, training challenges and duels keep their own boost rules, and so do resets, respawn previews and SHIFT-01 transforms.
@@ -106,6 +94,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 - [ ] Compare quick left-right reversals in Free Play on keyboard and a controller, with grip and while powersliding, against RL. A new profile uses the 20% stick dead zone and car cam now follows turns at the retail rate ([turn reversal](Planung/PhysicsComparison.md#turn-reversal-19-december-2026)). If grip reversals still feel slow, record a clip so the yaw response can be compared frame by frame. Older profiles keep 40% until **Restore defaults** on the Controller tab.
 - [ ] Wall dash and wave dash on the floor, a side wall and a bank in Free Play, in both cameras. The view should stay put through each hop, and a real jump off the wall should still hand over to the air view in about 0.3 s. `Camera.Motion` scripts these hops, assuming a wall dash stays within about 15 cm of the wall for under 0.15 s. If a real wall dash leaves the wall farther or for longer, the view still dips. Note how far it gets, so the `Stay` limits in `CalcCamera` can be tuned.
+- [ ] Compare ball cam with RL clips of low bounces, lobs, overhead passes and fast sideways balls. Ball cam now follows the [retail rule](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026), measuring the ball's pitch from the lens. That matched the telemetry better than measuring from the focus: the view holds Angle until about 30°, then rises slowly. If lobs tilt too much or too little, tune the five `BallCam` constants at the top of `PaddleCar.cpp`. Also check that a ball flying over the lens swings the view round smoothly.
 - [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.

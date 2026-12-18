@@ -152,7 +152,10 @@ public:
     // Supersonic lens progress, velocity-based boom offset and total boom length.
     double GetSupersonicPull() const { return SupersonicPull; }
     double GetCameraPullbackCm() const { return PullbackCm; }
-    double GetCameraDistanceCm() const { return CameraOffset.Size(); }
+    // Ball cam's focus above the car, as of the last camera update. The lens sits a boom length behind it.
+    FVector GetBallCamFocus() const { return BallCamFocus; }
+    // The boom length: from ball cam's focus above the car, or for car cam from the car.
+    double GetCameraDistanceCm() const { return BoomLength; }
     // A point of a rear-wheel trail in world space. A break starts a new run, not joined to the point before it.
     struct FTrailPoint
     {
@@ -309,7 +312,7 @@ private:
         double Side = 0.;
     };
     FVector ResolveChasePosition(FChaseState& State, const FVector& DesiredPosition, float DeltaTime);
-    FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
+    FVector GlideBallCamera(const FVector& Offset, const FVector& Pivot, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball,
@@ -491,12 +494,12 @@ private:
     // The side last released, kept for a short while so a view that clears briefly mid-climb returns to it.
     FVector RecentGlideSide = FVector::ZeroVector;
     double RecentGlideAge = 0.0;
-    // Eased swing of the ball cam heading when the ball crosses over the car: elapsed (negative when idle), length, start, direction.
-    double HeadingSwing = -1.0;
-    double SwingSeconds = 0.0;
-    double SwingStartYaw = 0.0;
-    double SwingSign = 1.0;
-    // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
+    // Ball cam: the eased view rotation and focus rise, the boom tilt it gives (for SHIFT-01), and the ball position it
+    // last framed (to cut on a reset).
+    FRotator BallCamRotation = FRotator::ZeroRotator;
+    double BallCamRise = 0.0;
+    FVector BallCamFocus = FVector::ZeroVector;
+    double BoomLength = 0.0;
     double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
 

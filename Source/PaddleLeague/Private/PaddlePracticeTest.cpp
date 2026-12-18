@@ -821,7 +821,8 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 // every frame, including the boosted approach. Chase can also move to clear an obstacle. At the retail turn rate
                 // chase reaches the wall view a little sooner, which briefly shortens the boom by under 1%.
                 const auto& Camera = CastChecked<APaddlePlayerController>(Player)->GetPreferences();
-                const double Boom = FVector::Dist(View.Location, Position);
+                // Ball cam's boom runs from its focus above the car, car cam's from the car.
+                const double Boom = FVector::Dist(View.Location, bTrack ? Car->GetBallCamFocus() : Position);
                 const double Target = Camera.CameraDistanceCm() + Car->GetCameraPullbackCm();
                 const bool bBadDistance = bTrack ? FMath::Abs(Boom - Target) > 0.1 : Boom < 220.;
                 if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked || !bCarVisible)) || bBadDistance))
@@ -2131,12 +2132,14 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             Car->CalcCamera(0.016f, View);
             const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
             // As in the reference game, a high ball tilts the view up and the car sinks low in the frame, or out of
-            // it. The camera stays on its boom instead of backing away to keep the car in view.
-            const double Boom = FVector::Dist(View.Location, Car->GetActorLocation());
+            // it. The lens stays a boom length behind the focus instead of backing away to keep the car in view, and
+            // follows 80% of the ball's pitch, so the ball sits above the middle.
+            const double Boom = FVector::Dist(View.Location, Car->GetBallCamFocus());
+            const FVector BallLocal = View.Rotation.UnrotateVector(Ball->GetActorLocation() - View.Location);
+            const double Half = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * BallLocal.X;
             TestTrue(FString::Printf(TEXT("Ball cam stays on its boom under a high ball (%.0f cm)"), Boom),
-                FMath::Abs(Boom - Paddle->Preferences.CameraDistanceCm()) < 0.1 && Local.Z < 0 && View.Location.Z >= 39.99);
-            TestTrue(TEXT("High ball remains centered"), View.Rotation.Vector().Equals(
-                (Ball->GetActorLocation() - View.Location).GetSafeNormal(), 1.e-5));
+                Boom <= Paddle->Preferences.CameraDistanceCm() + 0.1 && Local.Z < 0 && View.Location.Z >= 39.99);
+            TestTrue(TEXT("High ball stays in frame above the middle"), BallLocal.Z > 0 && BallLocal.Z < Half * 9.0 / 16.0 && FMath::Abs(BallLocal.Y) < 0.05 * Half);
         }
         // Repeat the same second at each test rate. Launch sets the pending velocity before physics ticks.
         for (const int32 Stiffness : {0, 50, 100})
@@ -2149,13 +2152,17 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             const int32 Rate = FMath::RoundToInt(1. / World->GetDeltaSeconds());
             for (int32 Frame = 0; Frame < Rate; ++Frame) Car->CalcCamera(1.f / Rate, View);
             const double Expected = 270. + 114.7 * Fraction * (1. - Stiffness * 0.01);
-            const double Actual = FVector::Dist(View.Location, Car->GetActorLocation());
+            // As in retail, the boom runs from the focus above the car, like car cam's distance.
+            const double Actual = FVector::Dist(View.Location, Car->GetBallCamFocus());
             TestTrue(FString::Printf(TEXT("Ball cam at %.0f%% speed, stiffness %d: %.2f of %.2f cm"),
                 Fraction * 100., Stiffness, Actual, Expected), FMath::Abs(Actual - Expected) < 0.05);
             TestTrue(TEXT("Speed FOV is independent of stiffness and direction"),
                 FMath::Abs(View.FOV - Paddle->Preferences.FieldOfView - 5. * FMath::Abs(Fraction)) < 0.01);
-            TestTrue(TEXT("Ball cam tracks a side target regardless of car yaw"), View.Rotation.Vector().Equals(
-                (Ball->GetActorLocation() - View.Location).GetSafeNormal(), 1.e-5));
+            // The ball lies low, inside the pitch dead zone: yaw points at it and pitch holds the Angle setting, plus up to
+            // 2 degrees at speed.
+            TestTrue(TEXT("Ball cam tracks a side target regardless of car yaw"), FMath::Abs(FRotator::NormalizeAxis(
+                (Ball->GetActorLocation() - View.Location).Rotation().Yaw - View.Rotation.Yaw)) < 0.01
+                && View.Rotation.Pitch >= Paddle->Preferences.CameraAngle - 0.01 && View.Rotation.Pitch <= Paddle->Preferences.CameraAngle + 2.01);
         }
         Paddle->Preferences = {};
         const int32 Fps = FMath::RoundToInt(1. / World->GetDeltaSeconds());
@@ -2303,17 +2310,19 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
                 }
                 if (Now - Began < 0.12) return false;
                 const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
-                const FVector Target = (Ball->GetActorLocation() - View.Location).GetSafeNormal();
-                AimError = FMath::Max(AimError, (View.Rotation.Vector() - Target).Size());
+                // The retail rule lets a fast sideways ball run off centre for about 0.12 s. It must stay in the frame.
+                const FVector BallLocal = View.Rotation.UnrotateVector(Ball->GetActorLocation() - View.Location);
+                const double Half = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * FMath::Max(1., BallLocal.X);
+                AimError = FMath::Max(AimError, BallLocal.X > 0. ? FMath::Max(FMath::Abs(BallLocal.Y) / Half, FMath::Abs(BallLocal.Z) / (Half * 9.0 / 16.0)) : 9.);
                 const FVector Local = View.Rotation.UnrotateVector(Car->GetActorLocation() - View.Location);
                 const double Height = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * 9.0 / 16.0;
                 const double ScreenZ = Local.Z / (Height * FMath::Max(1., Local.X));
                 HighestCar = FMath::Max(HighestCar, ScreenZ);
                 LowestCar = FMath::Min(LowestCar, ScreenZ);
                 if (Now - Began < 1.) return false;
-                AddInfo(FString::Printf(TEXT("Fast pass stiffness %d aim error %.6f car %.3f to %.3f"),
+                AddInfo(FString::Printf(TEXT("Fast pass stiffness %d ball reaches %.3f of the half frame, car %.3f to %.3f"),
                     Stiffness, AimError, LowestCar, HighestCar));
-                TestTrue(TEXT("Ball cam tracks a fast ball exactly"), AimError < 0.0001);
+                TestTrue(TEXT("Ball cam keeps a fast ball in the frame"), AimError < 0.95);
                 TestTrue(TEXT("Car stays in the lower half of the frame"), LowestCar > -1 && HighestCar < 0);
                 Paddle->Preferences = {};
                 Game->ResetPractice(*Car);
@@ -6347,6 +6356,7 @@ namespace
         bool bShot = false;
         // Ball aim and car framing. Car position is in fractions of the half frame, negative is low.
         double AimError = 0.0;
+        double BallFrame = 0.0;
         double Roll = 0.0;
         double CarHigh = -1.0;
         double CarLow = 0.0;
@@ -6408,6 +6418,11 @@ namespace
         Track.MinMargin = FMath::Min(Track.MinMargin, Style.ViewMargin(Eye));
         Track.AimError = FMath::Max(Track.AimError,
             FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Aim, (BallAt - Eye).GetSafeNormal()), -1.0, 1.0))));
+        {
+            const FVector BallLocal = View.Rotation.UnrotateVector(BallAt - Eye);
+            const double Half = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * FMath::Max(1.0, BallLocal.X);
+            Track.BallFrame = FMath::Max(Track.BallFrame, BallLocal.X > 0.0 ? FMath::Max(FMath::Abs(BallLocal.Y) / Half, FMath::Abs(BallLocal.Z) / (Half * 9.0 / 16.0)) : 9.0);
+        }
         Track.Roll = FMath::Max(Track.Roll, FMath::Abs(View.Rotation.Roll));
         const FVector Local = View.Rotation.UnrotateVector(CarAt - Eye);
         const double Width = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * FMath::Max(1.0, Local.X);
@@ -6758,7 +6773,8 @@ bool FPaddleWallViewTest::RunTest(const FString& Parameters)
                     if (Run != ERun::Ceiling) TestTrue(FString::Printf(TEXT("%s keeps the ceiling"), Name), Track.CeilingFaded <= 2);
                     if (bTrack)
                     {
-                        TestTrue(FString::Printf(TEXT("%s keeps the ball centred"), Name), Track.AimError < 0.05);
+                        // The retail rule holds the pitch for a low ball and lets a sideways one lag, so the ball is not centred.
+                        TestTrue(FString::Printf(TEXT("%s keeps the ball in the frame (%.2f)"), Name, Track.BallFrame), Track.BallFrame < 0.9);
                         // As in the reference game, a ball above the car may let the car sink below the frame; the camera
                         // doesn't back away to keep it in. It never rises above the middle or leaves at the side.
                         TestTrue(FString::Printf(TEXT("%s keeps the car below the middle"), Name), Track.CarHigh < 0.0 && Track.CarWide < 1.0);
@@ -8960,7 +8976,8 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
             {
                 const auto& View = P->PlayerCameraManager->GetCameraCacheView();
                 const FVector ToBall = Game->GetBall()->GetSkinRoot()->GetComponentLocation() - View.Location;
-                return FVector::DotProduct(View.Rotation.Vector(), ToBall.GetSafeNormal()) > .999;
+                // Ball cam holds its pitch for a low ball, so only the bearing is exact.
+                return FMath::Abs(FRotator::NormalizeAxis(ToBall.Rotation().Yaw - View.Rotation.Yaw)) < 2.5;
             };
             switch (Stage++)
             {

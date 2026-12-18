@@ -5873,11 +5873,29 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A clean reversal needs no extra neutral sample"), Player->GetSelectedRow(), FirstAirRow + 1);
     SendAxis(*Player, EKeys::Gamepad_LeftY, 0);
     Player->SelectMenuSection(1);
-    SendAxis(*Player, EKeys::Gamepad_LeftX, -0.85f);
+    using FDevice = APaddlePlayerController::EDevice;
+    SendAxis(*Player, EKeys::Gamepad_LeftX, 0.85f);
     SendAxis(*Player, EKeys::Gamepad_LeftX, 0.0f);
-    TestEqual(TEXT("The left stick opens driving bindings"), Player->GetMenuSection(), 0);
-    TapKey(*Player, EKeys::Gamepad_DPad_Right);
-    TestEqual(TEXT("D-pad right opens aerial bindings"), Player->GetMenuSection(), 1);
+    TestTrue(TEXT("The left stick picks the Backup slot on the same tab"),
+        Player->GetMenuSection() == 1 && Player->BindingDevice == FDevice::AlternateGamepad);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TestTrue(TEXT("D-pad left returns to the Main slot"),
+        Player->GetMenuSection() == 1 && Player->BindingDevice == FDevice::Gamepad);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
+    TestEqual(TEXT("The left shoulder opens driving bindings"), Player->GetMenuSection(), 0);
+    TapKey(*Player, EKeys::Down);
+    TestTrue(TEXT("A keyboard key shows keyboard bindings in the same slot"),
+        Player->BindingDevice == FDevice::Keyboard && Player->GetSelectedRow() == 1);
+    TapKey(*Player, EKeys::Right);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, .3f);
+    TestEqual(TEXT("A light trigger touch leaves the keyboard table"), Player->BindingDevice, FDevice::Alternate);
+    SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.f);
+    TapKey(*Player, EKeys::Gamepad_DPad_Up);
+    TestTrue(TEXT("A controller button shows controller bindings in the same slot"),
+        Player->BindingDevice == FDevice::AlternateGamepad && Player->GetSelectedRow() == 0);
+    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_RightShoulder);
+    TestEqual(TEXT("The right shoulder opens aerial bindings"), Player->GetMenuSection(), 1);
     Player->SelectMenuRow(APaddlePlayerController::AerialSensitivityRow);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
     SendAxis(*Player, EKeys::Gamepad_LeftX, .8f);
@@ -5931,9 +5949,9 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestTrue(TEXT("Clearing a shared action preserves its partner"), Player->Bindings == ExpectedDefaults);
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
-    TapKey(*Player, EKeys::Delete);
+    TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
     TestEqual(TEXT("Two bindings can be cleared"), Player->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
-    TapKey(*Player, EKeys::Gamepad_DPad_Left);
+    TapKey(*Player, EKeys::Gamepad_LeftShoulder);
     TapKey(*Player, EKeys::Gamepad_Special_Right);
 
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
@@ -5984,10 +6002,13 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-            TapKey(*Player, EKeys::Enter);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             SendAxis(*Player, EKeys::Gamepad_RightTriggerAxis, 0.8f);
             TapKey(*Player, EKeys::Gamepad_RightTrigger);
             TestTrue(TEXT("Capture ignores a trigger held before opening the menu"), Player->IsCapturingBinding());
+            TapKey(*Player, EKeys::K);
+            TestTrue(TEXT("A key press during a controller capture keeps the controller table"),
+                Player->IsCapturingBinding() && Player->EditingGamepad());
             SendAxis(*Player, EKeys::Gamepad_LeftTriggerAxis, 0.35f);
             TapKey(*Player, EKeys::Gamepad_LeftTrigger);
             TestTrue(TEXT("A small trigger movement does not finish capture"), Player->IsCapturingBinding());
@@ -5999,7 +6020,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Assigning an occupied input swaps bindings"), Player->GetBinding(EPaddleControl::Reverse),
                 EKeys::Gamepad_RightTriggerAxis);
 
-            TapKey(*Player, EKeys::Enter);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_LeftShoulder);
             TapKey(*Player, EKeys::SpaceBar);
             TapKey(*Player, EKeys::Gamepad_DPad_Down);

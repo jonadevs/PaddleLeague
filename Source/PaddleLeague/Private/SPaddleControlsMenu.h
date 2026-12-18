@@ -33,6 +33,7 @@ private:
     TSharedRef<SWidget> MakeAction(const TCHAR* Title, int32 Row);
     TSharedRef<SWidget> MakeDetails();
     FText GetValue(int32 Row) const;
+    FText GetSlotText(int32 Row, bool bBackup) const;
     FText GetStatus() const;
 
     TWeakObjectPtr<APaddlePlayerController> Player;

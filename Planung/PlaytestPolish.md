@@ -58,7 +58,7 @@ Keep Menu / Options on controllers. The [README](../README.md) lists the updated
 
 - [ ] **1. Enable keyboard remapping.** Binding capture and validation previously accepted only gamepad keys. Keyboard defaults live in [DefaultInput.ini](../Config/DefaultInput.ini), and [PaddleCar.cpp](../Source/PaddleLeague/Private/PaddleCar.cpp) reads named axes and actions.
 
-  - Check Keyboard, Alternate key and Controller selectors on Driving and Aerial & camera. Save each device independently. Load keyboard defaults for older profiles and preserve their controller mappings and preferences.
+  - Check the Main and Backup slots on Driving and Aerial & camera, with the table switching between keyboard and controller. Save each device independently. Load keyboard defaults for older profiles and preserve their controller mappings and preferences.
   - Apply assignments immediately to gameplay and hints. Keep alternate arrow keys visible and editable. Update jump press and hold together, and test camera press and release.
   - Support clear, restore and Esc to cancel. Preserve intentional overlaps such as W for acceleration and pitch. Warn about conflicting assignments in the same context and protect menu keys. Check collisions with Free Play shortcuts.
   - Extend `PaddleLeague.Practice.ControllerBindings`. Remap every action, verify the old key stops affecting that action, restart, restore defaults and repeat with an older save. Exercise Free Play, a bot duel and both multiplayer roles.

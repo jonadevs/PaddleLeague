@@ -8,9 +8,8 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P1 · Settings and controls
 
-- [ ] **Bindings follow the active device, with Main and Backup columns.** Today the binding panel stays on whichever of **Keyboard**, **Alternate key**, **Controller** and **Alt button** was last picked. Only Space or an undocumented right-stick click cycles them. Show one table per device instead: each action row has a **Main** and a **Backup** slot side by side. The table switches to Keyboard or Controller from the last real input (`bMenuGamepad` in `PaddlePlayerController.cpp`). Don't switch during capture or on stick noise under the dead zone. Keep a visible device chip that the mouse can still click. Use the existing slots in `Bindings` and `KeyboardBindings`, so saves stay compatible. Move left and right between the columns, with shown prompts for change, clear and restore. Drop the four device buttons in `SPaddleControlsMenu.cpp`. Update the Share and Swap conflict prompts, the README [Settings](README.md#settings) text and the menu tests in `PaddlePracticeTest.cpp`.
 - [ ] **Six clearly named Settings tabs.** "Aerial & camera" holds air controls and the camera buttons, while camera settings sit under "View & stick". Rearrange the rows into the following tabs:
-  - **Controls:** all 15 bindings in one table, using the item above.
+  - **Controls:** all 15 bindings in one Main and Backup table. Driving and Aerial each fit on one page today, so the merged list needs smaller rows or two columns of actions.
   - **Camera:** Preset to Center dot, plus both ball camera modes.
   - **Controller:** steering and aerial sensitivity, stick response, dead zone and the live stick test.
   - **Video:** display mode to Grass, without the HUD rows.
@@ -118,6 +117,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Controls and Windows release
 
+- [ ] Open [Settings](README.md#settings) bindings with a physical controller, then press a keyboard key, then the controller again. Check the table switches each time and keeps the Main or Backup slot. Check it stays put while listening for a new input, while a stick or trigger rests slightly off centre, and when the mouse picks **Keyboard** or **Controller**. Rebind and clear both slots on each device, try Share and Swap, then restart and restore defaults.
 - [ ] Bind alternate Jump for keyboard and controller in [Settings](README.md#settings). In Free Play try both release orders, jump height and rapid double taps. Holding both controller buttons should preserve the flip. Check clearing either binding, sharing, swapping, saving and reloading.
 - [ ] In [View & stick](README.md#settings), try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
 - [ ] Compare full and partial diagonals and cardinal directions in Circular and Square with the player's Steam Input square profile. Disable external shaping for the native test. Check a remapped stick, drift and returning to menu navigation after testing.

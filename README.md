@@ -495,11 +495,11 @@ If you have assigned a shortcut to a driving or camera control, that binding win
 
 ### Settings
 
-Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Click **Keyboard**, **Alternate key**, **Controller** or **Alt button** above the diagram, or cycle through them with Space or a right stick click. Select a row with Enter or A / Cross, then press the desired key or gamepad input. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
+Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Each action has a **Main** and a **Backup** slot, and both work in play. The table shows keyboard keys after you press a key, and controller buttons after you use a controller. You can also click **Keyboard** or **Controller** above the diagram. Pick a slot with Left / Right, the D-pad or the left stick. Space or a right stick click also swaps slots. Then select it with a click, Enter or A / Cross and press the new key or button. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
 
 Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews.
 
-To add a second Jump button, select **Driving → Alt button → Jump** and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Other controller actions also have an alternate slot.
+To add a second Jump button, open **Driving** with a controller, select Jump's **Backup** slot and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Every action has a Backup slot on both devices.
 
 When a controller input is already assigned, **Share** (A / Cross or Enter) keeps both actions, **Swap** (X / Square or Space) exchanges the selected action with the one named in the prompt, and **Cancel** (B / Circle or Esc) leaves the layout unchanged. For example, assign Air roll to L2 / LT and share with Reverse, or to L1 / LB and share with Powerslide. Clearing one action leaves the others assigned.
 

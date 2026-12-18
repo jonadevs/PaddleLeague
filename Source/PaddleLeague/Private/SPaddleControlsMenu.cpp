@@ -39,6 +39,11 @@ namespace
     constexpr int32 SwitchModeAction = -1;
     constexpr int32 HomeAction = -2;
     constexpr int32 ClearAction = -3;
+    // Binding rows: one action, then its Main and Backup slots for the device in use.
+    constexpr float BindingRowHeight = 37.f;
+    constexpr float BindingCellWidth = 132.f;
+    constexpr float BindingCellGap = 8.f;
+    constexpr float BindingTrailing = 8.f;
     using Touring::Cream;
     using Touring::Honey;
     using Touring::Pine;
@@ -589,7 +594,22 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeTable(int32 First, int32 Last)
         Rows.Add(Row,Widget);
         List->AddSlot()[Widget];
     }
-    return List.ToSharedRef();
+    if (Section >= 2) return List.ToSharedRef();
+    // Name the two slots once above the bindings, aligned with each row's cells.
+    const auto Heading = [](const TCHAR* Title, float Width)
+    {
+        return SNew(SBox).WidthOverride(Width).HAlign(Width > 0 ? HAlign_Center : HAlign_Left)
+            [SNew(STextBlock).Text(FText::FromString(Title)).Font(Font(13,true)).ColorAndOpacity(Muted)];
+    };
+    return SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(33,0,BindingTrailing+12,4)
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::FromString(TEXT("Action"))).Font(Font(13,true)).ColorAndOpacity(Muted)]
+            + SHorizontalBox::Slot().AutoWidth()[Heading(TEXT("Main"),BindingCellWidth)]
+            + SHorizontalBox::Slot().AutoWidth().Padding(BindingCellGap,0,0,0)[Heading(TEXT("Backup"),BindingCellWidth)]
+        ]
+        + SVerticalBox::Slot().FillHeight(1)[List.ToSharedRef()];
 }
 
 TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
@@ -675,6 +695,60 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             ]
         ];
     }
+    if (bBinding)
+    {
+        // The selected slot of the selected row is filled, so it is clear which one Enter or A rebinds.
+        const auto Cell = [this,Row,Focused](bool bBackup)
+        {
+            const auto Active = [this,Focused,bBackup]{ return Focused() && Player.IsValid() && Player->EditingBackup() == bBackup; };
+            return SNew(SBox).WidthOverride(BindingCellWidth).Padding(0,4)
+            [
+                SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(0)
+                .Tag(FName(bBackup ? TEXT("BackupBinding") : TEXT("MainBinding"),Row+1))
+                .OnClicked_Lambda([this,Row,bBackup]
+                {
+                    if (Player.IsValid() && !Player->IsCapturingBinding())
+                    {
+                        Player->SelectBindingSlot(Player->EditingGamepad(),bBackup);
+                        Player->ActivateMenuRow(Row);
+                    }
+                    return FReply::Handled();
+                })
+                [
+                    SNew(SBorder).BorderImage(&Touring::Button).Padding(FMargin(8,0)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+                    .BorderBackgroundColor_Lambda([Active]{ return Active() ? Honey : Surface.CopyWithNewOpacity(.6f); })
+                    [
+                        Fit(SNew(STextBlock).Font(Font(15,true))
+                            .Text_Lambda([this,Row,bBackup]{ return GetSlotText(Row,bBackup); })
+                            .ColorAndOpacity_Lambda([this,Row,bBackup,Active]
+                            {
+                                if (Active()) return FSlateColor(Pine);
+                                const bool bEmpty = Player.IsValid() && !Player->GetSlotKey(Row,Player->EditingGamepad(),bBackup).IsValid();
+                                return FSlateColor(bEmpty ? Muted : Cream);
+                            }))
+                    ]
+                ]
+            ];
+        };
+        return SNew(SBox).HeightOverride(BindingRowHeight)
+        [
+            SNew(SOverlay)
+            + SOverlay::Slot().Padding(12,1)[Highlight]
+            + SOverlay::Slot().Padding(12,1)
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().FillWidth(1)
+                [
+                    SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(FMargin(21,0,6,0))
+                    .HAlign(HAlign_Left).VAlign(VAlign_Center).OnClicked_Lambda([Click]{ return Click(0); })
+                    [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(16,true)).ColorAndOpacity_Lambda(Ink))]
+                ]
+                + SHorizontalBox::Slot().AutoWidth()[Cell(false)]
+                + SHorizontalBox::Slot().AutoWidth().Padding(BindingCellGap,0,0,0)[Cell(true)]
+                + SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(BindingTrailing)]
+            ]
+        ];
+    }
     return SNew(SBox).HeightOverride(54)
     [
         SNew(SOverlay)
@@ -691,10 +765,10 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
             ]
             + SHorizontalBox::Slot().AutoWidth()
             [
-                SNew(SBox).WidthOverride(bBinding ? 242 : Row >= FPlayer::FirstVideo ? 276 : 212)
+                SNew(SBox).WidthOverride(Row >= FPlayer::FirstVideo ? 276 : 212)
                 [
                     SNew(SHorizontalBox)
-                    + SHorizontalBox::Slot().AutoWidth()[bBinding ? SNullWidget::NullWidget : Arrow(-1)]
+                    + SHorizontalBox::Slot().AutoWidth()[Arrow(-1)]
                     + SHorizontalBox::Slot().FillWidth(1)
                     [
                         SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false)
@@ -702,11 +776,20 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
                         [Fit(SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetValue,Row)
                             .Font(Font(18,true)).ColorAndOpacity_Lambda(Ink))]
                     ]
-                    + SHorizontalBox::Slot().AutoWidth()[bBinding ? SNullWidget::NullWidget : Arrow(1)]
+                    + SHorizontalBox::Slot().AutoWidth()[Arrow(1)]
                 ]
             ]
         ]
     ];
+}
+
+FText SPaddleControlsMenu::GetSlotText(int32 Row, bool bBackup) const
+{
+    if (!Player.IsValid()) return FText::GetEmpty();
+    if (Player->IsCapturingBinding() && Player->GetSelectedRow() == Row && Player->EditingBackup() == bBackup)
+        return FText::FromString(Player->HasGamepadConflict() ? TEXT("Already assigned") : TEXT("Listening…"));
+    const FKey Key = Player->GetSlotKey(Row,Player->EditingGamepad(),bBackup);
+    return FText::FromString(Key.IsValid() ? Player->GetBindingLabel(Key) : FString(TEXT("—")));
 }
 
 FText SPaddleControlsMenu::GetValue(int32 Row) const
@@ -716,7 +799,8 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     {
         if (Player->IsCapturingBinding() && Player->GetSelectedRow() == Row)
             return FText::FromString(Player->HasGamepadConflict() ? TEXT("Already assigned") : TEXT("Listening…"));
-        return FText::FromString(Player->GetBindingLabel(Player->EditingKey(Row)));
+        return FText::FromString((Player->EditingBackup() ? TEXT("Backup   ") : TEXT("Main   "))
+            + Player->GetBindingLabel(Player->EditingKey(Row)));
     }
     const FPaddlePreferences& P = Player->GetPreferences();
     if (Row >= FPlayer::MasterRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.Volume[Row-FPlayer::MasterRow]));
@@ -842,33 +926,36 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
             return Player.IsValid() && Player->IsStickRow() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
         })
     ];
-    using Device = FPlayer::EDevice;
-    const auto DeviceButton = [this](Device Id, const TCHAR* Title)
+    // The table follows the last keyboard or controller input. The chips show which one, and let the mouse pick.
+    const auto DeviceChip = [this](bool bGamepad, const TCHAR* Title)
     {
-        return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(FMargin(12,2))
-            .OnClicked_Lambda([this,Id]
+        const auto Current = [this,bGamepad]{ return Player.IsValid() && Player->EditingGamepad() == bGamepad; };
+        return SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(0)
+            .Tag(FName(TEXT("BindingDevice"),int32(bGamepad)+1))
+            .OnClicked_Lambda([this,bGamepad]
             {
-                if (Player.IsValid()) Player->SelectDevice(Id);
+                if (Player.IsValid() && !Player->IsCapturingBinding()) Player->SelectBindingSlot(bGamepad,Player->EditingBackup());
                 return FReply::Handled();
             })
             [
-                SNew(STextBlock).Font(Font(16,true)).Text(FText::FromString(Title))
-                .ColorAndOpacity_Lambda([this,Id]
-                {
-                    return FSlateColor(Player.IsValid() && Player->BindingDevice == Id ? Honey : Muted);
-                })
+                SNew(SBorder).BorderImage(&Touring::Button).Padding(FMargin(14,3))
+                .BorderBackgroundColor_Lambda([Current]{ return Current() ? Honey : FLinearColor::Transparent; })
+                [
+                    SNew(STextBlock).Font(Font(15,true)).Text(FText::FromString(Title))
+                    .ColorAndOpacity_Lambda([Current]{ return FSlateColor(Current() ? Pine : Muted); })
+                ]
             ];
     };
     Panel->AddSlot().Position(FVector2D(0,10)).Size(FVector2D(592,36))
     [
-        SNew(SBox).HAlign(HAlign_Center)
+        SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
         .Visibility_Lambda([this]{ return Player.IsValid() && Player->GetMenuSection() < 2 ? EVisibility::Visible : EVisibility::Collapsed; })
         [
             SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Keyboard,TEXT("Keyboard"))]
-            + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Alternate,TEXT("Alternate key"))]
-            + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Gamepad,TEXT("Controller"))]
-            + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::AlternateGamepad,TEXT("Alt button"))]
+            + SHorizontalBox::Slot().AutoWidth()[DeviceChip(false,TEXT("Keyboard"))]
+            + SHorizontalBox::Slot().AutoWidth().Padding(6,0,0,0)[DeviceChip(true,TEXT("Controller"))]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14,0,0,0)
+            [SNew(STextBlock).Font(Font(13,false)).ColorAndOpacity(Muted).Text(FText::FromString(TEXT("Follows your last input")))]
         ]
     ];
     for (double X : {10.,579.})
@@ -954,14 +1041,19 @@ FText SPaddleControlsMenu::GetStatus() const
     if (Row == FPlayer::ControlCount)
     {
         if (Player->GetMenuSection() == 4) return FText::FromString(TEXT("Reset all five volumes."));
-        if (Player->GetMenuSection() < 2) return FText::FromString(Player->EditingGamepad() ? TEXT("Reset primary and alternate controller bindings.") : TEXT("Reset primary and alternate keyboard bindings."));
+        if (Player->GetMenuSection() < 2) return FText::FromString(Player->EditingGamepad() ? TEXT("Reset main and backup controller bindings.") : TEXT("Reset main and backup keyboard bindings."));
         return FText::FromString(Player->GetMenuSection() == 2 ? TEXT("Reset camera and stick settings only.")
             : TEXT("Reset display settings and this court’s graphics."));
     }
     if (Row == FPlayer::ControlCount+1) return FText::FromString(Player->IsHome() ? TEXT("Return to the main menu.") : TEXT("Resume play."));
     if (Row < FPlayer::ControlCount)
-        return FText::FromString(Player->UsesMenuGamepad() ? TEXT("Press the right stick to switch inputs. Press A / Cross to rebind.")
-            : TEXT("Space switches inputs. Click or press Enter to rebind. Delete clears the selected binding."));
+    {
+        if (!Player->EditingGamepad())
+            return FText::FromString(TEXT("Main and Backup keys both work. Left / Right picks one. Click or press Enter to rebind, Delete to clear."));
+        return FText::FromString(Player->UsesPlayStation()
+            ? TEXT("Main and Backup buttons both work. D-pad left / right picks one. Cross rebinds, Triangle clears.")
+            : TEXT("Main and Backup buttons both work. D-pad left / right picks one. A rebinds, Y clears."));
+    }
     return FText::FromString(Player->GetRowDescription(Row));
 }
 

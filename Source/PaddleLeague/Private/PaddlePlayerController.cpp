@@ -1106,7 +1106,14 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
 #endif
     if (Args.Event == IE_Pressed || (Args.Event == IE_Axis && Args.Key.IsGamepadKey()
         && FMath::Abs(Args.AmountDepressed) >= NeutralThreshold))
+    {
         bMenuGamepad = Args.Key.IsGamepadKey();
+        // The bindings table follows the device in use. A capture keeps the device it started on,
+        // the mouse keeps the device its chips picked, and a slightly drifting stick changes nothing.
+        if (bControlsMenuOpen && !bCapturingBinding && !Args.Key.IsMouseButton() && EditingGamepad() != bMenuGamepad
+            && (Args.Event == IE_Pressed || FMath::Abs(Args.AmountDepressed) >= .5f))
+            SelectBindingSlot(bMenuGamepad, EditingBackup());
+    }
     if (Args.Event == IE_Axis && Args.Key.IsGamepadKey() && Args.Key.IsAxis1D())
     {
         if (FMath::Abs(Args.AmountDepressed) < NeutralThreshold)
@@ -1473,9 +1480,14 @@ void APaddlePlayerController::SelectDevice(EDevice Device)
 
 FKey APaddlePlayerController::EditingKey(int32 Row) const
 {
-    if (EditingGamepad()) return Bindings[GamepadSlot(Row)];
-    const int32 Slot = 2 * Row + int32(BindingDevice);
-    return KeyboardBindings.IsValidIndex(Slot) ? KeyboardBindings[Slot] : EKeys::Invalid;
+    return GetSlotKey(Row, EditingGamepad(), EditingBackup());
+}
+
+FKey APaddlePlayerController::GetSlotKey(int32 Row, bool bGamepad, bool bBackup) const
+{
+    const TArray<FKey>& Keys = bGamepad ? Bindings : KeyboardBindings;
+    const int32 Slot = bGamepad ? Row + (bBackup ? ControlCount : 0) : 2 * Row + int32(bBackup);
+    return Keys.IsValidIndex(Slot) ? Keys[Slot] : EKeys::Invalid;
 }
 
 void APaddlePlayerController::SaveKeyboard(TArray<FKey> Keys)
@@ -1833,11 +1845,13 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     {
         const int32 Direction = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left ? -1 : 1;
         if (SelectedRow >= FirstPreference) AdjustPreference(SelectedRow, Direction);
+        // On a binding row Left / Right moves between the Main and Backup slots. The shoulders change tabs.
+        else if (SelectedRow < ControlCount) SelectBindingSlot(EditingGamepad(), Direction > 0);
         else SelectMenuSection((MenuSection + Direction + SectionCount) % SectionCount);
     }
     else if (MenuSection < 2 && (Key == EKeys::SpaceBar || Key == EKeys::Gamepad_RightThumbstick))
     {
-        SelectDevice(EDevice((int32(BindingDevice) + 1) % int32(EDevice::Count)));
+        SelectBindingSlot(EditingGamepad(), !EditingBackup());
     }
     else if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Tab)
     {

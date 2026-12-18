@@ -276,11 +276,16 @@ public:
     static constexpr int32 SectionCount = 5;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
+    // The bindings table shows one device at a time, with a Main and a Backup slot per action.
+    // The device follows the last keyboard or controller input. Left / Right picks the slot.
     enum class EDevice : uint8 { Keyboard, Alternate, Gamepad, AlternateGamepad, Count };
     bool EditingGamepad() const { return BindingDevice == EDevice::Gamepad || BindingDevice == EDevice::AlternateGamepad; }
+    bool EditingBackup() const { return BindingDevice == EDevice::Alternate || BindingDevice == EDevice::AlternateGamepad; }
     EDevice BindingDevice = EDevice::Keyboard;
     void SelectDevice(EDevice Device);
+    void SelectBindingSlot(bool bGamepad, bool bBackup) { SelectDevice(EDevice(2 * int32(bGamepad) + int32(bBackup))); }
     FKey EditingKey(int32 Row) const;
+    FKey GetSlotKey(int32 Row, bool bGamepad, bool bBackup) const;
     bool UsesPlayStation() const { return bPlayStation; }
     void SetPlayStation(bool bActive) { bPlayStation = bActive; }
     bool IsConfirmingQuit() const { return PendingExit == EExit::Quit; }

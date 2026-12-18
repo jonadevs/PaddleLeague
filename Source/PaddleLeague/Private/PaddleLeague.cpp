@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Instant replays add a match phase, a lobby option and a skip vote RPC.
-        FNetworkVersion::SetGameNetworkProtocolVersion(12);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(12);
+        // Replicated bot seats, difficulty and three-driver matches.
+        FNetworkVersion::SetGameNetworkProtocolVersion(13);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(13);
     }
 };
 

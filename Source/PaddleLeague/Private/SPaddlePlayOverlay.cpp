@@ -173,7 +173,7 @@ namespace
     {
         const auto& Chat = Player.GetQuickChat();
         const int32 Local = Lan.LocalSeat();
-        if (!Lan.Lobby.Occupied(Local)) return Top;
+        if (!Lan.Lobby.Human(Local) || Lan.Lobby.Humans() < 2) return Top;
         const double Now = FPlatformTime::Seconds();
         const bool Final = Lan.Score.Phase == EDuelPhase::Finished;
         const bool Open = Chat.Open(Now,Final);
@@ -194,7 +194,7 @@ namespace
             const auto Scope = Chat.Group == PaddleChat::Team ? TEXT("Teammates only") :
                 Chat.Group == PaddleChat::Mute ? TEXT("Only you") : TEXT("Everyone");
             const int32 Rows = Chat.Group == PaddleChat::Mute ?
-                (Chat.MuteAll ? 1 : Lan.Lobby.Count()) : PaddleChat::Choices;
+                (Chat.MuteAll ? 1 : Lan.Lobby.Humans()) : PaddleChat::Choices;
             const float Height = 46 + 30*Rows;
             Box(P,{W,Height},Panel,0,&Touring::Button);
             Label(P+Vec(16,19),Groups[Chat.Group],15,Accent);
@@ -223,7 +223,7 @@ namespace
             int32 Row = 0;
             for (int32 I=0; I<PaddleChat::Choices; ++I)
             {
-                if ((I == 0 && !Lan.Lobby.bDoubles) || (Final && (I==0 || I==2))) continue;
+                if ((I == 0 && !(PaddleChat::Recipients(Lan.Lobby, Local, 0) & ~(1 << Local))) || (Final && (I==0 || I==2))) continue;
                 const Vec R = P+Vec(16+172*(Row%2),45+30*(Row/2));
                 ++Row;
                 Label(R,Shortcut(I),12,Honey);
@@ -290,7 +290,8 @@ namespace
                     Name += TEXT("...");
                 }
                 Label(P+Vec(11,12),Name + Suffix,11,Color);
-                const FString Value = !Seat ? TEXT("HOST") : Driver.Ping < 0 ? TEXT("...") :
+                const FString Value = !Seat ? (Lan.GetNetMode() == NM_Standalone ? TEXT("") : TEXT("HOST")) :
+                    Driver.bBot ? PaddleBotName(Lobby.Difficulty) : Driver.Ping < 0 ? TEXT("...") :
                     FString::Printf(TEXT("%d ms"),Driver.Ping);
                 Label(P+Vec(233,12),Value,11,Cream,1);
             }
@@ -390,7 +391,7 @@ namespace
     {
         const auto& Score = Match.Score;
         const auto& Stats = Score.Stats;
-        const int32 Count = Match.bDoubles ? 4 : 2;
+        const int32 Count = Match.Drivers;
         const uint8 All = (1 << Count) - 1;
         const uint8 Winners = Score.Blue > Score.Orange ? All ^ Match.OrangeSeats : Match.OrangeSeats;
         const uint8 Mvp = Finished ? Stats.MvpMask(Winners) : 0;
@@ -973,7 +974,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     {
         if (Match.Score.Phase != EDuelPhase::Training) Paint.PlayerPings(*Lan);
         const bool Host = Lan->HasAuthority();
-        if (Lan->bShowNetwork)
+        if (Lan->bShowNetwork && Lan->Lobby.Humans() > 1)
         {
             Paint.Network(*Lan,*Player);
             SidebarTop += (Host ? 96.f : 192.f) + 12.f;
@@ -1024,11 +1025,11 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Touring::Label(G,Out,Paint.Layer,Paint.L.Scale,P+Vec(364,26),Scorer,Touring::Font(19),Accent,376);
         Touring::Label(G,Out,Paint.Layer,Paint.L.Scale,P+Vec(364,53),Detail,Touring::Font(13),Cream,376);
         Paint.Label(P+Vec(644,39),FString::Printf(TEXT("%d km/h"),Stats.GoalKmh),18,Cream,.5f);
-        const int32 Count = Match.bDoubles ? 4 : 2;
+        const int32 Count = Match.Voters;
         const bool Voted = Match.LocalSeat >= 0 && (Plan.Votes & (1 << Match.LocalSeat));
         const TCHAR* Key = !Player->UsesMenuGamepad() ? TEXT("Enter") : Player->UsesPlayStation() ? TEXT("Cross") : TEXT("A");
         const FString Prompt = Voted ? FString(TEXT("Voted")) : FString(Key) + TEXT("   Skip");
-        Paint.Label(P+Vec(856,39),Match.bOnline ?
+        Paint.Label(P+Vec(856,39),Match.bOnline && Count > 1 ?
             Prompt + FString::Printf(TEXT("   %d/%d"),int32(FMath::CountBits64(uint64(Plan.Votes))),Count) : Prompt,15,Honey,.5f);
         Paint.Box(P+Vec(0,76),{988,4},Rule);
         Paint.Box(P+Vec(0,76),{988.f*float(FMath::Clamp(Elapsed / Plan.Duration(),0.,1.)),4},Honey);

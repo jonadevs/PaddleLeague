@@ -193,6 +193,7 @@ private:
     bool bSawServerMove = false;
     void RunSmokeTest();
     void RunDoublesTest();
+    void RunFlexibleTest(int32 Humans, bool Uneven);
 #endif
     uint32 AppliedRevision = 0;
     void UpdateLobby();

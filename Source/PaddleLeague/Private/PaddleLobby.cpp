@@ -8,6 +8,27 @@ int32 FPaddleLobby::Count() const
     return Result;
 }
 
+int32 FPaddleLobby::TeamSize(bool Orange) const
+{
+    int32 Size = 0;
+    for (const auto& Player : Players)
+        Size += !Player.Name.IsEmpty() && Player.bOrange == Orange;
+    return Size;
+}
+
+bool FPaddleLobby::CanAddBot(bool Orange) const
+{
+    return !bResuming && Human(0) && Count() < Capacity() && TeamSize(Orange) < (bDoubles ? 2 : 1);
+}
+
+uint8 FPaddleLobby::HumanMask() const
+{
+    uint8 Mask = 0;
+    for (int32 I = 0; I < Capacity(); ++I)
+        if (Human(I)) Mask |= 1 << I;
+    return Mask;
+}
+
 void FPaddleLobby::Connect(int32 Seat)
 {
     if (Seat < 0 || Seat >= Capacity() || Occupied(Seat)) return;
@@ -34,8 +55,7 @@ void FPaddleLobby::ResetReady()
     ++Revision;
     for (auto& Player : Players)
     {
-        Player.bReady = false;
-        Player.bLoaded = false;
+        Player.bReady = Player.bLoaded = Player.bBot;
     }
 }
 
@@ -62,7 +82,8 @@ int32 FPaddleLobby::OptionCount(EPaddleLobbyAction Action)
     case EPaddleLobbyAction::Arena: return int32(EPaddleVisualStyle::Count);
     case EPaddleLobbyAction::Map: return int32(EPaddleMap::Count);
     case EPaddleLobbyAction::Duration: return UE_ARRAY_COUNT(MatchMinutes);
-    case EPaddleLobbyAction::Format:
+    case EPaddleLobbyAction::Format: return 3;
+    case EPaddleLobbyAction::Difficulty: return int32(EPaddleBotLevel::Count);
     case EPaddleLobbyAction::Replays:
     case EPaddleLobbyAction::Boost: return 2;
     default: return 0;
@@ -76,7 +97,8 @@ int32 FPaddleLobby::CurrentOption(EPaddleLobbyAction Action) const
     case EPaddleLobbyAction::Arena: return Arena;
     case EPaddleLobbyAction::Map: return int32(Map);
     case EPaddleLobbyAction::Duration: return MakeArrayView(MatchMinutes).IndexOfByKey(Minutes);
-    case EPaddleLobbyAction::Format: return bDoubles;
+    case EPaddleLobbyAction::Format: return bUneven ? 2 : int32(bDoubles);
+    case EPaddleLobbyAction::Difficulty: return int32(Difficulty);
     case EPaddleLobbyAction::Boost: return bUnlimited;
     case EPaddleLobbyAction::Replays: return !bReplays;
     default: return INDEX_NONE;
@@ -91,7 +113,8 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
     case EPaddleLobbyAction::Arena: return PaddleStyle::GetName(EPaddleVisualStyle(Option));
     case EPaddleLobbyAction::Map: return PaddleMap::Name(EPaddleMap(Option));
     case EPaddleLobbyAction::Duration: return FString::Printf(TEXT("%d minutes"), MatchMinutes[Option]);
-    case EPaddleLobbyAction::Format: return Option ? TEXT("2v2") : TEXT("1v1");
+    case EPaddleLobbyAction::Difficulty: return PaddleBotName(EPaddleBotLevel(Option));
+    case EPaddleLobbyAction::Format: return Option == 2 ? TEXT("1v2") : Option ? TEXT("2v2") : TEXT("1v1");
     case EPaddleLobbyAction::Boost: return Option ? TEXT("Unlimited") : TEXT("Standard");
     case EPaddleLobbyAction::Replays: return Option ? TEXT("Off") : TEXT("On");
     default: return {};
@@ -100,7 +123,7 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
 
 bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, const FString& Text, int32 Option)
 {
-    if (!Occupied(Seat)) return false;
+    if (!Human(Seat)) return false;
     auto& Player = Players[Seat];
     // Browsing is per seat and survives unrelated host edits to room settings.
     if (Action == EPaddleLobbyAction::BrowseCar)
@@ -146,7 +169,12 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
     }
     case EPaddleLobbyAction::SwapTeams:
     {
-        // Swap with the next opponent, keeping both teams within capacity.
+        // Join a friend in a vacant slot, or trade places when the other side is full.
+        if (bDoubles && TeamSize(!Player.bOrange) < 2 && (Count() < Capacity() || TeamSize(Player.bOrange) == 2))
+        {
+            Player.bOrange = !Player.bOrange;
+            break;
+        }
         for (int32 Offset = 1; Offset < Capacity(); ++Offset)
         {
             const int32 Other = (Seat + Offset) % Capacity();
@@ -157,8 +185,29 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         Player.bOrange = !Player.bOrange;
         break;
     }
+    case EPaddleLobbyAction::AddBot:
+    {
+        if (Seat != 0 || (Option != 0 && Option != 1) || !CanAddBot(Option == 1)) return false;
+        int32 Free = 1;
+        while (Occupied(Free)) ++Free;
+        Connect(Free);
+        auto& Bot = Players[Free];
+        Bot.bBot = Bot.bReady = Bot.bLoaded = true;
+        Bot.bOrange = Option == 1;
+        Bot.CarModel = PaddleSkins::Models()[0].Id;
+        Bot.Name = FString::Printf(TEXT("BOT %d"), Free);
+        return true;
+    }
+    case EPaddleLobbyAction::RemoveBot:
+        if (Seat != 0 || !CanRemove(Option, Seen) || !Players[Option].bBot) return false;
+        DisconnectGuest(Option);
+        return true;
+    case EPaddleLobbyAction::Difficulty:
+        Difficulty = EPaddleBotLevel(Option);
+        break;
     case EPaddleLobbyAction::Format:
-        if (Players.Num() > 2) return false;
+        if (Players.Num() > (Option == 0 ? 2 : Option == 2 ? 3 : 4)) return false;
+        bUneven = Option == 2;
         bDoubles = Option != 0;
         if (!bDoubles && Occupied(1)) Players[1].bOrange = !Players[0].bOrange;
         break;
@@ -194,5 +243,5 @@ bool FPaddleLobby::CanStart() const
         if (Player.Name.IsEmpty() || !Player.bLoaded || Player.bChoosingCar || !Player.bReady) return false;
         Orange += Player.bOrange;
     }
-    return Orange * 2 == Capacity();
+    return bUneven ? Orange == 1 || Orange == 2 : Orange * 2 == Capacity();
 }

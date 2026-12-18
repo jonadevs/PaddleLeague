@@ -104,9 +104,11 @@ void APaddleControlsHUD::DrawHUD()
     const int32 Local = Lan ? Lan->SeatOf(Car) : INDEX_NONE;
     const uint8 Seat = Local == INDEX_NONE ? 0 : 1 << Local;
     Match.bDoubles = Lan && Lan->Lobby.bDoubles;
+    Match.Drivers = Lan ? Lan->Lobby.Capacity() : 2;
+    Match.Voters = Lan ? Lan->Lobby.Humans() : 1;
     Match.LocalSeat = Lan ? Local : 0;
     Match.OrangeSeats = 0;
-    for (int32 I = 0; I < (Match.bDoubles ? 4 : 2); ++I)
+    for (int32 I = 0; I < Match.Drivers; ++I)
     {
         // A newly opened room can have a capacity of four and just the host.
         if (Lan && !Lan->Lobby.Occupied(I))

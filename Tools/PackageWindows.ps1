@@ -316,7 +316,7 @@ if ($Friends) {
 }
 # The LAN prototype uses Unreal's startup URL support in Development builds.
 if ($Configuration -eq 'Development') {
-    foreach ($file in 'Host LAN.cmd','Join LAN.cmd','LAN.txt') {
+    foreach ($file in 'Host LAN.cmd','Join LAN.cmd','Offline Teams.cmd','LAN.txt') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "Packaging\$file") -Destination $incoming
     }
 }

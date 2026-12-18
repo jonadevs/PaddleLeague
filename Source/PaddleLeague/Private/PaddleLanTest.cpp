@@ -54,7 +54,7 @@ void APaddleLanState::RunSmokeTest()
         auto* PC = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
         if (!PC || Local < 0 || !PC->Replay.Active()) return;
         // The host waits until every guest has voted, proving a partial vote cannot skip.
-        if (Game && Plan.Votes != (1 << Lobby.Capacity()) - 2) return;
+        if (Game && Plan.Votes != (Lobby.HumanMask() & ~1)) return;
         // The standard singles fixture teleports a stationary ball over the line.
         if (Disable || !Lobby.bReplays || Plan.Length <= 0 || Plan.Length > FPaddleReplayPlan::MaxLength ||
             FMath::Abs(Score.GoalCrossing.X) < APaddleArena::GoalLine || (Lobby.bDoubles && Score.Stats.GoalKmh <= 0))
@@ -79,6 +79,9 @@ void APaddleLanState::RunSmokeTest()
         UE_LOG(LogTemp, Display, TEXT("LAN TEST replay vote seat %d goal %d-%d mask %u"), Local, Score.Blue, Score.Orange, Plan.Votes);
         return;
     }
+    int32 Humans = 0;
+    if (FParse::Value(FCommandLine::Get(), TEXT("FlexHumans="), Humans))
+        return RunFlexibleTest(Humans, FParse::Param(FCommandLine::Get(), TEXT("TestUneven")));
     static const bool bDoubles = FParse::Param(FCommandLine::Get(), TEXT("TestDoubles"));
     if (bDoubles) return RunDoublesTest();
     if (FParse::Param(FCommandLine::Get(), TEXT("TestRemove")))
@@ -102,7 +105,7 @@ void APaddleLanState::RunSmokeTest()
             if (Player->ConfirmRemove != 1 || Game->RemovingGuest.IsValid())
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST removal did not require confirmation"));
             Player->LobbyInput(EKeys::Gamepad_DPad_Down);
-            if (Player->ConfirmRemove != INDEX_NONE || Player->LobbyChoice != PaddleLobbyUI::Boost)
+            if (Player->ConfirmRemove != INDEX_NONE || Player->LobbyChoice != PaddleLobbyUI::Difficulty)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST cannot cancel removal with controller"));
             Player->ChooseLobby(PaddleLobbyUI::Remove1);
             if (Game->RemovingGuest.IsValid()) UE_LOG(LogTemp, Error, TEXT("LAN TEST stale confirmation"));
@@ -373,7 +376,7 @@ void APaddleLanState::RunSmokeTest()
             // Exercise the same paths as a host browsing while the other driver watches.
             static int32 Picker = 0;
             constexpr int32 Fields[] = {PaddleLobbyUI::Format, PaddleLobbyUI::Arena, PaddleLobbyUI::Map,
-                PaddleLobbyUI::Duration, PaddleLobbyUI::Boost};
+                PaddleLobbyUI::Duration, PaddleLobbyUI::Boost, PaddleLobbyUI::Difficulty, PaddleLobbyUI::Replays};
             if (Game && Picker < UE_ARRAY_COUNT(Fields))
             {
                 const int32 Row = Fields[Picker];
@@ -873,6 +876,142 @@ void APaddleLanState::RunSmokeTest()
         ++SmokeStep;
     }
 }
+// Exercise the real lobby and listen host. Add the first bot before the
+// guests join so human votes have a gap between seat 0 and seat 2.
+void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
+{
+    using namespace PaddleLobbyUI;
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController());
+    const int32 Seat = LocalSeat();
+    if (!Player || Seat < 0 || !Ball || (!Game && (!bReady || !ClientStyle))) return;
+    const bool Screens = Game && FParse::Param(FCommandLine::Get(), TEXT("LanScreens"));
+    if (Game && FPlatformTime::Seconds() > SoakLastUpdate + 3.)
+    {
+        SoakLastUpdate = FPlatformTime::Seconds();
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex stage %d phase %d clock %.2f ball %s"), SmokeStep,
+            int32(Score.Phase), Score.Clock, *Ball->GetActorLocation().ToCompactString());
+    }
+    if (Score.Phase == EDuelPhase::Training && Player->InLobby())
+    {
+        if (Game && SmokeStep == 0)
+        {
+            Game->SetMatchSeed(16);
+            Player->ChooseLobby(Format);
+            Player->HighlightLobbyOption(Uneven ? 2 : 1);
+            Player->LobbyInput(EKeys::Enter);
+            Player->ChooseLobby(Difficulty);
+            Player->HighlightLobbyOption(int32(EPaddleBotLevel::Pro));
+            Player->LobbyInput(EKeys::Enter);
+            Player->ChooseLobby(BlueBot);
+            Player->ChooseLobby(Remove1);
+            Player->ChooseLobby(Remove1);
+            if (Cars[1] || Lobby.Occupied(1)) UE_LOG(LogTemp, Error, TEXT("LAN TEST bot removal failed"));
+            if (!Uneven) Player->ChooseLobby(OrangeBot);
+            SmokeStep = 1;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST flexible open"));
+            return;
+        }
+        if (Lobby.Humans() != Humans || SmokeStep >= 2) return;
+        if (Lobby.Count() != Lobby.Capacity())
+        {
+            if (Game) Player->ChooseLobby(Lobby.TeamSize(false) < 2 ? BlueBot : OrangeBot);
+            return;
+        }
+        for (int32 I = 0; I < Lobby.Capacity(); ++I)
+            if (!IsValid(Cars[I]) || !Lobby.Players[I].bLoaded) return;
+        if (Lobby.bUneven != Uneven || Lobby.Difficulty != EPaddleBotLevel::Pro ||
+            (!Uneven && Lobby.Human(1)) || (Humans == 2 && Lobby.Players[2].bOrange))
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect flexible roster"));
+        for (int32 I = 0; I < Lobby.Capacity(); ++I)
+            if (Cars[I]->IsOrange() != Lobby.Players[I].bOrange ||
+                Cars[I]->IsBotDriver() != (Game && !Lobby.Human(I)) ||
+                (Cars[I]->IsBotDriver() && Cars[I]->BotLevel != Lobby.Difficulty))
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect bot authority or team %d"), I);
+        if (Screens)
+        {
+            static const double Start = FPlatformTime::Seconds();
+            static bool Captured = false;
+            if (FPlatformTime::Seconds() - Start < .75) return;
+            if (!Captured)
+            {
+                Captured = true;
+                FScreenshotRequest::RequestScreenshot(TEXT("FlexLobby.png"), true, false);
+                return;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex ready seat %d mask %u"), Seat, Lobby.HumanMask());
+        Player->ChooseLobby(Ready);
+        SmokeStep = 2;
+    }
+    else if (SmokeStep == 2 && Score.Phase == EDuelPhase::Kickoff)
+    {
+        for (int32 I = 1; I < Lobby.Capacity(); ++I)
+            if (!Lobby.Human(I) && !Frame.Cars[I].Throttle) return;
+        if (Game && Humans < 3 && Cars[1]->bCoverTeammate == Cars[3]->bCoverTeammate)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST both bots took same role"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex kickoff seats %d"), Lobby.Capacity());
+        SmokeStep = 3;
+    }
+    else if (SmokeStep == 3 && Game && Score.Phase == EDuelPhase::Kickoff && Uneven)
+    {
+        Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(400,0,APaddleCar::RestMassHeight),180));
+        Cars[1]->Launch(FVector(-1800,0,0));
+        SmokeStep = 4;
+    }
+    else if ((SmokeStep == 3 || SmokeStep == 4) && Game && Score.Phase == EDuelPhase::Playing && Score.Clock < 299.)
+    {
+        // Clear the goal mouth even if an idle human drew the central kickoff spot.
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex attacking after live kickoff"));
+        for (int32 I = 0; I < Lobby.Capacity(); ++I)
+            if (I != 1) Cars[I]->ResetTo(APaddleCar::PlacementFor(FVector(800*I,2200,APaddleCar::RestMassHeight),0));
+        // The orange driver makes real contact and scores.
+        Game->MatchTracker.Kickoff();
+        Ball->ResetTo(FVector(-4550,0,APaddleBall::Radius));
+        Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(-4150,0,APaddleCar::RestMassHeight),180));
+        Cars[1]->Launch(FVector(-2250,0,0));
+        SmokeStep = 5;
+    }
+    else if (Game && Score.Phase == EDuelPhase::Goal) Game->Clock = 0;
+    else if (Score.Phase == EDuelPhase::Finished && SmokeStep < 6)
+    {
+        const auto* Saved = UPaddleCareerSave::Load(Player->GetCareer()->Slot);
+        const auto& Tables = Saved->Current().Tables;
+        const auto Mode = Uneven ? EPaddleCareerMode::Uneven : EPaddleCareerMode::WithBots;
+        if (Score.Stats.Scorer != 1 || Score.Orange != 1 || Tables[0].Games() != 1 ||
+            Tables[int32(Mode)].Games() != 1 || Tables[1].Games() || Tables[2].Games() || Tables[3].Games())
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST incorrect flexible goal or career"));
+        if (Screens)
+        {
+            static const double Start = FPlatformTime::Seconds();
+            if (FPlatformTime::Seconds() - Start < .4) return;
+            static bool Captured = false;
+            if (!Captured)
+            {
+                Captured = true;
+                FScreenshotRequest::RequestScreenshot(TEXT("FlexStats.png"), true, false);
+                return;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex career seat %d"), Seat);
+        for (const auto Event : {IE_Pressed, IE_Released})
+            Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                EKeys::Enter, Event, FPlatformTime::Cycles64()));
+        SmokeStep = 6;
+    }
+    else if (SmokeStep == 6 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime < (Game ? 1.f : 2.5f))
+    {
+        if (Score.Blue || Score.Orange || RematchVotes) UE_LOG(LogTemp, Error, TEXT("LAN TEST stale rematch"));
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST flex rematch seat %d"), Seat);
+        SmokeStep = 7;
+        if (Game)
+        {
+            Player->RequestHome();
+            Player->ChooseHome(1);
+        }
+    }
+}
+
 // Four independent processes. Seat 3 changes sides, every car drives, then
 // the first guest drops mid-rematch while seats 2 and 3 stay connected.
 void APaddleLanState::RunDoublesTest()

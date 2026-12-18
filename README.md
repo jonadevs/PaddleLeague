@@ -1,10 +1,10 @@
 # Paddle League
 
-Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in the tutorial, practise solo, play a five-minute duel against a bot, or host 1v1 or 2v2 over LAN or a private online connection in the Windows Development build.
+Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in the tutorial, practise solo, play a five-minute duel against a bot, or host 1v1, 1v2 or 2v2 over LAN or a private online connection in the Windows Development build.
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Instant goal replays](#instant-goal-replays) for 0.13.0, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+See [Flexible teams](#flexible-teams) for 0.14.0, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
 ## Tutorial
 
@@ -56,7 +56,7 @@ For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120
 
 ## Split Goals
 
-Open **Change court** and select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1 or 2v2. All players need the updated build.
+Open **Change court** and select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1, 1v2 or 2v2. All players need the updated build.
 
 Each end has two 10 m openings, each centred 13 m from the middle of the end wall. Either goal scores one point once the whole ball crosses the line. Drive up the 16 m divider or play a rebound off it. In Free Play, **Defend shot** targets the nearer opening on the selected end. Move the ball across the pitch to practice both sides.
 
@@ -82,7 +82,7 @@ In the LAN or private online lobby, the host opens **Map** to preview **Standard
 
 ### Instant goal replays
 
-Use the same **0.13.0** build on every PC. After a goal in a bot match, 1v1 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.14.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -96,7 +96,7 @@ During LAN and private online matches, tap a group, then tap a choice within thr
 
 | First tap | Audience | 1 / Up | 2 / Right | 3 / Down | 4 / Left |
 |---|---|---|---|---|---|
-| 1 / Up · Team | Your team in 2v2 | I got it! | Take the shot! | Defending! | Need boost! |
+| 1 / Up · Team | Human teammates in 1v2 or 2v2 | I got it! | Take the shot! | Defending! | Need boost! |
 | 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
 | 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
 | 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
@@ -111,13 +111,13 @@ The host accepts only preset IDs and routes team calls by the current sides. Eac
 
 Open **Career** on the main menu. Matches count for **Player 1** immediately. Choose **Rename** to keep those results under your own name, or **+ New profile** to start a separate career. Type up to 16 characters on the keyboard. Select the profile name to cycle through local players. The game remembers the active profile in the **PaddleCareer** save slot on this device. Lobby names, Garage choices and control settings stay independent.
 
-Use Left / Right to switch between all matches, online 1v1, online 2v2 and matches against the bot. LAN and private online matches share the corresponding online table. Each view keeps lifetime totals, current and best winning streaks, the fastest goal credited to you, and the last 12 results with your team's score first. Use Page Up / Page Down or the controller shoulder buttons to browse. OT marks overtime.
+Use Left / Right to switch between All matches, Online 1v1, Online 2v2, Vs bot (offline duels), With bots (team lobbies with bots) and Online 1v2. Human-only matches keep separate records from bot games. LAN and private online matches share the corresponding online table. Each view keeps lifetime totals, current and best winning streaks, the fastest goal credited to you, and the last 12 results with your team's score first. Use Page Up / Page Down or the controller shoulder buttons to browse. OT marks overtime.
 
 Only finished games count. Each rematch counts separately. Free Play, tutorials and games abandoned before the final score leave the tables unchanged. Results start with this version and stay on this PC.
 
 ### Match statistics
 
-Hold **Tab** or **View / Create** in a duel, 1v1 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.
+Hold **Tab** or **View / Create** in a duel, 1v1, 1v2 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.
 
 The goal banner shows the scorer, any assist and ball speed at the line in km/h. The last different teammate to touch the ball within five seconds gets the assist if the other team hasn't taken possession. A deflection that stays on target keeps the attacker's credit. An own goal counts for the opposing team without earning an individual goal.
 
@@ -149,21 +149,38 @@ Each row covers about one second. The host records one row per guest link. Each 
 
 Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free ports. It runs private loopback tests at 30, 50, 100 and 150 ms target round trip with jitter and packet loss. It alternates double jumps and flips and drops both input presses in two cases. Each run checks the per-player traces and saves a summary in `Saved/LanTest`. Scripted goal and demolition setups move bodies deliberately, so use the named kickoff and jump measurements in the guest log when comparing gameplay.
 
+### Flexible teams
+
+Use the same **0.14.0** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+
+| People | Setup |
+|---|---|
+| One | Choose 2v2. Add one bot alongside you and two on the opposite side. |
+| Two | Choose 2v2. Use **Switch teams** to pair up before adding two opposing bots, or add one bot per side. |
+| Three | Choose 1v2, or choose 2v2 and fill the last seat with a bot. |
+| Four | Choose 2v2 and invite all three guests. |
+
+The host selects **+ Add bot** on a team or **Remove → Confirm** beside a bot. **Bot level** applies to all bots in the room. Choose Rookie, Amateur, Pro or All-Star. Bots take real seats. Remove one to make space for a friend. Only human players need to ready up, vote on replays or choose what happens after a match. Reserved seats stay locked for reconnects.
+
+The host simulates the bots. One teammate challenges the ball while a supporting bot covers the goal or moves into the opposite lane. Look for BOT labels on the scoreboard and above the cars.
+
+To test a full game and rematch locally, run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Port 19731` with four free consecutive ports. Use `Trio` for three friends and a bot, `Uneven` for three human players, or `Solo` without `-PrivateLoopback` for offline teams.
+
 ### Match lobby
 
-As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost** or **Replays** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost**, **Replays** or **Bot level** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
-LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 2v2 room for one host and three guests. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
+LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 1v2 or 2v2 room. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 
-Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses an arena, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
+Choose **Edit name** and type up to 16 characters, then press Enter. **Switch teams** moves to an open spot or trades places with the next opponent in seat order, keeping the host and controls unchanged. The host chooses an arena, a 3, 5 or 10 minute clock, and standard or unlimited boost. All players see readiness and guest round-trip time. Teammates can bump each other. Only opponents can demolish a car. Only the obstacles on Reshuffle change between goals. Each player keeps their own camera and graphics quality preferences.
 
 In an ordinary lobby the host can select **Remove** next to a guest and **Confirm** within five seconds. Moving focus, going back or changing the roster cancels confirmation. The guest returns to the menu without an automatic retry. Removal opens the seat and clears ready votes. Anyone who knows the code can try joining again. Open a new room for a different code. Removal is unavailable in a match or during a reconnect pause.
 
-Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All drivers choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. On the results screen, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
+Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All human players choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. On the results screen, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
 
-### Private online 1v1 and 2v2
+### Private online 1v1, 1v2 and 2v2
 
-Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. Share the same code privately with one or three friends. Each guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted lobby for up to four people and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
+Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. Share the same code privately with up to three friends. Each guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted lobby for up to four people and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
 
 For local development, follow [the setup guide](Tools/Packaging/ONLINE.txt) once and save the restricted Epic game client in `%LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini`. This survives rebuilds and works across worktrees. Online play runs in standalone Windows games, including `-game`, outside PIE.
 
@@ -192,11 +209,11 @@ Use identical builds on both PCs. The guest sends the direction of the last jump
 5. After a goal, interrupt the guest connection long enough to reach the retry screen. Note the host's score and time when the seat reservation appears. Reconnect before expiry and verify both players see the same score, clock and names before and after readying up. Then have the host leave through the menu and check the guest returns to the menu.
 6. For any issue, note who hosted, which screen showed it, the match clock, and the F3 readings. A short video from the guest is useful. Leave the room code and client settings out of recordings.
 
-## LAN 1v1 and 2v2
+## LAN 1v1, 1v2 and 2v2
 
-Use the **same Windows Development build** on two or four PCs on a trusted local network. Extract the entire folder on each PC. The normal executable still starts the offline menu.
+Use the **same Windows Development build** on up to four PCs on a trusted local network. Extract the entire folder on each PC. The normal executable still starts the offline menu.
 
-1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Select **Format** for 2v2 in the lobby.
+1. The host opens **Host LAN.cmd** and shares the IPv4 address shown for Wi-Fi or Ethernet. Select **Format** for 1v2 or 2v2 in the lobby.
 2. Each guest opens **Join LAN.cmd** and enters that address. The three-second countdown starts after all drivers ready up. Players use their own controls, camera and graphics settings.
 3. Play the selected duration, including last ball and sudden death. All players press **Enter** or **A / Cross** at the result to play again.
 4. **Esc / Menu** opens settings while play continues. Move up from the first row to the Leave button, or press **M / X** there. The confirmation starts on **Stay**. If the guest leaves, the host waits for a new player. If the host leaves, the session ends.

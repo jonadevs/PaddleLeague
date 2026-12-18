@@ -12,6 +12,9 @@ Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
 A gamepad is recommended; keyboard and mouse also work.
 
 Choose Free Play to practise or Play 1v1 for a five-minute match against the bot.
+In a Development build, open Offline Teams.cmd to play 2v2 without a network.
+Choose Format > 2v2, add one bot to your team and two to the other side,
+then select Bot level and Ready up.
 From Free Play on the main menu, press Up to reach Map. Use Left / Right to
 choose Standard, Raised Goals or Reshuffle, then pick your mode.
 

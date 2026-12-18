@@ -29,12 +29,12 @@ namespace PaddleChat
 
     uint8 Recipients(const FPaddleLobby& Lobby, int32 Sender, int32 Id)
     {
-        if (!Phrase(Id) || !Lobby.Occupied(Sender) || Sender >= Lobby.Capacity()) return 0;
+        if (!Phrase(Id) || !Lobby.Human(Sender) || Sender >= Lobby.Capacity()) return 0;
         const bool TeamOnly = Id / Choices == Team;
         if (TeamOnly && !Lobby.bDoubles) return 0;
         uint8 Mask = 0;
         for (int32 I=0; I<Lobby.Capacity(); ++I)
-            if (Lobby.Occupied(I) && (!TeamOnly || Lobby.Players[I].bOrange == Lobby.Players[Sender].bOrange))
+            if (Lobby.Human(I) && (!TeamOnly || Lobby.Players[I].bOrange == Lobby.Players[Sender].bOrange))
                 Mask |= 1 << I;
         return Mask;
     }
@@ -67,7 +67,7 @@ namespace PaddleChat
     {
         if (Choice == Choices - 1) return INDEX_NONE;
         for (int32 I=0; I<Lobby.Capacity(); ++I)
-            if (I != Local && Lobby.Occupied(I) && Choice-- == 0) return I;
+            if (I != Local && Lobby.Human(I) && Choice-- == 0) return I;
         return INDEX_NONE;
     }
 
@@ -118,7 +118,7 @@ bool APaddlePlayerController::QuickChatInput(const FInputKeyEventArgs& Args)
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (!State || State->Score.Phase == EDuelPhase::Training) return false;
     const int32 Local = State->LocalSeat();
-    if (!State->Lobby.Occupied(Local)) return false;
+    if (!State->Lobby.Human(Local) || State->Lobby.Humans() < 2) return false;
     const double Now = FPlatformTime::Seconds();
     const bool Finished = State->Score.Phase == EDuelPhase::Finished;
     const bool Open = Chat.Open(Now,Finished);
@@ -137,9 +137,9 @@ bool APaddlePlayerController::QuickChatInput(const FInputKeyEventArgs& Args)
     {
         // Leave vertical results navigation available until a group opens.
         if (Finished && Key.IsGamepadKey() && (Choice == 0 || Choice == 2)) return false;
-        if (Choice == Team && !State->Lobby.bDoubles)
+        if (Choice == Team && !(Recipients(State->Lobby, Local, 0) & ~(1 << Local)))
         {
-            Chat.Notify(TEXT("Team chat needs 2v2"),Now);
+            Chat.Notify(TEXT("No human teammate for team chat"),Now);
             return true;
         }
         Chat.Group = Choice;

@@ -6,6 +6,7 @@ param(
     [switch]$Render,
     [ref]$RunDirectory,
     [switch]$Doubles,
+    [ValidateSet('Solo','Coop','Trio','Uneven')][string]$Flexible,
     [ValidateRange(0,400)][int[]]$GuestRttMs,
     [ValidateRange(0,3600)][int]$SoakSeconds = 0,
     [ValidateSet('None','Remove','Mismatch')][string]$LobbyTest = 'None',
@@ -45,6 +46,13 @@ if ($Doubles) {
     $Reconnect = $true
 }
 $sides = @('Blue','Orange')
+if ($Flexible) {
+    if ($Doubles -or $Reconnect -or $NoReplays -or $LobbyTest -ne 'None' -or $Port -gt 65532) {
+        throw 'Flexible teams use their own lobby, replay and rematch checks. Reserve four ports.'
+    }
+    if ($Flexible -eq 'Solo') { $sides = @('Blue') }
+    if ($Flexible -in 'Trio','Uneven') { $sides += 'Blue2' }
+}
 if ($Doubles) { $sides += @('Blue2','Orange2') }
 if (($RaisedGoals -and $Reshuffle) -or ($SplitGoals -and ($RaisedGoals -or $Reshuffle))) { throw 'Choose one map.' }
 if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
@@ -74,6 +82,10 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
     $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
+    if ($Flexible) {
+        $options += " -FlexHumans=$($sides.Count)"
+        if ($Flexible -eq 'Uneven') { $options += ' -TestUneven' }
+    }
     if ($NoReplays) { $options += ' -TestNoReplays' }
     if ($Vehicles) { $options += ' -TestVehicles' }
     if ($SoakSeconds) { $options += " -LanSoakSeconds=$SoakSeconds" }
@@ -125,11 +137,13 @@ function Wait-LanEvent($Process, [string]$Side, [string]$Event, [int]$Seconds = 
 }
 $players = @{}
 try {
-    $players.Blue = Start-LanPlayer Blue '/Engine/Maps/Entry?listen'
+    $hostMap = if ($Flexible -eq 'Solo') { '/Engine/Maps/Entry?TeamPractice' } else { '/Engine/Maps/Entry?listen' }
+    $players.Blue = Start-LanPlayer Blue $hostMap
     if ($PrivateLoopback) { Wait-LanEvent $players.Blue Blue 'Private match host connected' }
     Wait-LanEvent $players.Blue Blue 'LAN waiting for opponent'
     if ($Doubles) { Wait-LanEvent $players.Blue Blue 'LAN TEST doubles open' }
-    foreach ($side in $sides[1..($sides.Count - 1)]) {
+    if ($Flexible) { Wait-LanEvent $players.Blue Blue 'LAN TEST flexible open' }
+    foreach ($side in ($sides | Select-Object -Skip 1)) {
         $players[$side] = Start-LanPlayer $side "127.0.0.1:$Port"
         if ($LobbyTest -eq 'Mismatch') { break }
         if ($PrivateLoopback) { Wait-LanEvent $players[$side] $side 'Private match guest connected' }
@@ -156,6 +170,16 @@ try {
     }
     foreach ($side in $sides) {
         $log = "$run\$side.log"
+        if ($Flexible) {
+            foreach ($event in 'flex kickoff','replay vote seat','flex career seat','flex rematch seat') {
+                if (!(Select-String -Quiet -SimpleMatch "LAN TEST $event" $log)) { throw "Missing $event in $log" }
+            }
+            if (Select-String -Quiet -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log) {
+                throw "Unexpected error in $log"
+            }
+            (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line
+            continue
+        }
         $chat = if ($Doubles) { 'teams and global' } else { 'global and mute' }
         $voted = Select-String -Quiet -SimpleMatch "LAN TEST replay vote seat" $log
         if ($voted -eq [bool]$NoReplays) { throw "Unexpected replay vote state in $log" }

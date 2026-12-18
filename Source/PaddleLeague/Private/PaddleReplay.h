@@ -30,7 +30,7 @@ struct FPaddleReplayPlan
     int32 SlowLength() const { return FMath::Min(Length, SlowSteps); }
     int32 Duration() const { return Length + SlowLength() + HoldSteps; }
     double SourceStep(double Elapsed) const;
-    bool Vote(int32 Seat, int32 Players);
+    bool Vote(int32 Seat, uint8 Voters);
 };
 
 // The buffer contains only visual poses. No replay sample is fed back to Chaos or prediction.

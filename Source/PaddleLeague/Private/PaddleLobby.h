@@ -2,13 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "PaddleStyle.h"
+#include "PaddleBot.h"
 #include "PaddleMap.h"
 #include "PaddleLobby.generated.h"
 
 UENUM()
 enum class EPaddleLobbyAction : uint8
 {
-    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format, BrowseCar, EquipCar, Replays
+    Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Return, Map, Release, Format, BrowseCar, EquipCar, Replays, Difficulty, AddBot, RemoveBot
 };
 
 USTRUCT()
@@ -20,6 +21,8 @@ struct FPaddleSeat
     FString Name;
     UPROPERTY()
     bool bOrange = false;
+    UPROPERTY()
+    bool bBot = false;
     UPROPERTY()
     bool bLoaded = false;
     UPROPERTY()
@@ -64,7 +67,17 @@ struct FPaddleLobby
     UPROPERTY()
     bool bDoubles = false;
 
-    int32 Capacity() const { return bDoubles ? 4 : 2; }
+    UPROPERTY()
+    bool bUneven = false;
+    UPROPERTY()
+    EPaddleBotLevel Difficulty = EPaddleBotLevel::Amateur;
+
+    int32 Capacity() const { return bUneven ? 3 : bDoubles ? 4 : 2; }
+    int32 TeamSize(bool Orange) const;
+    bool CanAddBot(bool Orange) const;
+    bool Human(int32 Seat) const { return Occupied(Seat) && !Players[Seat].bBot; }
+    uint8 HumanMask() const;
+    int32 Humans() const { return int32(FMath::CountBits64(HumanMask())); }
     bool Occupied(int32 Seat) const { return Players.IsValidIndex(Seat) && !Players[Seat].Name.IsEmpty(); }
     bool CanRemove(int32 Target, uint32 Seen) const
     {

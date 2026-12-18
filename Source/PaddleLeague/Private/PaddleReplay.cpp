@@ -25,11 +25,11 @@ double FPaddleReplayPlan::SourceStep(double Elapsed) const
     return FMath::Clamp(Elapsed - SlowTime * .5, 0., double(Length));
 }
 
-bool FPaddleReplayPlan::Vote(int32 Seat, int32 Players)
+bool FPaddleReplayPlan::Vote(int32 Seat, uint8 Voters)
 {
-    if (Players < 1 || Players > 4 || Seat < 0 || Seat >= Players) return false;
+    if (Seat < 0 || Seat >= 4 || !(Voters & (1 << Seat))) return false;
     Votes |= 1 << Seat;
-    return Votes == (1 << Players) - 1;
+    return Votes == Voters;
 }
 
 void FPaddleReplay::Record(const FSample& Frame)

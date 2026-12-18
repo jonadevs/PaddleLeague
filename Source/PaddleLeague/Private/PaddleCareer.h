@@ -9,7 +9,7 @@ struct FPaddleScore;
 struct FPaddleLobby;
 
 UENUM()
-enum class EPaddleCareerMode : uint8 { All, Singles, Doubles, Bot };
+enum class EPaddleCareerMode : uint8 { All, Singles, Doubles, Bot, WithBots, Uneven, Count };
 
 USTRUCT()
 struct FPaddleCareerMatch
@@ -72,7 +72,7 @@ struct FPaddleCareerProfile
     FString Name = TEXT("Player 1");
     // All matches has its own chronological streak and history across modes.
     UPROPERTY()
-    FPaddleCareerTable Tables[4];
+    FPaddleCareerTable Tables[6];
 };
 
 UCLASS()

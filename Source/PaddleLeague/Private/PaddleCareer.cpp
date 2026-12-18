@@ -70,6 +70,7 @@ bool UPaddleCareerSave::Record(const FPaddleScore& Score, int32 Seat, const FPad
     uint8 Orange = 2;
     if (Lobby)
     {
+        if (!Lobby->Human(Seat)) return false;
         Orange = 0;
         for (int32 I = 0; I < Lobby->Capacity(); ++I)
         {
@@ -82,12 +83,14 @@ bool UPaddleCareerSave::Record(const FPaddleScore& Score, int32 Seat, const FPad
         for (const auto& Entry : Profile.Tables[0].Recent)
             if (Entry.Id == Score.Stats.MatchId) return false;
 
-    const uint8 All = Lobby && Lobby->bDoubles ? 15 : 3;
+    const uint8 All = Lobby ? (1 << Lobby->Capacity()) - 1 : 3;
     const uint8 Winners = Score.Orange > Score.Blue ? Orange : All ^ Orange;
     FPaddleCareerMatch Match;
     Match.Id = Score.Stats.MatchId;
     Match.Played = FDateTime::Now();
     Match.Mode = !Lobby ? EPaddleCareerMode::Bot :
+        Lobby->Humans() < Lobby->Capacity() ? EPaddleCareerMode::WithBots :
+        Lobby->bUneven ? EPaddleCareerMode::Uneven :
         Lobby->bDoubles ? EPaddleCareerMode::Doubles : EPaddleCareerMode::Singles;
     Match.Map = Map;
     Match.ForGoals = Orange & (1 << Seat) ? Score.Orange : Score.Blue;

@@ -135,7 +135,7 @@ public:
     // Runs a scripted scenario from the next physics step on (PaddleScript.h). Tests only.
     void RunScript(const TSharedRef<struct FPaddleScript>& Script);
     // A second car for scripted scenarios, outside a duel. Removed again by ReturnToTraining.
-    APaddleCar* SpawnRival(const FTransform& Start);
+    APaddleCar* SpawnRival(const FTransform& Start, int32 Seat = 1);
     const FPaddleMatchTrace& GetMatchTrace() const { return Trace; }
 
 protected:

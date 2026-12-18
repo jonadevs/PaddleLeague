@@ -1,10 +1,13 @@
 Paddle League - Multiplayer / Windows Development
 
-Use the same extracted build on two or four PCs on the same trusted local network.
+Use the same extracted build on up to four PCs on the same trusted local network.
 No account, rented server or internet matchmaking is needed.
 
 1. One player opens Host LAN.cmd. Copy the IPv4 address for the active network.
-   In the match lobby, open Format and confirm 2v2 for four players.
+   Choose Format for 1v1, 1v2 or 2v2. Select + Add bot on either side.
+   Bot level applies to all bots. Remove then Confirm frees a seat.
+   Only people need to ready up or vote. For solo play with bots,
+   open Offline Teams.cmd instead. No connection is needed.
 2. Each guest opens Join LAN.cmd and enters that address, e.g. 192.168.1.23.
    Edit your names or switch teams. The host can preview maps and arenas
    and set duration, boost and replays. Press Cross / A / Enter to open a list,

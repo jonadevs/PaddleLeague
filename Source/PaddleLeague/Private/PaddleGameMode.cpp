@@ -146,7 +146,8 @@ void APaddleGameMode::StartPlay()
     Super::StartPlay();
     if (bLan)
     {
-        if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
+        if (GetNetMode() == NM_ListenServer)
+            if (auto* Online = UPaddleOnline::Get(GetWorld())) Online->Arrived();
         UE_LOG(LogPaddleGame, Display, TEXT("LAN waiting for opponent"));
         return;
     }
@@ -282,22 +283,23 @@ void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
     PendingScript = Script;
 }
 
-APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start)
+APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start, int32 Seat)
 {
-    if (!IsValid(Drivers[1]))
+    auto& Rival = Drivers[Seat];
+    if (!IsValid(Rival))
     {
-        Drivers[1] = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
+        Rival = GetWorld()->SpawnActorDeferred<APaddleCar>(APaddleCar::StaticClass(), FTransform::Identity,
             nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-        if (!Drivers[1]) return nullptr;
-        Drivers[1]->SetRival();
-        Drivers[1]->SetBotDriver();
-        Drivers[1]->FinishSpawning(Start);
+        if (!Rival) return nullptr;
+        Rival->SetRival();
+        Rival->SetBotDriver();
+        Rival->FinishSpawning(Start);
     }
     else
     {
-        Drivers[1]->ResetTo(Start);
+        Rival->ResetTo(Start);
     }
-    return Drivers[1].Get();
+    return Rival.Get();
 }
 
 void APaddleGameMode::StepScript(APaddleCar* Car, APaddleCar* Rival, APaddleBall* StepBall)
@@ -481,7 +483,8 @@ void APaddleGameMode::AddEvent(const FString& Event)
 
 void APaddleGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
-    bLan = UGameplayStatics::HasOption(Options, TEXT("listen"));
+    // Team practice reuses the lobby and match rules without opening a listen socket.
+    bLan = UGameplayStatics::HasOption(Options, TEXT("listen")) || UGameplayStatics::HasOption(Options, TEXT("TeamPractice"));
     if (bLan)
     {
         GameStateClass = APaddleLanState::StaticClass();
@@ -688,7 +691,30 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         if (Index == 0 && State->ReservedSeconds > 0 && Revision == State->Lobby.Revision) ReleaseSeat(*State);
         return;
     }
-    if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
+    if (Action == EPaddleLobbyAction::AddBot || Action == EPaddleLobbyAction::RemoveBot)
+    {
+        // Only publish a new roster once its corresponding pawn exists.
+        FPaddleLobby Next = State->Lobby;
+        if (!Next.Apply(Index, Action, Revision, Text, Option)) return;
+        if (Action == EPaddleLobbyAction::AddBot)
+        {
+            int32 Slot = 1;
+            while (State->Lobby.Occupied(Slot)) ++Slot;
+            if (Controllers[Slot].IsValid() || IsValid(Drivers[Slot])) return;
+            auto* Bot = SpawnRival(KickoffPlacement(Slot, Next.Players[Slot].bOrange), Slot);
+            if (!Bot) return;
+            State->Cars[Slot] = Bot;
+        }
+        else
+        {
+            if (!IsValid(Drivers[Option]) || !Drivers[Option]->IsBotDriver()) return;
+            Drivers[Option]->Destroy();
+            Drivers[Option] = nullptr;
+            State->Cars[Option] = nullptr;
+        }
+        State->Lobby = MoveTemp(Next);
+    }
+    else if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
     State->ForceNetUpdate();
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {
@@ -717,7 +743,7 @@ void APaddleGameMode::LanReady(APlayerController* Sender, bool bRematch)
     if (!State->Lobby.Occupied(Index) || State->Lobby.Players[Index].bChoosingCar) return;
     // Keep the result visible until all players have responded. A rematch needs unanimity.
     const uint8 Seat = 1 << Index;
-    const uint8 All = (1 << State->Lobby.Capacity()) - 1;
+    const uint8 All = State->Lobby.HumanMask();
     State->RematchVotes &= ~Seat;
     State->LobbyVotes &= ~Seat;
     (bRematch ? State->RematchVotes : State->LobbyVotes) |= Seat;
@@ -875,7 +901,7 @@ void APaddleGameMode::VoteReplay(APlayerController* Sender, const FGuid& Match, 
     const int32 Seat = Lan ? SeatFor(Sender) : 0;
     if (Seat < 0 || !Drivers[Seat] || Drivers[Seat].Get() != Sender->GetPawn() ||
         (Lan && !Lan->Lobby.Occupied(Seat))) return;
-    if (Replay.Vote(Seat, Lan ? Lan->Lobby.Capacity() : 1)) PhaseSteps = 1;
+    if (Replay.Vote(Seat, Lan ? Lan->Lobby.HumanMask() : 1)) PhaseSteps = 1;
     if (Lan) Lan->ForceNetUpdate();
 }
 

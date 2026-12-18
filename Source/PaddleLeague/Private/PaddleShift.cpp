@@ -18,6 +18,7 @@ namespace
     constexpr double ShiftDuration = 1.2;
     constexpr double WalkSpeed = 400;
     constexpr double SprintSpeed = 1500;
+    constexpr double SkateSpeed = 2000;
     constexpr double TakeoffSpeed = 720;
     constexpr double Gravity = 1300; // 2 m apex in 0.55 s, below the Standard goal crossbar.
     constexpr double BoomLength = 285;
@@ -59,9 +60,20 @@ FString APaddleCar::ShiftHint() const
     {
     case FPaddleShift::EForm::Walking:
         if (Shift->Height > 0) return TEXT("Land to drive");
+        if (Shift->Kinematic())
+        {
+            if (Shift->bSliding) return TEXT("Sliding");
+            const auto* LocalPlayerController = Cast<APaddlePlayerController>(GetController());
+            const bool Wall = GetActorUpVector().Z < .86;
+            const TCHAR* Action = Wall ? TEXT("Wall run") : Shift->Skate > .5 ? TEXT("Skating") : nullptr;
+            if (Action && LocalPlayerController)
+                return FString::Printf(TEXT("%s    /    %s   %s"), Action, *LocalPlayerController->PlayBindingLabel(EPaddleControl::Jump),
+                    Wall ? TEXT("Wall jump") : TEXT("Jump"));
+        }
         if (const auto* Player = Cast<APaddlePlayerController>(GetController()))
-            return FString::Printf(TEXT("Drive    /    %s   Sprint    /    %s   Jump"),
-                *Player->PlayBindingLabel(EPaddleControl::Boost), *Player->PlayBindingLabel(EPaddleControl::Jump));
+            return FString::Printf(TEXT("Drive    /    %s%s   %s    /    %s   Jump"),
+                Shift->Kinematic() ? TEXT("Hold ") : TEXT(""), *Player->PlayBindingLabel(EPaddleControl::Boost),
+                Shift->Kinematic() ? TEXT("Skate") : TEXT("Sprint"), *Player->PlayBindingLabel(EPaddleControl::Jump));
         return TEXT("Drive");
     case FPaddleShift::EForm::Unfolding: return TEXT("Unfolding...");
     case FPaddleShift::EForm::Folding: return TEXT("Folding...");
@@ -101,10 +113,12 @@ void FPaddleShift::Request()
             return;
         }
     }
-    if (Height > 0) return;
+    if (bAirborne || Height > 0) return;
+    if (Kinematic() && (Car.GetActorUpVector().Z < .997 || FMath::Abs(Car.GetActorLocation().Z-Ground) > 4))
+        return Block(TEXT("Move into open space on flat ground"));
     if (!HasRoom()) return Block(TEXT("Move into open space"));
     bBraking = false;
-    Velocity = FVector::ZeroVector;
+    ResetMovement();
     if (const auto* Game = Car.GetWorld()->GetAuthGameMode<APaddleGameMode>(); Game && Game->IsDuel())
     {
         Car.FormStep = Car.FormStep ? APaddleCar::WalkStep + 1 : 1;
@@ -163,9 +177,9 @@ void FPaddleShift::Reset()
     Car.FormStep = 0;
     Car.CourtAudio->Inputs->OnFoot.Store(false);
     Progress = Stride = Gait = HintTime = Focus = 0;
-    Run = Height = VerticalSpeed = Landing = 0;
+    Run = Landing = 0;
     bBraking = false;
-    Velocity = FVector::ZeroVector;
+    ResetMovement();
     Car.CourtAudio->Inputs->Servo.Store(0);
     Pose();
 }
@@ -220,96 +234,196 @@ FVector FPaddleShift::MoveInput(float Delta, APaddlePlayerController& Player)
     return FRotator(0,OrbitYaw,0).RotateVector(Axis.GetClampedToMaxSize(1));
 }
 
+void FPaddleShift::ResetMovement()
+{
+    Velocity = FVector::ZeroVector;
+    SprintTime = GripTime = DetachTime = Skate = WheelRoll = Height = 0;
+    bAirborne = bSliding = false;
+    Car.CourtAudio->Inputs->Skate.Store(0);
+}
+
 void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
 {
-    const FVector Direction = MoveInput(Delta, Player);
+    const FVector Input = MoveInput(Delta, Player);
     auto& Audio = *Car.CourtAudio->Inputs;
     Landing = FMath::Max(0., Landing - Delta * 5.);
-    // The pawn consumes the press counter after this tick, including taps
-    // while airborne. Neither a hold nor a second tap queues another takeoff.
-    if (Height == 0 && Car.Controls.JumpPresses > Car.JumpPressesUsed)
+    // Consume a press just once even when the frame needs multiple sweeps.
+    if (!bAirborne && !bSliding && Car.Controls.JumpPresses > Car.JumpPressesUsed)
     {
-        VerticalSpeed = TakeoffSpeed;
-        Landing = 0;
+        const FVector Up = Car.GetActorUpVector();
+        Velocity += Up * FMath::Lerp(TakeoffSpeed, 1050., 1.-Up.Z);
+        bAirborne = true;
+        DetachTime = .25;
+        GripTime = Landing = HintTime = 0;
         Audio.Jump.Store(.85f);
     }
-    const bool Airborne = Height > 0 || VerticalSpeed > 0;
-    const double Speed = Car.Controls.bBoost ? SprintSpeed : WalkSpeed;
-    const FVector Want = Direction * Speed;
-    // Keep launch momentum when the stick is released. Allow modest air steering.
-    if (!Airborne || !Want.IsNearlyZero())
-    {
-        const bool Fast = Speed > WalkSpeed || Velocity.Size() > WalkSpeed;
-        const double Acceleration = Airborne ? 950. : (Fast ? 4900. : 2300.);
-        Velocity = FMath::VInterpConstantTo(Velocity, Want, Delta, Acceleration);
-    }
-    if (!Velocity.IsNearlyZero())
-    {
-        const double Yaw = FMath::FixedTurn(Car.GetActorRotation().Yaw, Velocity.Rotation().Yaw, Delta * 580.);
-        Car.SetActorRotation(FRotator(0,Yaw,0));
-    }
-    // Slide along the banks instead
-    // of climbing them. The real capsule pushes the free ball through Chaos.
-    const FVector Start = Car.GetActorLocation();
-    FVector Move = Velocity * Delta;
+
+    // At full tilt the entire bank takes about .2 s. Bound the distance
+    // between probes, independent of rendering rate.
+    const int32 Steps = FMath::Max(1, FMath::CeilToInt(Delta * 120.));
+    for (int32 I=0; I<Steps; ++I)
+        MoveStep(Delta / Steps, Input, Car.Controls.bBoost);
+
+    const double Speed = Velocity.Size();
+    const double Travel = bAirborne ? 0. : Speed * Delta;
+    const bool Rolling = SprintTime >= .5 && !bAirborne && !bSliding;
+    const double OldSkate = Skate;
+    Skate = FMath::FInterpConstantTo(Skate, Rolling ? 1. : 0., Delta, 5.);
+    if (OldSkate == 0 && Skate > 0) Audio.Clank.Store(.26f);
+    WheelRoll = FMath::UnwindDegrees(WheelRoll - FMath::RadiansToDegrees(Travel * Skate / 16.5));
+    Audio.Skate.Store(bAirborne ? 0.f : float(Skate * FMath::Min(1., Speed / SkateSpeed)));
+    // Height drives the tuck, not contact. A runner high up the wall still
+    // has both feet planted. Do not feed world altitude into the camera.
+    Height = bAirborne ? FMath::Min(180., Height + 700.*Delta) : 0.;
+    Run = FMath::FInterpTo(Run, FMath::SmoothStep(WalkSpeed, SprintSpeed, Speed), Delta, 14.);
+    const double StepWeight = bAirborne || bSliding ? 0. : (1.-Skate) * FMath::Min(1., Speed / WalkSpeed);
+    Gait = FMath::FInterpTo(Gait, StepWeight, Delta, 16.);
+    const double Previous = Stride;
+    Stride = FMath::Fmod(Stride + Travel * StepWeight / FMath::Max(124., Speed / 3.5), 1.);
+    if ((Previous < .5) != (Stride < .5)) Audio.Footstep.Store((.48 + .16 * Run) * StepWeight);
+}
+
+void FPaddleShift::MoveStep(double Dt, const FVector& Input, bool Sprint)
+{
+    const FVector WorldUp = FVector::UpVector;
+    FVector Up = Car.GetActorUpVector();
+    FVector Forward = Car.GetActorForwardVector();
+    FVector Center = Capsule->GetComponentLocation();
     const FCollisionObjectQueryParams Court(ECC_WorldStatic);
-    const FCollisionShape Shape = FCollisionShape::MakeCapsule(WalkerRadius,HalfHeight-2);
-    for (int32 Pass = 0; Pass < 4 && !Move.IsNearlyZero(); ++Pass)
+    const auto* World = Car.GetWorld();
+    DetachTime = FMath::Max(0., DetachTime-Dt);
+    const bool DrivingWheels = Sprint && !Input.IsNearlyZero();
+    if (!DrivingWheels || bSliding) SprintTime = 0;
+    else if (!bAirborne) SprintTime = FMath::Min(.5, SprintTime+Dt);
+    const double Speed = !Sprint ? WalkSpeed : SprintTime >= .5 ? SkateSpeed : SprintSpeed;
+    // Rotate the input plane with the pitch. Holding the same direction into
+    // the bank becomes vertical travel, while a sideways input stays lateral.
+    const FQuat Tilt = FQuat::FindBetweenNormals(WorldUp, Up);
+    if (!bAirborne)
     {
-        // Sweep at pitch height even during a jump. Otherwise we could cross
-        // a curved bank in midair and end up embedded in it on landing.
-        const FVector Center = Capsule->GetComponentLocation() - FVector::UpVector * Height;
-        FHitResult Hit;
-        if (!Car.GetWorld()->SweepSingleByObjectType(Hit,Center,Center+Move,FQuat::Identity,Court,Shape))
+        if (DrivingWheels && Velocity.Size() >= 800.) GripTime = .14;
+        else GripTime = FMath::Max(0., GripTime-Dt);
+        bSliding = Up.Z < .86 && GripTime <= 0.;
+        if (bSliding)
         {
-            Car.AddActorWorldOffset(Move);
-            break;
+            // Lose the upward drive, keep tangential momentum and slide down.
+            Velocity += FVector::VectorPlaneProject(-WorldUp * Gravity, Up) * Dt;
+            Velocity *= FMath::Exp(-.65*Dt);
+            // Slipping costs uphill grip, never the ability to steer sideways.
+            const FVector Side = FVector::CrossProduct(WorldUp,Up).GetSafeNormal();
+            const double Along = Input.Dot(Side);
+            if (FMath::Abs(Along) > .05)
+                Velocity += Side * FMath::Clamp(Along*Speed - Velocity.Dot(Side), -2300.*Dt, 2300.*Dt);
         }
-        // Sweeps starting a fraction inside a ramp report a zero-time hit even
-        // when walking away. Resolve it horizontally, keeping the jump arc intact.
-        const FVector Normal = Hit.Normal.GetSafeNormal2D();
-        if (Normal.IsNearlyZero()) break;
-        constexpr double Gap = 1.; // cm, independent of speed and frame rate
-        const double Into = -Move.Dot(Normal);
-        if (Hit.bStartPenetrating || Into <= 0.)
+        else
         {
-            // Bound corrections on nearly horizontal triangles. Retry the original
-            // movement so a separating or tangential input is never projected away.
-            const double Depth = Hit.PenetrationDepth / Hit.Normal.Size2D();
-            Car.AddActorWorldOffset(Normal * (FMath::Min(Depth, 8.) + Gap));
-            continue;
+            FVector Desired = Tilt.RotateVector(Input) * Speed;
+            const FVector Climb = FVector::VectorPlaneProject(WorldUp, Up).GetSafeNormal();
+            // A shallow bank is walkable. Keep steering along or back down it
+            // when walking into the steep section without powered traction.
+            // Start braking a walking stride before the loss of grip.
+            if (!Sprint && Up.Z < .94)
+                Desired -= Climb * FMath::Max(0., Desired.Dot(Climb));
+            if (Sprint && Up.Z < .9)
+                Desired -= Climb * (FMath::Max(0.,Desired.Dot(Climb)) * .4 * (1.-Up.Z));
+            const double Accel = SprintTime >= .5 ? 3200. : Sprint || Velocity.Size() > WalkSpeed ? 4900. : 2300.;
+            Velocity = FMath::VInterpConstantTo(Velocity, Desired, Dt, Accel);
         }
-        const double Travel = FMath::Max(0., Hit.Time - Gap / Into);
-        Car.AddActorWorldOffset(Move * Travel);
-        // Only discard the inward component. Keep the whole tangential step.
-        Velocity = FVector::VectorPlaneProject(Velocity, Normal);
-        Move = FVector::VectorPlaneProject(Move * (1.-Travel), Normal);
     }
-    if (Airborne)
+    else
     {
-        Height = FMath::Max(0., Height + (VerticalSpeed - .5 * Gravity * Delta) * Delta);
-        VerticalSpeed -= Gravity * Delta;
-        FVector Position = Car.GetActorLocation();
-        Position.Z = Ground + Height;
-        Car.SetActorLocation(Position);
-        if (Height == 0)
+        // Release preserves takeoff momentum. Air steering never replaces the
+        // vertical component or allows a second press to queue another jump.
+        if (!Input.IsNearlyZero())
         {
-            VerticalSpeed = 0;
-            Landing = 1;
-            Audio.Clank.Store(.9f);
+            const FVector Horizontal = FMath::VInterpConstantTo(FVector(Velocity.X,Velocity.Y,0),
+                Input*Speed, Dt, 950.);
+            Velocity.X = Horizontal.X;
+            Velocity.Y = Horizontal.Y;
         }
-        Gait = FMath::FInterpTo(Gait, 0., Delta, 10.);
-        return;
+        Velocity.Z -= Gravity * Dt;
+        const FVector NextUp = FMath::Lerp(Up,WorldUp,FMath::Min(1.,Dt*12.)).GetSafeNormal();
+        Forward = FQuat::FindBetweenNormals(Up,NextUp).RotateVector(Forward);
+        Up = NextUp;
     }
 
-    const double Distance = FVector::Dist2D(Start,Car.GetActorLocation());
-    const double ActualSpeed = Distance / FMath::Max(.0001f, Delta);
-    Run = FMath::FInterpTo(Run, FMath::SmoothStep(WalkSpeed, SprintSpeed, ActualSpeed), Delta, 14.);
-    Gait = FMath::FInterpTo(Gait, FMath::Clamp(ActualSpeed / WalkSpeed,0.,1.), Delta, 16.);
-    const double Previous = Stride;
-    // A longer stride caps cadence while the powered legs are sprinting.
-    Stride = FMath::Fmod(Stride + Distance / FMath::Max(124., ActualSpeed / 3.5), 1.);
-    if ((Previous < .5) != (Stride < .5)) Audio.Clank.Store(.48f + .16f * Run);
+    // Sweep the body for obstacles, independently of the short foot probe.
+    // Leave room for the bank to rise under the toes between successive steps.
+    const auto Shape = FCollisionShape::MakeCapsule(WalkerRadius, HalfHeight-3);
+    const FQuat Rotation = FQuat::FindBetweenNormals(WorldUp, Up);
+    FVector Move = Velocity * Dt;
+    for (int32 Pass=0; Pass<3 && !Move.IsNearlyZero(); ++Pass)
+    {
+        FHitResult Hit;
+        if (!World->SweepSingleByObjectType(Hit,Center,Center+Move,Rotation,Court,Shape))
+        {
+            Center += Move;
+            break;
+        }
+        const FVector Normal = Hit.Normal;
+        if (Hit.bStartPenetrating)
+        {
+            Center += Normal * (Hit.PenetrationDepth + .1);
+            continue;
+        }
+        Center = Hit.Location + Normal*.1;
+        if (bAirborne && Velocity.Dot(Normal) < 0 && (Normal.Z > .65 ||
+            (Normal.Z >= 0. && DetachTime <= 0. && Sprint && Velocity.Size() >= 800.)))
+        {
+            // Anchor the new capsule at the impact point, including landings
+            // on a curved bank. A flat floor needs no special world height.
+            Center = Hit.ImpactPoint + Normal * HalfHeight;
+            Forward = FQuat::FindBetweenNormals(Up,Normal).RotateVector(Forward);
+            Up = Normal;
+            Velocity = FVector::VectorPlaneProject(Velocity, Up);
+            bAirborne = false;
+            GripTime = Sprint ? .14 : 0.;
+            Landing = 1;
+            Car.CourtAudio->Inputs->Clank.Store(.62f);
+            break;
+        }
+        Velocity = FVector::VectorPlaneProject(Velocity, Normal);
+        Move = FVector::VectorPlaneProject(Move * (1.-Hit.Time), Normal);
+    }
+
+    if (!bAirborne)
+    {
+        FHitResult Floor;
+        const FVector Foot = Center - Up*HalfHeight;
+        if (!World->LineTraceSingleByObjectType(Floor, Foot + Up*48., Foot - Up*24., Court)
+            || Floor.ImpactNormal.Dot(Up) < .7 || Floor.ImpactNormal.Z < -.025)
+        {
+            // No ceiling grip. Peel away from the top curve rather than
+            // travelling upside down or immediately catching the wall again.
+            bAirborne = true;
+            bSliding = false;
+            DetachTime = .25;
+            if (Up.Z < .5)
+            {
+                Velocity += Up * 500.;
+                Velocity.Z = FMath::Min(0., Velocity.Z);
+            }
+        }
+        else
+        {
+            const FVector NextUp = Floor.ImpactNormal;
+            const FQuat Turn = FQuat::FindBetweenNormals(Up,NextUp);
+            Velocity = Turn.RotateVector(Velocity);
+            Forward = Turn.RotateVector(Forward);
+            Up = NextUp;
+            Center = Floor.ImpactPoint + Up*HalfHeight;
+        }
+    }
+
+    const FVector Heading = FVector::VectorPlaneProject(Velocity,Up);
+    if (Heading.SizeSquared() > 25)
+    {
+        const double Angle = FMath::Atan2(FVector::CrossProduct(Forward,Heading).Dot(Up), Forward.Dot(Heading));
+        const double MaxTurn = FMath::DegreesToRadians(580.-240.*Skate) * Dt;
+        Forward = FQuat(Up,FMath::Clamp(Angle,-MaxTurn,MaxTurn)).RotateVector(Forward);
+    }
+    Car.SetActorLocationAndRotation(Center - Up*(HalfHeight-Ground),
+        FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat());
 }
 
 // In matches the walker keeps the car's dynamic physics particle. This is the
@@ -413,7 +527,7 @@ void FPaddleShift::MatchTick(float Delta, APaddlePlayerController* Local)
     Gait = FMath::FInterpTo(Gait, FMath::Clamp(Speed / WalkSpeed,0.,1.), Delta, 16.);
     const double Old = Stride;
     Stride = FMath::Fmod(Stride + Speed * Delta / FMath::Max(124., Speed / 3.5), 1.);
-    if ((Old < .5) != (Stride < .5)) Audio.Clank.Store(.48f + .16f * Run);
+    if ((Old < .5) != (Stride < .5)) Audio.Footstep.Store(.48f + .16f * Run);
     if (Local)
     {
         // Reuse the two signed drive axes as the camera-relative walking
@@ -427,7 +541,8 @@ void FPaddleShift::MatchTick(float Delta, APaddlePlayerController* Local)
 void FPaddleShift::Camera(FMinimalViewInfo& View, float Delta, float SwitchSeconds, bool bTracking)
 {
     const double Blend = FMath::SmoothStep(.0,.92,Progress);
-    const FVector Target = Car.GetViewPose().GetLocation() + FVector(0,0,94-Ground-.18*Height);
+    const FVector Up = Kinematic() ? Car.GetActorUpVector() : FVector::UpVector;
+    const FVector Target = Car.GetViewPose().GetLocation() + Up*(94-Ground) - FVector(0,0,.18*Height);
     // CalcCamera has already resolved the local ball, smoothed its tilt and
     // stabilized the heading when it passes directly overhead. Reuse those
     // results for both solo play and the guest's visually corrected ball.
@@ -440,7 +555,7 @@ void FPaddleShift::Camera(FMinimalViewInfo& View, float Delta, float SwitchSecon
     }
     const double Lock = FMath::SmoothStep(0.,1.,Focus);
     const FRotator FreeAim(Pitch,OrbitYaw,0);
-    const double Length = BoomLength + 35.*Run;
+    const double Length = BoomLength + 35.*Run + 35.*Skate;
     FVector Offset = -FreeAim.Vector()*Length;
     if (Lock > 0.)
     {
@@ -458,7 +573,26 @@ void FPaddleShift::Camera(FMinimalViewInfo& View, float Delta, float SwitchSecon
         Tracking.Z = FMath::Max(35.-Target.Z, Reach*FMath::Sin(Tilt));
         Offset = FMath::Lerp(Offset,Tracking,Lock);
     }
-    View.FOV = FMath::Lerp(double(View.FOV),88.+6.*Run,Blend);
+    // Keep a level horizon and put the free camera on the pitch side of
+    // the runner. Looking out from the wall in ball cam needs extra room
+    // along the wall to avoid pushing the lens inside the robot.
+    const double Bank = FMath::SmoothStep(.05, .95, 1.-Up.Z);
+    if (Bank > 0.)
+    {
+        const double IntoWall = FMath::Max(0., -Offset.Dot(Up));
+        const FVector Side = FVector::CrossProduct(FVector::UpVector,Up).GetSafeNormal();
+        // Slide along the wall when the ball is toward midfield. Leave the
+        // lens just behind the runner with room for both to fit horizontally.
+        const double Slide = FMath::Max(0., IntoWall - 64.);
+        const double Along = Offset.Dot(Side);
+        const double SideTravel = FMath::Max(0., Slide*.96 - FMath::Abs(Along));
+        // If tracking sweeps across the wall normal, pass above the shoulder
+        // rather than moving the eye through the chest or flipping sides.
+        const double Arc = UE_PI * FMath::SmoothStep(0., 190., -Along);
+        Offset += Bank * (Up*(Slide + 75.*(1.-Lock)) + Side*(SideTravel*FMath::Cos(Arc)));
+        Offset.Z = Offset.Z*(1. - .6*Bank*Lock) + Bank*SideTravel*FMath::Sin(Arc);
+    }
+    View.FOV = FMath::Lerp(double(View.FOV),88.+6.*Run+10.*Bank*Lock,Blend);
     // Orbit rather than travelling straight through the torso when the new
     // driving direction is opposite the walking camera.
     const FVector Boom = Target - View.Location;
@@ -471,8 +605,15 @@ void FPaddleShift::Camera(FMinimalViewInfo& View, float Delta, float SwitchSecon
         FCollisionShape::MakeSphere(13),Query) ? Hit.Location : Desired;
     // Aim from the actual eye after collision. On release keep the last
     // bearing so free orbit and movement resume without a turn back.
-    FRotator Aim = FreeAim;
+    FRotator Aim = Bank > 0. ? (Target-View.Location).Rotation() : FreeAim;
     if (Lock > 0.)
-        Aim += ((Car.LastBallPosition-View.Location).Rotation()-Aim).GetNormalized()*Lock;
+    {
+        const FRotator ToBall = ((Car.LastBallPosition-View.Location).Rotation()-Aim).GetNormalized();
+        // Directly against a wall we can't back up through the stadium.
+        // Share the horizontal frame between the runner and a distant ball.
+        const double Share = Bank * FMath::SmoothStep(24., 72., FMath::Abs(ToBall.Yaw));
+        Aim.Yaw += ToBall.Yaw * Lock * (1.-.53*Share);
+        Aim.Pitch += ToBall.Pitch * Lock * (1.-.46*Share);
+    }
     View.Rotation += (Aim-View.Rotation).GetNormalized()*Blend;
 }

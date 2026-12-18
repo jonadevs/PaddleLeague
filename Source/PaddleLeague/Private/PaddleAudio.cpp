@@ -114,6 +114,9 @@ namespace
             const float EngineTarget = Inputs->OnFoot.Load() ? 0.f : Inputs->Engine.Load();
             const float Servo = Inputs->Servo.Load();
             const float Lock = Inputs->Clank.Exchange(0.f);
+            const float Foot = Inputs->Footstep.Exchange(0.f);
+            if (Foot > 0) { FootAge = 0; FootGain = Foot; }
+            const float SkateTarget = Inputs->Skate.Load();
             if (Lock > 0) { MetalAge = 0; MetalGain = Lock; }
             const float FxTarget = Inputs->Effects.Load();
             const float AmbientTarget = Inputs->Ambience.Load();
@@ -172,7 +175,8 @@ namespace
                     Bed += Fx * (BoostGain * Boost * Bank.Boost.Loop(BoostPos, Step) + Slide * Bank.Slide.Loop(SlidePos, Step));
                 }
                 float Left = Bed * Duck, Right = Left;
-                if (!bMenu && (Servo > 0 || MetalAge < .22f))
+                Roll += (SkateTarget - Roll) * Dt * 26;
+                if (!bMenu && (Servo > 0 || MetalAge < .22f || FootAge < .14f || Roll > .001f))
                 {
                     const float Shift = Fx * ShiftSound(Servo);
                     Left += Shift;
@@ -215,6 +219,16 @@ namespace
                 Air += (Noise - Air) * FMath::Min(1.f, 6200 * Dt);
                 Jet += (Air - Jet) * FMath::Min(1.f, 3200 * Dt);
                 Sample += Servo * (.035f * FMath::Sin(UE_TWO_PI * MotorPhase) + .038f * Jet);
+            }
+            // A short, damped sole impact instead of firing the folding latch
+            // on every stride. Filtered tread noise takes over on the wheels.
+            Tread += (Noise - Tread) * FMath::Min(1.f, (4000 + 3000 * Roll) * Dt);
+            Sample += .045f * Roll * Tread;
+            if (FootAge < .14f)
+            {
+                const float Envelope = FMath::Min(1.f, FootAge * 500) * FMath::Exp(-38 * FootAge);
+                Sample += FootGain * Envelope * (.076f * FMath::Sin(UE_TWO_PI * 108 * FootAge) + .09f * Tread);
+                FootAge += Dt;
             }
             if (MetalAge < .22f)
             {
@@ -287,6 +301,7 @@ namespace
         const float Dt;
         const double Step;
         FRandomStream Random{738}, ShiftNoise{104};
+        float FootAge = 1, FootGain = 0, Roll = 0, Tread = 0;
         float MetalAge = 1, MetalGain = 0, MotorPhase = 0, Air = 0, Jet = 0;
         FVoice Voices[24];
         int32 VoiceCount = 0, Gear = 0;
@@ -350,7 +365,18 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Transformation servo remains audible"), Measure() > .005);
     Inputs->Servo.Store(0);
     Inputs->Clank.Store(1);
-    TestTrue(TEXT("Metal catches remain audible"), Measure() > .01);
+    const double Latch = Measure();
+    TestTrue(TEXT("Metal catches remain audible"), Latch > .01);
+    Measure(12);
+    Inputs->Footstep.Store(.64f);
+    const double Foot = Measure();
+    TestTrue(TEXT("Footsteps are audible and quieter than the old sprint clank"), Foot > .003 && Foot < Latch * .32);
+    Measure(8);
+    Inputs->Skate.Store(1);
+    TestTrue(TEXT("Wheels roll under the footstep level"), Measure(8) > .002 && Measure() < Foot);
+    Inputs->Skate.Store(0);
+    Measure(16);
+    TestEqual(TEXT("Wheel sound fades out"), Measure(), 0.);
     Inputs->OnFoot.Store(false);
     Inputs->Speed.Store(1);
     Measure(20);

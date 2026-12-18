@@ -168,9 +168,9 @@ void FPaddleShiftRig::Pose(double WheelAngle, double SteerAngle)
     // through the jump, blending out again as the feet approach the ground.
     const double Tuck = FMath::SmoothStep(0., 155., Height);
     const double Compression = 13 * FMath::Sin(UE_PI * Landing);
-    const double Z = 84 - Settle - (5 - 2*Wave*Wave)*Gait - Compression - 6*Run;
+    const double Z = 84 - Settle - (5 - 2*Wave*Wave)*Gait - Compression - 6*Run - 9*Skate;
     const double Breathe = FMath::Sin(IdleTime*2.7)*(1-Gait);
-    const FVector Hip(0,Sway,Z), Body = Hip + FVector(9*Run,0,40+Breathe);
+    const FVector Hip(0,Sway,Z), Body = Hip + FVector(9*Run + 10*Skate,0,40+Breathe);
     Joint(Hips,{0,0,24},0,Hip,0,Rise);
     Joint(Chest,{37,0,29},90,Body,0,Rise,{19,0,3});
     Joint(Glass,{13,0,48},48,Body+FVector(11,0,19),-17,Ease(.15,.81),{16,0,9});
@@ -182,7 +182,7 @@ void FPaddleShiftRig::Pose(double WheelAngle, double SteerAngle)
         const double S = I ? 1. : -1.;
         const auto& Side = Sides[I];
         const FVector Shoulder = Body + FVector(0,S*(37 + 4*Tuck),11);
-        const double Swing = S * FMath::Cos(Stride * UE_TWO_PI) * Gait * (28 + 20*Run) + (26 + S*32)*Tuck;
+        const double Swing = S * FMath::Cos(Stride * UE_TWO_PI) * Gait * (28 + 20*Run) + (26 + S*32)*Tuck - (28 + S*16)*Skate;
         const double BendArm = Swing + 17 + 32*Run + 30*Tuck;
         const FVector Upper = FRotator(Swing-5,0,0).RotateVector({0,0,-29});
         const FVector Lower = FRotator(BendArm,0,0).RotateVector({0,0,-27});
@@ -197,8 +197,8 @@ void FPaddleShiftRig::Pose(double WheelAngle, double SteerAngle)
         const double Phase = FMath::Fmod(Stride + I*.5,1.);
         const double Travel = Phase < .5 ? 31-124*Phase : 31*FMath::Cos(Phase*UE_TWO_PI);
         const double Lift = Phase < .5 ? 0 : -14*FMath::Sin(Phase*UE_TWO_PI);
-        const FVector Ankle(Travel*Gait*(1 + .26*Run) + S*14*Tuck,S*15,
-            9 + Lift*Gait*(1 + .8*Run) + (18 + S*6)*Tuck);
+        const FVector Ankle(Travel*Gait*(1 + .26*Run) + S*(14*Tuck + 12*Skate),S*(15 + 4*Skate),
+            9 + Lift*Gait*(1 + .8*Run) + (18 + S*6)*Tuck + 5*Skate);
         const FVector Socket = Hip + FVector(0,S*15,0);
         const FVector Axis = Ankle-Socket;
         const FVector Bend = FVector(Axis.Z*-1,0,Axis.X).GetSafeNormal();
@@ -213,7 +213,11 @@ void FPaddleShiftRig::Pose(double WheelAngle, double SteerAngle)
         const double Spin = WheelAngle*(1-Lock);
         Joint(Side.FrontWheel,{38,S*37,16.5},Spin,Shoulder+FVector(-3,S*13,0),90,Spread,
             {19,S*15,0},SteerAngle*(1-Lock));
-        Joint(Side.RearWheel,{-38,S*37,16.5},Spin,(Knee+Ankle)*.5+FVector(-5,S*16,0),ShinAngle,
+        // Slide the calf wheels onto the ground just outside each boot. Roll
+        // is integrated from travel, so retracting never unwinds the wheels.
+        const FVector Calf = (Knee+Ankle)*.5+FVector(-5,S*16,0);
+        const FVector SkateHub(Ankle.X, Ankle.Y+S*16, 16.5);
+        Joint(Side.RearWheel,{-38,S*37,16.5},Spin,FMath::Lerp(Calf,SkateHub,Skate),ShinAngle+WheelRoll,
             Ease(.13,.74),{-7,S*5,3});
     }
     for (const FLink& Link : Links)

@@ -239,13 +239,14 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
             Lan->CaptureStep(Bodies, Input.Inputs);
     }
     Bodies.Drive(DeltaTime, RuleTime, Court, bCanDrive, bKickoff);
-    if (IsValid(Arena) && bCanDrive) Arena->StepBoostPads(RuleSteps, Cars);
+    // Drivers can celebrate without taking pads or triggering new demolitions.
+    if (IsValid(Arena) && IsLivePlay()) Arena->StepBoostPads(RuleSteps, Cars);
 }
 
 void APaddleGameMode::ModifyContacts(Chaos::FCollisionContactModifier& Modifier)
 {
     const auto Bodies = MatchBodies();
-    if (const APaddleCar* Victim = Bodies.Contacts(Modifier, CanDrive(), true))
+    if (const APaddleCar* Victim = Bodies.Contacts(Modifier, IsLivePlay(), true))
         AddEvent(Victim == Drivers[1].Get() ? TEXT("bot demolished") : TEXT("player demolished"));
 }
 

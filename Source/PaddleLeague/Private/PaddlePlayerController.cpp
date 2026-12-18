@@ -88,6 +88,7 @@ namespace
         {
             Defaults.Add(GetDefinition(static_cast<EPaddleControl>(Index)).DefaultKey);
         }
+        Defaults.SetNum(2 * APaddlePlayerController::ControlCount);
         return Defaults;
     }
 
@@ -788,6 +789,8 @@ void APaddlePlayerController::LoadSettings()
             if (AreBindingsValid(LoadedBindings))
             {
                 Bindings = MoveTemp(LoadedBindings);
+                if (AreBindingsValid(Saved->AlternateBindings)) Bindings.Append(Saved->AlternateBindings);
+                else Bindings.SetNum(2 * ControlCount);
             }
         }
     }
@@ -845,7 +848,11 @@ FString APaddlePlayerController::GetControlLabel(EPaddleControl Control)
 
 FKey APaddlePlayerController::GetPromptKey(EPaddleControl Control) const
 {
-    if (UsesMenuGamepad()) return GetBinding(Control);
+    if (UsesMenuGamepad())
+    {
+        const FKey Primary = GetBinding(Control);
+        return Primary.IsValid() ? Primary : Bindings[ControlCount + int32(Control)];
+    }
     const int32 Slot = 2 * int32(Control);
     if (KeyboardBindings.IsValidIndex(Slot) && KeyboardBindings[Slot].IsValid()) return KeyboardBindings[Slot];
     return KeyboardBindings.IsValidIndex(Slot + 1) ? KeyboardBindings[Slot + 1] : EKeys::Invalid;
@@ -911,7 +918,14 @@ float APaddlePlayerController::GetGamepadValue(EPaddleControl Control, bool bAir
         return 0.0f;
     }
 
-    const FKey Key = GetBinding(Control);
+    // Combine before edge detection so overlapping buttons act as one continuous hold.
+    const float Primary = ReadGamepadKey(Control, GetBinding(Control), bAirborne);
+    const FKey& Alternate = Bindings[ControlCount + int32(Control)];
+    return Alternate.IsValid() ? FMath::Max(Primary, ReadGamepadKey(Control, Alternate, bAirborne)) : Primary;
+}
+
+float APaddlePlayerController::ReadGamepadKey(EPaddleControl Control, const FKey& Key, bool bAirborne) const
+{
     if (Key == EKeys::Invalid)
     {
         return 0.0f;
@@ -1421,7 +1435,7 @@ void APaddlePlayerController::SelectDevice(EDevice Device)
 
 FKey APaddlePlayerController::EditingKey(int32 Row) const
 {
-    if (BindingDevice == EDevice::Gamepad) return Bindings[Row];
+    if (EditingGamepad()) return Bindings[GamepadSlot(Row)];
     const int32 Slot = 2 * Row + int32(BindingDevice);
     return KeyboardBindings.IsValidIndex(Slot) ? KeyboardBindings[Slot] : EKeys::Invalid;
 }
@@ -1664,7 +1678,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
     }
     else if (Row == ControlCount)
     {
-        if (BindingDevice != EDevice::Gamepad) return SaveKeyboard(DefaultKeyboard());
+        if (!EditingGamepad()) return SaveKeyboard(DefaultKeyboard());
         if (SaveBindings(GetDefaultBindings()))
         {
             MenuFeedback = TEXT("Defaults restored");
@@ -1683,9 +1697,9 @@ void APaddlePlayerController::ClearSelectedBinding()
         return;
     }
 
-    if (BindingDevice != EDevice::Gamepad) return BindKeyboard(EKeys::Invalid);
+    if (!EditingGamepad()) return BindKeyboard(EKeys::Invalid);
     TArray<FKey> NewBindings = Bindings;
-    NewBindings[SelectedRow] = EKeys::Invalid;
+    NewBindings[GamepadSlot(SelectedRow)] = EKeys::Invalid;
     if (SaveBindings(MoveTemp(NewBindings)))
     {
         MenuFeedback = TEXT("Binding cleared");
@@ -1777,7 +1791,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     }
     else if (MenuSection < 2 && (Key == EKeys::SpaceBar || Key == EKeys::Gamepad_RightThumbstick))
     {
-        SelectDevice(EDevice((int32(BindingDevice) + 1) % 3));
+        SelectDevice(EDevice((int32(BindingDevice) + 1) % int32(EDevice::Count)));
     }
     else if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Tab)
     {
@@ -1808,7 +1822,7 @@ void APaddlePlayerController::BeginBindingCapture()
 void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
 {
     FKey Key = Args.Key;
-    if (BindingDevice != EDevice::Gamepad)
+    if (!EditingGamepad())
     {
         if (Args.Event == IE_Pressed && !Key.IsGamepadKey())
         {
@@ -1852,20 +1866,22 @@ void APaddlePlayerController::CaptureBinding(const FInputKeyEventArgs& Args)
         return;
     }
 
-    const int32 OtherRow = Bindings.Find(Key);
-    if (OtherRow != INDEX_NONE && Bindings[SelectedRow] != Key)
+    const int32 Slot = GamepadSlot(SelectedRow);
+    const int32 OtherSlot = Bindings.Find(Key);
+    if (OtherSlot != INDEX_NONE && Bindings[Slot] != Key)
     {
         PendingConflict = Key;
-        const FString Other = GetControlLabel(static_cast<EPaddleControl>(OtherRow));
-        MenuFeedback = Bindings[SelectedRow].IsValid()
+        FString Other = GetControlLabel(static_cast<EPaddleControl>(OtherSlot % ControlCount));
+        if (OtherSlot >= ControlCount) Other += TEXT(" (alternate)");
+        MenuFeedback = Bindings[Slot].IsValid()
             ? FString::Printf(TEXT("Share %s with %s, or swap to give %s to %s."),
-                *GetBindingLabel(Key), *Other, *GetBindingLabel(Bindings[SelectedRow]), *Other)
-            : FString::Printf(TEXT("Share %s with %s, or swap to leave %s unbound."), *GetBindingLabel(Key), *Other, *Other);
+                *GetBindingLabel(Key), *Other, *GetBindingLabel(Bindings[Slot]), *Other)
+            : FString::Printf(TEXT("Share %s with %s, or swap to clear %s."), *GetBindingLabel(Key), *Other, *Other);
         return;
     }
 
     TArray<FKey> NewBindings = Bindings;
-    NewBindings[SelectedRow] = Key;
+    NewBindings[Slot] = Key;
     if (SaveBindings(MoveTemp(NewBindings))) MenuFeedback = TEXT("Binding saved");
     bCapturingBinding = false;
 }
@@ -1874,8 +1890,8 @@ void APaddlePlayerController::ResolveGamepadConflict(EBindingChoice Choice)
 {
     if (!HasGamepadConflict()) return;
     bCapturingBinding = false;
-    const int32 OtherRow = Bindings.Find(PendingConflict);
-    if (Choice == EBindingChoice::Cancel || OtherRow == INDEX_NONE)
+    const int32 OtherSlot = Bindings.Find(PendingConflict);
+    if (Choice == EBindingChoice::Cancel || OtherSlot == INDEX_NONE)
     {
         MenuFeedback = TEXT("Binding unchanged");
         return;
@@ -1883,24 +1899,27 @@ void APaddlePlayerController::ResolveGamepadConflict(EBindingChoice Choice)
 
     TArray<FKey> NewBindings = Bindings;
     // Swap only the action named in the prompt, even if several already share this input.
-    if (Choice == EBindingChoice::Swap) NewBindings.Swap(OtherRow, SelectedRow);
-    else NewBindings[SelectedRow] = PendingConflict;
+    if (Choice == EBindingChoice::Swap) NewBindings.Swap(OtherSlot, GamepadSlot(SelectedRow));
+    else NewBindings[GamepadSlot(SelectedRow)] = PendingConflict;
     if (SaveBindings(MoveTemp(NewBindings)))
         MenuFeedback = Choice == EBindingChoice::Swap ? TEXT("Bindings swapped") : TEXT("Binding shared");
 }
 
 bool APaddlePlayerController::SaveBindings(TArray<FKey> NewBindings)
 {
+    if (!ensure(NewBindings.Num() == 2 * ControlCount)) return false;
     UPaddleControllerSave* Save = NewObject<UPaddleControllerSave>(this);
     Save->KeyboardBindings = KeyboardBindings;
     Save->Preferences = Preferences;
-    Save->Bindings = MoveTemp(NewBindings);
+    // Preserve the original primary array for profiles shared with older builds.
+    Save->Bindings.Append(NewBindings.GetData(), ControlCount);
+    Save->AlternateBindings.Append(NewBindings.GetData() + ControlCount, ControlCount);
     if (!UGameplayStatics::SaveGameToSlot(Save, BindingsSlot, 0))
     {
         MenuFeedback = TEXT("Could not save your settings");
         return false;
     }
-    Bindings = MoveTemp(Save->Bindings);
+    Bindings = MoveTemp(NewBindings);
     return true;
 }
 

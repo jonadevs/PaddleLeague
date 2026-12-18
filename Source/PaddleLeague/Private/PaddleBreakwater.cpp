@@ -172,13 +172,22 @@ namespace
             }
         }
 
-        void Fan(FVector Feet, bool bSitting)
+        // Seated figures rest on the top face, with their shins clear of the front edge.
+        void Seat(const FVector& Center, const FRotator& Rotation, const FVector& Extent, const FVector& Forward)
+        {
+            const FVector Edge = Extent * (Forward + Up);
+            const FVector Surface = Center + Rotation.RotateVector(Edge - Forward*24.);
+            Fan(Surface + Up*8., Rotation.RotateVector(Forward).GetSafeNormal2D());
+        }
+
+        void Fan(FVector Base, FVector Facing = FVector::ZeroVector)
         {
             const FColor Coats[] = {{215,147,37},{43,81,116},{153,65,41},{45,65,82},{192,172,137},{64,96,83}};
             const FColor Coat = Coats[Random.RandRange(0,5)];
             const FColor Skin = Random.FRand()<.3f ? FColor(150,95,67) : FColor(212,157,117);
-            const FVector F = (-Feet).GetSafeNormal2D(), R(-F.Y,F.X,0);
-            const FVector Hip = Feet + (bSitting?54.:88.)*Up;
+            const bool bSitting = !Facing.IsZero();
+            const FVector F = bSitting ? Facing : (-Base).GetSafeNormal2D(), R(-F.Y,F.X,0);
+            const FVector Hip = bSitting ? Base : Base + 88.*Up;
             const FVector Neck = Hip + Up*59 + F*(bSitting?14.:4.);
             Beam(Hip,Neck,36,Coat);
             Drum(Neck,28,14,15,Skin,8);
@@ -218,7 +227,7 @@ namespace
         return FMath::Lerp(-650.,Land,Shore);
     }
 
-    void Landscape(FCoast& Site)
+    void Landscape(FCoast& Site, FCoast& People)
     {
         auto& Random = Site.Random;
         constexpr int Step = 420;
@@ -279,8 +288,13 @@ namespace
             const double Y = Side*(1260. + 114.*I);
             const double Z = Ground(X,Y);
             for (int K=0; K<3; ++K)
-                Site.Box({X,Y+30*K,Z+K*46},{88,113,58},Stone[Random.RandRange(0,3)],
-                    FRotator(0,Random.FRandRange(-6,6),Random.FRandRange(-8,8)));
+            {
+                const FVector Center(X,Y+30*K,Z+K*46), Size(88,113,58);
+                const FRotator Rotation(0,Random.FRandRange(-6,6),Random.FRandRange(-8,8));
+                Site.Box(Center,Size,Stone[Random.RandRange(0,3)],Rotation);
+                if (K==2 && (Side>0 ? I>=3 && I<=5 : I>=12 && I<=15))
+                    People.Seat(Center,Rotation,Size*.5,FVector::ForwardVector);
+            }
             if (I%7==0) Site.Drum({X-74,Y,Z-34},174,102,54,Meadow[3],7);
         }
         // A post and rail fence on one side and fieldstone terraces on the other.
@@ -300,8 +314,15 @@ namespace
             for (int J=0; J<2; ++J)
             {
                 const double XX = X+J*105+K*24;
-                Site.Box({XX,Y,Ground(XX,Y)+K*47+7},{104,104,52},Stone[Random.RandRange(0,3)],
-                    FRotator(Random.FRandRange(-6,6),Random.FRandRange(-5,5),0));
+                const FVector Center(XX,Y,Ground(XX,Y)+K*47+7), Size(104,104,52);
+                const FRotator Rotation(Random.FRandRange(-6,6),Random.FRandRange(-5,5),0);
+                Site.Box(Center,Size,Stone[Random.RandRange(0,3)],Rotation);
+                // Alternate groups of three to five between the two terrace rows.
+                if (K!=2) continue;
+                const int Index = 2*I+J;
+                const int Group = FMath::FloorToInt(Index/11.);
+                if (Group>=-3 && Group<=6 && Y==(Group%2 ? -5810. : -6890.) && Index-Group*11 < 3+FMath::Abs(Group)%3)
+                    People.Seat(Center,Rotation,Size*.5,FVector::RightVector);
             }
         }
         for (int I=0; I<1250; ++I)
@@ -335,8 +356,8 @@ double APaddleBreakwater::ViewMargin(const FVector& Eye) const
 
 void APaddleOutdoorSample::BuildBreakwater()
 {
-    FCoast Site;
-    Landscape(Site);
+    FCoast Site, People;
+    Landscape(Site,People);
     Site.Tower({13200,-8500,970});
     Site.House({12100,-10100,1210},1650,1);
     Site.House({-9290,2870,Ground(-9290,2870)+65},1800,-1);
@@ -365,17 +386,12 @@ void APaddleOutdoorSample::BuildBreakwater()
     }
     PaddleVisuals::AddMesh(*this,Site.Glass,GlowMaterial,FLinearColor(3.2f,1.56f,.41f));
 
-    FCoast People;
-    for (int I=-5; I<=5; ++I) People.Fan(Club+FVector(I*192,-796,4),false);
-    for (double Y : {1670.,1790.,1900.,-2520.,-2650.,-2790.,-2940.})
-        People.Fan({-7760,Y,Ground(-7760,Y)+78},true);
-    for (int Group=-3; Group<=6; ++Group)
+    for (int I=-5; I<=5; ++I) People.Fan(Club+FVector(I*192,-796,4));
+    for (int Group=-3; Group<5; ++Group)
     for (int I=0; I<3+FMath::Abs(Group)%3; ++I)
     {
         const double X = Group*1120. + I*104.;
-        const double Y = Group%2 ? -5810. : -6890.;
-        People.Fan({X,Y+75,Ground(X,Y)+67},true);
-        if (Group<5) People.Fan({X-180,5640,Ground(X-180,5640)},false);
+        People.Fan({X-180,5640,Ground(X-180,5640)});
     }
     for (const auto& Pair : People.Parts)
         Crowd.Add(PaddleVisuals::AddMesh(*this,Pair.Value,ColorMaterial,FLinearColor::FromSRGBColor(Pair.Key)));
@@ -390,17 +406,25 @@ void APaddleOutdoorSample::UpdateWindsocks(double Time)
         Panel.Normals.Reset();
         Panel.Triangles.Reset();
     }
+    // One wind field for every mast. Build the rings across the wind so the
+    // red and white bands wrap around the tube evenly from every viewpoint.
+    const FVector Wind(-182,293,0);
+    const FVector Across = FVector::CrossProduct(Up,Wind).GetSafeNormal();
+    FVector Rings[8][12];
+    for (int Band=0; Band<=7; ++Band)
+    {
+        const double T = Band/7.;
+        const double Wave = FMath::Sin(4.5*Time-5.*T);
+        const FVector Centre = T*(Wind + Across*(Wave*15) + Up*(Wave*29-85));
+        for (int Segment=0; Segment<12; ++Segment)
+        {
+            const double Angle = Segment*UE_TWO_PI/12;
+            Rings[Band][Segment] = Centre + (48.-25.*T)*(Across*FMath::Cos(Angle) + Up*FMath::Sin(Angle));
+        }
+    }
     for (const FVector& Pole : FlagPoles)
     {
-        const auto Point = [&](int Band, int Segment)
-        {
-            const double T = Band/7.;
-            const double Wave = FMath::Sin(4.5*Time+Pole.X*.002-5.*T);
-            const double Angle = Segment*UE_TWO_PI/12;
-            const double Radius = 48.-25.*T;
-            return Pole+FVector(-T*182,T*(293.+Wave*15)+Radius*FMath::Cos(Angle),
-                T*(Wave*29-85)+Radius*FMath::Sin(Angle));
-        };
+        const auto Point = [&](int Band, int Segment) { return Pole+Rings[Band][Segment%12]; };
         for (int I=0; I<7; ++I)
         for (int J=0; J<12; ++J)
         {

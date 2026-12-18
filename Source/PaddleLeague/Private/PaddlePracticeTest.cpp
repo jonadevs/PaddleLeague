@@ -1631,7 +1631,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
     SendKey(*Player, EKeys::LeftShift, IE_Pressed);
 
     enum class EStep { Countdown, Go, Play, Pause, Resume, Defence, Save, Pad, Bump, Impact, Return,
-        Counter, PlayerOut, Lead, Restart,
+        Counter, PlayerOut, Lead, Restart, Celebrate,
         NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
@@ -1759,10 +1759,19 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 SavedClock = Game->GetClock();
                 TestTrue(TEXT("Copper goal gives one point to player"), Game->GetPlayerGoals() == 1 && Game->GetBotGoals() == 0);
                 Capture(TEXT("Goal.png"));
+                SendKey(*Player, EKeys::LeftShift, IE_Pressed);
                 break;
+            case EStep::Celebrate:
+                if (Age < .2) return false;
+                SendKey(*Player, EKeys::LeftShift, IE_Released);
+                TestTrue(TEXT("Driver can boost during celebration with score and clock locked"),
+                    Phase == EDuelPhase::Goal && Car->IsBoosting() && Game->GetClock() == SavedClock && Game->GetPlayerGoals() == 1);
+                Step = EStep::NewKickoff;
+                return false; // Measure the full break from the scoring frame.
             case EStep::NewKickoff:
                 if (Phase == EDuelPhase::Replay)
                 {
+                    if (Game->CanDrive()) AddError(TEXT("Driving allowed during replay"));
                     if (Game->GetClock() != SavedClock) AddError(TEXT("Clock advanced during replay"));
                     const auto& Clip = CastChecked<APaddlePlayerController>(Player)->Replay;
                     if (!SawReplay && Game->GetPhaseTime() <= 1.15 && Clip.Active())
@@ -5000,6 +5009,38 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+static bool GroundGoalFloorsStayVisible(APaddleGameMode& Game)
+{
+    auto* Style = Game.GetStyle();
+    if (!Style || !Game.GetArena()) return false;
+    const auto& Fade = Style->GetSightFade();
+    TSet<const UMeshComponent*> Fading;
+    for (int32 I=0; I<Fade.NumPatches(); ++I)
+    {
+        TArray<UMeshComponent*> Parts;
+        Fade.GetPatchParts(I,Parts);
+        for (auto* Part : Parts) Fading.Add(Part);
+    }
+    const auto Map = Game.GetArena()->GetMap();
+    TInlineComponentArray<UStaticMeshComponent*> Boxes(Style);
+    for (const double Side : {-1.,1.})
+    for (const double Lane : {-1.,1.})
+    {
+        const auto Goal = APaddleArena::GoalAt(Map,Lane);
+        if (Goal.Base > 0 || (Lane < 0 && Goal.CenterY == 0)) continue;
+        const double X = Side*APaddleArena::HalfLength;
+        for (const FVector Centre : {FVector(X,Goal.CenterY,3.5), FVector(X+Side*APaddleArena::GoalDepth*.5,Goal.CenterY,1.5)})
+        {
+            if (!Boxes.ContainsByPredicate([&](const UStaticMeshComponent* Box)
+                {
+                    return Box->GetComponentLocation().Equals(Centre,.1) && Box->IsVisible() && !Fading.Contains(Box)
+                        && FMath::IsNearlyEqual(Box->Bounds.BoxExtent.Y,Goal.HalfWidth,.1);
+                })) return false;
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSplitGoalsTest, "PaddleLeague.Practice.SplitGoals",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -5017,6 +5058,7 @@ bool FPaddleSplitGoalsTest::RunTest(const FString& Parameters)
     Player->ShowHome();
     TapKey(*Player, EKeys::Up);
     SelectPracticeMap(*Player, EPaddleMap::SplitGoals);
+    TestTrue(TEXT("All four split floors and goal lines stay opaque"), GroundGoalFloorsStayVisible(*Game));
     TestTrue(TEXT("Split Goals keeps the venue"), Player->GetSelectedMap() == EPaddleMap::SplitGoals
         && Player->GetActiveVisualStyle() == Style);
     Player->ChooseHome(0);
@@ -5418,7 +5460,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The controller menu pauses practice"), Player->IsControlsMenuOpen() && World->IsPaused());
     TapKey(*Player, EKeys::Gamepad_DPad_Down);
     TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
-    const TArray<FKey> ExpectedDefaults = {
+    TArray<FKey> ExpectedDefaults = {
         EKeys::Gamepad_RightTriggerAxis, EKeys::Gamepad_LeftTriggerAxis,
         EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right,
         EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_Special_Left,
@@ -5427,6 +5469,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         EKeys::Gamepad_LeftThumbstick, EKeys::Gamepad_RightThumbstick,
         EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_FaceButton_Left
     };
+    ExpectedDefaults.SetNum(2 * APaddlePlayerController::ControlCount);
     TestTrue(TEXT("Fresh controller uses the full default layout"),
         GetDefault<APaddlePlayerController>()->Bindings == ExpectedDefaults);
     TestTrue(TEXT("Restore defaults uses the full default layout"), Player->Bindings == ExpectedDefaults);
@@ -5594,6 +5637,13 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             TapKey(*Player, EKeys::Gamepad_DPad_Down);
             TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
             TapKey(*Player, EKeys::Gamepad_DPad_Left);
+            TapKey(*Player, EKeys::Gamepad_RightThumbstick);
+            TestTrue(TEXT("Right stick selects the alternate controller column"),
+                Player->BindingDevice == APaddlePlayerController::EDevice::AlternateGamepad);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+            TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+            TestEqual(TEXT("Alternate Jump keeps the primary"), Player->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_DPad_Left);
+            TestEqual(TEXT("Alternate Jump captured"), Player->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
             TapKey(*Player, EKeys::Gamepad_Special_Right);
             SendAxis(*Player, EKeys::Gamepad_RightY, -0.75f);
             SendKey(*Player, EKeys::Gamepad_LeftShoulder, IE_Pressed);
@@ -5702,10 +5752,21 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     Reloaded->GetBinding(EPaddleControl::Boost), EKeys::Gamepad_FaceButton_Left);
                 TestEqual(TEXT("A remapped jump button is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Gamepad_DPad_Left);
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::AlternateGamepad);
+                TestEqual(TEXT("Alternate Jump survives reload"), Reloaded->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
                 TestEqual(TEXT("Clearing a binding survives save and reload"),
                     Reloaded->GetBinding(EPaddleControl::AirRoll), EKeys::Invalid);
                 TestEqual(TEXT("Multiple unbound controls survive save and reload"),
                     Reloaded->GetBinding(EPaddleControl::AirRollLeft), EKeys::Invalid);
+                Reloaded->SelectMenuRow(int32(EPaddleControl::Jump));
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::Gamepad);
+                Reloaded->ClearSelectedBinding();
+                Reloaded->LoadSettings();
+                TestEqual(TEXT("Primary Jump can be cleared independently"), Reloaded->GetBinding(EPaddleControl::Jump), EKeys::Invalid);
+                Reloaded->SelectDevice(APaddlePlayerController::EDevice::AlternateGamepad);
+                TestEqual(TEXT("Clearing primary preserves alternate Jump"), Reloaded->EditingKey(int32(EPaddleControl::Jump)), EKeys::Gamepad_FaceButton_Right);
+                Reloaded->ClearSelectedBinding();
+                TestFalse(TEXT("Clearing alternate releases button for shortcuts"), Reloaded->IsBoundToControl(EKeys::Gamepad_FaceButton_Right));
                 Reloaded->Destroy();
             }
 
@@ -5771,10 +5832,26 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
         }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.2f));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [this, Player, Car, ExpectedDefaults]
+        [this, Player, Car]
         {
             TestTrue(TEXT("A remapped gamepad button jumps"), Car->GetActorLocation().Z > APaddleCar::RideHeight + 55.0);
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .04f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [Player]
+        {
             SendKey(*Player, EKeys::Gamepad_DPad_Left, IE_Released);
+            return true;
+        }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .04f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
+        [this, Player, Car, ExpectedDefaults]
+        {
+            TestEqual(TEXT("Alternate Jump holds after primary release"), Player->GetGamepadValue(EPaddleControl::Jump), 1.f);
+            TestTrue(TEXT("Overlapping jump buttons preserve the flip"), Car->HasFlipOrJump());
+            SendKey(*Player, EKeys::Gamepad_FaceButton_Right, IE_Released);
             Player->Bindings = ExpectedDefaults;
             Player->Bindings[int32(EPaddleControl::AirRoll)] = EKeys::Gamepad_LeftTriggerAxis;
             // The earlier swap left this trigger held across the settings menu.
@@ -6322,6 +6399,7 @@ bool FPaddleLocalFadeTest::RunTest(const FString& Parameters)
     FPaddleSightFade& Fade = Style->GetSightFade();
     Fade.Restore();
 
+    TestTrue(TEXT("Goal floors and lines are independent of post fading"), GroundGoalFloorsStayVisible(*Game));
     // The fade material: translucent, with opacity from the alpha of its Color parameter.
     UMaterialInterface* FadeMaterial = Fade.GetFadeMaterial();
     TestNotNull(TEXT("Engine translucent material found"), FadeMaterial);
@@ -7937,6 +8015,22 @@ bool FPaddleStyleSwitchTest::RunTest(const FString& Parameters)
                     Outdoor->UpdateFlags(.4);
                     TestTrue(TEXT("Cloth stays attached to the mast"), Red->ProcVertexBuffer[0].Position.Equals(Hoist));
                     TestTrue(TEXT("The white panel moves with the fabric"), !White->ProcVertexBuffer[0].Position.Equals(Cross));
+                    if (Active == EPaddleVisualStyle::Breakwater && Outdoor->FlagPoles.Num() == 4)
+                    {
+                        for (const auto* Stripe : {Red, White})
+                        {
+                            const auto& Vertices = Stripe->ProcVertexBuffer;
+                            const int32 Count = Vertices.Num()/4;
+                            bool SameWind = Count*4 == Vertices.Num();
+                            for (int32 Mast=1; Mast<4 && SameWind; ++Mast)
+                            {
+                                const FVector Offset = Outdoor->FlagPoles[Mast] - Outdoor->FlagPoles[0];
+                                for (int32 V=0; V<Count && SameWind; ++V)
+                                    SameWind = Vertices[Mast*Count+V].Position.Equals(Vertices[V].Position+Offset,.01);
+                            }
+                            TestTrue(TEXT("All four windsocks have matching stripes and direction"), SameWind);
+                        }
+                    }
                 }
                 else AddError(TEXT("Missing flag fabric or cross"));
             }

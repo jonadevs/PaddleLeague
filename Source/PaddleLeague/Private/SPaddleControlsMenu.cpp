@@ -111,7 +111,7 @@ namespace
                     ESlateDrawEffect::None,(bActive ? Pine : Cream)*Tint);
             };
 
-            if (Owner->BindingDevice != FPlayer::EDevice::Gamepad)
+            if (!Owner->EditingGamepad())
             {
                 // Compact physical layout. Always print the actual binding below,
                 // including keys outside the letter block and non-US labels.
@@ -813,7 +813,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
                         return LastRow == Player->GetSelectedRow() ? FText::FromString(TEXT("Preview unavailable"))
                             : FText::GetEmpty();
                     }
-                    if (Player->GetSelectedRow() >= FPlayer::ControlCount) return FText::FromString(Player->BindingDevice == FPlayer::EDevice::Gamepad ? TEXT("Gamepad") : TEXT("Keyboard"));
+                    if (Player->GetSelectedRow() >= FPlayer::ControlCount) return FText::FromString(Player->EditingGamepad() ? TEXT("Gamepad") : TEXT("Keyboard"));
                     return GetValue(Player->GetSelectedRow());
                 })
             ]
@@ -859,6 +859,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeDetails()
             + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Keyboard,TEXT("Keyboard"))]
             + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Alternate,TEXT("Alternate key"))]
             + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::Gamepad,TEXT("Controller"))]
+            + SHorizontalBox::Slot().AutoWidth()[DeviceButton(Device::AlternateGamepad,TEXT("Alt button"))]
         ]
     ];
     for (double X : {10.,579.})
@@ -937,14 +938,14 @@ FText SPaddleControlsMenu::GetStatus() const
 {
     if (!Player.IsValid()) return FText::GetEmpty();
     if (!Player->GetMenuFeedback().IsEmpty()) return FText::FromString(Player->GetMenuFeedback());
-    if (Player->IsCapturingBinding()) return FText::FromString(Player->BindingDevice == FPlayer::EDevice::Gamepad
+    if (Player->IsCapturingBinding()) return FText::FromString(Player->EditingGamepad()
         ? TEXT("Press a gamepad button or move a stick.") : TEXT("Press a keyboard key. Esc cancels."));
     if (Player->IsLeaveFocused()) return FText::FromString(TEXT("Confirm to leave this match."));
     const int32 Row = Player->GetSelectedRow();
     if (Row == FPlayer::ControlCount)
     {
         if (Player->GetMenuSection() == 4) return FText::FromString(TEXT("Reset all five volumes."));
-        if (Player->GetMenuSection() < 2) return FText::FromString(Player->BindingDevice == FPlayer::EDevice::Gamepad ? TEXT("Reset controller bindings.") : TEXT("Reset primary and alternate keyboard bindings."));
+        if (Player->GetMenuSection() < 2) return FText::FromString(Player->EditingGamepad() ? TEXT("Reset primary and alternate controller bindings.") : TEXT("Reset primary and alternate keyboard bindings."));
         return FText::FromString(Player->GetMenuSection() == 2 ? TEXT("Reset camera and stick settings only.")
             : TEXT("Reset display settings and this court’s graphics."));
     }

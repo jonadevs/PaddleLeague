@@ -221,6 +221,9 @@ namespace PaddleBaseline
                     {TEXT("Headland"), {-1200,0,H}, {-735,320,R}, {-1660,0,180}, {5050,0,355}},
                     {TEXT("Clubhouse"), Start, {0,0,R}, {-500,1200,510}, {3990,6840,590}},
                     {TEXT("Inland"), Start, {0,0,R}, {1510,0,460}, {-8000,0,360}},
+                    {TEXT("Terrace"), Start, {0,0,R}, {1650,-5440,645}, {1250,-5810,570}},
+                    {TEXT("StoneWall"), Start, {0,0,R}, {-7550,2080,625}, {-7790,1750,535}},
+                    {TEXT("Windsock"), Start, {0,0,R}, {5100,-4740,805}, {4650,-4970,710}},
                     {TEXT("Coast"), Start, {0,0,R}, {-1500,12600,8450}, {1000,0,390}}};
             }
             // Shallow chase and high corner views keep the skyline and tree

@@ -195,6 +195,9 @@ public:
     TArray<FKey> Bindings;
 
     UPROPERTY()
+    TArray<FKey> AlternateBindings;
+
+    UPROPERTY()
     TArray<FKey> KeyboardBindings;
 
     UPROPERTY()
@@ -260,7 +263,8 @@ public:
     static constexpr int32 SectionCount = 5;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
-    enum class EDevice : uint8 { Keyboard, Alternate, Gamepad };
+    enum class EDevice : uint8 { Keyboard, Alternate, Gamepad, AlternateGamepad, Count };
+    bool EditingGamepad() const { return BindingDevice == EDevice::Gamepad || BindingDevice == EDevice::AlternateGamepad; }
     EDevice BindingDevice = EDevice::Keyboard;
     void SelectDevice(EDevice Device);
     FKey EditingKey(int32 Row) const;
@@ -392,7 +396,7 @@ public:
     bool IsControlsMenuOpen() const { return bControlsMenuOpen; }
     bool IsCapturingBinding() const { return bCapturingBinding; }
     enum class EBindingChoice { Share, Swap, Cancel };
-    bool HasGamepadConflict() const { return bCapturingBinding && BindingDevice == EDevice::Gamepad && PendingConflict.IsValid(); }
+    bool HasGamepadConflict() const { return bCapturingBinding && EditingGamepad() && PendingConflict.IsValid(); }
     void ResolveGamepadConflict(EBindingChoice Choice);
     int32 GetSelectedRow() const { return SelectedRow; }
     int32 GetMenuSection() const { return MenuSection; }
@@ -548,6 +552,9 @@ private:
     void HandleMenuInput(const FInputKeyEventArgs& Args);
     void BeginBindingCapture();
     void CaptureBinding(const FInputKeyEventArgs& Args);
+    // The first half holds primary controller inputs, the second holds alternates.
+    int32 GamepadSlot(int32 Row) const { return Row + (BindingDevice == EDevice::AlternateGamepad ? ControlCount : 0); }
+    float ReadGamepadKey(EPaddleControl Control, const FKey& Key, bool bAirborne) const;
     bool SaveBindings(TArray<FKey> NewBindings);
     bool CanApplyVideo() const;
     bool CanApplyGraphics() const;

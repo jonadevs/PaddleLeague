@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Camera/CameraTypes.h"
+#include "Components/BoxComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -75,9 +76,38 @@ bool FPaddleCameraMotionTest::RunTest(const FString& Parameters)
     }
     Player->Preferences = {};
 
+    // A low ledge immediately behind the chassis, with space to see over it.
+    auto* Ledge = NewObject<UBoxComponent>(Game);
+    Ledge->InitBoxExtent({115,300,100});
+    Ledge->SetWorldLocation({-185,1500,575});
+    Ledge->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Ledge->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Ledge->SetCollisionResponseToChannel(ECC_Camera,ECR_Block);
+    Ledge->RegisterComponent();
     for (int32 Rate : {60, 120, 200, 240})
     {
         const float Dt = 1.f / Rate;
+        Begin(false,true);
+        double MaxSide = 0., MinRear = 1000., MaxLift = 0.;
+        for (int32 Frame = 0; Frame < Rate; ++Frame)
+        {
+            const FVector Point(35.+35.*FMath::Cos(4.*PI*Frame/Rate),1500,650);
+            Car->SetActorLocation(Point,false,nullptr,ETeleportType::TeleportPhysics);
+            Car->bOnGround = Frame % 2 == 0;
+            Car->CalcCamera(Dt,View);
+            MaxSide = FMath::Max(MaxSide,FMath::Abs(View.Location.Y-Point.Y));
+            MinRear = FMath::Min(MinRear,Point.X-View.Location.X);
+            MaxLift = FMath::Max(MaxLift,View.Location.Z-Point.Z);
+        }
+        TestTrue(TEXT("Rocking against a ledge lifts the boom without a shoulder swing"),
+            MaxLift > 110 && MaxSide < 1 && MinRear > 250);
+
+        Begin(false,true);
+        Car->SetActorLocationAndRotation({0,0,APaddleCar::RoofHeight}, FRotator(0,0,180),false,nullptr,ETeleportType::TeleportPhysics);
+        Car->Launch({0,320,0});
+        for (int32 Frame = 0; Frame < Rate; ++Frame) Car->CalcCamera(Dt,View);
+        TestTrue(TEXT("Roof slide keeps a level, rear-facing chase position"),
+            FMath::Abs(View.Rotation.Yaw) < .1 && FMath::Abs(View.Rotation.Roll) < .1 && View.Location.X < -250);
         // The ball crosses the yaw seam halfway through the default 0.21 s switch.
         for (int32 Side : {-1, 1})
         {
@@ -153,6 +183,7 @@ bool FPaddleCameraMotionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Release restores the airborne view"), View.Rotation.Equals(Before.Rotation, 0.01)
             && View.Location.Equals(Before.Location, 0.01));
     }
+    Ledge->DestroyComponent();
     Car->bBallCamera = bTracking;
     Car->bRearView = bRear;
     Player->Preferences = Saved;

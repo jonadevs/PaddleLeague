@@ -8,13 +8,10 @@ Reviewed for the [0.13.0 Instant Goal Replays playtest](README.md#instant-goal-r
 
 ### Friends playtest · P1 · Controls and visibility
 
-The [controller playtests](#controls-and-windows-release) cover shared bindings, court navigation and stick tuning.
+The [controller playtests](#controls-and-windows-release) cover alternate and shared bindings, court navigation and stick tuning. See [multiplayer](#multiplayer) for post-goal driving, nametags and SHIFT-01, and [camera checks](#camera-and-sound) for ledges, roof landings and goal floors.
 
-- [ ] Move the [SHIFT-01 control hints](Source/PaddleLeague/Private/SPaddlePlayOverlay.cpp) out of the centre during online matches. Keep transformation controls discoverable without covering the car, ball or aiming area.
-- [ ] Stabilize car cam when rocking back and forth along the top edge of a Reshuffle obstacle. Reproduce the sideways swing and check the transition between surface contact and flight.
-- [ ] Keep car cam upright and predictable when landing on the roof, sliding upside down and recovering. Preserve intentional wall and ceiling views.
 - [ ] Observe a new player switching ball cam without coaching. Identify whether the confusion comes from the active mode, controls or framing during overhead passes and sudden turns. Use the result to guide changes to the tutorial, indicator or tracking.
-- [ ] Fix disappearing floor tiles inside ground-level goals. Check which parts of the frame fade together and restore them when the view clears. Keep the floor visible and fade only geometry blocking the view.
+- [ ] Check which goalposts and frame panels still fade together. Limit fading to parts blocking the view and restore them as the camera clears the frame.
 
 ### Friends playtest · P2 · Free Play and training
 
@@ -56,6 +53,8 @@ The [controller playtests](#controls-and-windows-release) cover shared bindings,
 
 ### Multiplayer
 
+- [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
+- [ ] Check nametags when the ball passes in front of one or more cars in 1v1 and 2v2. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
 - [ ] In online matches swap host and guest roles with SHIFT-01. Check both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Check demolition effects on both PCs and in an offline duel. Verify one explosion per demolished car, including simultaneous demolitions, and none on a normal bump or respawn.
 - [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
@@ -75,6 +74,7 @@ The [controller playtests](#controls-and-windows-release) cover shared bindings,
 
 ### Controls and Windows release
 
+- [ ] Bind alternate Jump for keyboard and controller in [Settings](README.md#settings). In Free Play try both release orders, jump height and rapid double taps. Holding both controller buttons should preserve the flip. Check clearing either binding, sharing, swapping, saving and reloading.
 - [ ] In [View & stick](README.md#settings), try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
 - [ ] Compare full and partial diagonals and cardinal directions in Circular and Square with the player's Steam Input square profile. Disable external shaping for the native test. Check a remapped stick, drift and returning to menu navigation after testing.
 - [ ] In [Settings](README.md#settings), share Air roll with Reverse on L2 / LT, then with Powerslide on L1 / LB. Verify partial reverse, full trigger, takeoff and landing while held, release and clearing one action. Check Share, Swap and Cancel by pad, keyboard and mouse, then restart and restore defaults.
@@ -102,7 +102,8 @@ The [controller playtests](#controls-and-windows-release) cover shared bindings,
 
 ### Camera and sound
 
-- [ ] Reproduce edge rocking and roof landings in car cam at low and high speed. Check recovery and wall exits. In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Confirm the ground stays visible while obstructing posts and panels fade and restore.
+- [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.
+- [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Confirm ground-level goal floors and lines stay visible while obstructing posts and panels fade and restore. Check raised floors from below.
 - [ ] Start with headphones connected, change the Windows default output, disconnect and reconnect during play. Check the game in Volume Mixer and whether sound returns without restarting.
 
 - [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
@@ -123,6 +124,7 @@ The [controller playtests](#controls-and-windows-release) cover shared bindings,
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
 
 - [ ] Score at both ends in [all 13 venues](PlayVenues.cmd) in Free Play and a duel. Try a high corner and both Split Goals pockets. Check the net ripple, glass pulse and sound from both cameras. Use the [venue guide](README.md#goal-celebrations) to check each animation. Compare the Classic cords, the Alpine skyline and the visibility of the ball against bright effects on each preset. Check a host and guest with different venue settings and verify the effects settle before kickoff.
+- [ ] On Breakwater, check the seated groups along both stone terraces and the inland wall from the side. Look for floating hips or legs inside the stones. Compare the direction and stripe order of all four red and white windsocks while they move.
 - [ ] Play [all 13 venues](PlayVenues.cmd) in both cameras. Check the Motorsport lights, net depth and post edges on Standard, Raised and Split Goals. Track high rebounds, then ride the walls and ceiling at shallow angles. Look for shimmer, disappearing seams and patches that fail to fade or restore across quality presets.
 - [ ] Replay identical contacts, pickups and goals across all 13 arenas and three presets. Compare outcomes and check that grass and environment overrides keep markers, pads, boundaries and speed cues readable in motion.
 - [ ] Compare the five [Garage boost effects](Tools/Art/README.md#garage-boost-effects) with Stock on both teams and across vehicle bodies. Check outlet alignment, the gap behind the bumper and plume separation through taps, sustained boost, rolls, landings and resets.
@@ -161,7 +163,8 @@ These priorities reflect the game review. They suggest what to explore first and
 - [ ] Save favourite goal replays for later viewing.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
 - [ ] **Flexible teams.** Offer offline 2v2, bot fill for empty seats, two friends against bots and private 1v2 so three friends can play together.
-- [ ] **Private match series.** Let players practise together while waiting, spectate, rotate maps and keep score across best-of-three or best-of-five series.
+- [ ] **Spectate online.** Let a viewer watch an ongoing online match without occupying a driver seat or affecting ready checks and replay votes.
+- [ ] **Private match series.** Let players practise together while waiting, rotate maps and keep score across best-of-three or best-of-five series.
 - [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
 
 ### Medium-high priority · Arcade and custom games
@@ -172,6 +175,7 @@ These priorities reflect the game review. They suggest what to explore first and
 ### Medium priority · Teamwork and player identity
 
 - [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
+- [ ] **Custom goal explosions.** Let players choose a personal scoring effect in the Garage and show it to everyone in the match alongside venue celebrations.
 - [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
 - [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.
 

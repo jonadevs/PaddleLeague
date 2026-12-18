@@ -8166,7 +8166,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
         [this, World, P, Car, Game, SavedModel, Original, Slot, ShiftIndex, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
             Last = -1., Timeout = 0, WalkYaw = 0.]() mutable
         {
-            if (++Timeout > 4000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
+            if (++Timeout > 6000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
             if (Stage == 0)
             {
                 if (Shots && ++Frame == 20) FScreenshotRequest::RequestScreenshot(TEXT("ShiftGarage.png"),true,false);
@@ -8187,12 +8187,19 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
             const double Now = World->GetTimeSeconds();
             if (Last < 0) Last = Now;
             const double Wait[] = {0,.5,.1,.54,.79,.43,.32,.5,.24,1.15,.42,.3,.34,.45,1.45,
-                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.4,.5,.25,1.25,.48,.48,1.45,.28,.32,.1};
+                                   .45,.50,1.05,.34,.30,.68,1.4,.66,.4,.5,1.04,.8,.42,.4,2.25,
+                                   .28,1.4,.48,.46,.54,.36,.36,.40,.48,1.44,.28,1.44,.44,.30,.08,.5,1.56,.7,1.65,1.56,1.31,.28,.32,.1};
             if (Now - Last < Wait[Stage]) return false;
             Last = Now;
             auto Capture = [Shots](const TCHAR* Name)
             {
                 if (Shots) FScreenshotRequest::RequestScreenshot(FString(Name)+TEXT(".png"),true,false);
+            };
+            auto OnTarget = [P,Game]()
+            {
+                const auto& View = P->PlayerCameraManager->GetCameraCacheView();
+                const FVector ToBall = Game->GetBall()->GetSkinRoot()->GetComponentLocation() - View.Location;
+                return FVector::DotProduct(View.Rotation.Vector(), ToBall.GetSafeNormal()) > .999;
             };
             switch (Stage++)
             {
@@ -8307,14 +8314,14 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 TapKey(*P,EKeys::T);
                 break;
             case 21:
-                // Approach the side bank. The walker must stop on the pitch and
-                // the car must not unfold into the bank's curved surface.
+                // On foot only the shallow part of the bank is walkable.
                 Car->SetActorLocation({0,APaddleArena::HalfWidth-320,APaddleCar::RideHeight});
                 SendKey(*P,EKeys::D,IE_Pressed);
                 break;
             case 22:
                 SendKey(*P,EKeys::D,IE_Released);
-                TestTrue(TEXT("Walker stopped at the bank"), Car->GetActorLocation().Y < APaddleArena::HalfWidth-115);
+                TestTrue(TEXT("Walker climbs shallow bank and stops before vertical"),
+                    Car->GetActorLocation().Z > APaddleCar::RideHeight+5 && Car->GetActorUpVector().Z > .75);
                 TapKey(*P,EKeys::T);
                 TestTrue(TEXT("Blocked fold explains clearance"), Car->ShiftHint().Contains(TEXT("open space")));
                 Start = Car->GetActorLocation();
@@ -8328,42 +8335,171 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 SendKey(*P,EKeys::A,IE_Pressed);
                 break;
             case 24:
-                TestTrue(TEXT("Can walk away from the bank"), Car->GetActorLocation().Y < Start.Y-100);
                 SendKey(*P,EKeys::A,IE_Released);
+                TestTrue(TEXT("Can walk away from the bank"), Car->GetActorLocation().Y < Start.Y-100);
+                Start = FVector(0,APaddleArena::HalfWidth-2400,APaddleCar::RideHeight);
+                Car->SetActorLocation(Start);
                 SendKey(*P,EKeys::D,IE_Pressed);
                 SendKey(*P,EKeys::LeftShift,IE_Pressed);
                 break;
             case 25:
-                TapKey(*P,EKeys::E);
+                Capture(TEXT("ShiftSkate"));
+                TestTrue(TEXT("Sustained sprint deploys wheels"),Car->ShiftHint().Contains(TEXT("Skating"))
+                    && Car->GetActorLocation().Y > Start.Y+1320);
                 break;
             case 26:
-                SendKey(*P,EKeys::D,IE_Released);
-                SendKey(*P,EKeys::LeftShift,IE_Released);
+                Capture(TEXT("ShiftWall"));
                 Start = Car->GetActorLocation();
-                TestTrue(TEXT("Sprint jump lands at bank"), FMath::IsNearlyEqual(Start.Z,APaddleCar::RideHeight,.1)
-                    && Start.Y > APaddleArena::HalfWidth-300 && Start.Y < APaddleArena::HalfWidth-115);
-                SendKey(*P,EKeys::A,IE_Pressed);
+                TestTrue(TEXT("Bank carries skater onto side wall"), Start.Z > 350 &&
+                    Car->GetActorUpVector().Y < -.96 && Car->ShiftHint().Contains(TEXT("Wall run")));
+                SendKey(*P,EKeys::D,IE_Released);
+                SendKey(*P,EKeys::W,IE_Pressed);
                 break;
             case 27:
-                SendKey(*P,EKeys::A,IE_Released);
-                TestTrue(TEXT("Can retreat after landing"), Car->GetActorLocation().Y < Start.Y-100);
-                // Also exercise a shallow initial overlap at the same bank.
-                Car->SetActorLocation(Start + FVector(0,5,0));
-                SendKey(*P,EKeys::A,IE_Pressed);
+                Capture(TEXT("ShiftTraverse"));
+                TestTrue(TEXT("Steer along wall"), Car->GetActorLocation().X > Start.X+100
+                    && Car->GetActorUpVector().Y < -.96);
+                Start = Car->GetActorLocation();
+                TapKey(*P,EKeys::T);
+                TestTrue(TEXT("No transforming on a wall"), Car->ShiftHint().Contains(TEXT("flat ground")));
+                TapKey(*P,EKeys::E);
+                SendKey(*P,EKeys::W,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                TapKey(*P,EKeys::V);
                 break;
             case 28:
-                SendKey(*P,EKeys::A,IE_Released);
-                TestTrue(TEXT("Can retreat from a shallow overlap"), Car->GetActorLocation().Y < Start.Y-100);
-                TapKey(*P,EKeys::T);
+                Capture(TEXT("ShiftWallJump"));
+                TestTrue(TEXT("Wall jump keeps speed and pushes toward pitch"), Car->GetActorLocation().X > Start.X+170
+                    && Car->GetActorLocation().Y < Start.Y-300 && Car->GetActorUpVector().Z > .96 && OnTarget());
+                TapKey(*P,EKeys::E);
                 break;
             case 29:
-                TestTrue(TEXT("Can drive again without resetting"), Car->IsDriving() && !Car->IsShiftActive());
+                TestTrue(TEXT("Lands upright with ball cam"), Car->IsShiftActive() && OnTarget()
+                    && FMath::IsNearlyEqual(Car->GetActorLocation().Z,APaddleCar::RideHeight,1.));
                 Game->ResetPractice(*Car);
                 break;
             case 30:
-                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                P->Preferences.bHoldBallCam = P->Preferences.bHoldPadBallCam = false;
+                P->Preferences.TransitionSpeed = 15;
+                if (Car->IsBallCameraActive()) TapKey(*P,EKeys::V);
+                Start = Car->GetActorLocation();
+                Game->GetBall()->ResetTo(FVector(Start.X, Start.Y+2400., APaddleBall::Radius));
+                TapKey(*P,EKeys::T);
                 break;
             case 31:
+                TapKey(*P,EKeys::V);
+                break;
+            case 32:
+                TestTrue(TEXT("Keyboard locks on to a ball to the right"), Car->IsBallCameraActive() && OnTarget());
+                Capture(TEXT("ShiftBallCam"));
+                SendKey(*P,EKeys::W,IE_Pressed);
+                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                break;
+            case 33:
+                TestTrue(TEXT("Sprint follows ball cam bearing"), Car->GetActorLocation().Y > Start.Y+330 && OnTarget());
+                TapKey(*P,EKeys::E);
+                Game->GetBall()->Launch(FVector(500,0,1000));
+                break;
+            case 34:
+                TestTrue(TEXT("Tracks a moving lob during a jump"), Car->GetActorLocation().Z > Start.Z+150 && OnTarget());
+                Capture(TEXT("ShiftBallLob"));
+                SendKey(*P,EKeys::W,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Pressed);
+                break;
+            case 35:
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Released);
+                TestTrue(TEXT("Controller toggles back to free orbit"), !Car->IsBallCameraActive() && !OnTarget());
+                P->Preferences.bHoldPadBallCam = true;
+                break;
+            case 36:
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Pressed);
+                break;
+            case 37:
+                TestTrue(TEXT("Controller hold tracks on foot"), Car->IsBallCameraActive() && OnTarget());
+                SendKey(*P,EKeys::Gamepad_FaceButton_Top,IE_Released);
+                break;
+            case 38:
+                TestFalse(TEXT("Releasing hold returns to orbit"), Car->IsBallCameraActive());
+                P->Preferences.bHoldPadBallCam = false;
+                TapKey(*P,EKeys::V);
+                TapKey(*P,EKeys::T);
+                break;
+            case 39:
+                TestTrue(TEXT("Ball cam survives folding"), !Car->IsShiftActive() && Car->IsBallCameraActive() && OnTarget());
+                Game->ResetPractice(*Car);
+                Start = FVector(0,APaddleArena::HalfWidth-320,APaddleCar::RideHeight);
+                Car->ResetTo(FTransform(Start));
+                Game->GetBall()->ResetTo(FVector(0,Start.Y-480,APaddleBall::Radius));
+                break;
+            case 40:
+                TapKey(*P,EKeys::T);
+                break;
+            case 41:
+                TestTrue(TEXT("Ball cam survives unfolding near the bank"), Car->IsShiftActive() && OnTarget());
+                Capture(TEXT("ShiftBallBank"));
+                break;
+            case 42:
+                WalkYaw = P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw;
+                Game->GetBall()->ResetTo(Car->GetActorLocation() + FVector(0,-150,540));
+                Game->GetBall()->Launch(FVector(0,600,0));
+                break;
+            case 43:
+                TestTrue(TEXT("Close overhead pass holds the camera bearing"), OnTarget() &&
+                    FMath::Abs(FRotator::NormalizeAxis(P->PlayerCameraManager->GetCameraCacheView().Rotation.Yaw-WalkYaw)) < 45.);
+                Capture(TEXT("ShiftBallOverhead"));
+                break;
+            case 44:
+                Start = FVector(0,-APaddleArena::HalfWidth+2000,APaddleCar::RideHeight);
+                Car->SetActorLocation(Start);
+                Game->GetBall()->ResetTo(FVector(0,0,APaddleBall::Radius));
+                break;
+            case 45:
+                SendKey(*P,EKeys::S,IE_Pressed);
+                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Pressed);
+                break;
+            case 46:
+                TestTrue(TEXT("Skate up the opposite wall in ball cam"), Car->IsBallCameraActive() && Car->GetActorUpVector().Y > .96);
+                {
+                    const auto& View = P->PlayerCameraManager->GetCameraCacheView();
+                    auto Visible = [&View](FVector Point)
+                    {
+                        const FVector Local = View.Rotation.UnrotateVector(Point-View.Location);
+                        const double Width = Local.X * FMath::Tan(FMath::DegreesToRadians(View.FOV*.5));
+                        return FMath::Abs(Local.Y) < Width && FMath::Abs(Local.Z) < Width*9./16.;
+                    };
+                    TestTrue(TEXT("Ball and skater share the wall view"), Visible(Game->GetBall()->GetActorLocation())
+                        && Visible(Car->GetActorLocation()) && Visible(Car->GetActorLocation()+Car->GetActorUpVector()*120.));
+                }
+                Capture(TEXT("ShiftWallBallCam"));
+                SendKey(*P,EKeys::S,IE_Released);
+                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Released);
+                break;
+            case 47:
+                TestTrue(TEXT("Releasing sprint loses grip"), Car->ShiftHint().Contains(TEXT("Sliding")));
+                break;
+            case 48:
+                TestTrue(TEXT("Slide returns to bank or pitch"), Car->GetActorUpVector().Z > .9
+                    && Car->GetActorLocation().Z < 90.);
+                Car->SetActorLocationAndRotation(Start, FRotator::ZeroRotator);
+                SendKey(*P,EKeys::S,IE_Pressed);
+                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                break;
+            case 49:
+                TestTrue(TEXT("Recovered traction after sliding"), Car->GetActorUpVector().Y > .96);
+                break;
+            case 50:
+                TestTrue(TEXT("Cannot skate onto ceiling"), Car->GetActorUpVector().Z > .8
+                    && Car->GetActorLocation().Z < APaddleArena::RoofHeight-200 && OnTarget());
+                SendKey(*P,EKeys::S,IE_Released);
+                SendKey(*P,EKeys::LeftShift,IE_Released);
+                TapKey(*P,EKeys::V);
+                Game->ResetPractice(*Car);
+                break;
+            case 51:
+                Car->ResetTo(APaddleCar::PlacementFor(FVector(0,0,500),0));
+                break;
+            case 52:
                 TapKey(*P,EKeys::T);
                 TestFalse(TEXT("Airborne transition rejected"), Car->IsShiftActive());
                 P->ShowHome();

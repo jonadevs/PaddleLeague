@@ -41,14 +41,18 @@ Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts,
 
 Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in Free Play, bot duels, LAN and private online matches. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
 
-On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick.
+On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press **V / Y / Triangle** to track the ball over the robot’s shoulder. Forward now moves toward the ball. Toggle off to resume free orbit from that heading. Both forms share your Ball camera binding, Hold or Toggle preference and indicator. You can switch cameras while transforming or jumping.
 
 - Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
 - Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-Use the open pitch for walking. At a bank, move back toward the pitch to make room to fold. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car. For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, sprint and jump poses.
+**Free Play mobility** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
+
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. In matches SHIFT-01 retains its normal sprint and jump. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+
+For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
 ## Split Goals
 

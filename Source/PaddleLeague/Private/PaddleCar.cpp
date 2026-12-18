@@ -293,8 +293,8 @@ void APaddleCar::Tick(float DeltaSeconds)
     {
         if (const auto* Style = PaddleLan::LocalStyle(GetWorld()))
             CourtAudio->Inputs->Venue.Store(Style->GetStyle());
+        UpdateCameraInput(DeltaSeconds, *Player);
     }
-    if (bLocal && !IsShiftActive()) UpdateCameraInput(DeltaSeconds, *Player);
     if (bLocal && Player->IsLan() && (Player->InLobby() || Player->IsControlsMenuOpen() || IsOut()))
     {
         const uint32 Presses = Controls.JumpPresses;
@@ -1843,7 +1843,7 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     }
     else bRearInitialized = false;
     ApplyCameraEffects(DeltaTime, Settings, OutResult);
-    if (IsShiftActive()) Shift->Camera(OutResult);
+    if (IsShiftActive() && !IsOut()) Shift->Camera(OutResult, DeltaTime, SwitchSeconds, Ball != nullptr);
 }
 
 void APaddleCar::ClearSpeedTrails()

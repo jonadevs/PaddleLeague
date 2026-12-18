@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PaddleArena.h"
+#include "PaddleStyle.h"
 
 namespace PaddleVisuals { struct FMesh; }
 class APaddleCourtStyle;
@@ -19,6 +20,7 @@ struct FPaddleGoalShow
     void AddNet(double Side, const FPaddleGoal& Goal, UProceduralMeshComponent& Mesh);
     void Tick(UWorld& World);
     void SetSky(UMaterialInstanceDynamic& Sky);
+    void SetAurora(UMaterialInstanceDynamic& Sky) { Aurora = &Sky; }
     void AddDish(USceneComponent& Pivot, FVector Axis, UMaterialInstanceDynamic& Beacon);
 
 private:
@@ -53,6 +55,11 @@ private:
     void UpdateWave(double T, double End, double EntryY);
     void UpdateFires(double T, double End);
     void UpdateEclipse(double T, double End, FLinearColor Team);
+    TWeakObjectPtr<UMaterialInstanceDynamic> Aurora;
+    EPaddleVisualStyle Venue = EPaddleVisualStyle::Count;
+    TMap<FColor,TWeakObjectPtr<UProceduralMeshComponent>> Scenery;
+    void BuildScenery(APaddleCourtStyle& Court, UMaterialInterface* Paint, UMaterialInterface* Glow);
+    void UpdateScenery(double T, double End, FLinearColor Team);
     bool bPlaying = false;
     void Sample(double Age, const FVector& Crossing);
     friend class FPaddleGoalShowTest;

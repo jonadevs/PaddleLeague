@@ -1,4 +1,5 @@
 #include "PaddleVenue.h"
+#include "PaddleGoalProps.h"
 
 void PaddleVenue::FScene::PocketLeague()
 {
@@ -254,6 +255,22 @@ void PaddleVenue::FScene::PocketLeague()
                 Lathe(A+H*(.15+.115*J)*Z,A+H*(.55+.115*J)*Z,H*(.248-.023*J),0,J%2 ? Pine : Teal,11);
         }
     }
+    // A short second route between two stacks of hollow book covers.
+    const V Viaduct = Railway::Deck;
+    Box(Viaduct,{761,7300,118},Wood);
+    for (double D : {-1.,1.})
+    {
+        Box(Viaduct+212*D*X+84*Z,{42,7310,46},Brass);
+        for (int I=0; I<3; ++I)
+            Box(Viaduct+D*(716+I*1082)*Y-489*Z,{561,208,893},Walnut);
+        const V Portal = Viaduct+Railway::PortalY*D*Y;
+        Box(Portal-495*X+542*Z,{150,2150,3130},Teal);
+        Box(Portal+2110*Z,{1340,2220,101},Stain);
+        Box(Portal+2040*Z,{1211,2180,73},Linen);
+        for (double H : {68.,1650.,1770.})
+            Box(Portal-577*X+H*Z,{24,2166,53},Brass);
+    }
+
     // A rain-streaked view beyond the orange goal and shelves in the room.
     for (int I=-2; I<=2; ++I) Box({12500,I*6200.+1840,4340},{340,247,15500},Ink);
     for (double H : {-480.,7190.}) Box({12500,0,H},{440,27700,390},Stain);

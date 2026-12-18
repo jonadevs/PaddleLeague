@@ -462,9 +462,28 @@ namespace
             float4 land = Texture2DSample(Horizon, HorizonSampler, SkyUV);
             float2 uv = SkyUV - float2(Clock * Drift.x, 0.);
             float4 bank = Texture2DSample(Clouds, CloudsSampler, uv);
-            return lerp(land.rgb, bank.rgb, land.a * bank.a) * 1.28;
+            float3 sky = lerp(land.rgb, bank.rgb, land.a * bank.a) * 1.28;
+            // Keep the curtains behind the painted ridges and clouds. Use
+            // integer harmonics so the folds meet across the east meridian.
+            if (Curtain.x > 0. && land.a > 0.)
+            {
+                float a = SkyUV.x * 6.2831853;
+                float t = Curtain.y;
+                float h = 1.5707963 - SkyUV.y * 1.8325957;
+                float x = sin(a*5.+t*3.) + .42*sin(a*12.-t*4.) + .23*sin(a*23.+t);
+                float y = h - .18 - .057*x - .07*t;
+                float rays = .78 + .14*sin(214.*a+x*12.) + .08*sin(731.*a+x*47.);
+                float veil = smoothstep(-.03,.024,y)*exp(-6.*abs(y))*rays;
+                float3 high = Curtain.z > 0. ? float3(.19,.28,1.4) : float3(1.3,.24,.08);
+                float3 tint = lerp(float3(.025,1.12,.64),high,smoothstep(.01,.27,y));
+                float intensity = Curtain.x * veil * land.a * (1.-.7*bank.a) * (1.-smoothstep(.72,1.1,h));
+                // Keep the green edge distinct against the warm sunset.
+                sky = lerp(sky,sky*.23+tint,saturate(intensity));
+            }
+            return sky;
         )"), {{TEXT("Horizon"), Map(TEXT("SkyMap"))}, {TEXT("Clouds"), Map(TEXT("CloudMap"))},
             {TEXT("SkyUV"), Graph.UV(0)}, {TEXT("Clock"), Graph.Node<UMaterialExpressionTime>()},
+            {TEXT("Curtain"), Graph.Parameter(TEXT("Aurora"))},
             {TEXT("Drift"), Graph.Parameter(TEXT("Drift"))}});
         return Graph.Finish();
     }
@@ -1522,6 +1541,8 @@ void APaddleOutdoorSample::BuildVenue()
     else BuildStands();
     BuildSky();
     if (GetStyle()==EPaddleVisualStyle::Totality) GoalShow->SetSky(*SkyInstance);
+    if (!IsScenic() && !IsCoast()) SkyInstance->SetVectorParameterValue(TEXT("Aurora"),FLinearColor::Black);
+    if (GetStyle()==EPaddleVisualStyle::AlpineDusk) GoalShow->SetAurora(*SkyInstance);
     Birds = PaddleVisuals::AddMesh(*this, {}, ColorMaterial, SampleColor(54,63,77));
     Birds->SetVisibility(false);
     if (IsDusk())

@@ -1,4 +1,5 @@
 #include "PaddleVenue.h"
+#include "PaddleGoalProps.h"
 
 void PaddleVenue::FScene::Glasshouse()
 {
@@ -85,6 +86,10 @@ void PaddleVenue::FScene::Glasshouse()
         for (int Bay=-2; Bay<2; ++Bay)
         {
             const double Mid = (Bay+.5)*2412.;
+            const V Hinges = VentBay(Bay+2,D);
+            for (double S : {-1.,1.})
+                Box(Hinges+S*984*X-382*Z,{78,97,861},Frame);
+            for (double H : {-790.,30.}) Box(Hinges+H*Z,{2050,116,74},Edge);
             const V Front(Mid,4910*D,0);
             Box(Front+144*Z,{2350,172,327},Pine);
             Beam(Front-1190*X+330*Z,Front+1190*X+330*Z,39,Brass);

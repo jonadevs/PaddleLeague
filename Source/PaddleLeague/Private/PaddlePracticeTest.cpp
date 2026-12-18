@@ -7406,16 +7406,12 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
     const auto Map = Game->GetArena()->GetMap();
     const int32 Goals = Game->GetGoalsScored();
     using E = EPaddleVisualStyle;
-    for (const auto Venue : {E::Soundcheck,E::BlueHour,E::Breakwater,E::Kiln,E::Totality,E::Classic})
+    for (int32 Index=0; Index<int32(E::Count); ++Index)
     {
+        const auto Venue = E(Index);
         if (!TestTrue(TEXT("Load court"),Game->SetVisualStyle(Venue,Detail))) break;
         auto Show = Game->GetStyle()->GoalShow;
-        if (Venue==EPaddleVisualStyle::Classic)
-        {
-            TestFalse(TEXT("Pilot leaves Classic unchanged"),Show.IsValid());
-            continue;
-        }
-        if (!TestTrue(TEXT("Pilot has a celebration"),Show.IsValid())) break;
+        if (!TestTrue(TEXT("Every venue has a celebration"),Show.IsValid())) break;
         TArray<UProceduralMeshComponent*> Features;
         switch (Venue)
         {
@@ -7430,7 +7426,21 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Three moving dishes"),Show->Dishes.Num(),3);
             TestTrue(TEXT("Live sky"),Show->Eclipse.IsValid());
             break;
-        default: break;
+        case E::AlpineDusk:
+            TestTrue(TEXT("Alpine sky"),Show->Aurora.IsValid());
+            break;
+        default:
+            TestTrue(TEXT("Venue has moving scenery"),!Show->Scenery.IsEmpty());
+            for (const auto& Pair : Show->Scenery)
+            {
+                auto* Mesh = Pair.Value.Get();
+                if (!TestNotNull(TEXT("Scenery mesh"),Mesh)) return false;
+                TestFalse(TEXT("Scenery is visual only"),Mesh->IsCollisionEnabled());
+                // The brass shutters stay in the gallery between goals.
+                if (Venue!=E::Glasshouse || !Mesh->IsVisible()) Features.Add(Mesh);
+            }
+            TestTrue(TEXT("Transient effects"),!Features.IsEmpty());
+            break;
         }
         if (Features.Contains(nullptr)) { AddError(TEXT("Missing venue animation")); break; }
         for (auto* Feature : Features)
@@ -7438,6 +7448,20 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             TestFalse(TEXT("No new collider"),Feature->IsCollisionEnabled());
             TestFalse(TEXT("Hidden at kickoff"),Feature->IsVisible());
         }
+        // Track the actual mesh vertices as well as visibility. A component
+        // can be visible even when all of its triangles are collapsed.
+        const auto Pose = [&]()
+        {
+            TArray<FVector> Vertices;
+            for (const auto& Pair : Show->Scenery)
+            {
+                if (!Pair.Value->IsVisible()) continue;
+                if (const auto* Section = Pair.Value->GetProcMeshSection(0))
+                    for (const auto& Vertex : Section->ProcVertexBuffer) Vertices.Add(Vertex.Position);
+            }
+            return Vertices;
+        };
+        const auto RestPose = Pose();
         const auto Read = [&](UMaterialInstanceDynamic* Material, FName Parameter)
         {
             FLinearColor Value = FLinearColor::Black;
@@ -7451,11 +7475,14 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             const auto Goal = APaddleArena::GoalAt(Map,Direction);
             const FVector Hit(End*5240.,Goal.CenterY+Direction*160.,Goal.Base+240.);
             Show->Sample(.24,Hit);
+            const auto EarlyPose = Pose();
             if (Venue==E::Kiln)
             {
                 for (int32 I=0; I<Show->Fires.Num(); ++I)
                     TestEqual(TEXT("Nearest door ignites first"),Show->Fires[I].Mouth->IsVisible(),I==(End>0. ? 2 : 0));
             }
+            else if (Venue==E::AlpineDusk)
+                TestTrue(TEXT("Aurora follows scoring team"),Read(Show->Aurora.Get(),TEXT("Aurora")).B==End);
             else if (Venue==E::Totality)
                 TestTrue(TEXT("Corona flares"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R>.9f);
             else for (auto* Feature : Features) TestTrue(TEXT("Venue joins in"),Feature->IsVisible());
@@ -7479,6 +7506,12 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
             }
             TestTrue(TEXT("Scoring lights surge"),Lit>0);
             Show->Sample(.65,Hit);
+            if (!Show->Scenery.IsEmpty())
+            {
+                const auto PeakPose = Pose();
+                TestTrue(TEXT("Scenery moves"),!PeakPose.IsEmpty() && PeakPose!=EarlyPose);
+                TestEqual(TEXT("Animation preserves vertex count"),PeakPose.Num(),EarlyPose.Num());
+            }
             for (auto* Feature : Features) TestTrue(TEXT("All layers active"),Feature->IsVisible());
             for (const auto& Dish : Show->Dishes)
             {
@@ -7488,9 +7521,11 @@ bool FPaddleGoalShowTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Bowl tracks the scored end"),Axis.GetSafeNormal2D().Dot(Aim)>.99);
             }
             Show->Sample(1.6,Hit);
+            TestTrue(TEXT("Scenery returns to its starting pose"),Pose()==RestPose);
             for (auto* Feature : Features) TestFalse(TEXT("Settled before kickoff"),Feature->IsVisible());
             for (const auto& Dish : Show->Dishes)
                 TestTrue(TEXT("Dish returns to its mount angle"),Dish.Pivot->GetRelativeRotation().IsNearlyZero());
+            if (Venue==E::AlpineDusk) TestEqual(TEXT("Aurora settles"),Read(Show->Aurora.Get(),TEXT("Aurora")).R,0.f);
             if (Venue==E::Totality) TestEqual(TEXT("Corona settles"),Read(Show->Eclipse.Get(),TEXT("SolarPulse")).R,0.f);
             TestTrue(TEXT("Glass is clear again"),Read(Show->Glass.Get(),TEXT("GoalWave")).R==0.f);
             for (const auto& Lamp : Show->Lamps)

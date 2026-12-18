@@ -27,7 +27,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
-- [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
 
 ### Test tools and documentation
 
@@ -111,6 +110,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Graphics and performance
 
+- [ ] Play Classic after the [lighting change](Planung/ClassicBaseline/PerformanceReport.md#lighting-changes-on-18-december-2026) at 4K. Check that the ball's shadow still shows its height in the air and against the walls, the end walls behind the goals are not too dark, an inverted car stays visible, and no bright stripe crosses metallic paint at midfield. Confirm the gain with `CaptureStyle.ps1 -Mode Fullscreen`.
 - [ ] Play Modern Rally against a Modern Rally bot in Classic at 4K. Watch the opponent drive away to the far goal and back, and check for visible pops in the body, tyres or outlets as each level of detail switches.
 - [ ] Check the Kiln fireboxes, the sill at the base of the Blue Hour dome, and the pendant lamps and speakers in Soundcheck and Night Mail from floor, wall and elevated views on each graphics preset. Confirm the lamps no longer flicker in motion and the logs and goal flames stay inside the firebox. [Detail captures](README.md#court-selection) passed at the default preset.
 - [ ] After a Free Play goal, keep driving in both cameras for one second. Try skipping with R, View / Create or a ball shortcut. Preview and cancel a change of court while paused. Verify one score and one Reshuffle layout change per goal with no second reset. Check drills and duels still use their own timing.

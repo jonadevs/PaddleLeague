@@ -111,23 +111,28 @@ void APaddleStyleClassic::BuildLighting()
     Sky->RegisterComponent();
 
     // Soft reflected court light keeps the inverted car and the top of the banks visible.
-    for (const double X : {-HalfLength * 0.5, HalfLength * 0.5})
+    // One light at the centre at twice the strength of the former pair. Its sphere covers
+    // the whole arena either way, and the second pass cost about 0.4 ms at 4K.
     {
         URectLightComponent* Bounce = NewObject<URectLightComponent>(this);
         Attach(Bounce);
-        Bounce->SetRelativeLocationAndRotation(FVector(X, 0, -160), FRotator(90, 0, 0));
+        Bounce->SetRelativeLocationAndRotation(FVector(0, 0, -160), FRotator(90, 0, 0));
         Bounce->SetSourceWidth(3800.0f);
         Bounce->SetSourceHeight(3800.0f);
         Bounce->SetAttenuationRadius(8500.0f);
         // Keep the fill below the tyres. A bright emitter through the hubs paints a horizontal
         // stripe across the new metallic finish as the car crosses the light.
-        Bounce->SetIntensity(38000.0f);
-        Bounce->SetSpecularScale(0.1f);
+        Bounce->SetIntensity(76000.0f);
+        // Half the former specular scale at twice the intensity keeps that reflection as it was.
+        Bounce->SetSpecularScale(0.05f);
         Bounce->SetCastShadows(false);
         Bounce->RegisterComponent();
     }
 
-    // Strip lights under the roof's diffusers. The two rows either side of the middle cast shadows.
+    // Strip lights under the roof's diffusers. Every pixel inside a light's radius pays for it, so
+    // the radius stops at 36 m and the intensity rises to keep the floor about as bright as
+    // with 48 m. The sun's shadow gives the ball and cars their contact shadows; strip shadows
+    // cost up to 3 ms at 4K. See Planung/ClassicBaseline/PerformanceReport.md.
     for (const double X : StripRows)
     {
         for (const double Y : StripColumns)
@@ -137,9 +142,9 @@ void APaddleStyleClassic::BuildLighting()
             Light->SetRelativeLocationAndRotation(FVector(X, Y, RoofHeight - 95.0), FRotator(-90, 0, 0));
             Light->SetSourceWidth(820.0f);
             Light->SetSourceHeight(66.0f);
-            Light->SetAttenuationRadius(4800.0f);
-            Light->SetIntensity(106000.0f);
-            Light->SetCastShadows(FMath::Abs(X) == 2000.0);
+            Light->SetAttenuationRadius(3600.0f);
+            Light->SetIntensity(167500.0f);
+            Light->SetCastShadows(false);
             Light->RegisterComponent();
         }
     }

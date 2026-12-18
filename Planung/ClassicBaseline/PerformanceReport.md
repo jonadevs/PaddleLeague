@@ -1,6 +1,6 @@
 # Classic rendering cost at 4K · 15 December 2026
 
-This is an investigation only: no defaults or settings were changed. It covers why Classic runs at 75–87 FPS at native 4K (the [fullscreen baseline](README.md#fullscreen-baseline)), what each part costs, and what to try first, so that Low can reach the 200 FPS target and Stadium starts from a known budget.
+This is an investigation only: no defaults or settings were changed. The [18 December lighting changes](#lighting-changes-on-18-december-2026) later acted on it. It covers why Classic runs at 75–87 FPS at native 4K (the [fullscreen baseline](README.md#fullscreen-baseline)), what each part costs, and what to try first, so that Low can reach the 200 FPS target and Stadium starts from a known budget.
 
 Hardware: Ryzen 7 7800X3D, Radeon RX 9070 XT, 32 GB. All runs were offscreen at 3840 × 2160 with no VSync and no FPS cap, each lasting 10 seconds per view. They used `CaptureStyle.ps1 -Mode Profile`, adding `-ExtraCommands` for each experiment. One frame per view was split by `ProfileGPU` after the measured frames.
 
@@ -146,6 +146,33 @@ Each item says what it rests on. None of them was implemented. Confirm with `Cap
   - **shadowed:** about 0.3–0.6 ms per light covering much of the screen.
 
   Prefer a few large lights with emissive fixtures for the look, and shadows from as few lights as possible.
+
+## Lighting changes on 18 December 2026
+
+Since this report, Classic gained a shadow-casting sun and other changes. On 18 December the GPU frame was about 16 ms in Kickoff, not 12 ms. Three repeated baselines agreed within 0.06 ms. The rig then changed in three ways:
+
+- **No strip shadows.** The sun's shadow already gives the ball and cars their contact shadows, so the eight shadowed roof strips now cast none.
+- **36 m strip radius instead of 48 m, intensity 106,000 → 167,500.** A smaller radius means fewer floor pixels inside each strip's sphere. A model of the floor under the 7 × 4 grid predicted 63% of the old brightness at 36 m (57–70% across the floor), so the intensity rose by 1.58. The captures kept the same mean brightness within 2%, except the end wall behind the goal, about 6% darker in the BallShadow view.
+- **One bounce light at the centre instead of two, at twice the intensity.** Each covers the whole arena. Half the specular scale keeps the reflection on metallic paint as it was.
+
+Offscreen 3840 × 2160 at 100% render scale, 10 s per view, GPU median (ms), each experiment run alone with the others at their old values:
+
+| Change | Kickoff | Grass | Wall |
+|---|---:|---:|---:|
+| Baseline (three runs) | 16.07–16.13 | 17.43–17.49 | 14.23–14.29 |
+| No strip shadows | −2.74 | −3.00 | −1.46 |
+| Four shadowed strips (rows ±20 m, inner columns) | −0.84 | −0.97 | −0.74 |
+| 36 m strip radius, brightness compensated | −3.31 | −3.73 | −1.76 |
+| 42 m strip radius, brightness compensated | −1.86 | −2.16 | −0.80 |
+| One bounce light | −0.34 | −0.41 | −0.31 |
+| No bounce light | −0.68 | −0.78 | −0.74 |
+| Bounce radius 60 m | −0.05 | −0.02 | −0.29 |
+| **All three changes (shipped)** | **11.15 (−4.95)** | **11.99 (−5.47)** | **11.35 (−2.91)** |
+| The same with four shadowed strips | 12.31 | 13.19 | 11.68 |
+
+Frame time fell from 16.98 to 12.06 ms in Kickoff (59 → 83 FPS), 18.39 to 12.89 ms in Grass and 15.19 to 12.26 ms in Wall. Raising the strip intensity costs nothing; only the radius and shadows do. Keeping four shadowed strips looked the same in the five review captures, so it was not worth 1.2 ms.
+
+Reproduce with temporary command-line switches for the rig, as in this session, or by editing `BuildVenue` in `PaddleStyleClassic.cpp`, then `CaptureStyle.ps1 -Mode Profile`. Hands-on checks are listed in [TODO.md](../../TODO.md#graphics-and-performance).
 
 ## Capture modes
 

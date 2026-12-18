@@ -274,8 +274,10 @@ public:
     void PasteMatchCode();
     static constexpr int32 GarageRow = 4;
     static constexpr int32 TutorialRow = 5;
-    static constexpr int32 QuitRow = 6;
-    static constexpr int32 MapRow = 7;
+    static constexpr int32 ChallengesRow = 6;
+    static constexpr int32 QuitRow = 7;
+    static constexpr int32 MapRow = 8;
+    bool IsChallengeMenu() const { return bChallengeMenu; }
     int32 HomeRows() const { return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1; }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
@@ -340,7 +342,7 @@ public:
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
     int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
     void ShowHome();
-    bool InTutorial() const;
+    bool InGuidedPractice() const;
     void ShowLessonResult();
     void RequestHome();
     void HighlightHome(int32 Choice);
@@ -414,6 +416,7 @@ private:
 
     enum class EExit : uint8 { None, Training, Home, Quit };
     EExit PendingExit = EExit::None;
+    bool bChallengeMenu = false;
     int32 HomeChoice = 0;
     int32 LeaveChoice = 0;
     bool bLobbyOpen = false;

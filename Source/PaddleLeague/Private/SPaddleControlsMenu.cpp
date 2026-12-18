@@ -15,6 +15,8 @@
 #include "PaddleBoost.h"
 #include "PaddleOnline.h"
 #include "PaddleCar.h"
+#include "PaddleGameMode.h"
+#include "Engine/World.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
@@ -841,13 +843,15 @@ namespace
         float Scale;
         float Step;
         bool bMain;
+        bool bChallenges;
         FVector2f Size;
         FVector2f Origin;
         FHomeLayout(const FGeometry& G, const FPlayer& Owner)
         {
             const bool bConfirm = Owner.IsConfirmingLeave();
             bMain = Owner.HomeRows() == FPlayer::MapRow + 1;
-            Step = bMain ? 52.f : Owner.IsOnlineMenu() ? 70.f : 60.f;
+            bChallenges = Owner.IsChallengeMenu();
+            Step = bChallenges ? 52.f : bMain ? 46.f : Owner.IsOnlineMenu() ? 70.f : 60.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
             Size /= Scale;
@@ -856,6 +860,7 @@ namespace
 
         FVector2f Button(int32 Index, bool bConfirm) const
         {
+            if (bChallenges) return Origin + FVector2f(0, Index == FPlayer::MapRow ? -60.f : Index * Step);
             if (Index == APaddlePlayerController::MapRow) return Origin + FVector2f(0, 348);
             if (bMain) return Origin + FVector2f(0, Index * Step - 30.f);
             return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * Step));
@@ -918,7 +923,7 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        const float Height = I == APaddlePlayerController::MapRow ? 78.f : bConfirm ? 58.f : Layout.Step - 4;
+        const float Height = I == APaddlePlayerController::MapRow ? (Layout.bChallenges ? 46.f : 78.f) : bConfirm ? 58.f : Layout.Step - 4;
         if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
@@ -1082,6 +1087,115 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         return Layer;
     }
     const FVector2f Axis = O + FVector2f(158,0);
+    if (Player->IsChallengeMenu())
+    {
+        using D = EPaddleDrill;
+        static_assert(int32(D::None) == FPlayer::MapRow);
+        const auto& Drills = Player->GetWorld()->GetAuthGameMode<APaddleGameMode>()->Challenges;
+        TextAt(Axis+FVector2f(0,-174),TEXT("Challenges"),48,Cream,358,true);
+        Action(Layout.Button(FPlayer::MapRow,false),{316,46},FPlayer::MapRow,TEXT("‹   Back"),17);
+        int32 Cleared = 0;
+        for (int32 I=0; I<int32(D::None); ++I)
+        {
+            const auto Id = D(I);
+            const auto Best = Drills.Best(Id);
+            const auto& Drill = FPaddleDrill::Get(Id);
+            const auto B = Layout.Button(I,false);
+            if (I == Active) Box(B,{316,Layout.Step-4},Honey);
+            TextAt(B+FVector2f(110,24),Drill.Name,19,I == Active ? Pine : Cream,208);
+            TextAt(B+FVector2f(262,24),Best ? Drill.Medal(Best) : FString(TEXT("—")),13,I == Active ? Pine : Honey,84);
+            if (Best) ++Cleared;
+        }
+        TextAt(Axis+FVector2f(0,-110),FString::Printf(TEXT("%d / %d   COMPLETED"),Cleared,int32(D::None)),13,Honey,316);
+        if (Active < 0 || Active >= int32(D::None)) return Layer;
+
+        const auto Id = D(Active);
+        const auto& Drill = FPaddleDrill::Get(Id);
+        const auto P = O + FVector2f(Layout.Size.X-620,-150);
+        Box(P,{486,488},Pine.CopyWithNewOpacity(.97f));
+        const auto Line = [&](float Y, const FString& Text, int32 Pt, FLinearColor Ink)
+        {
+            TextAt(P+FVector2f(243,Y),Text,Pt,Ink,442);
+        };
+        Line(32,Active < int32(D::Flick) ? TEXT("FUNDAMENTALS") : TEXT("ADVANCED"),13,Honey);
+        Line(70,Drill.Name,29,Cream);
+        Line(110,Drill.Goal,16,Cream);
+
+        // A looping side view of the move. The gold ball follows the dotted route.
+        using V = FVector2f;
+        const V Stage = P + V(25,139);
+        Box(Stage,{436,151},Surface);
+        const float Time = FMath::Min(1.f,float(FMath::Fmod(FPlatformTime::Seconds(),4.)/3.3));
+        const auto Mark = [&](V Center, V Size, FLinearColor Ink, bool Round = false)
+        {
+            static const FSlateRoundedBoxBrush Dot(FLinearColor::White);
+            static const FSlateRoundedBoxBrush Block(FLinearColor::White, 1.f);
+            FSlateDrawElement::MakeBox(Out,++Layer,Geo(Stage+Center-Size*.5f,Size),
+                Round ? &Dot : &Block,ESlateDrawEffect::None,Ink);
+        };
+        const auto Path = [&](float T, bool Ball) -> V
+        {
+            const float X = 36 + T*360;
+            const float Rise = FMath::Clamp((T-.35f)/.65f,0.f,1.f);
+            const float Arc = FMath::Sin(PI*Rise);
+            switch (Id)
+            {
+            case D::Shot:
+                return Ball ? V(180+226*Rise,118-42*Arc) : V(36+350*T,121);
+            case D::Save:
+                return Ball ? V(157+FMath::Abs(T-.35f)*365,110-55*Arc) : V(58+215*T,121);
+            case D::Aerial:
+                return Ball ? V(225+FMath::Max(0.f,T-.54f)*380,115-82*FMath::Sin(T*PI)) : V(X,121-68*FMath::Sin(T*PI));
+            case D::Carry:
+                return V(X,Ball ? 96 : 121);
+            case D::Wall:
+                return V(FMath::Min(X+(Ball ? 115 : 35),Ball ? 392.f : 414.f),118-76*Rise*Rise-(Ball ? 18 : 0));
+            case D::Flick:
+                return Ball ? V(X,96-69*Arc) : V(X-105*Rise,121-32*Arc);
+            case D::DoubleTouch:
+                if (!Ball) return V(36+365*T,121-64*Arc);
+                return V(T<.62f ? 156+239*FMath::Clamp((T-.26f)/.36f,0.f,1.f) :
+                    340+FMath::Abs(T-.81f)*310,115-94*Arc);
+            case D::Reset:
+                return Ball ? V(215,117-57*FMath::Sin(T*PI)) : V(X,121-42*FMath::Sin(T*PI));
+            default: return V::ZeroVector;
+            }
+        };
+        Mark({218,132},{404,2},Muted);
+        if (Id==D::Wall || Id==D::DoubleTouch) Mark({419,73},{2,118},Muted);
+        if (Id==D::Shot || Id==D::DoubleTouch || Id==D::Save)
+        {
+            const bool Save = Id==D::Save;
+            const auto Team = Save ? Touring::TeamBlue : Touring::TeamOrange;
+            Mark({Save ? 17.f : 419.f,104},{4,56},Team);
+            Mark({Save ? 30.f : 406.f,76},{30,4},Team);
+        }
+        for (int32 I=0; I<=30; ++I) Mark(Path(I/30.f,true),{4,4},Honey.CopyWithNewOpacity(.55f),true);
+        const auto CarPoint = Path(Time,false);
+        const bool Climbing = Id==D::Wall && Time>.9f;
+        const bool Inverted = Id==D::Reset && Time>.3f && Time<.72f;
+        const auto Part = [&](V Offset, V Size, FLinearColor Ink, bool Round = false)
+        {
+            if (Climbing) { Offset=V(Offset.Y,-Offset.X); Size=V(Size.Y,Size.X); }
+            else if (Inverted) Offset.Y *= -1;
+            Mark(CarPoint+Offset,Size,Ink,Round);
+        };
+        Part({0,0},{34,10},Touring::TeamBlue);
+        Part({-2,-7},{18,6},Touring::TeamBlue);
+        for (float X : {-10.f,10.f})
+        {
+            Part({X,5},{11,11},Pine,true);
+            Part({X,5},{5,5},Cream,true);
+        }
+        Mark(Path(Time,true),{18,18},Honey,true);
+        Line(316,Drill.Tip,15,Cream);
+        const int32 Best = Drills.Best(Id);
+        Line(357,Best ? FString::Printf(TEXT("Best    %s"),*Drill.Value(Best)) : FString(TEXT("Complete the drill for bronze")),16,Honey);
+        Line(390,FString::Printf(TEXT("Silver   %s       Gold   %s"),*Drill.Value(Drill.Silver),*Drill.Value(Drill.Gold)),14,Muted);
+        Line(450,Player->UsesMenuGamepad() ? (Player->UsesPlayStation() ? TEXT("Cross   Start") : TEXT("A   Start")) :
+            TEXT("Enter or click the drill to start"),14,Cream);
+        return Layer;
+    }
     TextAt(Axis+FVector2f(0,-201),TEXT("Paddle"),76,Cream,348,true);
     TextAt(Axis+FVector2f(0,-128),TEXT("League"),76,Cream,348,true);
 
@@ -1090,7 +1204,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
     const bool bBike = Driver && Driver->IsBikePrototype();
-    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Quit")};
+    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Challenges"), TEXT("Quit")};
     if (bBike)
     {
         Main[0] = TEXT("Bike Free Play");
@@ -1142,7 +1256,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             TextAt(K+FVector2f(KeyWidth*.5f,10),Key,10,Ink,KeyWidth-4);
             TextAt(K+FVector2f(KeyWidth+63,10),TEXT("Change court"),12,Selected ? Pine : Honey,115);
         }
-        else Action(B,{316,Layout.Step-4},I,Titles[I],27);
+        else Action(B,{316,Layout.Step-4},I,Titles[I],Layout.bMain ? 24 : 27);
     }
     if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
     return Layer;

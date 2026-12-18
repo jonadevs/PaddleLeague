@@ -16,6 +16,27 @@ Use **Reset practice** (R or View / Create) or pause and choose **Retry lesson**
 
 Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
 
+## Training challenges
+
+Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. Choose a drill to load a fresh Standard court.
+
+Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the home screen. Free Play shortcuts and transformation are disabled during drills.
+
+| Drill | What counts | Record |
+|---|---|---|
+| Striker | Score in the orange goal | Speed at the goal line |
+| Goalkeeper | Hit the incoming shot back upfield | Clearance speed |
+| Aerial | Hit the ball at least 2 m high while airborne | Contact height |
+| Roof carry | Carry the ball forward at least 1 m in one run | Distance up to 10 m |
+| Wall ride | Drive up the side wall and hit the ball above the curve | Contact height |
+| Flick | Flip the ball forward from the roof | Release speed |
+| Double touch | Hit the far backboard, touch the rebound and score | Speed at the goal line |
+| Flip reset | Recover a spent flip with your wheels on the ball | Ball height at the reset |
+
+A successful attempt earns at least bronze. Silver and gold use the thresholds shown in the picker. Personal bests are saved locally in the `PaddleTraining` slot, separately from bindings and preferences. Leaving restores the previous map and keeps your Free Play goal count.
+
+Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots.
+
 ## SHIFT-01
 
 Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in Free Play, bot duels, LAN and private online matches. To skip the menu, run `PlayShift01.cmd` after building the editor target, or launch with `-game -Training -TransformCar`.
@@ -182,7 +203,7 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tutorial** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
+Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tutorial**, **Challenges** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
 [Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Hyundai N Vision 74](Tools/Art/README.md#hyundai-n-vision-74), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Done** or press **Back** to save the previewed car for future sessions. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. In a network game everyone sees each driver’s chosen body.
 

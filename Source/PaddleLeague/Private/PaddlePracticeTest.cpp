@@ -4138,6 +4138,148 @@ static void SelectPracticeMap(APaddlePlayerController& Player, EPaddleMap Wanted
     CommitPracticeCourt(Player,PaddlePicker::Apply);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleChallengeTest, "PaddleLeague.Practice.Challenges",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleChallengeTest::RunTest(const FString& Parameters)
+{
+    using D = EPaddleDrill;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
+    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    const auto Slot = TEXT("TrainingTest-") + FGuid::NewGuid().ToString();
+    const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("ControlScreens"));
+    P->ShowHome();
+    SelectPracticeMap(*P,EPaddleMap::Reshuffle);
+    auto Seed = Game->GetArena()->GetLayoutSeed();
+    P->ChooseHome(APaddlePlayerController::ChallengesRow);
+    TapKey(*P,EKeys::C);
+    TestFalse(TEXT("Court picker stays closed in challenges"),P->IsPickingCourt());
+    TestTrue(TEXT("Drill picker hides park settings"),P->IsChallengeMenu() && !P->ShowParkSettings());
+    // Exercise a real save and reload without ever writing a player's records.
+    Game->Challenges.LoadRecords(Slot);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Stage=0,Frame=0,Start=0.,Index=0,Jump=false,
+        Next=.0,Press=false]() mutable
+    {
+        auto& Run = Game->Challenges;
+        const double Now = World->GetTimeSeconds();
+        const double Age = Now - Start;
+        const auto Go = [&](int32 Step) { Stage=Step; Frame=0; Start=Now; Jump=Press=false; Next=0.; };
+        const auto Capture = [&](const TCHAR* Name) { if (Screens) FScreenshotRequest::RequestScreenshot(Name,true,false); };
+        const auto Key = [&](EPaddleControl C, EInputEvent E) { SendKey(*P,P->GetPromptKey(C),E); };
+        using C = EPaddleControl;
+        ++Frame;
+        if (Frame > 5000 || (Stage != 0 && Age > 15.))
+        {
+            AddError(FString::Printf(TEXT("Drill %d timed out during stage %d"),Index,Stage));
+            P->ShowHome();
+            Go(5);
+        }
+        switch (Stage)
+        {
+        case 0:
+            if (Frame==6) Capture(TEXT("DrillPicker.png"));
+            if (Frame<12) break;
+            TapKey(*P,EKeys::Enter);
+            Go(1);
+            break;
+        case 1:
+            if (P->IsHome() || Age < .35) break;
+            if ((Run.Active==D::Carry || Run.Active==D::Flick) && Age < 5.) break;
+            TestTrue(TEXT("Standard and ready until input"),P->GetSelectedMap()==EPaddleMap::Standard &&
+                Run.Active==D(Index) && !Run.Finished && Run.Remaining==12.);
+            TapKey(*P,EKeys::Four);
+            TestTrue(TEXT("Ball launch shortcut blocked"), Game->GetBall()->GetVelocity().Z < 50);
+            if (Index==0) Capture(TEXT("DrillShot.png"));
+            Key(C::Accelerate,IE_Pressed);
+            if (Run.Active==D::Aerial || Run.Active==D::Save) Key(C::Boost,IE_Pressed);
+            Go(2);
+            break;
+        case 2:
+            if (Run.Finished)
+            {
+                AddInfo(FString::Printf(TEXT("Drill %d score %d"),Index,Run.Score));
+                TestTrue(TEXT("Paused on completion"),P->IsFreePlayPaused());
+                if (Index <= int32(D::Flick))
+                    TestTrue(TEXT("Scored from scripted inputs"), Run.Score>0 && Run.NewBest && !Run.SaveFailed);
+                else
+                    TestTrue(TEXT("Driving straight cannot earn an advanced trick"), !Run.Score && !Run.Best(Run.Active));
+                Go(3);
+                break;
+            }
+            if (Age >= Next && Age < 3.5 && FParse::Param(FCommandLine::Get(),TEXT("DrillTrace")))
+            {
+                AddInfo(FString::Printf(TEXT("Drill %d %.2f car %s ball %s velocity %s"),Index,Age,*Car->GetActorLocation().ToCompactString(),
+                    *Game->GetBall()->GetActorLocation().ToCompactString(),*Game->GetBall()->GetVelocity().ToCompactString()));
+                Next=Age+.1;
+            }
+            if (Run.Active==D::Aerial && Age>.58 && !Jump)
+            {
+                Key(C::Accelerate,IE_Released);
+                Key(C::Jump,IE_Pressed);
+                Jump=true;
+            }
+            if (Run.Active==D::Flick && Age>.10 && !Jump)
+            {
+                TapKey(*P,P->GetPromptKey(C::Jump));
+                Jump=true;
+            }
+            if (Run.Active==D::Flick && Age>.16 && !Press)
+            {
+                TapKey(*P,P->GetPromptKey(C::Jump));
+                Press=true;
+            }
+            break;
+        case 3:
+            if (Frame==20 && Index==0) Capture(TEXT("DrillResult.png"));
+            if (Frame<26) break;
+            if (Index==0)
+            {
+                FPaddleChallenges Reload;
+                Reload.LoadRecords(Slot);
+                TestEqual(TEXT("Personal best survives reload"),Reload.Best(D::Shot),Run.Score);
+                P->ChoosePause(0);
+                TestTrue(TEXT("Retry resets the attempt"),!Run.Finished && !Run.Score && Run.Best(D::Shot)>0);
+                TapKey(*P,EKeys::Escape);
+                P->ChoosePause(2);
+                TestTrue(TEXT("Restored park and picker"),P->IsChallengeMenu() && P->GetSelectedMap()==EPaddleMap::Reshuffle &&
+                    Seed==Game->GetArena()->GetLayoutSeed());
+                P->ChooseHome(1);
+            }
+            else if (Index==int32(D::None)-1)
+            {
+                P->ChoosePause(2);
+                Go(4);
+                break;
+            }
+            else P->ChoosePause(3);
+            ++Index;
+            Go(1);
+            break;
+        case 4:
+            if (Frame==6) Capture(TEXT("DrillRecords.png"));
+            if (Frame<12) break;
+            Go(5);
+            break;
+        case 5:
+            TestEqual(TEXT("Free Play goals unaffected"), Game->GetGoalsScored(),Goals);
+            if (P->IsChallengeMenu()) TapKey(*P,EKeys::Escape);
+            TestFalse(TEXT("Back closes picker"),P->IsChallengeMenu());
+            UGameplayStatics::DeleteGameInSlot(Slot,0);
+            SelectPracticeMap(*P,Original);
+            P->ChooseHome(0);
+            return true;
+        }
+        return false;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTutorialTest, "PaddleLeague.Practice.Tutorial",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

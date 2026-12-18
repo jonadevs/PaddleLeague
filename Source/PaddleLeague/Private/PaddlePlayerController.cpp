@@ -999,9 +999,9 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
 {
     FInputKeyEventArgs Args = Raw;
 #if WITH_DEV_AUTOMATION_TESTS
-    // The tutorial walkthrough sends keyboard events without a viewport. A connected
+    // Guided practice automation sends keyboard events without a viewport. A connected
     // stick can otherwise change the prompt device or turn a neutral jump into a flip.
-    if (GIsAutomationTesting && InTutorial() && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
+    if (GIsAutomationTesting && InGuidedPractice() && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
     // Only the LAN harness may inject gamepad input into a hidden test
     // window. Native events from connected devices stay out of the replay.
     static const bool bLanSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
@@ -1055,8 +1055,8 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         if (Args.Event == IE_Pressed) HandleCourtInput(Args.Key);
         return true;
     }
-    if (Args.Event == IE_Pressed && ((bFreePlayPause && !InTutorial()) || (bHome && !bControlsMenuOpen && !bGarage && !bOnlineMenu
-        && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
+    if (Args.Event == IE_Pressed && ((bFreePlayPause && !InGuidedPractice()) || (bHome && !bControlsMenuOpen && !bGarage && !bOnlineMenu
+        && !bChallengeMenu && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
     {
         OpenCourtPicker();
         return true;
@@ -1141,7 +1141,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         HandleMenuInput(Args);
         return true;
     }
-    if (Args.Event == IE_Pressed && Args.Key == EKeys::T && !InTutorial())
+    if (Args.Event == IE_Pressed && Args.Key == EKeys::T && !InGuidedPractice())
     {
         if (auto* Car = Cast<APaddleCar>(GetPawn()); Car && Car->HasShift())
         {
@@ -1168,22 +1168,22 @@ void APaddlePlayerController::SwitchMode()
     if (IsInDuel()) RequestExit(EExit::Training);
 }
 
-bool APaddlePlayerController::InTutorial() const
+bool APaddlePlayerController::InGuidedPractice() const
 {
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
-    return Game && Game->InTutorial();
+    return Game && Game->InGuidedPractice();
 }
 
 void APaddlePlayerController::ShowLessonResult()
 {
-    if (!bControlsMenuOpen && InTutorial()) ToggleControlsMenu();
+    if (!bControlsMenuOpen && InGuidedPractice()) ToggleControlsMenu();
 }
 
 void APaddlePlayerController::ChoosePause(int32 Choice)
 {
     if (!bFreePlayPause) return;
     // Lessons omit Change court. Keep Settings, Main Menu and Retry in the same order.
-    if (Choice > 0 && InTutorial()) ++Choice;
+    if (Choice > 0 && InGuidedPractice()) ++Choice;
     PlayMenuConfirm();
     if (Choice == 0) ToggleControlsMenu();
     else if (Choice == 1) OpenCourtPicker();
@@ -1197,9 +1197,13 @@ void APaddlePlayerController::ChoosePause(int32 Choice)
     else if (Choice == 3) RequestHome();
     else if (Choice == 4)
     {
-        if (InTutorial())
+        if (InGuidedPractice())
         {
-            GetWorld()->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*GetPawn<APaddleCar>());
+            auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+            auto& Drills = Game->Challenges;
+            if (Drills.InProgress() && Drills.Finished)
+                Drills.Active = EPaddleDrill((int32(Drills.Active)+1) % int32(EPaddleDrill::None));
+            Game->ResetPractice(*GetPawn<APaddleCar>());
             ToggleControlsMenu();
             return;
         }
@@ -1213,7 +1217,7 @@ void APaddlePlayerController::BackFromSettings()
 {
     if (bHome || IsInDuel()) return ToggleControlsMenu();
     bFreePlayPause = true;
-    PauseChoice = InTutorial() ? 1 : 2;
+    PauseChoice = InGuidedPractice() ? 1 : 2;
     MenuFeedback.Reset();
     SetMenuVisible(true);
 }
@@ -1231,9 +1235,11 @@ void APaddlePlayerController::FlushPressedKeys()
 void APaddlePlayerController::ToggleControlsMenu()
 {
     const bool bOpening = !bControlsMenuOpen;
-    if (!bOpening && bFreePlayPause && InTutorial())
+    if (!bOpening && bFreePlayPause && InGuidedPractice())
     {
         auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        if (Game->Challenges.InProgress() && Game->Challenges.Finished)
+            Game->ResetPractice(*GetPawn<APaddleCar>());
         if (Game->LessonScored() && !Game->AdvanceTutorial()) return ShowHome();
     }
     if (bHome || IsLan() || SetPause(bOpening))
@@ -1626,7 +1632,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     {
         const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
         const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-        const int32 Rows = InTutorial() ? 4 : 5;
+        const int32 Rows = InGuidedPractice() ? 4 : 5;
         if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : Rows-1)) % Rows;
         else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) PauseChoice = Rows-1;
         else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) PauseChoice = 0;
@@ -1916,16 +1922,18 @@ void APaddlePlayerController::ShowHome()
 {
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game || bHome || !GetPawn() || (!GetWorld()->IsPaused() && !SetPause(true))) return;
+    const auto Drill = Game->Challenges.Active;
     Game->ReturnToTraining();
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();
     bHome = true;
     PendingExit = EExit::None;
     bControlsMenuOpen = bCapturingBinding = bFreePlayPause = false;
-    HomeChoice = 0;
+    bChallengeMenu = Drill != EPaddleDrill::None;
+    HomeChoice = bChallengeMenu ? int32(Drill) : 0;
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
     const auto* Driver = GetPawn<APaddleCar>();
-    bOnlineMenu = !(Driver && Driver->IsBikePrototype()) && Online && !Online->Feedback().IsEmpty();
+    bOnlineMenu = !bChallengeMenu && !(Driver && Driver->IsBikePrototype()) && Online && !Online->Feedback().IsEmpty();
     bLanRecovery = bOnlineMenu && Online->IsLanRecovery();
     if (bOnlineMenu)
     {
@@ -2288,10 +2296,32 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         else Online->Start(Choice == 0, MatchCode);
         return;
     }
-    if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
+    if (bChallengeMenu)
+    {
+        if (Choice == MapRow)
+        {
+            bChallengeMenu = false;
+            HomeChoice = ChallengesRow;
+        }
+        else if (Choice >= 0 && Choice < int32(EPaddleDrill::None) &&
+            GetWorld()->GetAuthGameMode<APaddleGameMode>()->StartGuidedPractice(EPaddleDrill(Choice)))
+        {
+            bChallengeMenu = false;
+            LeaveHome(false);
+        }
+        return;
+    }
+    if (Choice == ChallengesRow)
+    {
+        auto& Drills = GetWorld()->GetAuthGameMode<APaddleGameMode>()->Challenges;
+        Drills.LoadRecords(TEXT("PaddleTraining"));
+        bChallengeMenu = true;
+        HomeChoice = 0;
+    }
+    else if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
     else if (Choice == TutorialRow)
     {
-        if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>(); Game && Game->StartTutorial())
+        if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>(); Game && Game->StartGuidedPractice())
             LeaveHome(false);
     }
     else if (Choice == MapRow)
@@ -2363,6 +2393,8 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
             return;
         }
     }
+    if (bChallengeMenu && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
+        return ChooseHome(MapRow);
     const int32 Count = HomeRows();
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
@@ -2373,7 +2405,7 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
     else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
         Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)) ChooseHome(0);
-    else if (!bGarage && !bOnlineMenu && bHome && Key == EKeys::Gamepad_Special_Right) ChooseHome(2);
+    else if (!bChallengeMenu && !bGarage && !bOnlineMenu && bHome && Key == EKeys::Gamepad_Special_Right) ChooseHome(2);
     else if (!bGarage && !bOnlineMenu && bHome && Key == EKeys::Escape)
     {
         PendingExit = EExit::Quit;

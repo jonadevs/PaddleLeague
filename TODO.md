@@ -161,10 +161,11 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### High priority · Match highlights, progress and multiplayer
 
-- [ ] Save favourite goal replays for later viewing.
+- [ ] [0.17 Lobby Warm-up](Planung/MultiplayerRoadmap.md#017-lobby-warm-up) — Practise together and ready up from the pitch.
+- [ ] [0.18 Spectator Mode](Planung/MultiplayerRoadmap.md#018-spectator-mode) — Watch a full match without taking a driver seat or voting.
+- [ ] [0.19 Saved Goal Replays and Highlights](Planung/MultiplayerRoadmap.md#019-saved-goal-replays-and-highlights) — Save favourite goals for later viewing.
+- [ ] [0.20 Multiplayer Reliability and Performance](Planung/MultiplayerRoadmap.md#020-multiplayer-reliability-and-performance) — Measure and improve movement, frame times and reconnects under poor network conditions.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
-- [ ] **Spectate online.** Let a viewer watch an ongoing online match without occupying a driver seat or affecting ready checks and replay votes.
-- [ ] **Lobby practice.** Let players practise together while waiting for a match to start.
 - [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
 
 ### Medium-high priority · Arcade and custom games

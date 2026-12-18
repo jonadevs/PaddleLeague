@@ -6,6 +6,8 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team-awareness) for kickoff roles and team chat, [Private match series](#private-match-series) for best-of games, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
+[Multiplayer roadmap](Planung/MultiplayerRoadmap.md) covers the proposed milestones for 0.17 through 0.20, starting with shared lobby warm-up.
+
 ## Tutorial
 
 Choose **Tutorial** on the home screen. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.

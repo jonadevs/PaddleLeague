@@ -23,9 +23,9 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 - [ ] **Changing turn direction feels slow compared with RL.** The wheel model already applies RocketSim's steer-angle curve instantly (`UpdateWheels` in `PaddleCar.cpp`). Look for the lag elsewhere:
   - **Measure.** Add a reference test that reverses from full left to full right at 500, 1000, 1500 and 2300 cm/s, with and without powerslide. Record the time until the yaw rate crosses zero and reaches 90% of its new value. Compare against pinned RocketSim with the same inputs and ticks.
-  - **Check the input path.** Look at keyboard axis smoothing, the frame-to-physics sampling delay, the 40% default stick dead zone and the Per axis response at full deflection.
+  - **Check the input path.** Look at keyboard axis smoothing, the frame-to-physics sampling delay and the Per axis response at full deflection. Our default stick dead zone is 40%, while the retail profile default is 0.20.
   - **Check the inputs to the solve.** Look at chassis inertia, angular damping and the lateral friction impulse.
-  - **Check car cam.** Its 0.16 s × (1 − stiffness) yaw lag can make a quick reversal look slow even when the car turns fast.
+  - **Check car cam.** It trails a turn with a 96 ms time constant at stiffness 0.40, against 38 ms in the [retail figures](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026). A slower view can make a quick reversal look slow even when the car turns fast.
 
   Fix the first real difference and record the numbers in [the physics comparison](Planung/PhysicsComparison.md). Its "yaw-rate target" rows describe the older steering model, so update them too.
 - [ ] **Camera jumps on wall dashes and wave dashes.** Several camera states switch on `bOnGround`, which flickers during short hops. Each switch blends toward a new target:
@@ -35,10 +35,16 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
   - surface-up filtering (`CameraUp`, `CameraNose`);
   - `GlideSurface` in ball cam.
 
-  Script a wall dash and a wave dash on floor, wall and bank in `PaddleCameraMotionTest.cpp` and record per-frame camera position and rotation jerk in both cameras. Then let the camera treat a short hop off the same surface (about 0.25 s, within a few centimetres of it) as still in contact. Physics stays unchanged. Keep real takeoffs and wall exits responsive, and recheck `Camera.WallView`.
-- [ ] **Ball cam that tracks the ball sideways but holds its pitch.** This replaces the older aim, which kept the ball exactly at screen centre. Keep yaw on the ball as today. Hold the camera pitch at the player's Angle setting while the ball stays inside a vertical band of the frame. Tilt only when the ball would leave that band or rise above a set height. Then ease so the ball sits at the band's edge. A small bounce should no longer move the camera. Change `CalcCamera` in `PaddleCar.cpp` (aim and `BallCamTilt`) and keep the overhead and swing handling. Do not re-enable the triangle solve or the floor slide.
-  - **Reference.** A community port of RL's camera script reports that pitch holds the Angle setting near level, then eases in past a threshold and follows about 80% of the ball's pitch ([RocketLeagueMinecraft PR #5](https://github.com/lewistardif/RocketLeagueMinecraft/pull/5)). This is unverified. Before tuning, measure the band edges and follow ratio from RL footage: ball screen height against car-to-ball elevation on low bounces, lobs and overhead passes. Get clips or frame captures from Jona, since agents can't watch video.
-  - **Tests.** Update `Control.BallCamAndPickup`, `Camera.WallView` and [RLFeelResearch](Planung/RLFeelResearch.md#2-ball-cam-confusing-swings-far-from-the-car-near-walls).
+  Script a wall dash and a wave dash on floor, wall and bank in `PaddleCameraMotionTest.cpp` and record per-frame camera position and rotation jerk in both cameras. Then replace the switches with one ground and air blend, as retail does. It rises at 2/s on the ground, falls at 4/s in the air and treats an active jump as airborne. A short hop then moves the view only slightly. Physics stays unchanged. Keep real takeoffs and wall exits responsive, and recheck `Camera.WallView`.
+- [ ] **Rebuild ball cam on the retail rule.** This replaces the older aim, which kept the ball exactly at screen centre. The [retail ball cam reference](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026) gives the rule and its sources. In `CalcCamera` in `PaddleCar.cpp`:
+  - **Focus.** Use a focus `Height` above the car with no lag. It rises by |pitch to ball| × 0.005 uu per rotator unit.
+  - **Yaw** points straight at the ball. There is no horizontal dead zone.
+  - **Pitch** holds the Angle setting below the dead zone and follows part of the ball's pitch above it. The disassembled rule ramps from 22° to 44° up to an 80% share. The camera then sits at `Focus − Direction × Distance` and looks along that rotation, not at the ball.
+  - **Smoothing.** Ease the whole rotation at 8.59/s, framerate-independent.
+
+  Replace `BallCameraHeading`'s 360°/s limit, the swing easing, `BallCamTilt` and, if possible, `GlideBallCamera`. Keep floor clearance, the distance stretch and switch blending. Do not re-enable the triangle solve or the floor slide. Keep the five constants together.
+  - **Calibrate.** Retail telemetry tilts much less above 30° than the disassembled rule predicts. Test both ways of measuring the ball's pitch, from the focus and from the camera, against the telemetry table in the reference. Keep the one that matches. Then compare with RL clips of low bounces, lobs and overhead passes from Jona.
+  - **Tests.** Small bounces must leave the pitch unchanged. A ball moving sideways must lag about 0.12 s and then re-centre. Update `Control.BallCamAndPickup`, `Camera.WallView` and the README camera text.
 
 ### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
 

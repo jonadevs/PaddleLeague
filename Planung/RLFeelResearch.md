@@ -174,6 +174,32 @@ We ran the same scripted poses in `PaddleLeague.Control.BallCamAndPickup` before
 
 Car cam now uses a single heading for position and aim on level ground. The time constant is 0.16 s times (1 − stiffness). In flight, sideways travel steers the view while the car can spin inside it. In both modes, signed speed along the horizontal camera heading controls distance and total speed controls FOV. Ball cam limits the automatic orbit to 360°/s while still aiming at the ball. The turn response and orbit limit are local tuning choices. Check powerslides, aerial recoveries and close passes in Free Play before tuning further.
 
+### Retail ball cam reference, 18 December 2026
+
+Jona's playtest: in RL the ball stays centred left to right, but a small bounce doesn't move the view up or down. The camera tilts only when the ball climbs high or nears the edge of the frame. Our ball cam instead keeps the ball exactly centred.
+
+**Sources.** Three independent community sources describe the retail camera. None comes from Psyonix.
+- A dump of the game's classes lists `CameraState_BallCam_TA` with five tuning fields: `RotationRate`, `PitchScale`, `PitchFocusZFactor`, `PitchExtentMin` and `PitchExtentMax` ([RL-dummy-classes2](https://github.com/ghostrider-05/RL-dummy-classes2/blob/HEAD/Src/TAGame/Classes/CameraState_BallCam_TA.uc)).
+- The carball project read those fields' values from the game's camera archetypes and disassembled the update script ([camera notes](https://github.com/auoie/carball/blob/HEAD/notes/camera.md), [port](https://github.com/auoie/carball/blob/HEAD/client/src/camera/carballCamera.ts)).
+- A telemetry recorder logged the live camera in retail Free Play through BakkesMod ([rl-airroll-trainer telemetry notes](https://github.com/samfrancis44/rl-airroll-trainer/blob/HEAD/tools/telemetry/README.md)).
+
+**The rule, as disassembled.** Ball cam reuses the car-cam distance, FOV and swivel and replaces the rotation:
+1. **Focus.** A point `Height` above the car in world space, with no lag.
+2. **Direction to the ball** from the focus. The focus rises by |pitch to ball| × 0.005 uu per rotator unit, where 65536 units make 360°. That is about 40 cm at 44°. The direction is then measured again.
+3. **Yaw** is the yaw of that direction. There is **no horizontal dead zone**: the target always points straight at the ball.
+4. **Pitch** blends from the player's Angle toward the ball's pitch: `lerp(Angle, BallPitch, 0.8 × clamp((|BallPitch| − 22.0°) / 22.0°, 0, 1))`. `PitchExtentMin` 4000 and `PitchExtentMax` 8000 rotator units give 22.0° and 43.9°. Below 22° of elevation the camera holds the Angle setting, which is the vertical dead zone Jona saw. From 22° to 44° the follow share ramps up, and above 44° it follows 80% of the ball's pitch.
+5. **Smoothing.** The camera rotation eases toward that target as a whole rotator at `RotationRate` 8.59/s, with `1 − e^(−8.59·dt)` per frame. The time constant is 0.12 s. A fast sideways ball runs off centre briefly and the view catches up. That lag is the horizontal "leeway", not a dead zone. A clone measured 0.1 s for the same effect ([advanced-car-soccer](https://github.com/charliedayfockens-hue/advanced-car-soccer/blob/HEAD/js/camera.js)).
+6. **Placement.** The camera sits at `Focus − Direction × Distance` and looks along the smoothed rotation through the focus, not at the ball. With the ball under 22°, the ball sits above or below the centre line by its own elevation. Ball cam has no roll and no focus lag.
+
+**Check against telemetry.** On flat ground with a level ball, retail pitch was −2.9993° with Angle −3, while the direction to the ball was about −0.08°. This confirms the dead zone. In a raised-ball capture, binned pitch toward the ball from car plus height read 3.4°, 14.8°, 24.4°, 35.2° and 45.0°. Retail camera pitch read −3.0°, −2.8°, −1.9°, −0.1° and 6.1°. The rule above predicts about −3, −3, −0.6, +15 and +35 for those bins, so retail tilts far less above 30°. Two explanations fit and neither is confirmed. The ball's pitch may be measured from the camera rather than the focus: from 270 cm farther back a close ball looks much lower. Or the moving, history-dependent bins understate the tilt. The same capture saw slightly negative pitch with the ball nearly overhead.
+
+**Conclusion.** Build the disassembled structure: focus without lag, yaw straight at the ball, Angle held under a dead zone, a partial follow above it, and one smoothed rotation. Keep the five constants in one place. Calibrate the follow against the telemetry bins first. Target pitch should stay within about 2° of Angle until the ball is roughly 30° above the focus, then rise slowly. Settle the open point with Jona's clips.
+
+**Car cam figures from the same sources** that bear on other playtest items:
+- **Air and ground blend.** The ground view fades in at 2/s and out at 4/s, with "on ground" excluding an active jump. A wave dash's short hop moves the blend by about a tenth instead of switching views.
+- **Ground turn rate.** The view turns at 13.39/s × lerp(1, 3.427, stiffness). At stiffness 0.40 that is 26.4/s, a 38 ms time constant. Ours is 0.16 s × (1 − 0.40) = 96 ms, so car cam trails a turn about 2.5 times longer.
+- **Controller dead zone.** The retail profile default is 0.20. Ours is 40%.
+
 ## 3. Sound effects don't sound nice
 
 ### Why

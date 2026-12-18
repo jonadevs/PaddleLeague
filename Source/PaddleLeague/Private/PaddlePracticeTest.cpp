@@ -818,11 +818,12 @@ bool FPaddleWallTest::RunTest(const FString& Parameters)
                 const double CarWidth = FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) * LocalCar.X;
                 const bool bCarVisible = FMath::Abs(LocalCar.Y) < CarWidth && LocalCar.Z < 0 && -LocalCar.Z < CarWidth * 9.0 / 16.0;
                 // The ball-cam boom contracts when driving toward the lens. Verify the signed travel on
-                // every frame, including the boosted approach. Chase can also move to clear an obstacle.
+                // every frame, including the boosted approach. Chase can also move to clear an obstacle. At the retail turn rate
+                // chase reaches the wall view a little sooner, which briefly shortens the boom by under 1%.
                 const auto& Camera = CastChecked<APaddlePlayerController>(Player)->GetPreferences();
                 const double Boom = FVector::Dist(View.Location, Position);
                 const double Target = Camera.CameraDistanceCm() + Car->GetCameraPullbackCm();
-                const bool bBadDistance = bTrack ? FMath::Abs(Boom - Target) > 0.1 : Boom < 225.;
+                const bool bBadDistance = bTrack ? FMath::Abs(Boom - Target) > 0.1 : Boom < 220.;
                 if (!bLost && Now - Start > 0.1 && ((bTrack && (!bInFrame || bBlocked || !bCarVisible)) || bBadDistance))
                 {
                     bLost = true;
@@ -2207,8 +2208,13 @@ bool FPaddleControlTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Chase stays on its horizontal radius in a turn"), FMath::Abs(Radius - 270.) < 0.1);
             TestTrue(TEXT("Chase follows a 90 degree turn without a long tail"),
                 EndYaw > 60. && EndYaw <= 90.01 && View.Rotation.Yaw > 83. && View.Rotation.Yaw <= 90.01);
-            if (Stiffness == 100) TestTrue(TEXT("Rigid chase locks to the nose"), FMath::Abs(EndYaw - 90.) < 0.01);
-            else TestTrue(TEXT("Softer chase still trails the nose"), EndYaw < 85.);
+            // Retail turn rate: a steady 180 degree/s turn trails by about 180 / rate degrees (6.8 at 0.40, 3.9 when fully
+            // stiff). Per frame the follow keeps e^(-rate dt) of the gap plus that frame's turn.
+            const double Rate = 13.39 * FMath::Lerp(1., 3.427, Stiffness * .01);
+            const double Kept = FMath::Exp(-Rate * Dt);
+            const double Trail = 180. * Dt * Kept / (1. - Kept);
+            TestTrue(FString::Printf(TEXT("Chase trails a steady turn at the retail rate (%.2f, expected %.2f)"), EndYaw,  90. - Trail),
+                FMath::Abs(EndYaw - (90. - Trail)) < 0.3);
 
             Car->ResetTo(FTransform(FVector(0, 0, 650)));
             Car->Launch(FVector(900, 0, 0));
@@ -6087,7 +6093,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
             Player->Preferences = {};
             Player->SelectMenuSection(APaddlePlayerController::CameraTab);
             using FPlayer = APaddlePlayerController;
-            const auto CheckViewDefaults = [this](const FPaddleCameraSettings& Camera)
+            const auto CheckViewDefaults = [this](const FPaddleCameraSettings& Camera, int32 DeadZone)
             {
                 TestTrue(TEXT("Custom camera framing"), Camera.CameraPresetIndex() == INDEX_NONE
                     && Camera.FieldOfView == 110 && Camera.Distance == 270 && Camera.CameraHeight == 100 && Camera.CameraAngle == -3);
@@ -6095,11 +6101,12 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                     && Camera.SwivelSpeed == 70 && Camera.TransitionSpeed == 15 && Camera.bInvertSwivel
                     && !Camera.bCameraShake && !Camera.bHoldBallCam && !Camera.bHoldPadBallCam);
                 TestTrue(TEXT("Respawn timing defaults"), Camera.DemoTime == 0 && Camera.PreviewTime == 25 && Camera.PreviewChangeTime == 10);
-                TestEqual(TEXT("Default stick dead zone"), Camera.DeadZonePercent, 40);
+                TestEqual(TEXT("Default stick dead zone"), Camera.DeadZonePercent, DeadZone);
                 TestTrue(TEXT("Default stick response"), Camera.SteeringSensitivity == 100 && Camera.AerialSensitivity == 100
                     && Camera.StickShape == EPaddleStickShape::PerAxis);
             };
-            CheckViewDefaults(Player->Preferences);
+            // The struct keeps the 40% that old saves rely on. Restore defaults uses the retail 20%.
+            CheckViewDefaults(Player->Preferences, 40);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
             TestEqual(TEXT("Default preset FOV"), Player->Preferences.FieldOfView, 90);
             Player->AdjustPreference(FPlayer::CameraPresetRow, 1);
@@ -6126,7 +6133,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 && Player->Preferences.AerialSensitivity != 100 && Player->Preferences.StickShape != EPaddleStickShape::PerAxis);
             Player->SelectMenuSection(FPlayer::ControllerTab);
             Player->ActivateMenuRow(FPlayer::ControlCount);
-            CheckViewDefaults(Player->Preferences);
+            CheckViewDefaults(Player->Preferences, FPaddleCameraSettings::FreshDeadZone);
             Player->AdjustPreference(FPlayer::DistanceRow, 1);
             Player->AdjustPreference(FPlayer::FieldOfViewRow, -1);
             Player->AdjustPreference(FPlayer::DeadZoneRow, -1);
@@ -6157,7 +6164,7 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Camera framing persists"), P.Distance == 280 && P.FieldOfView == 109 && P.CameraHeight == 110 && P.CameraAngle == -4);
                 TestTrue(TEXT("Independent gains and square response persist"), P.SteeringSensitivity == 105
                     && P.AerialSensitivity == 110 && P.StickShape == EPaddleStickShape::Square);
-                TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 38 && P.BallCamStiffness == 45
+                TestTrue(TEXT("Stick and speed settings persist"), P.DeadZonePercent == 18 && P.BallCamStiffness == 45
                     && P.TransitionSpeed == 16 && P.SwivelSpeed == 71 && !P.bInvertSwivel && P.DemoTime == 5);
                 TestEqual(TEXT("Saved analog stick direction is loaded on startup"),
                     Reloaded->GetBinding(EPaddleControl::SteerLeft), EKeys::Gamepad_RightStick_Down);
@@ -6181,6 +6188,25 @@ bool FPaddleControllerTest::RunTest(const FString& Parameters)
                 Reloaded->ClearSelectedBinding();
                 TestFalse(TEXT("Clearing alternate releases button for shortcuts"), Reloaded->IsBoundToControl(EKeys::Gamepad_FaceButton_Right));
                 Reloaded->Destroy();
+            }
+            // A new profile starts at the retail 20% dead zone. A profile saved on the old 40% default keeps it,
+            // even though saves leave out values equal to the default.
+            const FString FreshSlot = TEXT("PaddleFreshDeadZone-") + FGuid::NewGuid().ToString();
+            if (APaddlePlayerController* Fresh = SpawnController(FreshSlot))
+            {
+                TestEqual(TEXT("A new profile uses the 20% dead zone"), Fresh->GetPreferences().DeadZonePercent, FPaddleCameraSettings::FreshDeadZone);
+                Fresh->Destroy();
+            }
+            auto* OldSave = NewObject<UPaddleControllerSave>();
+            OldSave->Preferences = {};
+            if (TestTrue(TEXT("Write a save on the old default"), UGameplayStatics::SaveGameToSlot(OldSave, FreshSlot, 0)))
+            {
+                if (APaddlePlayerController* Old = SpawnController(FreshSlot))
+                {
+                    TestEqual(TEXT("An older profile keeps its 40% dead zone"), Old->GetPreferences().DeadZonePercent, 40);
+                    Old->Destroy();
+                }
+                UGameplayStatics::DeleteGameInSlot(FreshSlot, 0);
             }
 
             const FString LegacySlot = Player->BindingsSlot + TEXT("-legacy");

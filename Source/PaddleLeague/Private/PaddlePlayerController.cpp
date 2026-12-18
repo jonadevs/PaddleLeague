@@ -813,6 +813,7 @@ void APaddlePlayerController::LoadSettings()
             }
         }
     }
+    else Preferences.DeadZonePercent = FPaddleCameraSettings::FreshDeadZone;
     ValidateResolution();
 }
 
@@ -1704,7 +1705,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         }
         else if (MenuSection == ControllerTab)
         {
-            Preferences.DeadZonePercent = Defaults.DeadZonePercent;
+            Preferences.DeadZonePercent = FPaddleCameraSettings::FreshDeadZone;
             Preferences.SteeringSensitivity = Defaults.SteeringSensitivity;
             Preferences.AerialSensitivity = Defaults.AerialSensitivity;
             Preferences.StickShape = Defaults.StickShape;

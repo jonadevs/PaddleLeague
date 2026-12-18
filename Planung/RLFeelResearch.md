@@ -197,8 +197,8 @@ Jona's playtest: in RL the ball stays centred left to right, but a small bounce 
 
 **Car cam figures from the same sources** that bear on other playtest items:
 - **Air and ground blend.** The ground view fades in at 2/s and out at 4/s, with "on ground" excluding an active jump. A wave dash's short hop moves the blend by about a tenth instead of switching views.
-- **Ground turn rate.** The view turns at 13.39/s × lerp(1, 3.427, stiffness). At stiffness 0.40 that is 26.4/s, a 38 ms time constant. Ours is 0.16 s × (1 − 0.40) = 96 ms, so car cam trails a turn about 2.5 times longer.
-- **Controller dead zone.** The retail profile default is 0.20. Ours is 40%.
+- **Ground turn rate.** The view turns at 13.39/s × lerp(1, 3.427, stiffness). At stiffness 0.40 that is 26.4/s, a 38 ms time constant. Ours is 0.16 s × (1 − 0.40) = 96 ms, so car cam trailed a turn about 2.5 times longer. Since 19 December it uses the retail rate.
+- **Controller dead zone.** The retail profile default is 0.20. Ours was 40%; new profiles use 20% since 19 December.
 
 ## 3. Sound effects don't sound nice
 

@@ -45,6 +45,9 @@ namespace
     constexpr double TrailWidth = 9.0 * APaddleCar::VisualScale;
     constexpr double TrailThickness = 4.0 * APaddleCar::VisualScale;
     constexpr double PullbackSeconds = 0.2;
+    // Car cam heading follow on the ground, from the retail camera reference (Planung/RLFeelResearch.md).
+    constexpr double CarCamTurnRate = 13.39;
+    constexpr double CarCamStiffTurnScale = 3.427;
     constexpr double BallCamFollow = 0.5;
 
     // How loud and how far left or right a sound at Where is for the local player, heard from the camera.
@@ -1745,8 +1748,9 @@ void APaddleCar::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         }
         else if (bOnGround)
         {
-            const double Lag = 0.16 * (1. - Stiffness);
-            const double Follow = Lag > 0. ? 1. - FMath::Exp(-DeltaTime / Lag) : 1.;
+            // Retail car cam turns at 13.39/s at stiffness 0 and 3.427 times faster at 1: 38 ms at the default 0.40.
+            const double Rate = CarCamTurnRate * FMath::Lerp(1., CarCamStiffTurnScale, Stiffness);
+            const double Follow = 1. - FMath::Exp(-Rate * DeltaTime);
             const double Turn = FRotator::NormalizeAxis(Direction.Rotation().Yaw - State.Orbit.Yaw);
             State.Orbit.Yaw = FRotator::NormalizeAxis(State.Orbit.Yaw + Follow * Turn);
         }

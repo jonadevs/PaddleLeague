@@ -474,6 +474,65 @@ bool FPaddleRefTurnTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefReversalTest, "PaddleLeague.Reference.TurnReversal",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefReversalTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    // Full left, then full right at the flip step, from four speeds, with grip and powersliding. The steer angle
+    // follows the input at once in both models, so any delay comes from the chassis and tyres.
+    constexpr int64 Flip = 90, Steps = 210;
+    for (const double Speed : {500.0, 1000.0, 1500.0, 2300.0})
+    {
+        for (const bool bSlide : {false, true})
+        {
+            auto Script = MakeShared<FPaddleScript>();
+            Script->Steps = Steps;
+            Script->Setup = [Speed](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+            {
+                PlaceCar(Car, FVector(-3000, 0, Ref::CarRestHeight), FRotator::ZeroRotator, FVector(Speed, 0, 0));
+                PlaceBall(Ball, BallParking);
+            };
+            Script->Player = [Speed, bSlide](int64 Step, const FPaddleTraceRow*)
+            {
+                FPaddleControls Controls;
+                Controls.Throttle = Speed > 1500.0 ? 1.0 : Speed / 1500.0;
+                Controls.bBoost = Speed > 2000.0;
+                Controls.Steering = Step < Flip ? -1.0 : 1.0;
+                Controls.bPowerslide = bSlide;
+                return Controls;
+            };
+            RunScript(*this, W, Script, [this, Speed, bSlide](const FPaddleScript& S)
+            {
+                const double Before = S.Trace[Flip - 1].Car.Spin.Z;
+                const double After = S.Trace[Steps - 1].Car.Spin.Z;
+                int64 Cross = INDEX_NONE, Settled = INDEX_NONE;
+                for (int64 Step = Flip; Step < Steps; ++Step)
+                {
+                    const double Rate = S.Trace[Step].Car.Spin.Z * FMath::Sign(After);
+                    if (Cross == INDEX_NONE && Rate > 0.0) Cross = Step;
+                    if (Settled == INDEX_NONE && Rate >= 0.9 * FMath::Abs(After)) Settled = Step;
+                }
+                const auto Ms = [](int64 Step) { return Step == INDEX_NONE ? -1.0 : (Step - Flip + 1) * Ref::Tick * 1000.0; };
+                const FString Case = FString::Printf(TEXT("%s at %.0f cm/s"), bSlide ? TEXT("powerslide") : TEXT("grip"), Speed);
+                AddInfo(FString::Printf(TEXT("Reversal %s: yaw rate %.2f -> %.2f rad/s, zero after %.0f ms, 90%% after %.0f ms"),
+                    *Case, Before, After, Ms(Cross), Ms(Settled)));
+                // Powerslides keep a tenth of the lateral grip, so they carry their spin far longer. Only log them.
+                if (bSlide) return;
+                // A guard against input or solver lag creeping in. RocketSim cannot run here; see PhysicsComparison.md.
+                TestTrue(FString::Printf(TEXT("Reversal %s crosses zero within 75 ms (%.0f)"), *Case, Ms(Cross)),
+                    Cross != INDEX_NONE && Ms(Cross) <= 75.0);
+                TestTrue(FString::Printf(TEXT("Reversal %s reaches 90%% of the new yaw rate within 260 ms (%.0f)"), *Case, Ms(Settled)),
+                    Settled != INDEX_NONE && Ms(Settled) <= 260.0);
+            });
+        }
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefJumpTest, "PaddleLeague.Reference.Jumps",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

@@ -8,15 +8,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P1 · Driving and camera feel
 
-- [ ] **Changing turn direction feels slow compared with RL.** The wheel model already applies RocketSim's steer-angle curve instantly (`UpdateWheels` in `PaddleCar.cpp`). Look for the lag elsewhere:
-  - **Measure.** Add a reference test that reverses from full left to full right at 500, 1000, 1500 and 2300 cm/s, with and without powerslide. Record the time until the yaw rate crosses zero and reaches 90% of its new value. Compare against pinned RocketSim with the same inputs and ticks.
-  - **Check the input path.** Look at keyboard axis smoothing, the frame-to-physics sampling delay and the Per axis response at full deflection. Our default stick dead zone is 40%, while the retail profile default is 0.20.
-  - **Check the inputs to the solve.** Look at chassis inertia, angular damping and the lateral friction impulse.
-  - **Check car cam.** It trails a turn with a 96 ms time constant at stiffness 0.40, against 38 ms in the [retail figures](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026). A slower view can make a quick reversal look slow even when the car turns fast.
-
-  Fix the first real difference. Jona agreed (18 December) that new profiles and Restore defaults may move to a 20% dead zone and the faster car-cam follow if the measurements point there. Existing saved settings stay as they are.
-
-  Record the numbers in [the physics comparison](Planung/PhysicsComparison.md). Its "yaw-rate target" rows describe the older steering model, so update them too.
 - [ ] **Camera jumps on wall dashes and wave dashes.** Several camera states switch on `bOnGround`, which flickers during short hops. Each switch blends toward a new target:
   - the wall-view blend `State.Bank`;
   - the ground versus air orbit rules;
@@ -121,6 +112,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Driving and ball control
 
+- [ ] Compare quick left-right reversals in Free Play on keyboard and a controller, with grip and while powersliding, against RL. A new profile uses the 20% stick dead zone and car cam now follows turns at the retail rate ([turn reversal](Planung/PhysicsComparison.md#turn-reversal-19-december-2026)). If grip reversals still feel slow, record a clip so the yaw response can be compared frame by frame. Older profiles keep 40% until **Restore defaults** on the Controller tab.
 - [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.

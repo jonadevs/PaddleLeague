@@ -80,8 +80,11 @@ struct FPaddleCameraSettings
     int32 PreviewChangeTime = 10;
     UPROPERTY()
     bool bCenterDot = false;
+    // Saves skip values equal to these defaults, so 40 stays the stored default and old profiles keep it.
+    // New profiles and Restore defaults use FreshDeadZone, the retail controller default.
     UPROPERTY()
     int32 DeadZonePercent = 40;
+    static constexpr int32 FreshDeadZone = 20;
     UPROPERTY()
     int32 SteeringSensitivity = 100;
     UPROPERTY()

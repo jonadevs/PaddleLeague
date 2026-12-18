@@ -37,6 +37,20 @@ private:
     USceneComponent *Hips = nullptr, *Chest = nullptr, *Glass = nullptr, *Roof = nullptr, *Head = nullptr;
 };
 
+// Shared movement rules, independent of the Free Play sweep and the match
+// physics body. No rendering state is needed to simulate a remote player.
+struct FPaddleShiftMotion
+{
+    double SprintTime = 0, GripTime = 0, DetachTime = 0;
+    bool bAirborne = false, bSliding = false;
+
+    bool Jump(FVector& Velocity, const FVector& Up);
+    void Drive(double Dt, const FVector& Input, bool Sprint, FVector& Velocity, FVector& Up, FVector& Forward);
+    void LeaveSurface(FVector& Velocity, const FVector& Up);
+    uint32 Pack() const;
+    void Restore(uint32 State);
+};
+
 // Components are owned by the actor.
 // The style may rebuild the visuals mid-stride without resetting gameplay.
 struct FPaddleShift : FPaddleShiftRig
@@ -61,10 +75,7 @@ struct FPaddleShift : FPaddleShiftRig
     FString Hint;
     double OrbitYaw = 0, Pitch = -13;
     double Focus = 0;
-    // Free Play uses a swept capsule. Match movement stays on the physics body.
-    double SprintTime = 0, GripTime = 0, DetachTime = 0;
-    bool bAirborne = false;
-    bool bSliding = false;
+    FPaddleShiftMotion Motion;
     FVector Velocity = FVector::ZeroVector;
 
 private:
@@ -72,6 +83,7 @@ private:
     void Walk(float Delta, APaddlePlayerController& Player);
     void MoveStep(double Dt, const FVector& Input, bool Sprint);
     void ResetMovement();
+    void AnimateMovement(float Delta, double Speed);
     bool HasRoom() const;
     void Block(const TCHAR* Reason);
     void TakeOver();

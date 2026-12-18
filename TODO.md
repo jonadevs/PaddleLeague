@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-series). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.15.1 SHIFT-01 multiplayer playtest](README.md#shift-01). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -30,6 +30,8 @@ Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-
 ## Tests still needed
 
 ### Multiplayer
+
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.15.1 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
 
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
 

@@ -1418,6 +1418,56 @@ bool FPaddleRefCarsTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleWalkerTest, "PaddleLeague.Reference.ShiftMobility",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleWalkerTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this,W)) return false;
+    for (const int32 Side : {-1,1})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 590;
+        Script->Setup = [Side](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(1200,Side*500,Ref::CarRestHeight), FRotator(0,Side*90.,0));
+            Car.FormStep = APaddleCar::WalkStep;
+            PlaceBall(Ball,BallParking);
+        };
+        Script->Player = [Side](int64 Step, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.bBoost = Step < 285;
+            if (C.bBoost) C.Steering = Side;
+            C.bJumpHeld = Side > 0 && (Step == 285 || Step == 310);
+            return C;
+        };
+        RunScript(*this,W,Script,[this,Side](const FPaddleScript& S)
+        {
+            const auto& Flat = S.Trace[140].Car;
+            const auto& Wall = S.Trace[284].Car;
+            const auto& Exit = S.Trace[320].Car;
+            const auto& Land = S.Trace.Last().Car;
+            AddInfo(FString::Printf(TEXT("Side %d: wall %s, speed %s, exit %s, landing %s"), Side,
+                *Wall.Position.ToCompactString(), *Wall.Velocity.ToCompactString(),
+                *Exit.Velocity.ToCompactString(), *Land.Position.ToCompactString()));
+            TestTrue(TEXT("Skates without burning fuel"), Side*Flat.Velocity.Y > 1900. && !Flat.bBoosting &&
+                Flat.Boost >= S.Trace[0].Car.Boost);
+            TestTrue(TEXT("Capsule follows the bank"), Wall.bOnGround && Wall.Rotation.GetUpVector().Y*Side < -.95
+                && Wall.Position.Z > 350. && Wall.Velocity.Z > 800.);
+            if (Side > 0)
+                TestTrue(TEXT("One launch preserves vertical momentum"), !Exit.bOnGround && Exit.Velocity.Y < -900.
+                    && Exit.Velocity.Z > 400. && Exit.Velocity.Z < Wall.Velocity.Z-200.);
+            else
+                TestTrue(TEXT("Release slides without launching"), Exit.bOnGround && FMath::Abs(Exit.Velocity.Y) < 100.);
+            TestTrue(TEXT("Recovers upright on the pitch"), Land.bOnGround && Land.Rotation.GetUpVector().Z > .98
+                && Land.Position.Z < 40.);
+        });
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefPadsTest, "PaddleLeague.Reference.Pads",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

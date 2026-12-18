@@ -580,7 +580,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     }
     if (FormStep)
     {
-        StepWalker(*Body, DeltaSeconds);
+        StepWalker(*Body, DeltaSeconds, Court);
         return;
     }
     if (Shift && Shift->bBraking)
@@ -1290,6 +1290,7 @@ void APaddleCar::ResetTo(const FTransform& Placement)
 void APaddleCar::ResetDrivingState()
 {
     FormStep = 0;
+    Walker = {};
     ResetNoticeSteps = 0;
     Driver = {};
     BoostCharge = bUnlimitedBoost ? MaxBoost : StartingBoost;

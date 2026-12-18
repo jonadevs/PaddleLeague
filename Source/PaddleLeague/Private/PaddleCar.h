@@ -5,10 +5,10 @@
 #include "PaddleBot.h"
 #include "PaddlePhysics.h"
 #include "PaddleSkins.h"
+#include "PaddleShift.h"
 #include "PaddleCar.generated.h"
 
 namespace PaddleBaseline { class FCapture; }
-struct FPaddleShift;
 class UPaddleBoostComponent;
 class UProceduralMeshComponent;
 class APaddleBall;
@@ -111,6 +111,7 @@ public:
     static constexpr uint16 FoldSteps = PaddlePhysics::StepsFor(1.2);
     static constexpr uint16 WalkStep = FoldSteps + 1;
     uint16 FormStep = 0;
+    FPaddleShiftMotion Walker;
     FString ShiftHint() const;
     // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
     // visual-only parts change, so this is safe at any time, also in a paused match.
@@ -494,7 +495,7 @@ private:
     TSharedPtr<FPaddleShift> Shift;
     Chaos::FImplicitObjectPtr DrivingShape;
     void UpdateMatchShape(PaddlePhysics::FBody& Body);
-    void StepWalker(PaddlePhysics::FBody& Body, double Delta);
+    void StepWalker(PaddlePhysics::FBody& Body, double Delta, const FPaddleCourtQuery& Court);
     UPROPERTY(Transient)
     TObjectPtr<UPaddleBoostComponent> BoostFX;
 

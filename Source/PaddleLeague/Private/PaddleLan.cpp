@@ -27,6 +27,7 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
     FormStep = Car.FormStep;
+    WalkerState = FormStep ? Car.Walker.Pack() : 0;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
     ConsumedJumps = Car.JumpPressesUsed;
     PadPickups = Car.PadPickups;

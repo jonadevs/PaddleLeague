@@ -4,7 +4,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Private match series](#private-match-series) for 0.15.0, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+See [SHIFT-01](#shift-01) for 0.15.1 multiplayer skating, [Private match series](#private-match-series) for 0.15.0, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
 ## Tutorial
 
@@ -48,9 +48,9 @@ On open, flat ground, slow down and press **T** or click **both sticks together*
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-**Free Play mobility** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
+**Skating and wall runs** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
 
-With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. In matches SHIFT-01 retains its normal sprint and jump. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.15.1** build. The host checks wall grip and takeoff while guests predict movement locally. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
 
 For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
@@ -82,7 +82,7 @@ In the LAN or private online lobby, the host opens **Map** to preview **Standard
 
 ### Instant goal replays
 
-Use the same **0.15.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.15.1** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 Press **Enter / A / Cross** to skip. Offline, one press is enough. Online, each player gets one vote. Everyone resumes together when all players vote or the replay ends. The lobby host can select **Replays → Off** before readying up to keep just the goal celebration. Replays start enabled in new rooms.
 
@@ -149,7 +149,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.15.0 on every PC. Choose **Series** before readying up.
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.15.1 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -170,7 +170,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.15.0** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.15.1** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|
@@ -241,7 +241,7 @@ All PCs run the car and ball physics at 120 Hz. The guest applies local controls
 
 Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
-Run `.\Tools\TestLan.ps1 -PrivateLoopback -Vehicles -RoundTripMs 30 -Port 19841` on an unused block of three ports. The guest selects SHIFT-01 in the lobby and the host changes cars after the first match. Both clients must see the guest sprint. The guest must respawn in car form. Add `-GuestExit` to leave via the controller during play. Use `-Vehicles -Doubles -PrivateLoopback` with five free ports to verify a host and guest changing to SHIFT-01 at the same time and transforming in a rematch.
+Run `.\Tools\TestLan.ps1 -PrivateLoopback -Vehicles -RoundTripMs 30 -Port 19841` on an unused block of three ports. The guest selects SHIFT-01 in the lobby and the host changes cars after the first match. The guest skates up a wall, jumps away with ball cam and lands. Both players check the run and jump. The guest must respawn in car form. Add `-GuestExit` to leave via the controller during play. Use `-Vehicles -Doubles -PrivateLoopback` with five free ports to verify a host and guest changing to SHIFT-01 at the same time and transforming in a rematch.
 
 To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
 

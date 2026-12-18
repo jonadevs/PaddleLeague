@@ -46,8 +46,13 @@ votes. Teammates can bump each other. Only opponents can demolish your car.
 Use Change car in the lobby or after a match. Done and Back both save your
 selection. Ready up or vote again after browsing. Bike uses Kestrel online.
 With SHIFT-01, slow down on the flat pitch and press T or click both sticks
-to transform. Boost sprints without using fuel. Jump works on foot too.
-Use the same transform control to drive again. Respawns start in car form.
+to transform. Hold Boost (Left Shift / RB / R1) while moving to sprint,
+then skate without using fuel. Carry speed into the bank to run up the
+wall. Keep holding Boost to stay attached or release it to slide down.
+Press Jump (E / A / Cross) to launch back onto the pitch. Track the ball
+with V / Y / Triangle. With ball cam on, hold back to climb the wall
+behind you. Return to flat ground to transform back. Respawns start in
+car form.
 
 Private match series
 Choose Series in the lobby for best of 3, 5 or 7. Teams stay fixed.

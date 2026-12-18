@@ -407,8 +407,8 @@ protected:
     void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class APaddleLanState; // Clears chat when a new lobby opens.
 #if WITH_DEV_AUTOMATION_TESTS
-    friend class APaddleLanState;
     bool bTestControllerInput = false;
     friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;

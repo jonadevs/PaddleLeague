@@ -644,6 +644,16 @@ void APaddleLanState::RunSmokeTest()
         UE_LOG(LogTemp, Display, TEXT("LAN TEST final, %s"), Result == EKeys::L ? TEXT("return to lobby") : TEXT("vote"));
         ++SmokeStep;
     }
+    else if (SmokeStep == 5 && Game && bVehicles && Score.Phase == EDuelPhase::Countdown)
+    {
+        // Face the same clear stretch of side bank for every random kickoff.
+        static bool Placed = false;
+        if (!Placed && Score.PhaseTime < 2.5)
+        {
+            Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(1200,500,APaddleCar::RestMassHeight),90));
+            Placed = true;
+        }
+    }
     else if (SmokeStep == 5 && Game && Score.Phase == EDuelPhase::Kickoff && Cars[1]->GetVelocity().Z > 150)
     {
         JumpStarted = FPlatformTime::Seconds();
@@ -663,7 +673,13 @@ void APaddleLanState::RunSmokeTest()
                 bSawSprint = true;
                 UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on host"));
             }
-            if (!bSawSprint || Cars[1]->GetVelocity().Size() > 15) return;
+            static bool Skated = false, Climbed = false, Jumped = false;
+            const auto& Runner = *Cars[1];
+            Skated |= Runner.Walker.SprintTime >= .5 && Runner.GetVelocity().Size2D() > 1750.;
+            Climbed |= Skated && Runner.GetActorUpVector().Y < -.95 && !Runner.Walker.bAirborne;
+            Jumped |= Climbed && Runner.Walker.bAirborne && Runner.GetVelocity().Y < -700.;
+            if (!Jumped || Runner.Walker.bAirborne || Runner.GetVelocity().Size() > 15) return;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 skate wall jump landed on host"));
             Victim = Cars[1]->GetActorLocation();
         }
         else Cars[1]->ResetTo(APaddleCar::PlacementFor(Victim, 90));
@@ -815,6 +831,7 @@ void APaddleLanState::RunSmokeTest()
             if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
                 FScreenshotRequest::RequestScreenshot(TEXT("LanWalker.png"), true, false);
             Charge = Cars[1]->GetBoostCharge();
+            if (Cars[1]->IsBallCameraActive()) Tap(EKeys::V);
             Key(EKeys::W, IE_Pressed);
             Key(EKeys::LeftShift, IE_Pressed);
             ++Stage;
@@ -823,9 +840,37 @@ void APaddleLanState::RunSmokeTest()
         {
             if (Cars[1]->GetBoostCharge() < Charge)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST sprint spent boost"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on guest"));
+            ++Stage;
+        }
+        else if (Stage == 5 && Frame.Cars[1].Body.Velocity.Size2D() > 1750. && Cars[1]->Walker.SprintTime >= .5)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanSkate.png"), true, false);
+            ++Stage;
+        }
+        else if (Stage == 6 && Cars[1]->GetActorUpVector().Y < -.95 &&
+            Frame.Cars[1].Body.Position.Z > 450. && Frame.Cars[1].Body.Rotation.Quaternion().GetUpVector().Y < -.95)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanWallRun.png"), true, false);
             Key(EKeys::W, IE_Released);
             Key(EKeys::LeftShift, IE_Released);
-            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on guest"));
+            Tap(EKeys::E);
+            Tap(EKeys::V);
+            ++Stage;
+        }
+        else if (Stage == 7 && Cars[1]->Walker.bAirborne && Cars[1]->GetVelocity().Y < -700.)
+        {
+            if (!Cars[1]->IsBallCameraActive() || Cars[1]->GetBoostCharge() < Charge)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST lost ball cam or boost on wall jump"));
+            ++Stage;
+        }
+        else if (Stage == 8 && Frame.Cars[1].Body.Velocity.Y < -700. && Cars[1]->GetActorUpVector().Z > .96)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanWallJump.png"), true, false);
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 skate wall jump confirmed on guest"));
             ++Stage;
         }
     }

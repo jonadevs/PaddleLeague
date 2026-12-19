@@ -417,7 +417,7 @@ $version = (Select-String '^ProjectVersion=(.+)$' Config\DefaultGame.ini).Matche
 & "$env:USERPROFILE\butler\butler.exe" status vibecoding67/paddle-league
 ```
 
-The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
+The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. Since 0.12 the channel carries the online Friends build instead. Package it with `-Friends`, then push `Build\Windows\Friends` with `--userversion <version>-friends.<short commit>`, as described in the [page notes](Planung/ItchPage.md#upload-channel). The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
 
 ## Validate the project
 

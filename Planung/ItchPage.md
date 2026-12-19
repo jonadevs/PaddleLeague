@@ -4,13 +4,13 @@ The description for <https://vibecoding67.itch.io/paddle-league>, live since 15 
 
 Playtest builds are **Windows only**; Jona decided on 15 December 2026 not to ship Linux or macOS builds because all playtesters use Windows.
 
-**Tagline** (Short description field): Car soccer with a twist. Ride the walls, score halfway up the back wall and take on your friends online.
+**Tagline** (Short description field): Car soccer for 1v1, 1v2 and 2v2 with friends or bots. Learn the wall rebound, chase medals and play a best-of series.
 
 **Download & install instructions**
 
-Extract the full Windows ZIP before opening **PaddleLeague.exe**. Keep the Engine and PaddleLeague folders next to it. If you’re updating manually, extract into a fresh folder. Your settings are saved separately in `%LOCALAPPDATA%\PaddleLeague\Saved`.
+Extract the full Windows ZIP into a fresh folder. Read FriendsTerms.txt before opening PaddleLeague.exe. Keep the Engine and PaddleLeague folders next to it. Your settings are saved separately in `%LOCALAPPDATA%\PaddleLeague\Saved`.
 
-If Windows reports a missing MSVCP or VCRUNTIME file, run `Engine\Extras\Redist\en-us\vc_redist.x64.exe` once. To play together, everyone needs the same version. Check it on the Online screen.
+If Windows reports a missing MSVCP or VCRUNTIME file, run `Engine\Extras\Redist\en-us\vc_redist.x64.exe` once. Start with Tutorial to learn the controls, or choose Challenges for timed drills. For private 1v1, 1v2 or 2v2, install 0.16.3-friends.74a0fdf on every PC. Open Online and compare versions before joining. See README.txt for hosting and joining.
 
 ## Upload channel
 
@@ -26,27 +26,48 @@ Since 0.12 the `windows` channel carries the private **Friends** build from `.\T
 
 ---
 
-**Can you score halfway up the wall?** In Paddle League, you drive the striker. Carry the ball on your roof, flip into a shot or chase a rebound up the boards. Play alone, against a bot or with up to three friends online.
+**Can you score off the wall?** Drive into the rebound and send the ball through a goal halfway up the arena wall. Learn the shot in the tutorial, then try it against a bot or up to three friends.
 
-### Windows playtest 0.16.3
+### What’s new in 0.16.3
 
-**Play with friends.** Open **Online** and choose **Host match** to get a private code. Press **C** to copy it and send it to up to three friends. They open **Online**, paste the code and choose **Join match**. In the lobby, the host picks 1v1, 1v2 or 2v2, the court, the clock and the series length. Bots can fill empty seats. Everyone needs version 0.16.3.
+- **Fill the room with bots.** Play 1v1, 1v2 or 2v2 online. The host can add bots to any empty seat and choose Rookie, Amateur, Pro or All-Star. Offline, pick the same four levels on **Play 1v1** with **Left / Right**.
+- **Play a series.** Choose a single match or best of 3, 5 or 7. Rotate the arena between games or vote on the next venue.
+- **Watch the goal again.** An instant replay follows every goal. Press **Enter / A** to skip it. Online, everyone votes.
+- **Play as a team.** In 2v2, the HUD shows your teammate’s boost and direction and who takes the kickoff. Quick Chat adds tactical calls like “Pass here!”
+- **Skate with SHIFT-01.** In robot form, hold **Boost** to skate and carry your speed up the walls. This now works online too.
+- **Turn and track faster.** Ball cam was rebuilt, quick direction changes respond sooner and the view stays steady through wall dashes.
+- **Celebrate in every venue.** Each of the 13 venues has its own goal effect and sound. The part of the ball past the goal line lights up in that goal’s colour, and you can hear the three nearest cars.
+- **Set it up your way.** Settings now has six tabs. Every action has a main and a backup binding, and **Settings → Controller** sets stick dead zones and separate steering and aerial sensitivity. Free Play starts with unlimited boost. Switch it off in the pause menu.
 
-- **Tutorial** teaches driving, flips and a raised-goal rebound in seven short steps.
-- **Challenges** offers eight 12-second drills, from Striker and Goalkeeper to Wall ride and Flip reset. Earn bronze, silver or gold and beat your personal best.
-- **Free Play** gives you the whole court with unlimited boost. Pause to see the five ball shortcuts. Press **4** or **D-pad right** to launch the ball, then **5** or **B / Circle** to shoot it at the nearest goal. Can you make the save?
-- **Play 1v1** puts you up against a bot for five minutes. Press **Left / Right** on that menu row to choose Rookie, Amateur, Pro or All-Star.
-- **Change court** pairs four maps with 13 venues. Score halfway up the wall on **Raised Goals**, pick a side on **Split Goals**, or try **Reshuffle**, where the skate park rearranges itself after every goal. Every venue has its own goal celebration.
-- **Garage** has eight vehicles and six boost trails. Every car handles the same and shares one hitbox. **SHIFT-01** folds into a robot on flat ground: press **T** or click both sticks, then run, skate and climb the walls.
-- **Career** keeps your wins, streaks and fastest goals on this PC. After a goal, watch the instant replay or press **Enter / A** to skip it. Hold **Tab** in a match to see the scoreboard.
+### Play with friends on Windows
+
+This private playtest is for invited players. Install **0.16.3-friends.74a0fdf** on every PC. Check the version on the Online screen before joining. Older builds can’t join this room. Please keep the build and room code private.
+
+1. Choose **Online → Host match**. Pick the format, map, arena, clock and series, then add bots to any empty seats.
+2. Press **C** to copy the code and send it privately to your guests. They can paste it in **Online** and select **Join match**.
+3. Pick teams and have everyone choose **Ready up**. The host needs to stay in the room.
+
+Use **Change car** in the lobby or on the results screen. Quick Chat takes two taps within three seconds. In 2v2, press **1 → 1** or **D-pad Up → Up** to tell your teammate “I got it!” Send “GG!” to everyone with **2 → 4** or **Right → Left**. Hold **Tab** or **View / Create** to check match stats. The final scoreboard names the MVP.
+
+### Practise on your own
+
+- **Tutorial** takes you from steering and boosting to a forward flip, your first goal and a finish on Raised Goals in seven short lessons.
+- **Challenges** has eight 12-second drills, from Striker and Goalkeeper to Wall ride and Flip reset. Earn bronze, silver or gold and beat your best.
+- **Free Play** gives you the whole court. Pause to see the five ball controls. Press **4** or **D-pad right** to launch the ball, then **5** or **B / Circle** to shoot at the nearest goal. Can you make the save?
+- **Change court** pairs any of four maps with one of 13 venues. Press **C** or **X / Square** at home or in the Free Play pause menu. Defend two openings on Split Goals or watch the skate park change after each goal on Reshuffle.
+- **Career** keeps your wins, streaks, fastest goal and last 12 results on this PC.
+
+### In the Garage
+
+Pair one of eight vehicles with one of six boost effects. **Done** and **Back** save both choices. Friends see your car, and the boost effect applies on your screen. The Bike is for offline play.
+
+Equip **SHIFT-01**, slow down on level ground and press **T** or click both sticks to transform. Hold **Powerslide** to run, hold **Boost** to skate and press **Jump** to jump. Use the same control to drive again.
 
 ### Getting started
 
-1. Download the Windows ZIP and extract the entire folder, or install through the [itch.io app](https://itch.io/app).
-2. Open **PaddleLeague.exe**. The build is unsigned, so Windows may show a warning.
-3. If Windows reports a missing MSVCP or VCRUNTIME file, run `Engine\Extras\Redist\en-us\vc_redist.x64.exe` from the extracted folder and launch the game again.
+Extract the full Windows ZIP into a fresh folder or install through the [itch.io app](https://itch.io/app). Read **FriendsTerms.txt** before opening **PaddleLeague.exe**. The game is unsigned, so Windows may show a warning.
 
-You’ll need 64-bit Windows 10 or 11, a DirectX 12 graphics card and about 500 MB for the installed game. Allow extra space for the ZIP.
+You’ll need 64-bit Windows 10 or 11, DirectX 12 graphics and about 470 MB for the installed game. Allow extra space for the ZIP.
 
 ### Default controls
 
@@ -62,12 +83,11 @@ You’ll need 64-bit Windows 10 or 11, a DirectX 12 graphics card and about 500 
 - **Ball camera** — Y / Triangle · V
 - **Look behind** — Hold X / Square · Hold B
 - **Reset in Free Play** — View / Create · R
-- **Scoreboard in a match** — Hold View / Create · Hold Tab
-- **Quick Chat online** — D-pad twice · 1–5, then 1–4
-- **Pause** — Menu / Options · Esc
+- **Match stats** — Hold View / Create · Hold Tab
+- **Pause / online settings** — Menu / Options · Esc
 
-Rebind controls under **Settings → Controls**. Each action has a main and a backup slot on keyboard and controller. **Settings → Controller** sets stick dead zones and separate steering and aerial sensitivity.
+Rebind controls in **Settings → Controls**. Watch the cue beside your boost meter to see when you can flip. In **Settings → Interface**, you can turn the flip indicator and reset notice on or off separately.
 
-### What's your best shot?
+### How did you score?
 
-Leave a comment with the court you played and how you scored. If a bounce felt wrong or the game crashed, tell us the court and what happened just before. For online issues, say who hosted and press **F3** to show the connection readout. For frame rate issues, please include your graphics card and FPS.
+Tell your host which map you played and how the shot went in. If a car or the ball jumped unexpectedly online, include the match clock and whether you were hosting or joining. Press **F3** in a match for the connection readout.

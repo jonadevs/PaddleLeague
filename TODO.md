@@ -8,12 +8,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
 
-- [ ] **Hear other players' engines, boost, jumps and flips.** Online, the other players' driving, boost and flips are silent. Bots are silent too, except for ball hits and demolitions. The mixer has one set of car inputs, for the local car only (`FPaddleSoundInputs` in `PaddleAudio.h`). Give up to three other cars a quiet voice each:
-  - engine and boost, driven by speed, throttle and boost from the replicated frame;
-  - one-shots for jump, dodge and landing, triggered from replicated events;
-  - the same `PaddleSound::Fade` and `Pan`.
-
-  Check the guest receives the throttle, boost and jump states it needs. Cover bots and online cars, keep the local car on top in the mix, and measure the audio thread cost with three extra cars. Extend the headphone check under [Camera and sound](#camera-and-sound) to opponents' engines.
 - [ ] **Nametags stay fixed above each car.** `PlaceNameplate` in `SPaddlePlayOverlay.cpp` moves each tag to dodge the ball, the scoreboard and other tags, which makes it jump. Anchor each tag a fixed height above its car instead and clamp it only at screen edges. When the ball is closer to the camera than the car and overlaps the tag, fade the tag so it reads as behind the ball. Fade a tag under the scoreboard rather than moving it. Then rewrite the nametag check under [Multiplayer](#multiplayer) for the new rule.
 - [ ] **Show how far the ball is over the goal line.** Tint the part of the ball beyond the goal plane in the goal's team colour while it is inside the goal mouth. The whole ball is tinted when the goal counts, matching the scoring rule in `PaddleGameMode.cpp`. Use a procedural spherical-cap overlay mesh or a material mask. Follow each map's own scoring line for Standard, Raised Goals and Split Goals. Keep the tint visible in replays, on every ball skin and on both peers, and check the cost at 4K Performance.
 
@@ -49,6 +43,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
 - [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
+- [ ] In a private online match on two PCs, listen as host and as guest to the other car. Its engine should follow its speed and throttle, boost should start with a puff, and jumps, dodges and landings should play once each, with no doubled sounds after a lag spike. Try 2v2 to hear three other cars at once.
 - [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.3 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
 - [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Compare demolition effects on two PCs and in an offline duel. Check that both drivers see one burst at the impact point per demolished car, including simultaneous demolitions. Check audio, the three-second respawn and no extra burst on a normal bump, reconnect or respawn.
@@ -107,7 +102,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
-- [ ] On headphones, play a bot duel in car cam and ball cam. Check that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
+- [ ] On headphones, play a bot duel in car cam and ball cam. Check that the opponent's engine, boost, jumps and landings come from its side and sit under your own car, and that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
 - [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) on Soundcheck and Totality. Check the flyover, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.
 - [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Check that only the obstructing sections of each post, crossbar and panel fade and restore. Look for seams in the trim and lamps. Confirm ground-level floors and lines stay visible and check raised floors from below.

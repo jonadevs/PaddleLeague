@@ -11,6 +11,7 @@
 #include "PaddleReshuffle.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleAudio.h"
 #include "PaddleDemolition.h"
 #include "EngineUtils.h"
 #include "PaddleSkins.h"
@@ -602,6 +603,14 @@ void APaddleLanState::RunSmokeTest()
             if (Player->Chat.MutedSeats) UE_LOG(LogTemp, Error, TEXT("LAN TEST unmute failed"));
         }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST quick chat global and mute"));
+        // Each side hears the other car in its own mix: the host from its steps, the guest from its prediction.
+        if (const auto* Mine = Cast<APaddleCar>(Player->GetPawn()))
+        {
+            const auto& Other = Mine->GetSoundInputs().Others[0];
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST %s hears the other car at fade %.2f, speed %.2f, throttle %.2f"),
+                Game ? TEXT("host") : TEXT("guest"), Other.Fade.Load(), Other.Speed.Load(), Other.Throttle.Load());
+            if (Other.Fade.Load() <= 0 || Other.Speed.Load() <= 0) UE_LOG(LogTemp, Error, TEXT("LAN TEST other car is silent"));
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST contact and boost on both cars"));
         ++SmokeStep;
     }

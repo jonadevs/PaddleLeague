@@ -9795,4 +9795,53 @@ bool FPaddleFreePlayBoostTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOtherCarSoundTest, "PaddleLeague.Practice.OtherCarSound",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleOtherCarSoundTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Player = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    if (!Car || !Game || Game->IsDuel() || Game->InGuidedPractice()) return false;
+    const FPaddleSoundInputs* Sound = &Car->CourtAudio->Inputs.Get();
+    TestTrue(TEXT("Free Play has no other cars to hear"), Sound->Others[0].Fade.Load() == 0 && !Car->HeardCars[0].IsValid());
+    Game->StartDuel();
+    APaddleCar* Bot = Game->GetBot();
+    if (!TestNotNull(TEXT("Opponent spawned"), Bot)) return false;
+    // The bot drives off at kickoff. Its engine joins the player's mixer in the first slot, faded by distance.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Began = World->GetTimeSeconds()]
+    {
+        const bool bMoving = Game->GetPhase() == EDuelPhase::Playing && Bot->GetVelocity().Size() > 400.;
+        if (!bMoving && World->GetTimeSeconds() - Began < 8.) return false;
+        const auto& Slot = Sound->Others[0];
+        AddInfo(FString::Printf(TEXT("Bot heard at fade %.2f, pan %.2f, speed %.2f, throttle %.2f"),
+            Slot.Fade.Load(), Slot.Pan.Load(), Slot.Speed.Load(), Slot.Throttle.Load()));
+        TestTrue(TEXT("The bot drives off"), bMoving);
+        TestTrue(TEXT("The bot's engine has the first slot"), Car->HeardCars[0].Get() == Bot && Slot.Fade.Load() >= .4f
+            && Slot.Speed.Load() > .1f && Slot.Throttle.Load() > 0);
+        TestTrue(TEXT("The other slots stay silent"), Sound->Others[1].Fade.Load() == 0 && Sound->Others[2].Fade.Load() == 0);
+        // A jump the bot's own step made is heard once.
+        Bot->bHasJumped = true;
+        Bot->bHeardJump = false;
+        Car->UpdateOtherCarSounds(true);
+        TestTrue(TEXT("The bot's jump reaches the mixer"), Sound->Others[0].Jump.Load() == 1.f);
+        Bot->bHasJumped = Bot->bHeardJump = false;
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        Game->ReturnToTraining();
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, 0.1f));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+    {
+        TestTrue(TEXT("Back in Free Play the slot falls silent"), Sound->Others[0].Fade.Load() == 0);
+        return true;
+    }));
+    return true;
+}
+
 #endif

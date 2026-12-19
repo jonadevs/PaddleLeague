@@ -15,6 +15,7 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "PaddleArena.h"
 #include "PaddleBall.h"
 #include "PaddleCourtQuery.h"
@@ -361,6 +362,8 @@ void APaddleCar::Tick(float DeltaSeconds)
         CourtAudio->Inputs->Throttle.Store(0);
         CourtAudio->Inputs->Boost.Store(0);
         UpdateBoostVisuals(DeltaSeconds, false);
+        // A demolished player still hears the others. Nobody drives during a replay or before kickoff.
+        if (bLocal) UpdateOtherCarSounds(!Mode || Mode->CanDrive());
         return;
     }
     const auto Axis = [this](FName Name) { return bBot ? 0.0f : GetInputAxisValue(Name); };
@@ -438,6 +441,83 @@ void APaddleCar::Tick(float DeltaSeconds)
     CourtAudio->Inputs->Boost.Store(bBoosting ? 1.0f : 0.0f);
     const double Lateral = FMath::Abs(Velocity.Dot(GetActorRightVector()));
     CourtAudio->Inputs->Slide.Store(bOnGround ? Handbrake * FMath::SmoothStep(60., 680., Lateral) : 0.);
+    if (bLocal) UpdateOtherCarSounds(true);
+}
+
+const FPaddleSoundInputs& APaddleCar::GetSoundInputs() const
+{
+    return *CourtAudio->Inputs;
+}
+
+void APaddleCar::UpdateOtherCarSounds(bool bAudible)
+{
+    static_assert(UE_ARRAY_COUNT(HeardCars) == FPaddleSoundInputs::OtherCarCount);
+    struct FHeard
+    {
+        APaddleCar* Car;
+        float Fade, Pan, Jump, Dodge, Landing;
+    };
+    TArray<FHeard, TInlineAllocator<8>> Nearby;
+    for (TActorIterator<APaddleCar> It(GetWorld()); It; ++It)
+    {
+        APaddleCar* Other = *It;
+        if (Other == this) continue;
+        // One-shots come from the state the other car's own steps already set, so they work the same for bots,
+        // the host's copy of a guest and a guest's predicted opponents.
+        FHeard Heard{Other, 0, 0, 0, 0, 0};
+        if (Other->bHasJumped && !Other->bHeardJump) Heard.Jump = 1;
+        if (Other->bHasDoubleJumped && !Other->bHeardDoubleJump) Heard.Jump = .7f;
+        if (Other->bHasFlipped && !Other->bHeardFlip) Heard.Dodge = 1;
+        if (Other->bOnGround && !Other->bHeardGround)
+            Heard.Landing = .32 + .65 * FMath::SmoothStep(60., 950., -Other->HeardVelocity.Dot(Other->GetActorUpVector()));
+        Other->bHeardJump = Other->bHasJumped;
+        Other->bHeardDoubleJump = Other->bHasDoubleJumped;
+        Other->bHeardFlip = Other->bHasFlipped;
+        Other->bHeardGround = Other->bOnGround;
+        Other->HeardVelocity = Other->GetVelocity();
+        // SHIFT-01 on foot has no engine. Its footsteps stay with its own player.
+        if (!bAudible || Other->IsHidden() || Other->IsOut() || Other->FormStep) continue;
+        Hear(GetWorld(), Other->GetActorLocation(), Heard.Fade, Heard.Pan);
+        Nearby.Add(Heard);
+    }
+    // Keep the loudest cars, by distance from the camera. A car keeps its slot while it stays among them, so its
+    // engine never jumps to another voice.
+    Nearby.Sort([](const FHeard& A, const FHeard& B) { return A.Fade > B.Fade; });
+    if (Nearby.Num() > FPaddleSoundInputs::OtherCarCount) Nearby.SetNum(FPaddleSoundInputs::OtherCarCount);
+    for (TWeakObjectPtr<APaddleCar>& Slot : HeardCars)
+        if (!Nearby.ContainsByPredicate([&Slot](const FHeard& Heard) { return Heard.Car == Slot.Get(); })) Slot = nullptr;
+    for (const FHeard& Heard : Nearby)
+    {
+        bool bPlaced = false;
+        for (const TWeakObjectPtr<APaddleCar>& Slot : HeardCars) bPlaced |= Slot.Get() == Heard.Car;
+        for (TWeakObjectPtr<APaddleCar>& Slot : HeardCars)
+            if (!bPlaced && !Slot.IsValid())
+            {
+                Slot = Heard.Car;
+                bPlaced = true;
+            }
+    }
+    FPaddleSoundInputs& Sound = *CourtAudio->Inputs;
+    for (int32 I = 0; I < FPaddleSoundInputs::OtherCarCount; ++I)
+    {
+        FPaddleSoundInputs::FOtherCar& Out = Sound.Others[I];
+        const FHeard* Heard = Nearby.FindByPredicate([this, I](const FHeard& Entry) { return Entry.Car == HeardCars[I].Get(); });
+        if (!Heard)
+        {
+            Out.Fade.Store(0);
+            Out.Boost.Store(0);
+            continue;
+        }
+        const APaddleCar& Other = *Heard->Car;
+        Out.Speed.Store(FMath::Min(1.0, Other.GetVelocity().Size() / PaddlePhysics::MaxSpeed));
+        Out.Throttle.Store(FMath::Abs(Other.Pedal));
+        Out.Boost.Store(Other.bBoosting ? 1.f : 0.f);
+        Out.Pan.Store(Heard->Pan);
+        Out.Fade.Store(Heard->Fade);
+        if (Heard->Jump > 0) Out.Jump.Store(Heard->Jump);
+        if (Heard->Dodge > 0) Out.Dodge.Store(Heard->Dodge);
+        if (Heard->Landing > 0) Out.Landing.Store(Heard->Landing);
+    }
 }
 
 namespace

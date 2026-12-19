@@ -52,6 +52,15 @@ struct FPaddleSoundInputs
     TAtomic<bool> Goal{false};
     TAtomic<float> CrowdLift{0};
     TAtomic<EPaddleVisualStyle> Venue{EPaddleVisualStyle::Classic};
+    // The nearest other cars, bots and online players alike, each a quiet engine and boost under the local car.
+    // Fade 0 silences a slot. Store Fade and Pan before the one-shots, which carry their own strength.
+    struct FOtherCar
+    {
+        TAtomic<float> Speed{0}, Throttle{0}, Boost{0}, Fade{0}, Pan{0};
+        TAtomic<float> Jump{0}, Dodge{0}, Landing{0};
+    };
+    static constexpr int32 OtherCarCount = 3;
+    FOtherCar Others[OtherCarCount];
     // Blocks the mixer has rendered, so tests can tell the output is still being pulled.
     TAtomic<uint64> Rendered{0};
 };

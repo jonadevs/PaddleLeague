@@ -300,6 +300,7 @@ private:
     friend class FPaddleControlTest;
     friend class FPaddleBotWallTest;
     friend class FPaddleCameraMotionTest;
+    friend class FPaddleOtherCarSoundTest;
     friend class FPaddleSupersonicTest;
     friend struct FPaddleTraceAccess;
 #endif
@@ -533,6 +534,15 @@ private:
 
     UPROPERTY()
     TObjectPtr<UPaddleAudio> CourtAudio;
+
+    // The other cars the local player hears, by mixer slot, and the state each car was last heard in.
+    TWeakObjectPtr<APaddleCar> HeardCars[3];
+    bool bHeardJump = false, bHeardDoubleJump = false, bHeardFlip = false, bHeardGround = true;
+    FVector HeardVelocity = FVector::ZeroVector;
+    void UpdateOtherCarSounds(bool bAudible);
+public:
+    const struct FPaddleSoundInputs& GetSoundInputs() const;
+private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CubeMesh;

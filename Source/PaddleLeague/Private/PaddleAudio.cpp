@@ -103,7 +103,16 @@ namespace
     {
     public:
         FCourtMixer(TSharedRef<FPaddleSoundInputs> In, float Rate)
-            : Inputs(In), Bank(CourtSounds()), Dt(1.f / Rate), Step(44100. / Rate) {}
+            : Inputs(In), Bank(CourtSounds()), Dt(1.f / Rate), Step(44100. / Rate)
+        {
+            // Start each other car at its own point in the loops.
+            for (int32 I = 0; I < FPaddleSoundInputs::OtherCarCount; ++I)
+            {
+                OtherEngines[I].MotorPos = Bank.Engine.Samples.Num() * (.2 + .27 * I);
+                OtherEngines[I].IdlePos = Bank.Idle.Samples.Num() * (.35 + .21 * I);
+                OtherEngines[I].BoostPos = Bank.Boost.Samples.Num() * (.1 + .3 * I);
+            }
+        }
 
         int32 GetNumChannels() const override { return 2; }
 
@@ -128,6 +137,7 @@ namespace
             const float Slip = Inputs->Slide.Load();
             const float RoomTarget = bMenu ? (Inputs->Home.Load() ? .55f : 0.f) : .48f;
             const float MotorTarget = Inputs->Out.Load() ? 0.f : 1.f;
+            const float OtherEngineLevel = Inputs->Engine.Load();
             if (bMenu)
             {
                 if (Inputs->Confirm.Exchange(false)) Play(Bank.Confirm, .95f);
@@ -146,6 +156,7 @@ namespace
             else
             {
                 Events(Thrust);
+                OtherEvents();
                 // Stagger shifts so the engine won't hunt at a constant road speed.
                 if (Gear < 2 && Speed > (Gear == 0 ? .32f : .59f)) ++Gear;
                 if (Gear > 0 && Speed < (Gear == 1 ? .25f : .5f)) --Gear;
@@ -162,6 +173,7 @@ namespace
                 const float Fans = FMath::Lerp(Crowd, CrowdTarget, T);
                 const float Wind = FMath::Lerp(Ambient, AmbientTarget, T);
                 float Bed = Room * (Fans * Bank.Arena.Loop(CrowdPos, Step) + Wind * Bank.Wind.Loop(WindPos, Step));
+                float OtherLeft = 0, OtherRight = 0;
                 if (!bMenu)
                 {
                     Load += (Pedal - Load) * Dt * (Pedal > Load ? 28 : 10);
@@ -174,9 +186,12 @@ namespace
                         * (.18f + .23f * Rpm + .52f * Load) + .57f * Bank.Idle.Loop(IdlePos, Step * (1 + .21 * Rpm));
                     Bed += MotorGain * Motor * Running * FMath::Lerp(Engine, EngineTarget, T);
                     Bed += Fx * (BoostGain * Boost * Bank.Boost.Loop(BoostPos, Step) + Slide * Bank.Slide.Loop(SlidePos, Step));
+                    OtherCars(Fx, OtherEngineLevel, OtherLeft, OtherRight);
                 }
                 const float Cue = CueAge < 1.48f ? Fx * GoalCue() : 0.f;
                 float Left = Bed * Duck + Cue, Right = Left;
+                Left += Duck * OtherLeft;
+                Right += Duck * OtherRight;
                 Roll += (SkateTarget - Roll) * Dt * 26;
                 if (!bMenu && (Servo > 0 || MetalAge < .22f || FootAge < .14f || Roll > .001f))
                 {
@@ -208,6 +223,69 @@ namespace
         // Leave the user sliders at unity. Lower both stages of boost together.
         static constexpr float MotorGain = .79f; // -2 dB
         static constexpr float BoostGain = .75f; // -2.5 dB
+
+        // Other cars share the engine and boost recordings, quieter than the local car and slightly detuned so the
+        // same loop never phases against it.
+        struct FOtherEngine
+        {
+            float Speed = 0, Pedal = 0, Thrust = 0, FadeTarget = 0, PanTarget = 0;
+            float Rpm = 0, Load = 0, Boost = 0, Level = 0, Pan = 0;
+            int32 Gear = 0;
+            bool bBoosting = false;
+            double MotorPos = 0, IdlePos = 0, BoostPos = 0;
+        };
+        static constexpr float OtherGain = .42f; // -7.5 dB under the local car at the same distance
+        static constexpr float OtherDetune[FPaddleSoundInputs::OtherCarCount] = {.96f, 1.04f, 1.01f};
+
+        void OtherEvents()
+        {
+            for (int32 I = 0; I < FPaddleSoundInputs::OtherCarCount; ++I)
+            {
+                FPaddleSoundInputs::FOtherCar& In = Inputs->Others[I];
+                FOtherEngine& E = OtherEngines[I];
+                E.Speed = In.Speed.Load();
+                E.Pedal = In.Throttle.Load();
+                E.Thrust = In.Boost.Load();
+                E.FadeTarget = In.Fade.Load();
+                E.PanTarget = In.Pan.Load();
+                const float Gain = OtherGain * E.FadeTarget, Pitch = OtherDetune[I];
+                if (E.Thrust > 0 && !E.bBoosting)
+                    Play(Bank.Ignition, Gain * BoostGain * (.88f - .42f * E.Boost), Pitch * Random.FRandRange(.965f, 1.035f), E.PanTarget);
+                E.bBoosting = E.Thrust > 0;
+                Play(Bank.Jump, Gain * In.Jump.Exchange(0), Pitch, E.PanTarget);
+                Play(Bank.Dodge, Gain * .88f * FMath::Abs(In.Dodge.Exchange(0)), Pitch, E.PanTarget);
+                Play(Bank.Landing, Gain * In.Landing.Exchange(0), Pitch, E.PanTarget);
+                if (E.Gear < 2 && E.Speed > (E.Gear == 0 ? .32f : .59f)) ++E.Gear;
+                if (E.Gear > 0 && E.Speed < (E.Gear == 1 ? .25f : .5f)) --E.Gear;
+            }
+        }
+
+        void OtherCars(float Fx, float EngineLevel, float& Left, float& Right)
+        {
+            for (int32 I = 0; I < FPaddleSoundInputs::OtherCarCount; ++I)
+            {
+                FOtherEngine& E = OtherEngines[I];
+                if (E.FadeTarget <= 0 && E.Level < .0001f)
+                {
+                    E.Level = 0;
+                    continue;
+                }
+                E.Level += (E.FadeTarget - E.Level) * Dt * 8;
+                E.Pan += (E.PanTarget - E.Pan) * Dt * 8;
+                E.Load += (E.Pedal - E.Load) * Dt * (E.Pedal > E.Load ? 28 : 10);
+                const float RoadRpm = E.Speed * (E.Gear == 0 ? 2.15f : E.Gear == 1 ? 1.34f : .89f);
+                E.Rpm += (RoadRpm + .18f * E.Load - E.Rpm) * Dt * 13;
+                E.Boost += (E.Thrust - E.Boost) * Dt * (E.Thrust > E.Boost ? 29 : 28);
+                const double Pitch = Step * OtherDetune[I];
+                const float Motor = Bank.Engine.Loop(E.MotorPos, Pitch * (.83 + .82 * E.Rpm)) * (.18f + .23f * E.Rpm + .52f * E.Load)
+                    + .57f * Bank.Idle.Loop(E.IdlePos, Pitch * (1 + .21 * E.Rpm));
+                float S = MotorGain * Motor * EngineLevel;
+                if (E.Boost > .0001f) S += Fx * BoostGain * E.Boost * Bank.Boost.Loop(E.BoostPos, Step);
+                S *= OtherGain * E.Level;
+                Left += S * (1 - E.Pan);
+                Right += S * (1 + E.Pan);
+            }
+        }
 
         // SHIFT-01 keeps its servo and metal catches on the effects slider while on foot.
         float ShiftSound(float Servo)
@@ -451,6 +529,7 @@ namespace
         float FootAge = 1, FootGain = 0, Roll = 0, Tread = 0;
         float MetalAge = 1, MetalGain = 0, MotorPhase = 0, Air = 0, Jet = 0;
         FVoice Voices[24];
+        FOtherEngine OtherEngines[FPaddleSoundInputs::OtherCarCount];
         int32 VoiceCount = 0, Gear = 0;
         bool bBoosting = false;
         double MotorPos = 0, IdlePos = 0, BoostPos = 0, SlidePos = 0, CrowdPos = 0, WindPos = 0;
@@ -697,6 +776,75 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Simultaneous effects remain bounded"), Measure(250) > .01 && Peak <= 1);
     Inputs->Boost.Store(0);
     Measure(60);
+    // Other cars: a quieter engine each, faded and panned from where they are, with their own one-shots.
+    Inputs->Ambience.Store(0);
+    Inputs->Crowd.Store(0);
+    Inputs->Speed.Store(.6f);
+    Inputs->Throttle.Store(1);
+    Measure(40);
+    const double LocalEngine = Measure(20);
+    Inputs->OnFoot.Store(true);
+    Measure(20);
+    FPaddleSoundInputs::FOtherCar& Rival = Inputs->Others[0];
+    Rival.Speed.Store(.6f);
+    Rival.Throttle.Store(1);
+    Rival.Pan.Store(.5f);
+    Rival.Fade.Store(1);
+    Measure(40);
+    const FVector2D RivalSides = Sides(20);
+    const double RivalEngine = Measure(20);
+    TestTrue(TEXT("Another car's engine is heard from its side"), RivalSides.Y > RivalSides.X * 2);
+    TestTrue(TEXT("The local car stays on top of the mix"), RivalEngine > LocalEngine * .25 && RivalEngine < LocalEngine * .65);
+    Rival.Boost.Store(1);
+    Measure(20);
+    TestTrue(TEXT("Another car's boost"), Measure(20) > RivalEngine * 1.05);
+    Rival.Boost.Store(0);
+    Rival.Fade.Store(0);
+    Measure(80);
+    TestTrue(TEXT("A car leaving the mix goes quiet"), Measure(20) < .00001);
+    Inputs->Engine.Store(0);
+    FPaddleSoundInputs::FOtherCar& Second = Inputs->Others[1];
+    Second.Fade.Store(1);
+    Measure(20);
+    Second.Jump.Store(1);
+    CheckCue(TEXT("Another car's jump"));
+    Second.Dodge.Store(1);
+    CheckCue(TEXT("Another car's dodge"));
+    Second.Landing.Store(1);
+    CheckCue(TEXT("Another car's landing"));
+    Second.Fade.Store(0);
+    Inputs->Engine.Store(1);
+    // The mixer runs on the audio thread. Three busy opponents must stay a small part of each block's budget.
+    const auto Time = [&](int32 Blocks)
+    {
+        const double Begin = FPlatformTime::Seconds();
+        Measure(Blocks);
+        return (FPlatformTime::Seconds() - Begin) / Blocks;
+    };
+    Measure(80);
+    const double Alone = Time(200);
+    for (FPaddleSoundInputs::FOtherCar& Other : Inputs->Others)
+    {
+        Other.Speed.Store(.8f);
+        Other.Throttle.Store(1);
+        Other.Boost.Store(1);
+        Other.Fade.Store(.8f);
+    }
+    Measure(20);
+    const double Crowded = Time(200);
+    const double Budget = 1024. / 48000.;
+    AddInfo(FString::Printf(TEXT("Mixer %.0f us per block alone, %.0f us with three other cars, of a %.0f us block"),
+        Alone * 1e6, Crowded * 1e6, Budget * 1e6));
+    TestTrue(TEXT("Three other cars stay within 5% of the audio block"), Crowded - Alone < Budget * .05);
+    for (FPaddleSoundInputs::FOtherCar& Other : Inputs->Others)
+    {
+        Other.Boost.Store(0);
+        Other.Fade.Store(0);
+    }
+    Inputs->OnFoot.Store(false);
+    Inputs->Speed.Store(0);
+    Inputs->Throttle.Store(0);
+    Measure(80);
     AddInfo(FString::Printf(TEXT("RMS idle %.3f cruise %.3f loaded %.3f boost %.3f tap %.3f shot %.3f peak %.3f"),
         Idle, Coast, Engine, Boost, Tap, Shot, Peak));
     // Identical goal, engine and crowd streams isolate the venue layer.

@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Reshuffle draws its random parks from a new mix, so older builds would build different obstacles.
-        FNetworkVersion::SetGameNetworkProtocolVersion(17);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(17);
+        // SHIFT-01 runs on its own button, a new bit in the driving input that older builds would ignore.
+        FNetworkVersion::SetGameNetworkProtocolVersion(18);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(18);
     }
 };
 

@@ -8,12 +8,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
 
-- [ ] **SHIFT-01: run and skate on separate buttons.** Today holding Boost sprints and deploys the calf wheels after 0.5 s.
-  - **Controller.** Run on the Accelerate binding (R2 / RT) and skate on Boost (R1 / RB).
-  - **Keyboard.** Skate on Boost (Left Shift). Run on the Powerslide binding (Space by default), because W both accelerates and walks forward.
-  - **Rules.** Both follow remapped bindings. Skating starts on the press without the 0.5 s wait, but still needs about 8 m/s to grip steep walls.
-  - **Code.** Add a run flag next to `bBoost` in the step controls (`PaddleShift.cpp`, `StepWalker`). Bump the network protocol, since peers must agree.
-  - **Update.** Change on-screen hints, the tutorial, the README [SHIFT-01](README.md#shift-01) controls and `Practice.Shift01`.
 - [ ] **Hear other players' engines, boost, jumps and flips.** Online, the other players' driving, boost and flips are silent. Bots are silent too, except for ball hits and demolitions. The mixer has one set of car inputs, for the local car only (`FPaddleSoundInputs` in `PaddleAudio.h`). Give up to three other cars a quiet voice each:
   - engine and boost, driven by speed, throttle and boost from the replicated frame;
   - one-shots for jump, dodge and landing, triggered from replicated events;
@@ -55,7 +49,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
 - [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
-- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.2 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.3 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
 - [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Compare demolition effects on two PCs and in an offline duel. Check that both drivers see one burst at the impact point per demolished car, including simultaneous demolitions. Check audio, the three-second respawn and no extra burst on a normal bump, reconnect or respawn.
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
@@ -119,7 +113,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Check that only the obstructing sections of each post, crossbar and panel fade and restore. Look for seams in the trim and lamps. Confirm ground-level floors and lines stay visible and check raised floors from below.
 - [ ] Start with headphones connected, change the Windows default output, disconnect and reconnect during play. Check the game in Volume Mixer and whether sound returns without restarting.
 
-- [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
+- [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Run on Space and RT / R2, skate on Left Shift and RB / R1, then remap both and check the hint follows. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
 - [ ] Playtest [SHIFT-01](README.md#shift-01) ball cam with keyboard and controller in Free Play and as a guest. Track a low ball at the bank and a close overhead pass. Check visibility past the shoulders, forward movement and the return to free orbit when switching forms. At the bank, check whether losing sight of the robot during an overhead pass makes it hard to steer.
 - [ ] Check height-marker contrast on grass and indoor floors in both cameras during carries, bounces and lobs. Decide whether side ticks help.
 - [ ] Recheck `Camera.WallView` at 120 FPS and mirrored roof exits in rendered and headless runs. If either diverges, capture test order, reset ticks, camera travel and the first differing physics step.

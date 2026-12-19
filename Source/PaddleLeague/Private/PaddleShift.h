@@ -45,7 +45,7 @@ struct FPaddleShiftMotion
     bool bAirborne = false, bSliding = false;
 
     bool Jump(FVector& Velocity, const FVector& Up);
-    void Drive(double Dt, const FVector& Input, bool Sprint, FVector& Velocity, FVector& Up, FVector& Forward);
+    void Drive(double Dt, const FVector& Input, bool bRunning, bool bSkating, FVector& Velocity, FVector& Up, FVector& Forward);
     void LeaveSurface(FVector& Velocity, const FVector& Up);
     uint32 Pack() const;
     void Restore(uint32 State);
@@ -81,7 +81,7 @@ struct FPaddleShift : FPaddleShiftRig
 private:
     FVector MoveInput(float Delta, APaddlePlayerController& Player);
     void Walk(float Delta, APaddlePlayerController& Player);
-    void MoveStep(double Dt, const FVector& Input, bool Sprint);
+    void MoveStep(double Dt, const FVector& Input, bool bRunning, bool bSkating);
     void ResetMovement();
     void AnimateMovement(float Delta, double Speed);
     bool HasRoom() const;

@@ -32,6 +32,7 @@ struct FPaddleControls
     bool bFreeRoll = false;
     bool bPowerslide = false;
     bool bBoost = false;
+    bool bRun = false; // SHIFT-01 runs on its own button. Boost skates.
     bool bJumpHeld = false;
     uint32 JumpPresses = 0;
     uint32 JumpAxes = 0; // Zero for ordinary local controls, packed for a network guest.

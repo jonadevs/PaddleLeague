@@ -1456,7 +1456,7 @@ bool FPaddleRefCarsTest::RunTest(const FString& Parameters)
         {
             FPaddleControls C;
             C.Throttle = 1.;
-            C.bBoost = true;
+            C.bRun = true;
             return C;
         };
         RunScript(*this, W, Script, [this,bBothWalking](const FPaddleScript& S)
@@ -1487,7 +1487,7 @@ bool FPaddleWalkerTest::RunTest(const FString& Parameters)
     for (const int32 Side : {-1,1})
     {
         auto Script = MakeShared<FPaddleScript>();
-        Script->Steps = 590;
+        Script->Steps = 680; // Skating from the press reaches the wall sooner and climbs higher.
         Script->Setup = [Side](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
         {
             PlaceCar(Car, FVector(1200,Side*500,Ref::CarRestHeight), FRotator(0,Side*90.,0));
@@ -1522,6 +1522,35 @@ bool FPaddleWalkerTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Release slides without launching"), Exit.bOnGround && FMath::Abs(Exit.Velocity.Y) < 100.);
             TestTrue(TEXT("Recovers upright on the pitch"), Land.bOnGround && Land.Rotation.GetUpVector().Z > .98
                 && Land.Position.Z < 40.);
+        });
+    }
+    // Run and skate are separate buttons. Running holds 15 m/s with the wheels folded, and skating deploys them on
+    // the press, so it passes running speed within half a second from a standstill.
+    for (const bool bSkate : {false, true})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 120;
+        Script->Setup = [](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-1500,-1500,Ref::CarRestHeight), FRotator::ZeroRotator);
+            Car.FormStep = APaddleCar::WalkStep;
+            PlaceBall(Ball,BallParking);
+        };
+        Script->Player = [bSkate](int64, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.Throttle = 1.;
+            (bSkate ? C.bBoost : C.bRun) = true;
+            return C;
+        };
+        RunScript(*this,W,Script,[this,bSkate](const FPaddleScript& S)
+        {
+            const double Half = S.Trace[60].Car.Velocity.Size2D(), End = S.Trace.Last().Car.Velocity.Size2D();
+            AddInfo(FString::Printf(TEXT("%s: %.0f after 0.5 s, %.0f after 1 s"), bSkate ? TEXT("Skate") : TEXT("Run"), Half, End));
+            if (bSkate)
+                TestTrue(TEXT("Skating starts on the press"), Half > 1900. && End > 1980. && !S.Trace.Last().Car.bBoosting);
+            else
+                TestTrue(TEXT("Running holds 15 m/s"), Half > 1450. && FMath::Abs(End - 1500.) < 15.);
         });
     }
     return true;

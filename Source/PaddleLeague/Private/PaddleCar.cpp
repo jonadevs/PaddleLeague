@@ -383,6 +383,8 @@ void APaddleCar::Tick(float DeltaSeconds)
             + Gamepad(EPaddleControl::AirRollRight) - Gamepad(EPaddleControl::AirRollLeft), -1.0f, 1.0f);
         Controls.bPowerslide = Axis(TEXT("Powerslide")) > 0.5f || Gamepad(EPaddleControl::Powerslide) > 0.5f;
         Controls.bBoost = Axis(TEXT("Boost")) > 0.5f || Gamepad(EPaddleControl::Boost) > 0.5f;
+        // SHIFT-01 runs on the Powerslide key or the Accelerate trigger, since W and the stick already walk.
+        Controls.bRun = Axis(TEXT("Powerslide")) > 0.5f || Gamepad(EPaddleControl::Accelerate) > 0.5f;
         const bool bPadJump = Gamepad(EPaddleControl::Jump) > 0.5f;
         if (bPadJump && !bGamepadJumpHeld) ++Controls.JumpPresses;
         bGamepadJumpHeld = bPadJump;
@@ -635,7 +637,7 @@ void APaddleCar::StepPhysics(double DeltaSeconds, const FPaddleCourtQuery& Court
     if (Shift && Shift->bBraking)
     {
         StepControls.Throttle = StepControls.Steering = 0.;
-        StepControls.bBoost = StepControls.bPowerslide = false;
+        StepControls.bBoost = StepControls.bPowerslide = StepControls.bRun = false;
     }
     // The bodies the wheels can rest on besides the court: the ball and the other cars.
     TArray<const PaddlePhysics::FBody*, TInlineAllocator<4>> Dynamic;

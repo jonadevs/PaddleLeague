@@ -303,6 +303,7 @@ private:
             Remote.bBoost = View.Buttons & 4;
             Remote.bPowerslide = View.Buttons & 2;
             Remote.bJumpHeld = View.Buttons & 8;
+            Remote.bRun = View.Buttons & 16;
             Remote.JumpPresses = View.Jumps;
             Remote.JumpAxes = View.JumpAxes;
             Bodies.Cars[I]->SetStepControls(Remote);

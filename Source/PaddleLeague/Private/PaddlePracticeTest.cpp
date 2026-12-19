@@ -9089,11 +9089,12 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Holding both sticks transforms once"), Car->IsShiftActive());
                 Start = Car->GetActorLocation();
                 SendKey(*P,EKeys::D,IE_Pressed);
-                SendKey(*P,EKeys::LeftShift,IE_Pressed);
+                SendKey(*P,EKeys::SpaceBar,IE_Pressed);
                 break;
             case 15:
                 Capture(TEXT("ShiftSprint"));
-                TestTrue(TEXT("Sprint exceeds walking speed"), Car->GetActorLocation().Y > Start.Y+350);
+                TestTrue(TEXT("Running on Powerslide exceeds walking speed"), Car->GetActorLocation().Y > Start.Y+350);
+                TestFalse(TEXT("Running keeps the wheels folded"), Car->ShiftHint().Contains(TEXT("Skating")));
                 Start = Car->GetActorLocation();
                 TapKey(*P,EKeys::E);
                 break;
@@ -9102,7 +9103,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Sprint jump carries momentum"), Car->GetActorLocation().Y > Start.Y+600
                     && Car->GetActorLocation().Z > Start.Z+170);
                 SendKey(*P,EKeys::D,IE_Released);
-                SendKey(*P,EKeys::LeftShift,IE_Released);
+                SendKey(*P,EKeys::SpaceBar,IE_Released);
                 TapKey(*P,EKeys::T);
                 SendKey(*P,EKeys::E,IE_Pressed);
                 break;
@@ -9112,15 +9113,15 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                     && FMath::IsNearlyEqual(Car->GetActorLocation().Z,Start.Z,.1));
                 Start = Car->GetActorLocation();
                 SendKey(*P,EKeys::A,IE_Pressed);
-                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Pressed);
+                SendAxis(*P,EKeys::Gamepad_RightTriggerAxis,1.f);
                 break;
             case 18:
-                TestTrue(TEXT("Controller sprint after landing"), Car->GetActorLocation().Y < Start.Y-175);
+                TestTrue(TEXT("Accelerate trigger runs after landing"), Car->GetActorLocation().Y < Start.Y-175);
                 SendKey(*P,EKeys::Gamepad_FaceButton_Bottom,IE_Pressed);
                 break;
             case 19:
                 SendKey(*P,EKeys::Gamepad_FaceButton_Bottom,IE_Released);
-                SendKey(*P,EKeys::Gamepad_RightShoulder,IE_Released);
+                SendAxis(*P,EKeys::Gamepad_RightTriggerAxis,0.f);
                 SendKey(*P,EKeys::A,IE_Released);
                 TestTrue(TEXT("Controller jump"),Car->GetActorLocation().Z > Start.Z+120);
                 Game->ResetPractice(*Car);
@@ -9160,7 +9161,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 break;
             case 25:
                 Capture(TEXT("ShiftSkate"));
-                TestTrue(TEXT("Sustained sprint deploys wheels"),Car->ShiftHint().Contains(TEXT("Skating"))
+                TestTrue(TEXT("Boost deploys the wheels"),Car->ShiftHint().Contains(TEXT("Skating"))
                     && Car->GetActorLocation().Y > Start.Y+1320);
                 break;
             case 26:
@@ -9212,7 +9213,7 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
                 SendKey(*P,EKeys::LeftShift,IE_Pressed);
                 break;
             case 33:
-                TestTrue(TEXT("Sprint follows ball cam bearing"), Car->GetActorLocation().Y > Start.Y+330 && OnTarget());
+                TestTrue(TEXT("Skating follows ball cam bearing"), Car->GetActorLocation().Y > Start.Y+330 && OnTarget());
                 TapKey(*P,EKeys::E);
                 Game->GetBall()->Launch(FVector(500,0,1000));
                 break;

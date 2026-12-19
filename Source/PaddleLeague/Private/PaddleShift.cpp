@@ -68,8 +68,10 @@ FString APaddleCar::ShiftHint() const
             const FString Jump = Player->PlayBindingLabel(EPaddleControl::Jump);
             if (Wall) return FString::Printf(TEXT("Wall run    /    %s   Wall jump"), *Jump);
             if (Shift->Skate > .5) return FString::Printf(TEXT("Skating    /    %s   Jump"), *Jump);
-            return FString::Printf(TEXT("Drive    /    Hold %s   Skate    /    %s   Jump"),
-                *Player->PlayBindingLabel(EPaddleControl::Boost), *Jump);
+            // Running follows the Accelerate trigger on a controller and the Powerslide key on a keyboard.
+            const EPaddleControl RunControl = Player->UsesMenuGamepad() ? EPaddleControl::Accelerate : EPaddleControl::Powerslide;
+            return FString::Printf(TEXT("Hold %s   Run    /    Hold %s   Skate    /    %s   Jump"),
+                *Player->PlayBindingLabel(RunControl), *Player->PlayBindingLabel(EPaddleControl::Boost), *Jump);
         }
         return TEXT("Drive");
     case FPaddleShift::EForm::Unfolding: return TEXT("Unfolding...");
@@ -273,13 +275,16 @@ void FPaddleShiftMotion::LeaveSurface(FVector& Velocity, const FVector& Up)
     }
 }
 
-void FPaddleShiftMotion::Drive(double Dt, const FVector& Input, bool Sprint, FVector& Velocity, FVector& Up, FVector& Forward)
+void FPaddleShiftMotion::Drive(double Dt, const FVector& Input, bool bRunning, bool bSkating, FVector& Velocity, FVector& Up, FVector& Forward)
 {
     const FVector WorldUp = FVector::UpVector;
     DetachTime = FMath::Max(0., DetachTime-Dt);
+    // Run and skate both give powered traction. Skating deploys the wheels on the press: SprintTime jumps to its
+    // full half second, which the network state and animation read as rolling.
+    const bool Sprint = bRunning || bSkating;
     const bool DrivingWheels = Sprint && !Input.IsNearlyZero();
-    if (!DrivingWheels || bSliding) SprintTime = 0;
-    else if (!bAirborne) SprintTime = FMath::Min(.5, SprintTime+Dt);
+    if (!bSkating || !DrivingWheels || bSliding) SprintTime = 0;
+    else if (!bAirborne) SprintTime = .5;
     const double Speed = !Sprint ? WalkSpeed : SprintTime >= .5 ? SkateSpeed : SprintSpeed;
     // Rotate the input plane with the pitch. Holding the same direction into
     // the bank becomes vertical travel, while a sideways input stays lateral.
@@ -314,7 +319,7 @@ void FPaddleShiftMotion::Drive(double Dt, const FVector& Input, bool Sprint, FVe
                 Desired -= Climb * FMath::Max(0., Desired.Dot(Climb));
             if (Sprint && Up.Z < .9)
                 Desired -= Climb * (FMath::Max(0.,Desired.Dot(Climb)) * .4 * (1.-Up.Z));
-            const double Accel = SprintTime >= .5 ? 3200. : Sprint || Velocity.Size() > WalkSpeed ? 4900. : 2300.;
+            const double Accel = SprintTime >= .5 && Velocity.Size() >= SprintSpeed ? 3200. : Sprint || Velocity.Size() > WalkSpeed ? 4900. : 2300.;
             Velocity = FMath::VInterpConstantTo(Velocity, Desired, Dt, Accel);
         }
     }
@@ -372,7 +377,7 @@ void FPaddleShift::Walk(float Delta, APaddlePlayerController& Player)
     // between probes, independent of rendering rate.
     const int32 Steps = FMath::Max(1, FMath::CeilToInt(Delta * 120.));
     for (int32 I=0; I<Steps; ++I)
-        MoveStep(Delta / Steps, Input, Car.Controls.bBoost);
+        MoveStep(Delta / Steps, Input, Car.Controls.bRun, Car.Controls.bBoost);
 
     AnimateMovement(Delta,Velocity.Size());
 }
@@ -398,14 +403,15 @@ void FPaddleShift::AnimateMovement(float Delta, double Speed)
     if ((Previous < .5) != (Stride < .5)) Audio.Footstep.Store((.48 + .16 * Run) * StepWeight);
 }
 
-void FPaddleShift::MoveStep(double Dt, const FVector& Input, bool Sprint)
+void FPaddleShift::MoveStep(double Dt, const FVector& Input, bool bRunning, bool bSkating)
 {
+    const bool Sprint = bRunning || bSkating;
     FVector Up = Car.GetActorUpVector();
     FVector Forward = Car.GetActorForwardVector();
     FVector Center = Capsule->GetComponentLocation();
     const FCollisionObjectQueryParams Court(ECC_WorldStatic);
     const auto* World = Car.GetWorld();
-    Motion.Drive(Dt,Input,Sprint,Velocity,Up,Forward);
+    Motion.Drive(Dt,Input,bRunning,bSkating,Velocity,Up,Forward);
 
     // Sweep the body for obstacles, independently of the short foot probe.
     // Leave room for the bank to rise under the toes between successive steps.
@@ -512,7 +518,8 @@ void APaddleCar::StepWalker(PaddlePhysics::FBody& Body, double Delta, const FPad
     const bool Jump = StepControls.JumpPresses > JumpPressesUsed;
     JumpPressesUsed = StepControls.JumpPresses;
     const FVector Input = Walking ? FVector(StepControls.Throttle, StepControls.Steering, 0).GetClampedToMaxSize(1) : FVector::ZeroVector;
-    const bool Sprint = Walking && StepControls.bBoost;
+    const bool bRunning = Walking && StepControls.bRun, bSkating = Walking && StepControls.bBoost;
+    const bool Sprint = bRunning || bSkating;
     FVector Speed(Body.V());
     FVector Up = FQuat(Body.R()).GetUpVector();
     FVector Forward = FQuat(Body.R()).GetForwardVector();
@@ -549,7 +556,7 @@ void APaddleCar::StepWalker(PaddlePhysics::FBody& Body, double Delta, const FPad
     }
     if (Walking && Jump && Walker.Jump(Speed,Up))
         CourtAudio->Inputs->Jump.Store(.85f);
-    Walker.Drive(Delta,Input,Sprint,Speed,Up,Forward);
+    Walker.Drive(Delta,Input,bRunning,bSkating,Speed,Up,Forward);
     bOnGround = !Walker.bAirborne;
     Body.SetR(WalkerFacing(Up,Forward,Speed,Delta,Walker.SprintTime >= .5 ? 1. : 0.));
     Body.SetW(FVector::ZeroVector);

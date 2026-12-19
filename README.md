@@ -45,14 +45,15 @@ Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in 
 
 On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press **V / Y / Triangle** to track the ball over the robot’s shoulder. Forward now moves toward the ball. Toggle off to resume free orbit from that heading. Both forms share your Ball camera binding, Hold or Toggle preference and indicator. You can switch cameras while transforming or jumping.
 
-- Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
-- Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
+- Hold **Powerslide** (Space) or **Accelerate** (RT / R2) while moving to run at up to 15 m/s. Running and skating leave the car’s boost charge intact.
+- Hold **Boost** (Left Shift / RB / R1) while moving to skate on the calf wheels at up to 20 m/s. The wheels deploy as soon as you press it. Run and skate follow your remapped bindings.
+- Press **Jump** (E / A / Cross) to jump, including while running or skating. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-**Skating and wall runs** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
+**Skating and wall runs** — Hold **Boost** while moving to deploy the calf wheels and skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
 
-With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.2** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.3** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
 
 For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
@@ -92,7 +93,7 @@ Watch the stage meters at Soundcheck and the eclipse and dish lights at Totality
 
 ### Instant goal replays
 
-Use the same **0.16.2** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.16.3** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -102,7 +103,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 ### Team awareness
 
-Use the same **0.16.2** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
+Use the same **0.16.3** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
 
 In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
 
@@ -179,7 +180,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.2 on every PC. Choose **Series** before readying up.
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.3 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -200,7 +201,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.16.2** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.16.3** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|

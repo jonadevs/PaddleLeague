@@ -27,10 +27,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 
-### Test tools
-
-- [ ] Fix `PaddleLeague.Practice.Shift01` at fixed 240 FPS. It times out on its own and in the practice suite, and did so before 18 December too (checked on `c893e52`). It passes at 60 FPS.
-
 ## Tests still needed
 
 ### Multiplayer

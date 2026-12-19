@@ -8979,9 +8979,11 @@ bool FPaddleShiftTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Preview keeps equipped vehicle"), P->EquippedModel(), SavedModel);
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [this, World, P, Car, Game, SavedModel, Original, Slot, ShiftIndex, Shots, Stage = 0, Frame = 0, Start = FVector::ZeroVector,
-            Last = -1., Timeout = 0, WalkYaw = 0.]() mutable
+            Last = -1., Elapsed = 0., WalkYaw = 0.]() mutable
         {
-            if (++Timeout > 6000) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
+            // A budget in game time, not frames: the stages wait about 35 s, which is 8500 frames at 240 FPS.
+            Elapsed += World->GetDeltaSeconds();
+            if (Elapsed > 60.) { AddError(TEXT("SHIFT-01 test timed out")); return true; }
             if (Stage == 0)
             {
                 if (Shots && ++Frame == 20) FScreenshotRequest::RequestScreenshot(TEXT("ShiftGarage.png"),true,false);

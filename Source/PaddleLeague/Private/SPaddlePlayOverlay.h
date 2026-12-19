@@ -40,10 +40,12 @@ struct FPaddleMatchHUD
         FVector2f Position;
         FString Name;
         bool bOrange;
+        float Distance = 0; // From the camera, to tell whether the ball is in front of the car.
     };
     TArray<FTag, TInlineAllocator<3>> Tags;
     FVector2f BallPosition = FVector2f::ZeroVector;
     float BallRadius = 0;
+    float BallDistance = MAX_flt;
 
     enum class ENotice { None, Countdown, Go, Goal, Return, Out, Overtime, LastBall };
     ENotice Notice = ENotice::None;

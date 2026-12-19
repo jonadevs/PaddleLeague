@@ -445,44 +445,33 @@ namespace
         return P.Y+Height+(Kickoff ? 37 : 0)+4;
     }
 
-    // Keep a label near its car even when the ball, score or another label crosses its anchor.
-    Vec PlaceNameplate(Vec Anchor, float Width, Vec Screen, Vec Ball, float Radius, TConstArrayView<FBox2f> Reserved)
+    // A label sits a fixed height above its car and moves only to stay on screen.
+    Vec PlaceNameplate(Vec Anchor, float Width, Vec Screen)
     {
-        const Vec Size(Width,25);
-        const Vec Start(FMath::Clamp(Anchor.X-Width*.5f,10.f,Screen.X-Width-10),
-            FMath::Clamp(Anchor.Y-37,8.f,Screen.Y-Size.Y-8));
-        Vec Best = Start;
-        float BestCost = MAX_flt;
-        const auto Try = [&](Vec P)
+        return Vec(FMath::Clamp(Anchor.X-Width*.5f,10.f,Screen.X-Width-10),
+            FMath::Clamp(Anchor.Y-37,8.f,Screen.Y-25-8));
+    }
+
+    // Instead of moving, a label fades where it would cover something: a ball nearer the camera than its car, so it
+    // reads as behind the ball, and the scoreboard or other HUD panels. Both fades grow with the overlap, so a
+    // moving label dims smoothly.
+    float NameplateOpacity(const FBox2f& Box, Vec Ball, float Radius, bool bBallInFront, TConstArrayView<FBox2f> Panels)
+    {
+        float Cover = 0;
+        if (bBallInFront && Radius > 0)
         {
-            if (P.Y < 8 || P.Y+Size.Y > Screen.Y-8 || P.X < 10 || P.X+Width > Screen.X-10) return;
-            const FBox2f Box(P,P+Size);
-            for (const FBox2f& Other : Reserved)
-                if (Other.Intersect(Box.ExpandBy(3.f))) return;
-            // A close ball can fill the screen. Keep the name visible even then.
-            const float Gap = Radius > 0 ? (Box.GetClosestPointTo(Ball)-Ball).Size() - Radius - 8 : 0;
-            const float Cost = (P-Start).Size() + (P.Y > Start.Y ? 16.f : 0.f) + FMath::Max(0.f,-Gap)*8;
-            if (Cost < BestCost)
-            {
-                BestCost = Cost;
-                Best = P;
-            }
-        };
-        Try(Start);
-        if (BestCost == 0) return Best;
-        if (Radius > 0)
-        {
-            Try({Start.X,Ball.Y-Radius-Size.Y-8});
-            Try({Start.X,Ball.Y+Radius+8});
-            Try({Ball.X-Radius-Width-8,Start.Y});
-            Try({Ball.X+Radius+8,Start.Y});
+            const float Gap = (Box.GetClosestPointTo(Ball)-Ball).Size() - Radius;
+            Cover = FMath::Clamp(-Gap / 16.f + .5f, 0.f, 1.f);
         }
-        for (float Offset = 32; Offset < Screen.Y && Offset < BestCost; Offset += 32)
+        const float Area = Box.GetArea();
+        for (const FBox2f& Region : Panels)
         {
-            Try(Start-Vec(0,Offset));
-            Try(Start+Vec(0,Offset));
+            if (!Region.Intersect(Box)) continue;
+            const FBox2f Overlap(Vec(FMath::Max(Region.Min.X,Box.Min.X),FMath::Max(Region.Min.Y,Box.Min.Y)),
+                Vec(FMath::Min(Region.Max.X,Box.Max.X),FMath::Min(Region.Max.Y,Box.Max.Y)));
+            Cover = FMath::Max(Cover, FMath::Clamp(2.f * Overlap.GetArea() / Area, 0.f, 1.f));
         }
-        return Best;
+        return 1.f - .78f * Cover;
     }
 
     void FPainter::MatchDetails(const FPaddleMatchHUD& Match, bool Shift, float RightBottom)
@@ -519,20 +508,24 @@ namespace
             Tint = SavedTint;
         }
 
-        TArray<FBox2f, TInlineAllocator<6>> Placed;
-        if (Match.bOnline && Shift) Placed.Emplace(Vec(26,L.Size.Y-155),Vec(466,L.Size.Y-108));
+        // HUD panels a name fades under instead of moving away.
+        TArray<FBox2f, TInlineAllocator<4>> Panels;
+        if (Match.bOnline && Shift) Panels.Emplace(Vec(26,L.Size.Y-155),Vec(466,L.Size.Y-108));
         const bool Goal = ShowNotice && Match.Notice == ENotice::Goal;
         // A series adds a win counter to each side of the scoreboard.
         const float HalfWidth = Match.BestOf > 1 ? 380.f : Goal ? 360.f : 225.f;
-        Placed.Emplace(Vec(L.Size.X*.5f-HalfWidth,0),Vec(L.Size.X*.5f+HalfWidth,Goal ? 180 : ShowNotice ? 150 : 92));
-        if (Match.bOnline) Placed.Emplace(Vec(L.Size.X-275,0),Vec(L.Size.X,RightBottom));
+        Panels.Emplace(Vec(L.Size.X*.5f-HalfWidth,0),Vec(L.Size.X*.5f+HalfWidth,Goal ? 180 : ShowNotice ? 150 : 92));
+        if (Match.bOnline) Panels.Emplace(Vec(L.Size.X-275,0),Vec(L.Size.X,RightBottom));
         for (const auto& Driver : Match.Tags)
         {
             const float W = FMath::Max(52.f,Width(Driver.Name,12)+24);
-            const Vec P = PlaceNameplate(Driver.Position*L.Size,W,L.Size,Match.BallPosition*L.Size,Match.BallRadius*L.Size.X,Placed);
-            Placed.Emplace(P,P+Vec(W,25));
+            const Vec P = PlaceNameplate(Driver.Position*L.Size,W,L.Size);
+            const auto SavedTint = Tint;
+            Tint.A *= NameplateOpacity(FBox2f(P,P+Vec(W,25)),Match.BallPosition*L.Size,Match.BallRadius*L.Size.X,
+                Match.BallDistance < Driver.Distance,Panels);
             Box(P,{W,25},Panel);
             Label(P+Vec(W*.5f,12),Driver.Name,12,Driver.bOrange ? Orange : TeamBlue,.5f);
+            Tint = SavedTint;
         }
     }
 
@@ -1091,22 +1084,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleNameplateTest, "PaddleLeague.Menu.Namepl
 bool FPaddleNameplateTest::RunTest(const FString& Parameters)
 {
     const Vec Screen(1280,720);
+    TestTrue(TEXT("A name sits a fixed height above its car"), PlaceNameplate({200,337},150,Screen).Equals({125,300}));
+    TestTrue(TEXT("A ball over the anchor does not move the name"), PlaceNameplate({640,357},150,Screen).Equals({565,320}));
+    TestTrue(TEXT("Clamped at the top right"), PlaceNameplate({1279,1},150,Screen).Equals({1120,8}));
+    TestTrue(TEXT("Clamped at the bottom left"), PlaceNameplate({1,760},150,Screen).Equals({10,687}));
+    const FBox2f Name(Vec(565,320),Vec(715,345));
     const Vec Ball(640,320);
-    TArray<FBox2f> Reserved = {FBox2f(Vec(280,0),Vec(1000,180)), FBox2f(Vec(1005,0),Vec(1280,170))};
-    const auto Check = [&](Vec Anchor)
-    {
-        const Vec P = PlaceNameplate(Anchor,150,Screen,Ball,80,Reserved);
-        const FBox2f Box(P,P+Vec(150,25));
-        TestTrue(TEXT("Name stays on screen"), P.X >= 10 && P.Y >= 8 && Box.Max.X <= 1270 && Box.Max.Y <= 712);
-        TestTrue(TEXT("Name clears ball"), (Box.GetClosestPointTo(Ball)-Ball).Size() >= 88);
-        for (const FBox2f& Other : Reserved) TestFalse(TEXT("Name clears HUD and earlier names"), Box.Intersect(Other));
-        Reserved.Add(Box);
-    };
-    for (int32 I=0; I<3; ++I) Check({640,357});
-    Check({1279,1});
-    Check({1,719});
-    Check({640,20});
-    TestTrue(TEXT("Clear anchor is unchanged"), PlaceNameplate({200,337},150,Screen,Ball,80,Reserved).Equals({125,300}));
+    const TArray<FBox2f> Panels = {FBox2f(Vec(415,0),Vec(865,92))};
+    TestEqual(TEXT("A clear name is opaque"), NameplateOpacity(Name,Vec(100,600),80,true,Panels), 1.f);
+    TestEqual(TEXT("A ball behind the car leaves its name opaque"), NameplateOpacity(Name,Ball,80,false,Panels), 1.f);
+    TestTrue(TEXT("A ball in front fades the name"), NameplateOpacity(Name,Ball,80,true,Panels) < .3f);
+    const float Edge = NameplateOpacity(Name,Vec(640,345+82),80,true,Panels);
+    TestTrue(TEXT("The fade eases in at the ball's edge"), Edge > .5f && Edge < 1.f);
+    const FBox2f Under(Vec(565,60),Vec(715,85));
+    TestTrue(TEXT("A name under the scoreboard fades in place"), NameplateOpacity(Under,Vec(100,600),80,true,Panels) < .3f);
     return true;
 }
 #endif

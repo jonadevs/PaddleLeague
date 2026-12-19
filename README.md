@@ -212,7 +212,7 @@ Use the same **0.16.3** build on each PC. Open **Online → Host match** or run 
 
 The host selects **+ Add bot** on a team or **Remove → Confirm** beside a bot. **Bot level** applies to all bots in the room. Choose Rookie, Amateur, Pro or All-Star. Bots take real seats. Remove one to make space for a friend. Only human players need to ready up, vote on replays or choose what happens after a match. Reserved seats stay locked for reconnects.
 
-The host simulates the bots. One teammate challenges the ball while a supporting bot covers the goal or moves into the opposite lane. Look for BOT labels on the scoreboard and above the cars.
+The host simulates the bots. One teammate challenges the ball while a supporting bot covers the goal or moves into the opposite lane. Look for BOT labels on the scoreboard and above the cars. Each name sits a fixed height above its car and moves only to stay on screen. It fades when the ball passes in front of the car or when it goes under the scoreboard.
 
 To test a full game and rematch locally, run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Port 19731` with four free consecutive ports. Use `Trio` for three friends and a bot, `Uneven` for three human players, or `Solo` without `-PrivateLoopback` for offline teams.
 

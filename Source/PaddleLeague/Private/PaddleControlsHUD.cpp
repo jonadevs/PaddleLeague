@@ -176,7 +176,11 @@ void APaddleControlsHUD::DrawHUD()
         if (InView(Tag))
         {
             const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
-            Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange()});
+            FVector Camera;
+            FRotator Rotation;
+            Player->GetPlayerViewPoint(Camera, Rotation);
+            Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange(),
+                float(FVector::Dist(Camera, Centre))});
         }
     }
     Match.UpdateNotice(Car, Rival, GetWorld()->GetTimeSeconds());
@@ -184,6 +188,7 @@ void APaddleControlsHUD::DrawHUD()
     {
         // A distant car can line up exactly with the ball in chase view.
         Match.BallRadius = 0;
+        Match.BallDistance = MAX_flt;
         if (const APaddleBall* Ball = Lan ? Lan->Ball.Get() : Game->GetBall())
         {
             const FVector Center = Ball->GetSkinRoot()->GetComponentLocation();
@@ -196,6 +201,7 @@ void APaddleControlsHUD::DrawHUD()
                 const FVector Edge = Project(Center + Rotation.RotateVector(FVector::RightVector) * APaddleBall::Radius);
                 Match.BallPosition = FVector2f(Screen.X / Canvas->ClipX, Screen.Y / Canvas->ClipY);
                 Match.BallRadius = FVector::Dist2D(Screen,Edge) / Canvas->ClipX;
+                Match.BallDistance = float(FVector::Dist(Camera, Center));
             }
         }
     }

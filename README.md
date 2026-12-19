@@ -449,6 +449,8 @@ Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arro
 
 Each opponent drives the same car physics with the same speed and boost limits as you. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
+A goal counts once the whole ball is past the goal line. While the ball is in a goal mouth, the part past the line is tinted in that goal's colour: orange at the orange end, blue at yours. The tint covers the whole ball exactly when the goal counts. It follows each map's goal openings, shows in replays and on every peer, and works with every ball skin.
+
 The three-second countdown alternates between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
 Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.

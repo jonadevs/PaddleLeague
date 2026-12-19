@@ -9844,4 +9844,63 @@ bool FPaddleOtherCarSoundTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleGoalTintTest, "PaddleLeague.Practice.GoalLineTint",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleGoalTintTest::RunTest(const FString& Parameters)
+{
+    // The rule on every map: the depth past the plane, only inside a goal mouth, whole when the goal counts.
+    constexpr double R = APaddleBall::Radius, Line = APaddleArena::GoalLine;
+    const auto Depth = [](double X, double Y, double Z, EPaddleMap Map) { return APaddleBall::GoalTintDepth({X, Y, Z}, Map); };
+    TestEqual(TEXT("A ball short of the line is plain"), Depth(Line - R - 1, 0, R, EPaddleMap::Standard), 0.);
+    TestEqual(TEXT("A ball centred on the line is half tinted"), Depth(Line, 0, R, EPaddleMap::Standard), R, .001);
+    TestEqual(TEXT("The orange goal tints the same way"), Depth(-Line - 30, 0, R, EPaddleMap::Standard), R + 30, .001);
+    for (const EPaddleMap Map : {EPaddleMap::Standard, EPaddleMap::RaisedGoals, EPaddleMap::SplitGoals})
+    {
+        const FPaddleGoal Goal = APaddleArena::GoalAt(Map, 1);
+        const FVector Scored(Line + R + 1, Goal.CenterY, Goal.Base + APaddleArena::GoalHeight * .5);
+        TestEqual(TEXT("A ball that scores is fully tinted"), APaddleBall::GoalTintDepth(Scored, Map), 2. * R);
+        TestTrue(TEXT("Full tint matches the scoring rule"), APaddleGameMode::IsBallScored(Scored, Map));
+        TestEqual(TEXT("Beside the goal mouth the ball stays plain"),
+            Depth(Line, Goal.CenterY + Goal.HalfWidth + 40, Goal.Base + R, Map), 0.);
+    }
+    TestEqual(TEXT("Under a raised goal the ball stays plain"),
+        Depth(Line, 0, APaddleArena::RaisedGoalBase - R, EPaddleMap::RaisedGoals), 0.);
+
+    // In the world: a ball dropped onto the goal line shows a cap of about half the ball, in the goal's colour.
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* Player = World ? World->GetFirstPlayerController() : nullptr;
+    auto* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
+    APaddleBall* Ball = Game ? Game->GetBall() : nullptr;
+    if (!Car || !Ball || Game->IsDuel()) return false;
+    const bool bShots = FParse::Param(FCommandLine::Get(), TEXT("GoalTintScreens"));
+    for (const double Over : {0., R * .6})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            // From the side, where the line through the ball is easy to see.
+            Car->ResetTo(FTransform(FRotator(0, 62, 0), FVector(Line - 700, -1300, APaddleCar::RestMassHeight)));
+            Ball->ResetTo(FVector(Line + Over, 0, R + 1));
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .4f));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this]
+        {
+            const double Shown = Ball->GetGoalTint();
+            AddInfo(FString::Printf(TEXT("Ball %.0f cm past the line: tint %.1f cm deep"), Over, Shown));
+            TestTrue(TEXT("The tint covers the part past the line"), FMath::IsNearlyEqual(Shown, R + Over, 6.));
+            if (bShots) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("GoalTint%.0f.png"), Over), true, false);
+            return true;
+        }));
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .2f));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        Game->ResetPractice(*Car);
+        return true;
+    }));
+    return true;
+}
+
 #endif

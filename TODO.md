@@ -6,10 +6,6 @@ Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01)
 
 ## Open work
 
-### Playtest 18 December · P2 · Free Play, SHIFT-01, online and HUD
-
-- [ ] **Show how far the ball is over the goal line.** Tint the part of the ball beyond the goal plane in the goal's team colour while it is inside the goal mouth. The whole ball is tinted when the goal counts, matching the scoring rule in `PaddleGameMode.cpp`. Use a procedural spherical-cap overlay mesh or a material mask. Follow each map's own scoring line for Standard, Raised Goals and Split Goals. Keep the tint visible in replays, on every ball skin and on both peers, and check the cost at 4K Performance.
-
 ### Friends playtest · P1 · Controls and visibility
 
 The [controller playtests](#controls-and-windows-release) cover alternate and shared bindings, court navigation and stick tuning. See [multiplayer](#multiplayer) for post-goal driving, nametags and SHIFT-01, and [camera checks](#camera-and-sound) for ledges, roof landings and goal floors.
@@ -101,6 +97,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] Watch the goal-line tint on every venue and ball skin, in Free Play, a replay and as a guest. Roll a ball slowly across each goal line on Standard, Raised Goals and Split Goals, and check the tint reads clearly from the field and from behind the goal. At 4K Performance, compare frame time with the ball resting half over the line against the ball at midfield.
 - [ ] On headphones, play a bot duel in car cam and ball cam. Check that the opponent's engine, boost, jumps and landings come from its side and sit under your own car, and that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
 - [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) on Soundcheck and Totality. Check the flyover, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.

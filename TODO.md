@@ -187,6 +187,16 @@ These priorities reflect the game review. They suggest what to explore first and
 - [ ] Bring Bike to multiplayer and balance it against human car drivers.
 - [ ] Replace the bike’s placeholder shell with a model that makes shoulder contact easy to judge.
 
+#### SHIFT-01 abilities
+
+Use the [current SHIFT-01 controls](README.md#shift-01) as a baseline. In a private match, swap host and guest and try to reach the same high pass by car and by skating up the wall. Compare who gets there first, who can aim the next touch and whether the guest can time the jump reliably.
+
+- [ ] **Momentum transformation.** Try this first. Carry speed and direction from driving into skating, run up the wall, jump towards a cross and fold back into a car in midair for the shot. Check that switching forms never adds speed or resets a spent jump.
+- [ ] **Power kick.** Charge a kick as the ball approaches, then release to place a hard shot or a long pass. Let opponents read the wind-up and challenge before contact.
+- [ ] **Air dash.** Give the robot one short burst in a chosen direction after a wall jump. Use it to adjust to a deflection. Recharge on landing so a missed interception still costs time.
+- [ ] **Goalkeeper stance.** Spread the robot’s arms to block a wider part of the goal. Slow its sideways movement so a well-timed pass can draw it out of position.
+- [ ] **Ball carrying.** Scoop up a loose ball briefly and throw it to a teammate. Try a short possession limit and let a bump knock the ball free so defenders can contest the carry.
+
 <a name="after-the-list"></a>
 
 ### Customization and controls

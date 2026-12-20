@@ -5,10 +5,10 @@
 #include "PaddleBot.h"
 #include "PaddlePhysics.h"
 #include "PaddleSkins.h"
+#include "PaddleShift.h"
 #include "PaddleCar.generated.h"
 
 namespace PaddleBaseline { class FCapture; }
-struct FPaddleShift;
 class UPaddleBoostComponent;
 class UProceduralMeshComponent;
 class APaddleBall;
@@ -32,6 +32,7 @@ struct FPaddleControls
     bool bFreeRoll = false;
     bool bPowerslide = false;
     bool bBoost = false;
+    bool bRun = false; // SHIFT-01 runs on its own button. Boost skates.
     bool bJumpHeld = false;
     uint32 JumpPresses = 0;
     uint32 JumpAxes = 0; // Zero for ordinary local controls, packed for a network guest.
@@ -111,6 +112,7 @@ public:
     static constexpr uint16 FoldSteps = PaddlePhysics::StepsFor(1.2);
     static constexpr uint16 WalkStep = FoldSteps + 1;
     uint16 FormStep = 0;
+    FPaddleShiftMotion Walker;
     FString ShiftHint() const;
     // Replaces the car's look (PaddleSkins.h). The chassis, wheel hubs, effect pools and boost light stay; only
     // visual-only parts change, so this is safe at any time, also in a paused match.
@@ -151,7 +153,10 @@ public:
     // Supersonic lens progress, velocity-based boom offset and total boom length.
     double GetSupersonicPull() const { return SupersonicPull; }
     double GetCameraPullbackCm() const { return PullbackCm; }
-    double GetCameraDistanceCm() const { return CameraOffset.Size(); }
+    // Ball cam's focus above the car, as of the last camera update. The lens sits a boom length behind it.
+    FVector GetBallCamFocus() const { return BallCamFocus; }
+    // The boom length: from ball cam's focus above the car, or for car cam from the car.
+    double GetCameraDistanceCm() const { return BoomLength; }
     // A point of a rear-wheel trail in world space. A break starts a new run, not joined to the point before it.
     struct FTrailPoint
     {
@@ -164,12 +169,20 @@ public:
     const TArray<FTrailPoint>& GetTrailPoints(int32 Side) const { return TrailPoints[Side]; }
     bool IsTrailRecording() const { return bTrailRecording; }
     bool RefillBoost(double Amount, bool bLarge = true);
-    void PlayContact(double Speed) const;
+    // A hit on the ball at Speed (cm/s) at Where. Other cars' hits play from the local player's car.
+    void PlayContact(double Speed, const FVector& Where) const;
     void PlayGoal() const;
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
     void PlayBounce(double Speed, const FVector& Where) const;
     bool IsOrange() const { return bOrange; }
     void SetRival();
+    bool HasUnlimitedBoost() const { return bUnlimitedBoost; }
+    // Free Play's toggle. Turning it on fills the meter, which then stays full.
+    void SetFreePlayBoost(bool bUnlimited)
+    {
+        if (bUnlimited && !bUnlimitedBoost) BoostCharge = MaxBoost;
+        bUnlimitedBoost = bUnlimited;
+    }
     void ConfigureMatch(bool bOrangeTeam, bool bInfiniteBoost)
     {
         bOrange = bOrangeTeam;
@@ -260,6 +273,7 @@ private:
     // The bot's own jump button, held across steps like a gamepad's.
     bool bBotJumpHeld = false;
     bool bRemovePending = false;
+    FVector DemolitionPoint = FVector::ZeroVector;
     PaddlePhysics::FPendingMove Pending;
     bool bOut = false;
     int32 RespawnSteps = 0;
@@ -284,7 +298,9 @@ private:
     friend class FPaddleAirPressureTest;
     friend class FPaddleAirPressureReviewTest;
     friend class FPaddleControlTest;
+    friend class FPaddleBotWallTest;
     friend class FPaddleCameraMotionTest;
+    friend class FPaddleOtherCarSoundTest;
     friend class FPaddleSupersonicTest;
     friend struct FPaddleTraceAccess;
 #endif
@@ -299,11 +315,13 @@ private:
         FRotator Orbit = FRotator::ZeroRotator;
         double TravelRatio = 0.;
         double Bank = 0.;
+        // The tilt of the last surface, held in the air. The ground weight fades it into Bank.
+        double Surface = 0.;
         FVector Correction = FVector::ZeroVector;
         double Side = 0.;
     };
     FVector ResolveChasePosition(FChaseState& State, const FVector& DesiredPosition, float DeltaTime);
-    FVector GlideBallCamera(const FVector& Offset, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
+    FVector GlideBallCamera(const FVector& Offset, const FVector& Pivot, const FVector& BallPosition, double FrameWide, double FrameHigh, float DeltaTime);
     void ResetGlide();
     void QueueJump();
     void DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Pose, const APaddleBall& Ball,
@@ -347,7 +365,7 @@ private:
     // Results of the last step, for sound and visuals on the game thread.
     bool bBoosting = false;
     double Pedal = 0.0;
-    enum class EPressure { Takeoff, AirJump, Landing };
+    enum class EPressure { Takeoff, AirJump, Landing, Stall };
     struct FPressureWave
     {
         EPressure Kind;
@@ -475,15 +493,22 @@ private:
     double GlideRate = 0.0;
     FVector GlideSide = FVector::ZeroVector;
     double GlideSurface = 0.0;
+    // One weight for every surface rule of both cameras: 1 with wheel contact, 0 in the air or during a jump.
+    double CameraGround = 1.0;
+    // Where the wheels last touched, the surface normal there and the time since, for telling a dash from a takeoff.
+    FVector CameraContact = FVector::ZeroVector;
+    FVector CameraContactUp = FVector::UpVector;
+    FVector CameraContactNose = FVector::ForwardVector;
+    double CameraAirTime = 0.0;
     // The side last released, kept for a short while so a view that clears briefly mid-climb returns to it.
     FVector RecentGlideSide = FVector::ZeroVector;
     double RecentGlideAge = 0.0;
-    // Eased swing of the ball cam heading when the ball crosses over the car: elapsed (negative when idle), length, start, direction.
-    double HeadingSwing = -1.0;
-    double SwingSeconds = 0.0;
-    double SwingStartYaw = 0.0;
-    double SwingSign = 1.0;
-    // The ball cam boom's eased tilt, and the ball position it last framed (to cut on a reset).
+    // Ball cam: the eased view rotation and focus rise, the boom tilt it gives (for SHIFT-01), and the ball position it
+    // last framed (to cut on a reset).
+    FRotator BallCamRotation = FRotator::ZeroRotator;
+    double BallCamRise = 0.0;
+    FVector BallCamFocus = FVector::ZeroVector;
+    double BoomLength = 0.0;
     double BallCamTilt = 0.0;
     FVector LastBallPosition = FVector::ZeroVector;
 
@@ -494,7 +519,7 @@ private:
     TSharedPtr<FPaddleShift> Shift;
     Chaos::FImplicitObjectPtr DrivingShape;
     void UpdateMatchShape(PaddlePhysics::FBody& Body);
-    void StepWalker(PaddlePhysics::FBody& Body, double Delta);
+    void StepWalker(PaddlePhysics::FBody& Body, double Delta, const FPaddleCourtQuery& Court);
     UPROPERTY(Transient)
     TObjectPtr<UPaddleBoostComponent> BoostFX;
 
@@ -509,6 +534,15 @@ private:
 
     UPROPERTY()
     TObjectPtr<UPaddleAudio> CourtAudio;
+
+    // The other cars the local player hears, by mixer slot, and the state each car was last heard in.
+    TWeakObjectPtr<APaddleCar> HeardCars[3];
+    bool bHeardJump = false, bHeardDoubleJump = false, bHeardFlip = false, bHeardGround = true;
+    FVector HeardVelocity = FVector::ZeroVector;
+    void UpdateOtherCarSounds(bool bAudible);
+public:
+    const struct FPaddleSoundInputs& GetSoundInputs() const;
+private:
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CubeMesh;

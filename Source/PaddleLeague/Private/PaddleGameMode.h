@@ -62,6 +62,9 @@ public:
     bool IsLan() const { return bLan; }
     void RestartPlayer(AController* NewPlayer) override;
     void ResetPractice(APaddleCar& Car);
+    // Free Play's boost rule: unlimited when the player's saved choice says so. Duels, LAN, lessons and drills keep theirs.
+    void ApplyBoostRule();
+    bool IsFreePlayGoalPending() const { return bFreePlayResetPending; }
     FPaddleChallenges Challenges;
     bool StartGuidedPractice(EPaddleDrill Drill = EPaddleDrill::None);
     bool InGuidedPractice() const { return InTutorial() || Challenges.InProgress(); }
@@ -90,6 +93,7 @@ public:
     bool PlayerScoredLast() const { return bBlueScored; }
     double GetClock() const { return Clock; }
     double GetPhaseTime() const;
+    uint8 GetKickoffLeads() const { return KickoffLeads; }
     const FPaddleReplayPlan& ReplayPlan() const { return Replay; }
     uint32 ReplayStep() const { return uint32(RuleSteps); }
     void VoteReplay(APlayerController* Sender, const FGuid& Match, int32 Goals);
@@ -145,10 +149,10 @@ protected:
     void Tick(float DeltaSeconds) override;
 
 private:
+    friend class APaddleLanState; // Publishes series results in all builds.
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleDuelTest;
     friend class FPaddleCinemaTest;
-    friend class APaddleLanState;
     friend class FPaddleRepeatableMatchTest;
 #endif
     APaddleCar* GetPlayerCar() const;
@@ -178,6 +182,8 @@ private:
     // The next step places the kickoff. Placing it there, rather than from a game frame, leaves nothing of
     // what came before that the two threads' timing could have changed.
     bool bKickoffPending = false;
+    uint8 KickoffLeads = 0;
+    void AssignKickoff(int32 Seat);
     bool bReshuffleAfterGoal = false;
     void RegeneratePark();
     // Steps since the last kickoff arrived (or since play began in training). Pad and touch timers use it, so
@@ -215,6 +221,7 @@ private:
 
     int32 GoalsScored = 0;
     double GoalAnnouncementUntil = 0.0;
+    bool bFreePlayResetPending = false;
     FVector GoalCrossing = FVector::ZeroVector;
 
     UPROPERTY()

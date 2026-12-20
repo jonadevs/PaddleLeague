@@ -246,6 +246,9 @@ try {
         if ($Vehicles -and !(Select-String -Quiet -SimpleMatch $vehicleEvent -Path $log)) {
             throw "Missing $side vehicle check"
         }
+        if ($Vehicles -and !$Doubles -and !(Select-String -Quiet -SimpleMatch 'LAN TEST SHIFT-01 skate wall jump' -Path $log)) {
+            throw "Missing $side SHIFT-01 wall jump"
+        }
         if ($SplitGoals -and !(Select-String -Quiet -SimpleMatch 'LAN TEST map Split Goals' -Path $log)) {
             throw "Missing $side Split Goals check"
         }

@@ -82,10 +82,8 @@ void APaddleCourtStyle::AddMotorBacking(double Side, const FPaddleGoal& Goal, co
         TEXT("CordProfile"), FLinearColor(Finish.ThreadWidth,White,0.f));
 }
 
-// Trim sits on the outside of the existing rolled lip. Keep the original frame
-// sections and sight patches, including the extra sill on a raised goal.
-void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, int32 Section, int32 Patch,
-    const FLinearColor& Accent)
+// Lay out the trim once along the whole lip before dividing it into visibility patches.
+APaddleCourtStyle::FGoalTrim APaddleCourtStyle::BuildMotorTrim(double Side, const FPaddleGoal& Goal, int32 Section) const
 {
     constexpr double R = GoalShoulderRadius;
     constexpr double H = APaddleArena::GoalHeight;
@@ -98,7 +96,8 @@ void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, int32
     };
     using V = EPaddleVisualStyle;
     const auto Venue = GetStyle();
-    PaddleVisuals::FMesh Shell, Silver, Lamps, Livery;
+    FGoalTrim Trim;
+    auto& [Shell, Silver, Lamps, Livery] = Trim;
     // Inlays use the same local coordinates and fade patch as the panel under
     // them. Heights and widths here are in cm, including on the shorter split bar.
     using FMesh = PaddleVisuals::FMesh;
@@ -335,6 +334,12 @@ void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, int32
         }
     }
 
+    return Trim;
+}
+
+void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, const FGoalTrim& Trim, int32 Patch,
+    const FGoalSlice& Slice, const FLinearColor& Accent)
+{
     const auto Finish = PaddleClub::Finish(GetStyle());
     const auto Attach = [&](const PaddleVisuals::FMesh& Mesh, PaddleScenery::EFinish Surface, FLinearColor Color)
     {
@@ -347,8 +352,10 @@ void APaddleCourtStyle::AddMotorTrim(double Side, const FPaddleGoal& Goal, int32
         }
         GetSightFade().AddPart(Patch,PaddleScenery::Add(*this,Mesh,Base,Color,Surface));
     };
-    Attach(Shell,Finish.Shell,PaddleClub::Linear(Finish.Body)*.85f);
-    Attach(Silver,Finish.Edge,PaddleClub::Linear(Finish.Inlay));
+    const auto Livery = Slice.Clip(Trim.Livery);
+    const auto Lamps = Slice.Clip(Trim.Lamps);
+    Attach(Slice.Clip(Trim.Shell),Finish.Shell,PaddleClub::Linear(Finish.Body)*.85f);
+    Attach(Slice.Clip(Trim.Silver),Finish.Edge,PaddleClub::Linear(Finish.Inlay));
     if (!Livery.Vertices.IsEmpty())
         GetSightFade().AddPart(Patch,PaddleVisuals::AddMesh(*this,Livery,ColorMaterial,Accent));
     if (!Lamps.Vertices.IsEmpty())

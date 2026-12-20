@@ -124,6 +124,19 @@ void APaddleCar::UpdateAirPressure(double Dt)
             for (int32 Layer = 0; Layer < 2; ++Layer)
             {
                 FVector Origin = Wave.Frame.GetLocation();
+                if (Wave.Kind == EPressure::Stall)
+                {
+                    // Matched streaks off both flanks, with an open centre above the roof.
+                    for (int32 I=0; I<=Segments; ++I)
+                    {
+                        const double U = double(I)/Segments;
+                        const FVector Out = Side*Right + (Layer ? -.33 : .33)*Forward;
+                        const double Reach = 44.+Ease*115.+(U-.5)*(86.-38.*T);
+                        const FVector Center = Origin + Out*Reach - Up*(12.+T*24.-9.*FMath::Sin(U*UE_PI));
+                        Pair(Center,(Up*10.+Forward*7.)*FMath::Sin(U*UE_PI),T,Alpha*1.6,2.);
+                    }
+                    continue;
+                }
                 if (bLanding)
                     Origin += Side * ShownTrackHalf() * Right + ShownAxleX(Layer ? 1. : -1.) * Forward;
                 for (int32 I = 0; I <= Segments; ++I)

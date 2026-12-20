@@ -34,6 +34,22 @@ namespace
             Point.X = Reflect(Point.X, APaddleArena::HalfLength - APaddleBall::Radius);
         return Point;
     }
+
+    // Pull a waypoint at least Margin inside the side walls and the corner cuts. The goal
+    // ends stay open to X = 187 short of the line so a defender can still get back.
+    FVector KeepOnPitch(FVector Point, double Margin = 300.)
+    {
+        Point.X = FMath::Clamp(Point.X, -(APaddleArena::HalfLength - 187.), APaddleArena::HalfLength - 187.);
+        Point.Y = FMath::Clamp(Point.Y, -(APaddleArena::HalfWidth - Margin), APaddleArena::HalfWidth - Margin);
+        const double Limit = APaddleArena::HalfLength + APaddleArena::HalfWidth - APaddleArena::CornerCut - Margin * UE_SQRT_2;
+        const double Over = FMath::Abs(Point.X) + FMath::Abs(Point.Y) - Limit;
+        if (Over > 0)
+        {
+            Point.X -= FMath::Sign(Point.X) * Over * .5;
+            Point.Y -= FMath::Sign(Point.Y) * Over * .5;
+        }
+        return Point;
+    }
 }
 
 // Both moves use ordinary press/release edges. In particular, a neutral
@@ -136,6 +152,9 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             {
                 Target.Y = Center.Y;
             }
+            // Behind a ball against a wall or in a corner the ideal run-up lies inside the wall.
+            // Chasing it ends in a hard turn, a stall and a long reverse, so stay on the pitch.
+            Target = KeepOnPitch(Target);
         }
 
         if (View.bCover)
@@ -204,7 +223,12 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     Steering = FMath::Clamp(Angle * 1.85, -1.0, 1.0);
     bSlide = Turn > 1.15 && Speed > 567;
     const double ForwardSpeed = Forward.Dot(View.Velocity);
-    const double CornerSpeed = Turn > 1.0 ? 353 : (Turn > 0.48 ? 660 : PaddlePhysics::MotorLimit);
+    // The turning circle grows with speed. When the target sits inside it, driving on only
+    // orbits the ball, so brake into a tighter turn instead of passing it again.
+    const double Radius = 145. + .25 * FMath::Max(ForwardSpeed, 0.);
+    const FVector Pivot = Position + FVector(-Forward.Y, Forward.X, 0.) * (Angle >= 0 ? Radius : -Radius);
+    const bool Orbiting = Turn > .3 && FVector::Dist2D(Target, Pivot) < Radius;
+    const double CornerSpeed = Turn > 1.0 || (Orbiting && Run < 700) ? 353 : (Turn > 0.48 ? 660 : PaddlePhysics::MotorLimit);
     Throttle = ForwardSpeed > CornerSpeed + 67 ? -0.75 : CornerSpeed / PaddlePhysics::MotorLimit;
     const bool bLongRun = Run > APaddleArena::HalfLength * 0.5;
     bBoost = Turn < 0.15 && Run > 933 && Speed < (bDefending || bLongRun ? PaddlePhysics::MaxSpeed : 1660)
@@ -251,9 +275,9 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             }
         }
     }
-    // At full lock the turning circle is wider than the ball. Back up for a
-    // fresh approach when the ball is alongside the doors for too long.
-    if (ReverseTime <= 0 && Run < 420 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2)))
+    // At full lock the turning circle is wider than the ball. Back up for a fresh approach
+    // when the ball is alongside the doors, or still inside the circle once the car has slowed.
+    if (ReverseTime <= 0 && Run < 420 && (Turn > 1.38 || (Turn > 0.6 && PursuitTime > 2.2 && Orbiting && ForwardSpeed < 450.)))
     {
         ReverseTime = 0.85;
     }
@@ -262,7 +286,8 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     if (ReverseTime > 0)
     {
         ReverseTime -= Delta;
-        Throttle = -1;
+        // A few metres of room is enough for a fresh approach. Coasting keeps it from backing off across the pitch.
+        Throttle = ForwardSpeed < -650. ? 0. : -1.;
         Steering = -Steering * 0.55;
         bSlide = bBoost = false;
     }
@@ -281,7 +306,7 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
         EscapeTime -= Delta;
         bJump = EscapeTime > 0.94 && EscapeTime < 1.10;
         bBoost = bSlide = false;
-        Throttle = -1;
+        Throttle = ForwardSpeed < -650. ? 0. : -1.;
         Steering = EscapeTime > 0.6 ? 0 : -Steering;
     }
 }

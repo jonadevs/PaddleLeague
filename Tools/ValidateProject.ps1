@@ -5,8 +5,9 @@
 .DESCRIPTION
     Each level includes the one before it.
 
-      Quick    Prerequisites, Git LFS content, the editor build and a focused set of automation tests.
-               About 3 minutes once the editor is built.
+      Quick    Prerequisites, Git LFS content, the editor build, a focused set of automation tests, strict fit
+               checks for both cars and the newest fullscreen capture against the run before it. Fullscreen
+               captures need the desktop, so this compares existing ones only. About 5 minutes once the editor is built.
       Full     The whole automation suite at 120 FPS, again at fixed 60, 200 (the default frame cap) and 240 FPS, the three-restart graphics
                check and the Blender asset probe (rendered offscreen). About 20 minutes.
       Release  Packages Development and Shipping builds into their own folder (never your Build\Windows builds),
@@ -79,9 +80,9 @@ function Invoke-Step([string]$Name, [int]$MinDepth, [scriptblock]$Body, [switch]
 
 . (Join-Path $PSScriptRoot 'ValidateProject.Checks.ps1')   # Read-TestLog, Test-LfsListing, Get-DebugFiles
 
-function Invoke-EditorTests([string]$Filter, [int]$Fps, [string]$Tag) {
+function Invoke-EditorTests([string]$Filter, [int]$Fps, [string]$Tag, [string[]]$Extra = @()) {
     $log = Join-Path $runDir "Tests-$Tag.log"
-    $arguments = @($project, '-game', '-Training', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-nosplash', '-UseFixedTimeStep', "-FPS=$Fps",
+    $arguments = @($project, '-game', '-Training', '-NullRHI', '-NoGamepad', '-Unattended', '-NoSound', '-nosplash', '-UseFixedTimeStep', "-FPS=$Fps") + $Extra + @(
         "-ExecCmds=Automation RunTests $Filter", '-TestExit=Automation Test Queue Empty', "-abslog=$log")
     & $editor @arguments *> (Join-Path $runDir "Tests-$Tag.out.txt")
     $outcome = Read-TestLog $log $LASTEXITCODE
@@ -141,6 +142,39 @@ try {
     }
     Invoke-Step 'Focused tests' 1 {
         Invoke-EditorTests 'PaddleLeague.Settings+PaddleLeague.Style.Swap+PaddleLeague.Practice.Chassis+PaddleLeague.MatchDuration' 120 'Focused'
+    }
+    Invoke-Step 'Strict fit checks' 1 {
+        # Both playable bodies, every wheel level of detail, against the car and ball dimensions.
+        foreach ($body in 'Kestrel', 'ModernRally') {
+            $outcome = Invoke-EditorTests 'PaddleLeague.Fit' 120 "Fit$body" @('-FitStrict', "-CarBody=$body")
+            if ($outcome[0] -ne 'Passed') { return @($outcome[0], "${body}: $($outcome[1])", $outcome[2]) }
+        }
+        @('Passed', 'Kestrel and Modern Rally, strict', $outcome[2])
+    }
+    Invoke-Step 'Fullscreen performance' 1 {
+        # Reads existing captures only: a fullscreen capture needs the desktop. Offscreen runs are never used here.
+        $log = Join-Path $runDir 'Performance.log'
+        $compare = Join-Path $PSScriptRoot 'CompareStylePerformance.ps1'
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $compare -Mode Fullscreen -Against Previous -FailOnRegression -Markdown *> $log
+        $code = $LASTEXITCODE
+        if ($code -eq 1 -and (Select-String -LiteralPath $log -SimpleMatch 'No Fullscreen run found' -Quiet)) {
+            return @('Skipped', 'no fullscreen capture yet: run .\Tools\CaptureStyle.ps1 -Mode Fullscreen at the desktop', $log)
+        }
+        if ($code -eq 1) {
+            # The first capture of a style or setting: show it against the committed Classic baseline instead.
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $compare -Mode Fullscreen -Markdown *> $log
+            $code = $LASTEXITCODE
+        }
+        # The header names both runs, e.g. "... - run <id> vs Classic <id> (committed baseline)".
+        $header = Select-String -LiteralPath $log -Pattern ' - run (\S+) vs \S+ (\S+)( \(committed baseline\))?' | Select-Object -First 1
+        $run = if ($header) { $header.Matches[0].Groups[1].Value } else { '?' }
+        $against = if (-not $header) { 'its reference' } elseif ($header.Matches[0].Groups[3].Success) { 'the committed Classic baseline' } else { "run $($header.Matches[0].Groups[2].Value)" }
+        switch ($code) {
+            0 { @('Passed', "newest fullscreen run $run compared with $against", $log) }
+            2 { @('Failed', "fullscreen run $run has missing or invalid views", $log) }
+            3 { @('Failed', "fullscreen run $run is slower than $against", $log) }
+            default { @('Failed', "comparison failed (exit $code)", $log) }
+        }
     }
 
     # ---- Full -----------------------------------------------------------------------------------------------

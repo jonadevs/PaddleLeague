@@ -26,7 +26,11 @@ void FPaddleCarView::Capture(const APaddleCar& Car)
     Body.Capture(*Car.GetStepBody());
     Preview = Car.RespawnPreview;
     Respawn = Car.RespawnSteps;
+    // Out-of-play bodies are parked underground. Replicate the bumper contact
+    // instead so both views place the burst at the same spot, even after loss.
+    if (Respawn) Body.Position = Car.DemolitionPoint;
     FormStep = Car.FormStep;
+    WalkerState = FormStep ? Car.Walker.Pack() : 0;
     Boost = FMath::RoundToInt(Car.BoostCharge * 100.);
     ConsumedJumps = Car.JumpPressesUsed;
     PadPickups = Car.PadPickups;
@@ -50,7 +54,7 @@ void FPaddleCarView::CaptureInput(const FPaddleControls& Driver)
     Throttle = FMath::RoundToInt(Driver.Throttle * 127.);
     Pitch = FMath::RoundToInt(Driver.Pitch * 127.);
     Roll = FMath::RoundToInt(Driver.Roll * 127.);
-    Buttons = uint8(Driver.bFreeRoll) | Driver.bPowerslide << 1 | Driver.bBoost << 2 | Driver.bJumpHeld << 3;
+    Buttons = uint8(Driver.bFreeRoll) | Driver.bPowerslide << 1 | Driver.bBoost << 2 | Driver.bJumpHeld << 3 | Driver.bRun << 4;
     Jumps = Driver.JumpPresses;
     JumpAxes = Driver.JumpAxes;
 }
@@ -65,6 +69,7 @@ void APaddleLanState::CaptureStep(const FPaddleBodies& Bodies, const FPaddleCont
 void FPaddleScore::Capture(const APaddleGameMode& Game)
 {
     Phase = Game.GetPhase();
+    KickoffLeads = Game.GetKickoffLeads();
     Blue = Game.GetBlueGoals();
     Stats = Game.GetMatchStats();
     Orange = Game.GetOrangeGoals();
@@ -228,7 +233,7 @@ void APaddlePlayerController::SendLanControls(const FPaddleControls& Input, floa
         InputElapsed = FMath::Fmod(InputElapsed, 1.f / 60);
         SentJumps = Input.JumpPresses;
         auto Pack = [](double Axis) { return int8(FMath::RoundToInt(FMath::Clamp(Axis, -1., 1.) * 127)); };
-        const uint8 Buttons = uint8(Input.bFreeRoll) | Input.bPowerslide << 1 | Input.bBoost << 2 | Input.bJumpHeld << 3;
+        const uint8 Buttons = uint8(Input.bFreeRoll) | Input.bPowerslide << 1 | Input.bBoost << 2 | Input.bJumpHeld << 3 | Input.bRun << 4;
         ServerDrive(++InputSequence, Pack(Input.Throttle), Pack(Input.Steering), Pack(Input.Pitch), Pack(Input.Roll),
             Buttons, SentJumps, SentJumpAxes);
     }
@@ -266,6 +271,7 @@ void APaddlePlayerController::ServerDrive_Implementation(uint16 Sequence, int8 T
     Input.bPowerslide = Buttons & 2;
     Input.bBoost = Buttons & 4;
     Input.bJumpHeld = Buttons & 8;
+    Input.bRun = Buttons & 16;
     Input.Sequence = Sequence;
     Input.JumpPresses = JumpCount;
     Input.JumpAxes = JumpAxes;

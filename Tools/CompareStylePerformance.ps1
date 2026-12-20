@@ -22,6 +22,8 @@
 .EXAMPLE
     .\Tools\CompareStylePerformance.ps1 -Run 20261215T010723Z_653F2316 -Against 20261215T005841Z_A1901922 -AllowMismatch
 .EXAMPLE
+    .\Tools\CompareStylePerformance.ps1 -Mode Fullscreen -Against Previous   # newest fullscreen run, ignoring offscreen ones
+.EXAMPLE
     .\Tools\CompareStylePerformance.ps1 -List
 .EXAMPLE
     .\Tools\CompareStylePerformance.ps1 -Markdown -Html       # also write reports under Saved/PerformanceReports
@@ -30,6 +32,9 @@
 param(
     # The run to judge. Default: the newest run in the CSV files.
     [string]$Run,
+    # Only judge runs of this capture mode when picking the newest run, so offscreen results never stand in for fullscreen.
+    [ValidateSet('Fullscreen', 'Offscreen', 'Profile')]
+    [string]$Mode,
     # What to compare against: Baseline (the committed Classic run of the same mode), Previous (the newest earlier
     # run with the same style, mode, resolution and scale), or a run ID.
     [string]$Against = 'Baseline',
@@ -78,8 +83,8 @@ $rows = New-Object System.Collections.Generic.List[object]
 $seen = @{}
 # Run IDs in each committed baseline file, whichever file a row was first read from.
 $baselineRuns = @{}
-foreach ($mode in $baselineFiles.Keys) {
-    $baselineRuns[$mode] = @(if (Test-Path -LiteralPath $baselineFiles[$mode]) { Import-Csv -LiteralPath $baselineFiles[$mode] | ForEach-Object RunUTC | Sort-Object -Unique })
+foreach ($kind in $baselineFiles.Keys) {
+    $baselineRuns[$kind] = @(if (Test-Path -LiteralPath $baselineFiles[$kind]) { Import-Csv -LiteralPath $baselineFiles[$kind] | ForEach-Object RunUTC | Sort-Object -Unique })
 }
 foreach ($file in $Csv) {
     if (-not (Test-Path -LiteralPath $file)) { continue }
@@ -156,8 +161,10 @@ if ($List) {
 }
 
 # ---- Choose ---------------------------------------------------------------------------------------------------
-$candidate = if ($Run) { $runs | Where-Object Id -eq $Run } else { $runs | Where-Object { -not $_.IsBaseline } | Select-Object -Last 1 }
-if (-not $candidate -and -not $Run) { $candidate = $runs | Select-Object -Last 1 }
+$pool = @($runs | Where-Object { -not $Mode -or $_.Mode -eq $Mode })
+$candidate = if ($Run) { $runs | Where-Object Id -eq $Run } else { $pool | Where-Object { -not $_.IsBaseline } | Select-Object -Last 1 }
+if (-not $candidate -and -not $Run -and -not $Mode) { $candidate = $pool | Select-Object -Last 1 }
+if (-not $candidate -and $Mode) { Write-Host "No $Mode run found. Capture one with .\Tools\CaptureStyle.ps1 -Mode $Mode." -ForegroundColor Red; exit 1 }
 if (-not $candidate) { Write-Host "Run $Run not found. Use -List." -ForegroundColor Red; exit 1 }
 switch ($Against) {
     'Baseline' {

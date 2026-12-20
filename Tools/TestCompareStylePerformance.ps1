@@ -99,6 +99,10 @@ Check 'A file without the timing columns is reported' $base, $broken, $same '-Ru
 Check 'Previous picks the newest earlier matching run' $base, $offscreen, $slow '-Run', 'T003_NEW', '-Against', 'Previous' 0 'vs Classic T001_OLD'
 Check 'Unknown run is an error' $base '-Run', 'NOPE' 1 'Run NOPE not found'
 
+# -Mode: the newest run of one capture mode, even when a newer run of another mode exists.
+Check 'Mode picks the newest fullscreen run over a newer offscreen one' $base, $slow, $offscreen '-Mode', 'Fullscreen', '-Against', 'Previous', '-FailOnRegression' 3 'run T003_NEW vs Classic T001_OLD'
+Check 'Mode with only offscreen runs finds no fullscreen run' $offscreen '-Mode', 'Fullscreen' 1 'No Fullscreen run found'
+
 # Reports.
 $reports = Join-Path $dir 'Reports'
 Check 'Markdown and HTML reports are written' $base, $slow '-Run', 'T003_NEW', '-Against', 'T001_OLD', '-Markdown', '-Html', '-ReportDir', $reports 0 'Markdown report:', 'HTML report:'

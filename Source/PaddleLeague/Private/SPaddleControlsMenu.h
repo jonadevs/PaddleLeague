@@ -21,18 +21,24 @@ private:
     void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
     FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
     FReply OnPreviewMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
-    TSharedPtr<class SScrollBox> Lists[5];
+    // One scroll list per column: Controls and Camera have two columns each.
+    static constexpr int32 ListCount = 8;
+    TMap<int32, int32> RowList;
+    TSharedPtr<class SScrollBox> Lists[ListCount];
     TMap<int32, TSharedRef<SWidget>> Rows;
     int32 LastRow = INDEX_NONE;
     float Fade = 0.f;
     FSlateBrush Preview;
 
     TSharedRef<SWidget> MakeTab(const TCHAR* Title, int32 Section);
-    TSharedRef<SWidget> MakeTable(int32 First, int32 Last);
+    TSharedRef<SWidget> MakeTable(int32 First, int32 Last, int32 List, const TCHAR* Heading = nullptr);
+    TSharedRef<SWidget> MakeColumns(int32 First, int32 Split, int32 Last, int32 Section, const TCHAR* Left = nullptr, const TCHAR* Right = nullptr);
+    TSharedRef<SWidget> MakeDeviceChips();
     TSharedRef<SWidget> MakeRow(int32 Row);
     TSharedRef<SWidget> MakeAction(const TCHAR* Title, int32 Row);
     TSharedRef<SWidget> MakeDetails();
     FText GetValue(int32 Row) const;
+    FText GetSlotText(int32 Row, bool bBackup) const;
     FText GetStatus() const;
 
     TWeakObjectPtr<APaddlePlayerController> Player;

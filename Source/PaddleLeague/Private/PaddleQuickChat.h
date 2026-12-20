@@ -12,7 +12,9 @@ namespace PaddleChat
     constexpr int32 Praise = 1;
     constexpr int32 Reactions = 2;
     constexpr int32 Mute = 3;
+    constexpr int32 Tactics = 4;
     constexpr int32 Choices = 4;
+    inline bool TeamOnly(int32 Group) { return Group == Team || Group == Tactics; }
     constexpr double PickSeconds = 3.;
     constexpr double DisplaySeconds = 5.;
     const TCHAR* Phrase(int32 Id);

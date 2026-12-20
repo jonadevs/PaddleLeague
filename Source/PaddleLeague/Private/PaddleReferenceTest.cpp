@@ -474,6 +474,65 @@ bool FPaddleRefTurnTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefReversalTest, "PaddleLeague.Reference.TurnReversal",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRefReversalTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this, W)) return false;
+    // Full left, then full right at the flip step, from four speeds, with grip and powersliding. The steer angle
+    // follows the input at once in both models, so any delay comes from the chassis and tyres.
+    constexpr int64 Flip = 90, Steps = 210;
+    for (const double Speed : {500.0, 1000.0, 1500.0, 2300.0})
+    {
+        for (const bool bSlide : {false, true})
+        {
+            auto Script = MakeShared<FPaddleScript>();
+            Script->Steps = Steps;
+            Script->Setup = [Speed](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+            {
+                PlaceCar(Car, FVector(-3000, 0, Ref::CarRestHeight), FRotator::ZeroRotator, FVector(Speed, 0, 0));
+                PlaceBall(Ball, BallParking);
+            };
+            Script->Player = [Speed, bSlide](int64 Step, const FPaddleTraceRow*)
+            {
+                FPaddleControls Controls;
+                Controls.Throttle = Speed > 1500.0 ? 1.0 : Speed / 1500.0;
+                Controls.bBoost = Speed > 2000.0;
+                Controls.Steering = Step < Flip ? -1.0 : 1.0;
+                Controls.bPowerslide = bSlide;
+                return Controls;
+            };
+            RunScript(*this, W, Script, [this, Speed, bSlide](const FPaddleScript& S)
+            {
+                const double Before = S.Trace[Flip - 1].Car.Spin.Z;
+                const double After = S.Trace[Steps - 1].Car.Spin.Z;
+                int64 Cross = INDEX_NONE, Settled = INDEX_NONE;
+                for (int64 Step = Flip; Step < Steps; ++Step)
+                {
+                    const double Rate = S.Trace[Step].Car.Spin.Z * FMath::Sign(After);
+                    if (Cross == INDEX_NONE && Rate > 0.0) Cross = Step;
+                    if (Settled == INDEX_NONE && Rate >= 0.9 * FMath::Abs(After)) Settled = Step;
+                }
+                const auto Ms = [](int64 Step) { return Step == INDEX_NONE ? -1.0 : (Step - Flip + 1) * Ref::Tick * 1000.0; };
+                const FString Case = FString::Printf(TEXT("%s at %.0f cm/s"), bSlide ? TEXT("powerslide") : TEXT("grip"), Speed);
+                AddInfo(FString::Printf(TEXT("Reversal %s: yaw rate %.2f -> %.2f rad/s, zero after %.0f ms, 90%% after %.0f ms"),
+                    *Case, Before, After, Ms(Cross), Ms(Settled)));
+                // Powerslides keep a tenth of the lateral grip, so they carry their spin far longer. Only log them.
+                if (bSlide) return;
+                // A guard against input or solver lag creeping in. RocketSim cannot run here; see PhysicsComparison.md.
+                TestTrue(FString::Printf(TEXT("Reversal %s crosses zero within 75 ms (%.0f)"), *Case, Ms(Cross)),
+                    Cross != INDEX_NONE && Ms(Cross) <= 75.0);
+                TestTrue(FString::Printf(TEXT("Reversal %s reaches 90%% of the new yaw rate within 260 ms (%.0f)"), *Case, Ms(Settled)),
+                    Settled != INDEX_NONE && Ms(Settled) <= 260.0);
+            });
+        }
+    }
+    Then([W] { W.Game->ResetPractice(*W.Car); });
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefJumpTest, "PaddleLeague.Reference.Jumps",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -1397,7 +1456,7 @@ bool FPaddleRefCarsTest::RunTest(const FString& Parameters)
         {
             FPaddleControls C;
             C.Throttle = 1.;
-            C.bBoost = true;
+            C.bRun = true;
             return C;
         };
         RunScript(*this, W, Script, [this,bBothWalking](const FPaddleScript& S)
@@ -1418,6 +1477,85 @@ bool FPaddleRefCarsTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleWalkerTest, "PaddleLeague.Reference.ShiftMobility",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleWalkerTest::RunTest(const FString& Parameters)
+{
+    FRefWorld W;
+    if (!FindWorld(*this,W)) return false;
+    for (const int32 Side : {-1,1})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 680; // Skating from the press reaches the wall sooner and climbs higher.
+        Script->Setup = [Side](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(1200,Side*500,Ref::CarRestHeight), FRotator(0,Side*90.,0));
+            Car.FormStep = APaddleCar::WalkStep;
+            PlaceBall(Ball,BallParking);
+        };
+        Script->Player = [Side](int64 Step, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.bBoost = Step < 285;
+            if (C.bBoost) C.Steering = Side;
+            C.bJumpHeld = Side > 0 && (Step == 285 || Step == 310);
+            return C;
+        };
+        RunScript(*this,W,Script,[this,Side](const FPaddleScript& S)
+        {
+            const auto& Flat = S.Trace[140].Car;
+            const auto& Wall = S.Trace[284].Car;
+            const auto& Exit = S.Trace[320].Car;
+            const auto& Land = S.Trace.Last().Car;
+            AddInfo(FString::Printf(TEXT("Side %d: wall %s, speed %s, exit %s, landing %s"), Side,
+                *Wall.Position.ToCompactString(), *Wall.Velocity.ToCompactString(),
+                *Exit.Velocity.ToCompactString(), *Land.Position.ToCompactString()));
+            TestTrue(TEXT("Skates without burning fuel"), Side*Flat.Velocity.Y > 1900. && !Flat.bBoosting &&
+                Flat.Boost >= S.Trace[0].Car.Boost);
+            TestTrue(TEXT("Capsule follows the bank"), Wall.bOnGround && Wall.Rotation.GetUpVector().Y*Side < -.95
+                && Wall.Position.Z > 350. && Wall.Velocity.Z > 800.);
+            if (Side > 0)
+                TestTrue(TEXT("One launch preserves vertical momentum"), !Exit.bOnGround && Exit.Velocity.Y < -900.
+                    && Exit.Velocity.Z > 400. && Exit.Velocity.Z < Wall.Velocity.Z-200.);
+            else
+                TestTrue(TEXT("Release slides without launching"), Exit.bOnGround && FMath::Abs(Exit.Velocity.Y) < 100.);
+            TestTrue(TEXT("Recovers upright on the pitch"), Land.bOnGround && Land.Rotation.GetUpVector().Z > .98
+                && Land.Position.Z < 40.);
+        });
+    }
+    // Run and skate are separate buttons. Running holds 15 m/s with the wheels folded, and skating deploys them on
+    // the press, so it passes running speed within half a second from a standstill.
+    for (const bool bSkate : {false, true})
+    {
+        auto Script = MakeShared<FPaddleScript>();
+        Script->Steps = 120;
+        Script->Setup = [](APaddleGameMode&, APaddleCar& Car, APaddleCar*, APaddleBall& Ball)
+        {
+            PlaceCar(Car, FVector(-1500,-1500,Ref::CarRestHeight), FRotator::ZeroRotator);
+            Car.FormStep = APaddleCar::WalkStep;
+            PlaceBall(Ball,BallParking);
+        };
+        Script->Player = [bSkate](int64, const FPaddleTraceRow*)
+        {
+            FPaddleControls C;
+            C.Throttle = 1.;
+            (bSkate ? C.bBoost : C.bRun) = true;
+            return C;
+        };
+        RunScript(*this,W,Script,[this,bSkate](const FPaddleScript& S)
+        {
+            const double Half = S.Trace[60].Car.Velocity.Size2D(), End = S.Trace.Last().Car.Velocity.Size2D();
+            AddInfo(FString::Printf(TEXT("%s: %.0f after 0.5 s, %.0f after 1 s"), bSkate ? TEXT("Skate") : TEXT("Run"), Half, End));
+            if (bSkate)
+                TestTrue(TEXT("Skating starts on the press"), Half > 1900. && End > 1980. && !S.Trace.Last().Car.bBoosting);
+            else
+                TestTrue(TEXT("Running holds 15 m/s"), Half > 1450. && FMath::Abs(End - 1500.) < 15.);
+        });
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRefPadsTest, "PaddleLeague.Reference.Pads",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 

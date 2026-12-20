@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paddle League · Overhead studies</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#182133;background:#f8f7f4;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1380px;margin:auto;padding:clamp(16px,4vw,55px)}
+header,section,.bar,.title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-top:3px solid #142340;padding:16px 0;color:#384b64;font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:650}
+h1{font-size:clamp(28px,4vw,52px);line-height:1.08;letter-spacing:-.043em;font-weight:650;margin:24px 0 12px}
+p{max-width:76ch;margin:0;color:#455269}
+section{margin:28px 0 16px}
+.bar{gap:6px}
+button,label{font:inherit;font-weight:550;font-size:14px;cursor:pointer;min-height:44px}
+button{padding:9px 14px;border:1px solid #c8cbd0;border-radius:6px;background:transparent;color:inherit}
+button[aria-pressed=true]{color:white;background:#193e7e;border-color:#193e7e}
+label{display:flex;align-items:center;gap:8px}input{width:18px;height:18px;accent-color:#193e7e}
+#cars{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+article{min-width:0}
+.title{margin:0 0 6px;font-size:19px;font-weight:620;letter-spacing:-.02em}
+output{font-variant-numeric:tabular-nums;color:#1b508b}
+svg{display:block;width:100%;border-radius:8px;background:#e6e2e2}
+rect{vector-effect:non-scaling-stroke;fill:none;stroke:#eaff4f;stroke-width:2;stroke-dasharray:6 4;filter:drop-shadow(0 0 1px #34462d)}
+.hide rect{display:none}
+article p,footer{font-size:14px}article p{margin:10px 0}a{color:#164f97;text-underline-offset:3px}
+footer{margin-top:24px;border-top:1px solid #c8cbd0;padding-top:16px}footer p{margin-bottom:8px;max-width:94ch}
+@media(max-width:800px){#cars{grid-template-columns:1fr}section{gap:6px}article{max-width:550px;width:100%;margin:auto}}
+</style>
+<main>
+<header><span>Paddle League &nbsp; / &nbsp; Vehicle design</span><span>Study 02 &nbsp; · &nbsp; 16 Dec 2026</span></header>
+<h1>How slender should the car be?</h1>
+<p>All three noses point left. Compare each silhouette against the same collision box. Watch the space beside the wheels and behind the rear bumper.</p>
+<section aria-label="Comparison settings">
+<div class="bar" role="group" aria-label="Proportion presets">
+<button type="button" aria-pressed="true" data-mode="target">Measured targets</button>
+<button type="button" aria-pressed="false" data-mode="current">Modern Rally footprint</button>
+<button type="button" aria-pressed="false" data-mode="middle">1.80 compromise</button>
+</div>
+<label><input id="overlay" type="checkbox" checked>Show hitboxes</label>
+</section>
+<div id="cars"></div>
+<footer>
+<p id="details" aria-live="polite"></p>
+<p>These are proportion studies. The overhead artwork scales to the selected dimensions. The dashed outlines show Paddle League’s 120.5 × 86.7 cm collision box. The studio sheets preserve the raw sketches.</p>
+<a href="https://i.imgur.com/us0to5z.png">Fennec and Octane reference</a> &nbsp; · &nbsp; <a href="https://i.imgur.com/51pwcin.png">Side views</a>
+</footer>
+</main>
+<script>
+const plans=[
+  ['Kestrel',214,56,828,483,1.96,'The scoop and squared shoulders mark the nose. Keep the rear glass steep so the back corners stay visible.'],
+  ['Spindle',139,47,984,530,1.93,'Separate wheel pods give the narrowest waist. The front bridge shows where the ball can catch the nose.'],
+  ['Meridian',174,52,904,497,1.93,'The slim roof and black louvers make the rear deck easy to follow from above. Keep the outer lamps high.']
+]
+const cars=document.getElementById('cars'), buttons=document.querySelectorAll('button'), overlay=document.getElementById('overlay')
+function show(mode){
+  const current=mode==='current',target=mode==='target'
+  const length=current?122.44:target?142:135, front=current?1.16:target?5.5:4
+  for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.mode===mode))
+  cars.innerHTML=plans.map(([name,x,y,w,h,goal,caption])=>{
+    const ratio=current?122.44/87.36:target?goal:1.8
+    const width=length/ratio, left=19-front
+    return `<article><div class="title">${name}<output>${ratio.toFixed(2)}∶1</output></div>
+    <svg viewBox="0 0 164 106" role="img" aria-label="${name}, ${length} by ${width.toFixed(1)} centimeters, front facing left">
+      <svg x="${left-3}" y="${50-width/2}" width="${length+6}" height="${width+6}" viewBox="${x-3*w/length} ${y-3*h/width} ${w+6*w/length} ${h+6*h/width}" preserveAspectRatio="none" overflow="hidden">
+        <image href="${name}.png" width="1254" height="1254"/>
+      </svg>
+      <rect x="19" y="9.65" width="120.5" height="86.7"/>
+    </svg>
+    <p>${caption}</p><a href="${name}.png">Open ${name} studio sheet</a></article>`
+  }).join('')
+  document.getElementById('details').textContent=current?'All concepts use Modern Rally’s existing 122.4 × 87.4 cm body dimensions.':target?'Proposed length is 142 cm. Kestrel is 72.4 cm wide and the other two are 73.6 cm wide. The nose projects 5.5 cm ahead of the box and the tail projects 16 cm behind it.':'At 135 × 75 cm, the nose projects 4 cm ahead of the box and the tail projects 10.5 cm behind it.'
+}
+for(const button of buttons)button.onclick=()=>show(button.dataset.mode)
+overlay.onchange=()=>cars.classList.toggle('hide',!overlay.checked)
+show('target')
+</script>
+</html>

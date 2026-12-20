@@ -199,6 +199,24 @@ namespace PaddleBaseline
             {
                 if (Venue==EPaddleVisualStyle::BlueHour && FParse::Param(FCommandLine::Get(),TEXT("WhaleReview")))
                     return {{TEXT("Chase"), {-2070,0,H}, {-1300,419,R}, {-2490,0,191}, {5050,0,450}}};
+                // Close views of scenery details that are easy to break: the kiln
+                // fireboxes, the base of the Blue Hour dome and the Soundcheck pendants and speakers.
+                if (FParse::Param(FCommandLine::Get(),TEXT("DetailReview")))
+                {
+                    if (Venue==EPaddleVisualStyle::Kiln)
+                        return {{TEXT("KilnMouth"), Start, {0,0,R}, {420,-4950,720}, {0,-5970,600}},
+                            {TEXT("KilnSide"), Start, {0,0,R}, {-1350,-5150,520}, {0,-5930,620}},
+                            {TEXT("KilnHigh"), Start, {0,0,R}, {-2600,-4700,1650}, {-3480,-5810,640}}};
+                    if (Venue==EPaddleVisualStyle::BlueHour)
+                        return {{TEXT("DomeBase"), Start, {0,0,R}, {8300,-600,600}, {10300,-2400,250}},
+                            {TEXT("DomeBaseHigh"), Start, {0,0,R}, {6000,0,2200}, {10000,-3200,200}},
+                            {TEXT("DomeBaseSide"), Start, {0,0,R}, {2500,-6700,450}, {5200,-8100,250}}};
+                    if (Venue==EPaddleVisualStyle::Soundcheck)
+                        return {{TEXT("Pendant"), Start, {0,0,R}, {2700,1800,2700}, {3890,3150,4200}},
+                            {TEXT("PendantFar"), Start, {0,0,R}, {500,4800,1900}, {3890,3150,4200}},
+                            {TEXT("Speakers"), Start, {0,0,R}, {5900,4500,1000}, {7333,5600,900}},
+                            {TEXT("SpeakersSide"), Start, {0,0,R}, {6950,3900,600}, {7320,5600,700}}};
+                }
                 // Stay below the timber trusses and inside the glass vaults.
                 const bool Hall = Venue == EPaddleVisualStyle::Soundcheck || Venue == EPaddleVisualStyle::NightMail;
                 const bool Glass = Venue == EPaddleVisualStyle::Glasshouse || Venue == EPaddleVisualStyle::BlueHour;

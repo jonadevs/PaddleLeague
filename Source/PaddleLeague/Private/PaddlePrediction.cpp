@@ -124,13 +124,19 @@ private:
     {
         if (Truth.Respawn)
         {
-            if (!Car.IsOut()) Car.Demolish();
+            if (!Car.IsOut())
+            {
+                Car.DemolitionPoint = Truth.Body.Position;
+                Car.Demolish();
+            }
             Car.RespawnSteps = Truth.Respawn;
             Car.RespawnPreview = Truth.Preview;
             return;
         }
         Car.PlaceInStep(FTransform(Truth.Body.Rotation, Truth.Body.Position));
         Car.FormStep = Truth.FormStep;
+        Car.Walker.Restore(Truth.WalkerState);
+        if (Truth.FormStep) Car.JumpPressesUsed = Truth.ConsumedJumps;
         Car.GetStepBody()->SetV(Truth.Body.Velocity);
         Car.GetStepBody()->SetW(Truth.Body.Spin);
         Car.BoostCharge = 0.01 * Truth.Boost;
@@ -175,6 +181,15 @@ private:
                 View = {};
                 Place(Car, Target);
                 return;
+            }
+            // Compare at the acknowledged step, not against the predicted
+            // present. An older ground frame must not undo a local wall jump.
+            if (Car.FormStep != Target.FormStep ||
+                (Old.WalkerState != Target.WalkerState && Car.JumpPressesUsed <= Target.ConsumedJumps))
+            {
+                Car.Walker.Restore(Target.WalkerState);
+                if (Target.FormStep)
+                    Car.JumpPressesUsed = FMath::Max(Car.JumpPressesUsed, Target.ConsumedJumps);
             }
             Car.FormStep = Target.FormStep;
             // An acknowledgement can still point into the wreck interval for a
@@ -288,6 +303,7 @@ private:
             Remote.bBoost = View.Buttons & 4;
             Remote.bPowerslide = View.Buttons & 2;
             Remote.bJumpHeld = View.Buttons & 8;
+            Remote.bRun = View.Buttons & 16;
             Remote.JumpPresses = View.Jumps;
             Remote.JumpAxes = View.JumpAxes;
             Bodies.Cars[I]->SetStepControls(Remote);

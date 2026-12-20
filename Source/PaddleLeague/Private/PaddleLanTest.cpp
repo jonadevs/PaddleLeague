@@ -11,6 +11,9 @@
 #include "PaddleReshuffle.h"
 #include "PaddleBall.h"
 #include "PaddleCar.h"
+#include "PaddleAudio.h"
+#include "PaddleDemolition.h"
+#include "EngineUtils.h"
 #include "PaddleSkins.h"
 #include "Components/SceneComponent.h"
 #include "PaddlePhysics.h"
@@ -18,6 +21,26 @@
 #include "PaddlePlayerController.h"
 #include "PaddleCareer.h"
 #include "SPaddleLobby.h"
+#include "PaddleTeam.h"
+
+static void CheckTeamKickoff(const APaddleLanState& State)
+{
+    const auto& Lobby = State.Lobby;
+    const auto Leads = State.Score.KickoffLeads;
+    int32 Count[2] = {};
+    for (int32 I = 0; I < Lobby.Capacity(); ++I)
+    {
+        const bool Goes = !!(Leads & (1 << I));
+        Count[Lobby.Players[I].bOrange] += Goes;
+        if (State.HasAuthority() && Lobby.Players[I].bBot && State.Cars[I]->bCoverTeammate == Goes)
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST bot ignored kickoff role"));
+    }
+    const int32 Local = State.LocalSeat();
+    const int32 Mate = PaddleTeam::Partner(Lobby,Local);
+    if (Count[0] != 1 || Count[1] != 1 || (Mate != INDEX_NONE && !!(Leads & (1 << Mate)) == !!(Leads & (1 << Local))))
+        UE_LOG(LogTemp, Error, TEXT("LAN TEST kickoff role mismatch"));
+    UE_LOG(LogTemp, Display, TEXT("LAN TEST team roles seat %d partner %d leads %u"), Local, Mate, Leads);
+}
 
 static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& State)
 {
@@ -237,6 +260,20 @@ void APaddleLanState::RunSmokeTest()
     {
         Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
             Button, Event, FPlatformTime::Cycles64()));
+    };
+    const auto CheckExplosion = [this]()
+    {
+        int32 Count = 0;
+        for (TActorIterator<APaddleDemolition> It(GetWorld()); It; ++It)
+        {
+            if (It->GetOwner() != Cars[1].Get()) continue;
+            ++Count;
+            if (!It->GetActorLocation().Equals(Frame.Cars[1].Body.Position, 1.) || It->GetActorLocation().Z < -100.)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST misplaced demolition"));
+        }
+        if (Count != 1) UE_LOG(LogTemp, Error, TEXT("LAN TEST expected one demolition burst, saw %d"), Count);
+        if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+            FScreenshotRequest::RequestScreenshot(TEXT("LanDemolition.png"), true, false);
     };
     const bool bPrivate = Player->IsPrivateMatch();
     TGuardValue<bool> AllowController(Player->bTestControllerInput, true);
@@ -593,6 +630,14 @@ void APaddleLanState::RunSmokeTest()
             if (Player->Chat.MutedSeats) UE_LOG(LogTemp, Error, TEXT("LAN TEST unmute failed"));
         }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST quick chat global and mute"));
+        // Each side hears the other car in its own mix: the host from its steps, the guest from its prediction.
+        if (const auto* Mine = Cast<APaddleCar>(Player->GetPawn()))
+        {
+            const auto& Other = Mine->GetSoundInputs().Others[0];
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST %s hears the other car at fade %.2f, speed %.2f, throttle %.2f"),
+                Game ? TEXT("host") : TEXT("guest"), Other.Fade.Load(), Other.Speed.Load(), Other.Throttle.Load());
+            if (Other.Fade.Load() <= 0 || Other.Speed.Load() <= 0) UE_LOG(LogTemp, Error, TEXT("LAN TEST other car is silent"));
+        }
         UE_LOG(LogTemp, Display, TEXT("LAN TEST contact and boost on both cars"));
         ++SmokeStep;
     }
@@ -714,6 +759,16 @@ void APaddleLanState::RunSmokeTest()
         UE_LOG(LogTemp, Display, TEXT("LAN TEST final, %s"), Result == EKeys::L ? TEXT("return to lobby") : TEXT("vote"));
         ++SmokeStep;
     }
+    else if (SmokeStep == 5 && Game && bVehicles && Score.Phase == EDuelPhase::Countdown)
+    {
+        // Face the same clear stretch of side bank for every random kickoff.
+        static bool Placed = false;
+        if (!Placed && Score.PhaseTime < 2.5)
+        {
+            Cars[1]->ResetTo(APaddleCar::PlacementFor(FVector(1200,500,APaddleCar::RestMassHeight),90));
+            Placed = true;
+        }
+    }
     else if (SmokeStep == 5 && Game && Score.Phase == EDuelPhase::Kickoff && Cars[1]->GetVelocity().Z > 150)
     {
         JumpStarted = FPlatformTime::Seconds();
@@ -733,7 +788,13 @@ void APaddleLanState::RunSmokeTest()
                 bSawSprint = true;
                 UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on host"));
             }
-            if (!bSawSprint || Cars[1]->GetVelocity().Size() > 15) return;
+            static bool Skated = false, Climbed = false, Jumped = false;
+            const auto& Runner = *Cars[1];
+            Skated |= Runner.Walker.SprintTime >= .5 && Runner.GetVelocity().Size2D() > 1750.;
+            Climbed |= Skated && Runner.GetActorUpVector().Y < -.95 && !Runner.Walker.bAirborne;
+            Jumped |= Climbed && Runner.Walker.bAirborne && Runner.GetVelocity().Y < -700.;
+            if (!Jumped || Runner.Walker.bAirborne || Runner.GetVelocity().Size() > 15) return;
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 skate wall jump landed on host"));
             Victim = Cars[1]->GetActorLocation();
         }
         else Cars[1]->ResetTo(APaddleCar::PlacementFor(Victim, 90));
@@ -744,10 +805,13 @@ void APaddleLanState::RunSmokeTest()
         Key(EKeys::LeftShift, IE_Pressed);
         ++SmokeStep;
     }
-    else if (SmokeStep == 7 && Game && Cars[1]->IsOut())
+    else if (SmokeStep == 7 && Game && Cars[1]->IsOut() && Cars[1]->IsHidden() && Frame.Cars[1].Respawn)
     {
+        // The replicated hidden flag can arrive before the local car's presentation tick.
+        if (Cars[1]->GetRespawnDelay() > 2.9) return;
         Key(EKeys::W, IE_Released);
         Key(EKeys::LeftShift, IE_Released);
+        CheckExplosion();
         UE_LOG(LogTemp, Display, TEXT("LAN TEST host demolition"));
         // The kickoff ball is untouched during the jump and demolition.
         // Seed an exact, non-default clock and score before dropping the link.
@@ -766,7 +830,7 @@ void APaddleLanState::RunSmokeTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST remote result car never arrived"));
         Tap(EKeys::Gamepad_Special_Right);
         LeaveButton(false);
-        Player->SelectMenuSection(2);
+        Player->SelectMenuSection(APaddlePlayerController::VideoTab);
         if (!Player->IsControlsMenuOpen() || GetWorld()->IsPaused() ||
             (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && !Player->RefreshMenuPreview()))
         {
@@ -885,6 +949,7 @@ void APaddleLanState::RunSmokeTest()
             if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
                 FScreenshotRequest::RequestScreenshot(TEXT("LanWalker.png"), true, false);
             Charge = Cars[1]->GetBoostCharge();
+            if (Cars[1]->IsBallCameraActive()) Tap(EKeys::V);
             Key(EKeys::W, IE_Pressed);
             Key(EKeys::LeftShift, IE_Pressed);
             ++Stage;
@@ -893,14 +958,45 @@ void APaddleLanState::RunSmokeTest()
         {
             if (Cars[1]->GetBoostCharge() < Charge)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST sprint spent boost"));
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on guest"));
+            ++Stage;
+        }
+        else if (Stage == 5 && Frame.Cars[1].Body.Velocity.Size2D() > 1750. && Cars[1]->Walker.SprintTime >= .5)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanSkate.png"), true, false);
+            ++Stage;
+        }
+        else if (Stage == 6 && Cars[1]->GetActorUpVector().Y < -.95 &&
+            Frame.Cars[1].Body.Position.Z > 450. && Frame.Cars[1].Body.Rotation.Quaternion().GetUpVector().Y < -.95)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanWallRun.png"), true, false);
             Key(EKeys::W, IE_Released);
             Key(EKeys::LeftShift, IE_Released);
-            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 sprint on guest"));
+            Tap(EKeys::E);
+            Tap(EKeys::V);
+            ++Stage;
+        }
+        else if (Stage == 7 && Cars[1]->Walker.bAirborne && Cars[1]->GetVelocity().Y < -700.)
+        {
+            if (!Cars[1]->IsBallCameraActive() || Cars[1]->GetBoostCharge() < Charge)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST lost ball cam or boost on wall jump"));
+            ++Stage;
+        }
+        else if (Stage == 8 && Frame.Cars[1].Body.Velocity.Y < -700. && Cars[1]->GetActorUpVector().Z > .96)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("LanWallJump.png"), true, false);
+            UE_LOG(LogTemp, Display, TEXT("LAN TEST SHIFT-01 skate wall jump confirmed on guest"));
             ++Stage;
         }
     }
     else if (SmokeStep == 10 && !Game && Cars[1]->IsOut() && Cars[1]->IsHidden() && Frame.Cars[1].Respawn)
     {
+        // The replicated hidden flag can arrive before the local car's presentation tick.
+        if (Cars[1]->GetRespawnDelay() > 2.9) return;
+        CheckExplosion();
         UE_LOG(LogTemp, Display, TEXT("LAN TEST guest demolition"));
         ++SmokeStep;
     }
@@ -1037,15 +1133,40 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
         UE_LOG(LogTemp, Display, TEXT("LAN TEST series game two seat %d"), Seat);
         SmokeStep = 2;
     }
+    else if (Screens && SmokeStep == 2 && Score.Phase == EDuelPhase::Countdown && Humans == 1)
+    {
+        // The paired driver starts in front of this camera. Look back to test the off-screen cue.
+        static int32 Rear = 0;
+        const auto Look = [&](EInputEvent Event) {
+            Player->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+                EKeys::B, Event, FPlatformTime::Cycles64()));
+        };
+        if (Rear == 0 && Score.PhaseTime < 2.5f)
+        {
+            Look(IE_Pressed);
+            Rear = 1;
+        }
+        else if (Rear == 1 && Score.PhaseTime < 1.8f)
+        {
+            FScreenshotRequest::RequestScreenshot(TEXT("TeamRear.png"), true, false);
+            Rear = 2;
+        }
+        else if (Rear == 2 && Score.PhaseTime < 1.2f)
+        {
+            Look(IE_Released);
+            Rear = 3;
+        }
+    }
     else if (SmokeStep == 2 && Score.Phase == EDuelPhase::Kickoff)
     {
         for (int32 I = 1; I < Lobby.Capacity(); ++I)
             if (!Lobby.Human(I) && !Frame.Cars[I].Throttle) return;
         if (Game && Humans < 3 && Cars[1]->bCoverTeammate == Cars[3]->bCoverTeammate)
             UE_LOG(LogTemp, Error, TEXT("LAN TEST both bots took same role"));
-        // Capture the wider scoreboard with a win marker and all active nameplates.
-        if (Screens && TestSeries && Series.Orange == 1)
-            FScreenshotRequest::RequestScreenshot(TEXT("SeriesKickoff.png"), true, false);
+        CheckTeamKickoff(*this);
+        // Keep both the initial teammate panel and the series scoreboard capture.
+        if (Screens) FScreenshotRequest::RequestScreenshot(
+            TestSeries && Series.Orange == 1 ? TEXT("SeriesKickoff.png") : TEXT("TeamBots.png"), true, false);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST flex kickoff seats %d"), Lobby.Capacity());
         SmokeStep = 3;
     }
@@ -1252,6 +1373,8 @@ void APaddleLanState::RunDoublesTest()
         // After the swap, only seats 0 and 1 belong to Orange. The host
         // must never see the other pair's private call on its own client.
         const auto Tap = [&](FKey Button) { Key(Button,IE_Pressed); Key(Button,IE_Released); };
+        CheckTeamKickoff(*this);
+        if (Seat == 0) { Tap(EKeys::Five); Tap(EKeys::One); }
         if (Seat == 1) { Tap(EKeys::One); Tap(EKeys::Three); }
         if (Seat == 2) { Tap(EKeys::Gamepad_DPad_Up); Tap(EKeys::Gamepad_DPad_Up); }
         if (Seat == 3) { Tap(EKeys::Two); Tap(EKeys::Two); }
@@ -1266,8 +1389,9 @@ void APaddleLanState::RunDoublesTest()
         if (!Captured)
         {
             Captured = true;
-            Key(EKeys::One,IE_Pressed);
-            Key(EKeys::One,IE_Released);
+            Key(EKeys::Gamepad_FaceButton_Right,IE_Pressed);
+            Key(EKeys::Gamepad_FaceButton_Right,IE_Released);
+            if (Player->Chat.Group != PaddleChat::Tactics) UE_LOG(LogTemp, Error, TEXT("LAN TEST tactics shortcut"));
             FScreenshotRequest::RequestScreenshot(TEXT("LanChat.png"), true, false);
         }
     }
@@ -1288,7 +1412,10 @@ void APaddleLanState::RunDoublesTest()
             if (!(DrivingSeats & (1 << I)) || (Lobby.bUnlimited ? Frame.Cars[I].Boost != 10000 : Frame.Cars[I].Boost >= 3300))
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST missing input for %d"), I);
         const auto& Feed = Player->Chat.Lines;
-        if (Feed.Num() != 2 || !Feed.ContainsByPredicate([](const auto& Line){ return Line.Seat == 3 && Line.Id == 5; }) ||
+        const bool Pass = Feed.ContainsByPredicate([](const auto& Line){
+            return Line.Seat == 0 && Line.Id == PaddleChat::Tactics * PaddleChat::Choices;
+        });
+        if (Pass != (Seat < 2) || Feed.Num() != (Seat < 2 ? 3 : 2) || !Feed.ContainsByPredicate([](const auto& Line){ return Line.Seat == 3 && Line.Id == 5; }) ||
             !Feed.ContainsByPredicate([Seat](const auto& Line){
                 return Seat < 2 ? Line.Seat == 1 && Line.Id == 2 : Line.Seat == 2 && Line.Id == 0;
             }))
@@ -1473,6 +1600,7 @@ void APaddleLanState::RunDoublesTest()
             Key(EKeys::W, IE_Released);
             Key(EKeys::LeftShift, IE_Released);
         }
+        if (Screens) FScreenshotRequest::RequestScreenshot(TEXT("TeamRespawn.png"), true, false);
         SmokeStep = 12;
     }
     else if (SmokeStep == 12 && !Cars[1]->IsOut() && !Frame.Cars[1].Respawn && Cars[1]->GetActorLocation().X > 4000)

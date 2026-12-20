@@ -9,6 +9,8 @@
 #include "PaddleCareer.h"
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
+#include "PaddleTeam.h"
+#include "PaddlePhysics.h"
 #include "PaddlePlayerController.h"
 #include "SPaddlePlayOverlay.h"
 
@@ -133,10 +135,34 @@ void APaddleControlsHUD::DrawHUD()
     Match.bVotedLobby = Lan && (Lan->LobbyVotes & Seat);
     const APaddleCar* Rival = Lan ? nullptr : Game->GetBot();
     Match.Tags.Reset();
+    Match.Teammate = {};
+    const int32 Partner = Lan ? PaddleTeam::Partner(Lan->Lobby,Local) : INDEX_NONE;
     for (int32 I = 0; I < (Lan ? Lan->Lobby.Capacity() : 1); ++I)
     {
         const auto* Other = Lan ? Lan->Cars[I].Get() : Rival;
         if (!IsValid(Other) || Other == Car) continue;
+        if (I == Partner && (Match.Score.Phase == EDuelPhase::Countdown ||
+            Match.Score.Phase == EDuelPhase::Kickoff || Match.Score.Phase == EDuelPhase::Playing))
+        {
+            // Use the last authoritative frame even while a remote car is hidden for respawn.
+            auto& Mate = Match.Teammate;
+            const auto& Frame = Lan->LatestFrame().Cars[I];
+            Mate.Seat = I;
+            Mate.Boost = FMath::Clamp(FMath::RoundToInt(Frame.Boost * .01), 0, 100);
+            Mate.bUnlimited = Lan->Lobby.bUnlimited;
+            Mate.Respawn = FMath::CeilToInt(Frame.Respawn * PaddlePhysics::StepSeconds);
+            if (!Mate.Respawn && Player->GetPreferences().bTeamDirection)
+            {
+                const FVector Location = Other->GetSkinRoot()->GetComponentLocation();
+                const FVector Screen = Project(Location);
+                FVector Camera;
+                FRotator Rotation;
+                Player->GetPlayerViewPoint(Camera, Rotation);
+                if (Rotation.Vector().Dot(Location - Camera) <= 0 || Screen.X < 0 || Screen.X >= Canvas->ClipX ||
+                    Screen.Y < 0 || Screen.Y >= Canvas->ClipY)
+                    Mate.Bearing = PaddleTeam::Bearing(Location - Car->GetSkinRoot()->GetComponentLocation(), Rotation);
+            }
+        }
         if (Other->IsOrange() != Match.bOrange && Other->IsOut()) Rival = Other;
         if (Other->IsHidden() || Match.Score.Phase == EDuelPhase::Finished) continue;
         const FVector Centre = Other->GetSkinRoot()->GetComponentLocation();
@@ -150,7 +176,11 @@ void APaddleControlsHUD::DrawHUD()
         if (InView(Tag))
         {
             const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
-            Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange()});
+            FVector Camera;
+            FRotator Rotation;
+            Player->GetPlayerViewPoint(Camera, Rotation);
+            Match.Tags.Add({FVector2f(Tag.X / Canvas->ClipX, Tag.Y / Canvas->ClipY), Name, Other->IsOrange(),
+                float(FVector::Dist(Camera, Centre))});
         }
     }
     Match.UpdateNotice(Car, Rival, GetWorld()->GetTimeSeconds());
@@ -158,6 +188,7 @@ void APaddleControlsHUD::DrawHUD()
     {
         // A distant car can line up exactly with the ball in chase view.
         Match.BallRadius = 0;
+        Match.BallDistance = MAX_flt;
         if (const APaddleBall* Ball = Lan ? Lan->Ball.Get() : Game->GetBall())
         {
             const FVector Center = Ball->GetSkinRoot()->GetComponentLocation();
@@ -170,6 +201,7 @@ void APaddleControlsHUD::DrawHUD()
                 const FVector Edge = Project(Center + Rotation.RotateVector(FVector::RightVector) * APaddleBall::Radius);
                 Match.BallPosition = FVector2f(Screen.X / Canvas->ClipX, Screen.Y / Canvas->ClipY);
                 Match.BallRadius = FVector::Dist2D(Screen,Edge) / Canvas->ClipX;
+                Match.BallDistance = float(FVector::Dist(Camera, Center));
             }
         }
     }

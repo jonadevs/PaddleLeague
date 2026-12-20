@@ -17,8 +17,15 @@ namespace PaddleReshuffle
         // Draw the optional variations separately so tuning size alone never rerolls the sites.
         FRandomStream Variation(int32(Seed * 2654435761u + 0x912A15u));
         const double Mix = Settings.Randomness / 100.;
-        const int32 Pairs = FMath::RoundToInt(FMath::Lerp(Settings.Count * .5,
-            double(Variation.RandRange(1, UE_ARRAY_COUNT(Sites))), Mix));
+        // A random park has at least three pairs, usually four or five and now and then
+        // a dense seven. Randomness blends from the manual count toward this draw.
+        const int32 Roll = Variation.RandRange(0, 99);
+        const int32 Drawn = Roll < 15 ? 3 : Roll < 45 ? 4 : Roll < 75 ? 5 : Roll < 90 ? 6 : 7;
+        const int32 Pairs = FMath::RoundToInt(FMath::Lerp(Settings.Count * .5, double(Drawn), Mix));
+        // Random sizes cluster around medium. Sparse parks start larger so a few pieces
+        // never end up as pebbles, and one park in five leans large as a whole.
+        const int32 Smallest = Drawn <= 3 ? 80 : Drawn == 4 ? 70 : 60;
+        const int32 Lean = Variation.RandRange(0, 99) < 20 ? Variation.RandRange(10, 25) : 0;
         // Larger footprints have less room to move near the boost pads.
         const double MaxSize = FMath::Lerp(double(Settings.Size), 130., Mix);
         const int32 Jitter = FMath::Clamp(FMath::FloorToInt(75. - 2. * (MaxSize - 100.)), 0, 75);
@@ -33,7 +40,8 @@ namespace PaddleReshuffle
             Swap(Sites[I], Sites[Pick]);
             const auto Shape = Variation.RandRange(0, 99) < Settings.Randomness
                 ? EShape(Variation.RandRange(0, int32(EShape::Volcano))) : Shapes[I];
-            const double Scale = FMath::Lerp(double(Settings.Size), double(Variation.RandRange(50, 130)), Mix) / 100.;
+            const double Rolled = FMath::Min(130., Lean + .5 * (Variation.RandRange(Smallest, 130) + Variation.RandRange(Smallest, 130)));
+            const double Scale = FMath::Lerp(double(Settings.Size), Rolled, Mix) / 100.;
             const double X = Sites[I].X + Random.RandRange(-Jitter, Jitter);
             const double Y = Sites[I].Y + Random.RandRange(-Jitter, Jitter);
             const double Yaw = Random.RandRange(0, 23) * 15.;

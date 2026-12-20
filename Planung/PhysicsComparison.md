@@ -40,7 +40,7 @@ These are simulator measurements. Retail gameplay, arena seams, simultaneous imp
 | Car | 181 × 130 × 58 box, 640 kg, custom inertia | Octane 120.5 × 86.7 × 38.7 box, 180 kg, box inertia, centre of mass 13.88 cm behind and 20.76 cm below the box centre | `Reference.CarAtRest`: centre of mass 17.03 cm above the floor, pitch −0.55°, 4 wheels |
 | Ball | 137 cm, damping 0.055 / 0.10 | 91.25 cm, 30 kg, linear drag 0.03, no angular damping | `Reference.Ball`: free-flight velocity within 0.2% of the analytic drag curve, floor bounce keeps 0.607 of the impact speed |
 | Driving | Target-speed controller, yaw-rate steering | Throttle curve 1600 cm/s², brake 3500, coast 525, speed-dependent steering angle, tyre friction curves on the sideways slip | `Reference.DriveBrakeBoost`, `Reference.Turning` |
-| Turning | Yaw-rate target 2.15–1.45 rad/s | Grip turn 2.286 rad/s at 1308 cm/s (curvature 0.00175; published value ≈0.00176). Powerslide 4.58 rad/s | `Reference.Turning` |
+| Turning | Yaw-rate target 2.15–1.45 rad/s (the old model) | Grip turn 2.286 rad/s at 1308 cm/s (curvature 0.00175; published value ≈0.00176). Powerslide 4.58 rad/s. A full reversal crosses zero yaw in 50 ms ([turn reversal](#turn-reversal-19-december-2026)) | `Reference.Turning`, `Reference.TurnReversal` |
 | Boost | Ground 1628, air 3000 cm/s², start 50 | Ground 991.67, air 1058.33 cm/s², 33⅓/s burn, 0.1 s minimum, start 33⅓ | `Reference.DriveBrakeBoost` |
 | Jump | 485 impulse + 1050 hold for 0.16 s | 291.67 impulse, 1458.33 hold (62% for the first 0.025 s), 0.2 s maximum; second jump 291.67 | `Reference.Jumps` |
 | Dodge window | 1.25 s from takeoff | 1.25 s after jump thrust ends; a press at 1.2417 s flips, one at 1.2583 s doesn’t | `Reference.Jumps` |
@@ -83,6 +83,24 @@ The opening measures 1785.51 cm across and 642.775 cm high, using [RLGym’s cen
 The [shared goal mesh](../Source/PaddleLeague/Private/PaddleCourtGeometry.cpp) uses an original rounded profile. Both ends use 128 cm upper corner radii, a 16 cm inner lip rolling out onto the field, 68 cm trim and a 150 cm cut across each rear corner. These are design estimates informed by [game views](https://store.steampowered.com/app/252950/Rocket_League/) and the [field diagram](https://wiki.rlbot.org/img/useful-game-values/basic-dimensions.png). Only the opening and pocket dimensions above are verified against documented values.
 
 `Reference.CourtGeometry` checks both shoulder diagonals within 0.1 cm and 1.5°, including the normal of the contacted facet. It also checks the post front at 5104 cm, the ramp end at 926.755 cm from centre and a rear diagonal at 5925 cm. The earlier square frame projected 51 cm onto the field. Visual sections fade separately while collision stays with the arena.
+
+### Turn reversal, 19 December 2026
+
+The 18 December playtest found that changing turn direction feels slow. `Reference.TurnReversal` steers full left for 0.75 s, then full right, and times the yaw rate from the switch. Throttle holds the speed (boost at 2300 cm/s).
+
+| Start speed | Grip: zero crossing | Grip: 90% of new rate | Powerslide: zero crossing | Powerslide: 90% |
+|---|---|---|---|---|
+| 500 cm/s | 50 ms | 200 ms | 942 ms | 1000 ms |
+| 1000 cm/s | 50 ms | 192 ms | 717 ms | 975 ms |
+| 1500 cm/s | 50 ms | 217 ms | 492 ms | 942 ms |
+| 2300 cm/s | 50 ms | 217 ms | 583 ms | 808 ms |
+
+The steer angle switches in the step the input changes, as in RocketSim. A grip reversal is limited by the chassis inertia and the tyres. A powerslide keeps a tenth of the lateral grip (`HANDBRAKE_LAT_FRICTION_FACTOR`), so it carries its spin much longer. RocketSim was not run, so these times have no paired trace. Nothing in our solve adds a delay, and the test now guards the grip times.
+
+The difference sat in front of and behind the physics:
+- **Stick dead zone.** Ours rescaled from 40%, so a stick swept from left to right spent 80% of its travel at zero steering. The retail default is 20%. New profiles and **Restore defaults** now use 20%. Saves store only values that differ from the default, so the struct keeps 40% and older profiles keep it.
+- **Car cam.** Chase cam followed a turn with a 96 ms time constant at stiffness 0.40. It now turns at the retail rate, 13.39/s × lerp(1, 3.427, stiffness): 38 ms at 0.40, 75 ms at 0 and 22 ms at 1. A quick reversal no longer looks slower on screen than it is.
+- **Keyboard.** Keys reach the steer axis without smoothing. Holding both steer keys cancels, as an axis sum does.
 
 ### Still unverified
 
@@ -172,7 +190,7 @@ Local evidence from [input processing](../Source/PaddleLeague/Private/PaddlePlay
 |---|---|---|
 | Throttle | Pedal sets a target speed. Acceleration includes a holding term even above the motor limit | Pedal scales wheel force. Torque falls to 10% at 1400 and zero at 1410 uu/s |
 | Braking / coasting | Up to 4550 / 540 cm/s² from the drive controller. Braking scales with pedal | RLBot reports about 5250 / 787.5 cm/s² at field scale. RocketSim uses wheel brakes and a low-speed stop branch |
-| Steering | Targets yaw rates from 2.15 to 1.45 rad/s with a low-speed ramp. Slide target 3.95 | Front wheel steering angle depends on speed. Wheel slip and contact forces determine yaw |
+| Steering | Targeted yaw rates from 2.15 to 1.45 rad/s with a low-speed ramp. Slide target 3.95. The native port replaced this with RocketSim’s steer angle | Front wheel steering angle depends on speed. Wheel slip and contact forces determine yaw |
 | Slide grip | Full on press, decays over 0.14 s | Handbrake rises over 0.20 s and falls over 0.50 s from full |
 | Suspension | Shared support and orientation correction, 33 cm probe extension. Wheel radius 25 cm drives visual rotation | Front/rear wheel geometry differs, with per-wheel springs and compression/rebound damping. Scaled suspension travel 18 cm |
 | Walls and goal curves | 420 cm/s² base adhesion, speed and slope terms, compensation for downhill gravity, reduced ceiling hold and a special goal-curve speed correction | Surface-normal force starts at 0.5 g for the standard car and reaches 1.5 g on a moving vertical wall. Suspension and tire forces act separately |

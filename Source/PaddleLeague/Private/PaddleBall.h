@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "PaddleMap.h"
 #include "PaddlePhysics.h"
 #include "PaddleBall.generated.h"
 
@@ -98,6 +99,10 @@ public:
     void FinishStep();
     // The extra push of the last hit, for tests.
     FVector GetLastPush() const { return LastPush; }
+    // How far the ball reaches past a goal plane inside that goal's mouth, from 0 to its diameter. The part past
+    // the plane is tinted in the goal's team colour, and the full diameter is exactly the scoring rule.
+    static double GoalTintDepth(const FVector& Center, EPaddleMap Map);
+    double GetGoalTint() const { return TintDepth; }
 
 protected:
     void BeginPlay() override;
@@ -118,6 +123,10 @@ private:
     bool bOrangeTouch = false;
     double FlashTime = -1.0;
     void UpdateInlays();
+    double TintDepth = 0.;
+    int32 TintSide = 0;
+    TWeakObjectPtr<class APaddleArena> TintArena;
+    void UpdateGoalTint();
 
     double LastTouchTime = -1.0;
     TWeakObjectPtr<const APaddleCar> LastTouchCar;
@@ -182,4 +191,10 @@ private:
 
     UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> HeightNotch;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> FadeMaterial;
+
+    UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> GoalTint;
 };

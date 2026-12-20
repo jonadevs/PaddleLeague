@@ -1,6 +1,8 @@
 # Paddle League concept review
 
-[Standard scenery](StandardScenery/README.md) covers four playable venues, with concept art and game captures.
+[Standard scenery](StandardScenery/README.md) covers four playable venues, with concept art and game captures. The [second car studies](CarStudies/README.md) led to Kestrel. The [map studies](MapStudies/README.md) collect ideas for new layouts.
+
+**Since 17 December** — Kestrel replaced Modern Rally as the default car. Modern Rally is still available in the Garage. The direction below describes the first approved style.
 
 15 December 2026 · [Visual plan](../VisualStyles.md)
 
@@ -29,6 +31,14 @@ Run PaddleLeague.Menu.Views with -MenuScreens to review Home, HomeSettings, Audi
 This close view illustrates the boost origins and overhead cables. Use lighter lines in play if the grid competes with the ball. Final camera framing and ball size follow the game.
 
 ![Two blue boost plumes coming from the rear exhausts beneath an open cable ceiling](Alpine-Dusk-boost.png)
+
+### Free Play pause and boost meters
+
+16 December 2026. Both designs are in the game. Ball controls moved from the pitch into the pause menu, with **Show while driving** to keep them on screen. All four boost meters can be chosen under **Settings → Video → Boost meter**, and Rising segments is the default. The [README](../../README.md#free-play-ball-controls) describes the current behaviour.
+
+![Free Play pause menu with Resume, Settings and Main Menu beside the five ball controls](FreePlay/Pause.png)
+
+![Four boost meter designs: slim bar, arc dial, rising segments and number only](FreePlay/BoostMeters.png)
 
 ## First studies
 

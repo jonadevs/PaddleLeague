@@ -23,6 +23,17 @@ bool FPaddleQuickChatTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Opponent host excluded"),int32(Recipients(Lobby,1,2)),6);
     TestEqual(TEXT("Global message reaches every driver"),int32(Recipients(Lobby,3,11)),15);
     TestEqual(TEXT("Local options never broadcast"),int32(Recipients(Lobby,0,12)),0);
+    for (int32 Choice = 0; Choice < Choices; ++Choice)
+    {
+        const int32 Id = Tactics * Choices + Choice;
+        TestNotNull(TEXT("Tactics preset"), Phrase(Id));
+        TestEqual(TEXT("Only the other human teammate and sender"), int32(Recipients(Lobby,1,Id)),6);
+        TestEqual(TEXT("Mute actions stay local"), int32(Recipients(Lobby,1,Mute*Choices+Choice)),0);
+    }
+    TestEqual(TEXT("Pass request"), FString(Phrase(Tactics*Choices)),FString(TEXT("Pass here!")));
+    Lobby.Players[2].bBot = true;
+    TestEqual(TEXT("Bot never receives a call"),int32(Recipients(Lobby,1,Tactics*Choices)),2);
+    Lobby.Players[2].bBot = false;
     TestEqual(TEXT("Invalid preset"),int32(Recipients(Lobby,3,255)),0);
     TestEqual(TEXT("Invalid sender"),int32(Recipients(Lobby,4,5)),0);
     Lobby.DisconnectGuest(2);

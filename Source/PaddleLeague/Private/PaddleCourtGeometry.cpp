@@ -303,6 +303,55 @@ namespace PaddleCourtGeometry
         return Meshes;
     }
 
+    TArray<FGoalSlice> GoalSlices(const FPaddleGoal& Goal, int32 Section)
+    {
+        const bool Bar = Section == 2 || Section == 7;
+        if (!Bar && Section != 0 && Section != 4) return {FGoalSlice{}}; // Rounded shoulder
+        const double Reach = Goal.HalfWidth - GoalShoulderRadius;
+        const double Start = Bar ? Goal.CenterY - Reach : Goal.Base + (Goal.Base > 0 ? GoalShoulderRadius : 0.);
+        const double End = Bar ? Goal.CenterY + Reach : Goal.Base + APaddleArena::GoalHeight - GoalShoulderRadius;
+        const int32 Count = FMath::CeilToInt((End-Start) / (Bar ? 320. : 210.));
+        TArray<FGoalSlice> Slices;
+        for (int32 I=0; I<Count; ++I)
+        {
+            // The outer pieces include any trim extending past the lip.
+            auto& Slice = Slices.AddDefaulted_GetRef();
+            Slice.Axis = Bar ? 1 : 2;
+            if (I > 0) Slice.Low = FMath::Lerp(Start,End,double(I)/Count);
+            if (I+1 < Count) Slice.High = FMath::Lerp(Start,End,double(I+1)/Count);
+        }
+        return Slices;
+    }
+
+    PaddleVisuals::FMesh FGoalSlice::Clip(const PaddleVisuals::FMesh& Mesh) const
+    {
+        if (Axis == 0) return Mesh;
+        PaddleVisuals::FMesh Result;
+        for (int32 I=0; I<Mesh.Triangles.Num(); I+=3)
+        {
+            TArray<FVector,TInlineAllocator<6>> Face;
+            for (int32 J=0; J<3; ++J) Face.Add(Mesh.Vertices[Mesh.Triangles[I+J]]);
+            // Assign a face lying exactly on a seam to one side only.
+            if (Face[0][Axis] == High && Face[1][Axis] == High && Face[2][Axis] == High) continue;
+            for (const double Cut : {Low,High})
+            {
+                if (Face.Num()<3) break;
+                TArray<FVector,TInlineAllocator<6>> Inside;
+                FVector A = Face.Last();
+                for (const FVector& B : Face)
+                {
+                    if ((A[Axis]<Cut && B[Axis]>Cut) || (A[Axis]>Cut && B[Axis]<Cut))
+                        Inside.Add(FMath::Lerp(A,B,(Cut-A[Axis])/(B[Axis]-A[Axis])));
+                    if (Cut == Low ? B[Axis] >= Cut : B[Axis] <= Cut) Inside.Add(B);
+                    A = B;
+                }
+                Face = MoveTemp(Inside);
+            }
+            for (int32 J=2; J<Face.Num(); ++J) Result.AddTriangle(Face[0],Face[J-1],Face[J]);
+        }
+        return Result;
+    }
+
     PaddleVisuals::FMesh GoalFrame(double Side, const FPaddleGoal& Goal, TArray<FGoalSection>* Sections)
     {
         // Sweep one cross section up one post, over the bar and down the other post.

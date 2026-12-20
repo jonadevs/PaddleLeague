@@ -4,7 +4,9 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 **Contributors and agents** must use a separate Git worktree for each task, including read-only reviews. Fetch the latest `main` from GitHub and start from `origin/main` unless another revision is requested. Keep the original clone available for manual playtests. See [worktree setup and Unreal session isolation](AGENTS.md).
 
-See [Private match series](#private-match-series) for 0.15.0, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team-awareness) for kickoff roles and team chat, [Private match series](#private-match-series) for best-of games, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
+
+[Multiplayer roadmap](Planung/MultiplayerRoadmap.md) covers the proposed milestones for 0.17 through 0.20, starting with shared lobby warm-up.
 
 ## Tutorial
 
@@ -18,7 +20,7 @@ Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add
 
 ## Training challenges
 
-Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. Choose a drill to load a fresh Standard court.
+Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. A caption names each step, a flash marks every touch and an arrow shows where the ball goes next. Goalkeeper traces the incoming shot, Aerial marks the 2 m line, Double touch numbers both touches and Flip reset shows when the car spends and regains its flip. Choose a drill to load a fresh Standard court.
 
 Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the home screen. Free Play shortcuts and transformation are disabled during drills.
 
@@ -35,7 +37,7 @@ Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or
 
 A successful attempt earns at least bronze. Silver and gold use the thresholds shown in the picker. Personal bests are saved locally in the `PaddleTraining` slot, separately from bindings and preferences. Leaving restores the previous map and keeps your Free Play goal count.
 
-Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots.
+Run `PaddleLeague.Practice.Challenges` at 120 FPS to check the picker, attempts, results, retry, saved records and return to the previous court. Use `-ControlScreens` with rendering enabled for screenshots. `PaddleLeague.Practice.DrillPreviews` checks that every preview keeps the car and ball above the floor, moves them smoothly and makes each highlighted touch. With `-ControlScreens` and rendering it captures four frames of each preview.
 
 ## SHIFT-01
 
@@ -43,16 +45,17 @@ Choose **Garage → SHIFT-01 → Done**. This car can transform on every map in 
 
 On open, flat ground, slow down and press **T** or click **both sticks together**. Move with the throttle and steering keys (WASD by default) or the left stick. Orbit with the mouse or right stick. Press **V / Y / Triangle** to track the ball over the robot’s shoulder. Forward now moves toward the ball. Toggle off to resume free orbit from that heading. Both forms share your Ball camera binding, Hold or Toggle preference and indicator. You can switch cameras while transforming or jumping.
 
-- Hold **Boost** (Left Shift / RB / R1) while moving to sprint at up to 15 m/s. Sprinting leaves the car’s boost charge intact.
-- Press **Jump** (E / A / Cross) to jump, including during a sprint. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
+- Hold **Powerslide** (Space) or **Accelerate** (RT / R2) while moving to run at up to 15 m/s. Running and skating leave the car’s boost charge intact.
+- Hold **Boost** (Left Shift / RB / R1) while moving to skate on the calf wheels at up to 20 m/s. The wheels deploy as soon as you press it. Run and skate follow your remapped bindings.
+- Press **Jump** (E / A / Cross) to jump, including while running or skating. You keep your momentum and can steer in the air. Land before jumping again or transforming back.
 
 Press the same transform control to drive again. In Free Play, **R / View** resets the car and ball even during the animation. In a match you can bump other players and take hits while walking. A demolition returns you to car form.
 
-**Free Play mobility** — Hold **Boost** while moving for half a second to deploy the calf wheels. Skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
+**Skating and wall runs** — Hold **Boost** while moving to deploy the calf wheels and skate at up to 20 m/s. Carry speed into a curved bank and keep holding Boost to run up the wall. Steer along the wall or press **Jump** to launch away while keeping your momentum. The wheels need about 8 m/s to grip steep walls. Release Boost to slide down. SHIFT-01 lets go at the ceiling.
 
-With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. In matches SHIFT-01 retains its normal sprint and jump. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
+With ball cam on and the ball near midfield, hold back to climb the wall behind you. Jump toward the pitch and release the stick to coast. Return to open, flat ground before folding. These controls work in Free Play, bot duels, LAN and private online matches. Everyone needs the same **0.16.3** build. The host checks wall grip and takeoff while guests predict movement locally. Online, its controls appear in the lower left above the ball cam indicator. The ball can bounce off the robot, and ball shortcuts resume when you fold back into the car.
 
-For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed 120 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
+For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed frame rate from 60 to 240 FPS. Add `-ShiftScreens` with rendering enabled to capture the Garage, transformation, skating, wall run, jump and ball camera views.
 
 ## Split Goals
 
@@ -70,7 +73,7 @@ Select Reshuffle to tune it in **Change court** or as the multiplayer host in th
 
 - **Obstacle size** scales each shape from 50% to 130% of its usual dimensions.
 - **Obstacle count** sets 2 to 14 obstacles, two at a time.
-- **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal. Lower randomness to use your manual values again.
+- **Randomness** at 0% keeps your size and count while the park changes layout. Higher values vary the count and each pair’s scale and shape. At 100% the park picks all three on each goal: 6 to 14 obstacles, usually 8 or 10, mostly medium-sized. Parks with only six obstacles use larger pieces, and some parks lean large as a whole. Lower randomness to use your manual values again.
 
 Applying changed obstacle settings in Free Play returns the car and ball to kickoff and refreshes boost pads. Offline settings last for the session. Multiplayer settings belong to the room and changing them clears every ready vote.
 
@@ -92,13 +95,28 @@ In overtime the lights pulse gently at a different tempo in each venue and the c
 
 ### Instant goal replays
 
-Use the same **0.15.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.16.3** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
 Press **Enter / A / Cross** to skip. Offline, one press is enough. Online, each player gets one vote. Everyone resumes together when all players vote or the replay ends. The lobby host can select **Replays → Off** before readying up to keep just the goal celebration. Replays start enabled in new rooms.
 
 Each PC keeps recent ball and car positions in memory. Online playback uses the host snapshots already sent during play. A replay never awards points or Career entries. The clip clears at the next kickoff or when you leave the match.
+
+### Team awareness
+
+Use the same **0.16.3** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
+
+In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
+
+| Cue | What it shows |
+|---|---|
+| Teammate boost | Current boost or Unlimited. The bar turns gold below 20. |
+| Teammate direction | An arrow when your teammate leaves the camera view. Down means behind you in the current view. |
+| Teammate respawn | Seconds until a demolished teammate returns. |
+| Kickoff assignment | **You take kickoff** or **You cover** until the first touch. |
+
+The host assigns the closer driver, with the left driver taking an equal-distance kickoff. Both teams use the same rule from their own side of the pitch. A covering bot can take over if the assigned driver stays still for the first 0.75 seconds. The cue is advice for human drivers and does not change their controls.
 
 ### Quick Chat
 
@@ -110,6 +128,9 @@ During LAN and private online matches, tap a group, then tap a choice within thr
 | 2 / Right · Praise | Everyone | Nice shot! | Great pass! | What a save! | GG! |
 | 3 / Down · Reply | Everyone | Thanks! | Sorry! | No problem! | Well played! |
 | 4 / Left · Mute | Your PC | First player | Second player | Third player | Toggle all incoming chat |
+| 5 / B or Circle · Tactics | Human teammates during play | Pass here! | Centering! | Rotating back! | Leaving boost! |
+
+To ask for a pass, tap **5 → 1** or **B / Circle → D-pad Up**. A driving binding on B or Circle takes priority. Bots follow the host's kickoff assignments. Quick Chat reaches human drivers only.
 
 The mute menu lists the other drivers by name. Repeat a choice to unmute. Individual mutes last through rematches and reset on return to the lobby, where another player can take the seat. Muting everyone keeps your individual choices for when you turn chat back on.
 
@@ -161,7 +182,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.15.0 on every PC. Choose **Series** before readying up.
+Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.3 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -182,7 +203,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.15.0** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.16.3** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|
@@ -193,7 +214,7 @@ Use the same **0.15.0** build on each PC. Open **Online → Host match** or run 
 
 The host selects **+ Add bot** on a team or **Remove → Confirm** beside a bot. **Bot level** applies to all bots in the room. Choose Rookie, Amateur, Pro or All-Star. Bots take real seats. Remove one to make space for a friend. Only human players need to ready up, vote on replays or choose what happens after a match. Reserved seats stay locked for reconnects.
 
-The host simulates the bots. One teammate challenges the ball while a supporting bot covers the goal or moves into the opposite lane. Look for BOT labels on the scoreboard and above the cars.
+The host simulates the bots. One teammate challenges the ball while a supporting bot covers the goal or moves into the opposite lane. Look for BOT labels on the scoreboard and above the cars. Each name sits a fixed height above its car and moves only to stay on screen. It fades when the ball passes in front of the car or when it goes under the scoreboard.
 
 To test a full game and rematch locally, run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Port 19731` with four free consecutive ports. Use `Trio` for three friends and a bot, `Uneven` for three human players, or `Solo` without `-PrivateLoopback` for offline teams.
 
@@ -253,7 +274,7 @@ All PCs run the car and ball physics at 120 Hz. The guest applies local controls
 
 Use matching builds. The LAN launchers bypass Epic sign-in and relays. Use a private LAN with UDP 7777 available on the host. Do not forward the port to the internet.
 
-Run `.\Tools\TestLan.ps1 -PrivateLoopback -Vehicles -RoundTripMs 30 -Port 19841` on an unused block of three ports. The guest selects SHIFT-01 in the lobby and the host changes cars after the first match. Both clients must see the guest sprint. The guest must respawn in car form. Add `-GuestExit` to leave via the controller during play. Use `-Vehicles -Doubles -PrivateLoopback` with five free ports to verify a host and guest changing to SHIFT-01 at the same time and transforming in a rematch.
+Run `.\Tools\TestLan.ps1 -PrivateLoopback -Vehicles -RoundTripMs 30 -Port 19841` on an unused block of three ports. The guest selects SHIFT-01 in the lobby and the host changes cars after the first match. The guest skates up a wall, jumps away with ball cam and lands. Both players check the run and jump. The guest must respawn in car form. Add `-GuestExit` to leave via the controller during play. Use `-Vehicles -Doubles -PrivateLoopback` with five free ports to verify a host and guest changing to SHIFT-01 at the same time and transforming in a rematch.
 
 To test fast guest inputs at 50 ms round trip, run `.\Tools\TestLan.ps1 -PrivateLoopback -RoundTripMs 50 -Jump Flip` and repeat with `-Jump Double`. The guest sends a second press at about 65 ms. Both simulations must show the expected impulse and settle after the move. Add `-DropJumpBurst` to discard the input packets for both presses until the guest releases the controls.
 
@@ -289,15 +310,15 @@ Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings
 
 **Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the menu so you can choose **Play 1v1**. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
 
-Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. At ground level the goal floor and line remain visible when the camera fades the posts. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
+Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. Only the sections of the posts and crossbar blocking your view fade as you drive behind the goal. The ground-level goal floor and line stay visible. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
-In Settings, the underline marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. On the binding tabs, the controller diagram lights up the assigned button or stick direction. Press Esc or Menu / Options to cancel while listening for a new input.
+Settings has six tabs: **Controls**, **Camera**, **Controller**, **Video**, **Interface** and **Audio**. The highlight marks the active tab. Switch tabs with Tab, the shoulder buttons or a click. Scroll with the mouse wheel or move through the list with Up / Down. Each tab's **Restore defaults** resets only that tab. Press Esc or Menu / Options to cancel while listening for a new input.
 
 Car cam lifts over low obstacle edges where there is room and holds its heading when the car slides on its roof.
 
-New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Video**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off.
+New profiles start with camera shake off and ball camera on toggle. Existing preferences are preserved. In **Settings → Interface**, **Flip availability** shows when a jump or flip is available. **Flip reset notice** briefly lights up after you recover a spent flip with your wheels on the ball. Each HUD cue has its own switch. When you recover a flip on the ball, four streaks of team-coloured light flash under the car even if the HUD notice is off. A stall sends matching streaks out from both sides of the car.
 
-**View & stick** shows a stationary chase camera on the current court. Change the preset, field of view, distance, height or angle to see the new framing. Try motion effects such as shake and swivel in Free Play. **Video** shows the court with the selected graphics details. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
+**Controller**, **Video** and **Interface** show a stationary chase camera on the current court, framed with your camera settings and the selected graphics details. **Camera** uses the whole width for its two columns, so try new framing in Free Play or check it on the Video tab. The preview uses a separate car and ball, so you can adjust settings without disturbing a paused match.
 
 In **Settings → Video**, change graphics quality while parked or paused. New profiles start in **Stadium** at **Quality**. Each court remembers its own Performance, Balanced or Quality preset, environment detail and, in Stadium and Breakwater, grass density. Changing a detail shows Custom. Press Enter or A on that row to restore the base preset. The display, render scale and frame caps are independent.
 
@@ -311,7 +332,7 @@ Every venue uses a Motorsport goal and clear Sports Club panels. The seams becom
 
 <a name="goal-celebrations"></a>
 
-**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
+**Goal celebrations** are available in all 13 venues. Open [PlayVenues.cmd](PlayVenues.cmd) and choose a court below. In Free Play, press **5** on the keyboard or **B / Circle** to shoot toward the nearer goal. You can keep driving for one second after scoring. Press **R** or **View / Create** to reset early. Using a ball shortcut during that second resets the car and ball first, then starts the new play. Watch the pocket light up in the scoring team's colour, a ripple spread across the net from the ball's crossing point and a wave travel along the glass. Each venue adds a sound on the effects slider. Use matching builds in multiplayer.
 
 | Key | Venue | What to watch for |
 |---|---|---|
@@ -330,6 +351,8 @@ Every venue uses a Motorsport goal and clear Sports Club panels. The seams becom
 | 5 | Blue Hour | A shoal swims past the glass with a whale call. |
 
 For a reproducible 1080p shot, run `.\Tools\CaptureStyle.ps1 -Mode GoalReview -Style Soundcheck -ToolsPort 18793` with an unused port, or substitute any venue name without spaces, such as `PaperValley`. Look under `Saved/GoalReview-*/Saved/StyleRuns` for 78 frames at 30 fps. The `PaddleLeague.Practice.CourtAudio` test with `-GoalShowAudio` writes matching mixer previews to the profile's Saved folder.
+
+For close views of easily broken scenery details, run `.\Tools\CaptureStyle.ps1 -Mode Review -Detail -Style Kiln -ToolsPort 18793` with an unused port. Use `Kiln` for the fireboxes, `BlueHour` for the base of the dome or `Soundcheck` for the pendant lamps and speakers. The images go to `Saved/StyleRuns`.
 
 For matching 2560 × 1440 views of all 13 arenas on Windows, run `.\Tools\CaptureStyle.ps1 -Mode ClubReview -ToolsPort 18793` with an unused port. Look under `Saved/ClubReview-*/Saved/StyleRuns` for chase, front, angled and wall captures.
 
@@ -396,7 +419,7 @@ $version = (Select-String '^ProjectVersion=(.+)$' Config\DefaultGame.ini).Matche
 & "$env:USERPROFILE\butler\butler.exe" status vibecoding67/paddle-league
 ```
 
-The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
+The channel name `windows` tags the download for Windows on the page. Butler uploads only the files that changed. Wait for the new build to finish processing and verify the download version on the game page. The offline 0.7.0 playtest went live on 16 December 2026 as build 2736286. Since 0.12 the channel carries the online Friends build instead. Package it with `-Friends`, then push `Build\Windows\Friends` with `--userversion <version>-friends.<short commit>`, as described in the [page notes](Planung/ItchPage.md#upload-channel). The executable isn't code-signed, so Windows SmartScreen may warn players on first start.
 
 ## Validate the project
 
@@ -428,9 +451,11 @@ Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arro
 
 Each opponent drives the same car physics with the same speed and boost limits as you. Defend your own goal and score at the orange end. The goal that the ball enters determines the point, including own goals.
 
+A goal counts once the whole ball is past the goal line. While the ball is in a goal mouth, the part past the line is tinted in that goal's colour: orange at the orange end, blue at yours. The tint covers the whole ball exactly when the goal counts. It follows each map's goal openings, shows in replays and on every peer, and works with every ball skin.
+
 The [match opening](#cinematic-match-presentation) leads into a three-second countdown. Kickoffs alternate between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
-Both cars use the same boost pads. Hitting the other car at supersonic speed demolishes it, and it respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
+Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
 
 ## Controls
 
@@ -459,7 +484,7 @@ On Windows the game uses XInput for Xbox pads and the [bundled SDL3 runtime](Thi
 
 ### Free Play ball controls
 
-Press **Esc** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. Press Right to focus the switch and Enter or A / Cross to toggle it. Press **Esc** or **Menu / Options** again to resume. Goals appear briefly after scoring.
+Press **Esc** or **Menu / Options** to pause and see your ball controls, goal count, Settings and Main Menu. Select **Show while driving** to keep the guide on the pitch. **Unlimited boost**, under it, keeps the meter full in Free Play. It starts on and is saved. Lessons, training challenges and duels keep their own boost. Press Right to focus the switches, Up / Down to move between them, and Enter or A / Cross to toggle one. Press **Esc** or **Menu / Options** again to resume. Goals appear briefly after scoring.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
@@ -475,19 +500,19 @@ If you have assigned a shortcut to a driving or camera control, that binding win
 
 ### Settings
 
-Open **Settings** and choose **Driving** or **Aerial & camera**. Switch tabs with Tab or the shoulder buttons. Click **Keyboard**, **Alternate key**, **Controller** or **Alt button** above the diagram, or cycle through them with Space or a right stick click. Select a row with Enter or A / Cross, then press the desired key or gamepad input. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
+Open **Settings → Controls**. Ground actions are on the left and air and camera actions on the right. Each action has a **Main** and a **Backup** slot, and both work in play. The table shows keyboard keys after you press a key, and controller buttons after you use a controller. You can also click **Keyboard** or **Controller** below the table. Pick a slot with Left / Right, the D-pad or the left stick. Space or a right stick click also swaps slots. Then select it with a click, Enter or A / Cross and press the new key or button. Esc cancels. Use Delete, Y / Triangle or **Clear binding** to clear that slot.
 
 Keyboard actions can share a key. Press it again to confirm a conflict. For example, changing acceleration leaves the original air pitch key intact. Keys 1–5 remain available for Free Play and respawn previews.
 
-To add a second Jump button, select **Driving → Alt button → Jump** and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Other controller actions also have an alternate slot.
+To add a second Jump button, open **Controls** with a controller, select Jump's **Backup** slot and press the new button. Either button works on its own. Holding both counts as one jump. Release both before pressing again for a flip. Every action has a Backup slot on both devices.
 
 When a controller input is already assigned, **Share** (A / Cross or Enter) keeps both actions, **Swap** (X / Square or Space) exchanges the selected action with the one named in the prompt, and **Cancel** (B / Circle or Esc) leaves the layout unchanged. For example, assign Air roll to L2 / LT and share with Reverse, or to L1 / LB and share with Powerslide. Clearing one action leaves the others assigned.
 
 **Restore defaults** resets both slots for the selected device. Changes save automatically.
 
-Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects**, **Ambience** or **Crowd**. Set **Crowd** to **0%** to silence spectators in the menu, on the court and after goals. The goal impact stays audible under Sound effects, alongside boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions and menu confirmation. Ambience controls the wind. All five levels apply locally and default to 100%. Older profiles start with Crowd at their saved Ambience level.
+Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects**, **Ambience** or **Crowd**. Set **Crowd** to **0%** to silence spectators in the menu, on the court and after goals. The goal impact stays audible under Sound effects, alongside boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions and menu confirmation. You also hear the three nearest other cars, bots and online players alike: their engines on the Engine slider, and their boost, jumps, dodges and landings on Sound effects. They come from where each car is and stay quieter than your own car. Ambience controls the wind. All five levels apply locally and default to 100%. Older profiles start with Crowd at their saved Ambience level.
 
-In **View & stick**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted, ball cam uses Toggle on both devices, and the stick dead zone is 40%. Restoring this tab keeps your video settings and bindings.
+In **Camera**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. Down runs through the left column, then the right one. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted and ball cam uses Toggle on both devices. **Controller** holds steering and aerial sensitivity, stick response and the stick dead zone. New profiles and **Restore defaults** use a 20% dead zone. Profiles saved before 19 December keep their 40% until you change it or restore defaults. Restoring either tab leaves the other one, video settings and bindings alone.
 
 **Steering sensitivity** controls steering on the ground and walls. **Aerial sensitivity** controls stick pitch, yaw and roll in flight. Both start at 1.00 and go up to 3.00 in steps of 0.05. Higher values reach full input sooner and can make a smaller stick movement trigger a flip. Keyboard, trigger and camera swivel inputs keep their usual response.
 
@@ -497,16 +522,17 @@ Highlight one of these settings or **Stick dead zone** and press **A / Cross** o
 
 The named **Default** preset still selects the original 90° camera. Try **Balanced** for 100° or **Wide Angle** for a higher 110° view. **Legacy** uses a shorter, softer camera. **Modern** sets the keyboard ball camera key (V by default) to Hold and leaves the controller setting unchanged. Selecting **Custom** keeps your current values.
 
-- **Stiffness** controls how tightly chase cam follows turns and how far both cameras pull back at speed. At 0.00 the boom can extend by 114.7 cm. At 1.00 it stays fixed. **Transition speed** controls the switch between chase and ball cam. Set it to 2.00 for an instant switch.
+- **Stiffness** controls how tightly chase cam follows turns and how far both cameras pull back at speed. Chase cam turns with a 75 ms time constant at 0.00, 38 ms at the default 0.40 and 22 ms at 1.00. At 0.00 the boom can extend by 114.7 cm. At 1.00 it stays fixed. **Transition speed** controls the switch between chase and ball cam. Set it to 2.00 for an instant switch.
+- Both cameras blend between their surface view and their air view by one ground weight, as retail does. It rises at 2/s on the wheels and falls at 4/s in the air, and a jump counts as air from the press. A wave dash or wall dash that stays within about 15 cm of the surface, for under 0.15 s, keeps the surface view. A jump away from a wall reaches the air view in about 0.3 s.
 - **Swivel speed** controls how quickly the right stick moves the view and how quickly it centers on release. Hold **B** or **X / Square** for rear view.
-- Ball cam aims at the ball unless you swivel or hold rear view. It tilts up for a high ball, which can move the car below the frame. Near a wall it can glide sideways to keep the ball visible. Obstructing sections of the walls, goal frame and ceiling fade independently.
+- Ball cam follows the retail rule. It turns straight toward the ball, easing in about 0.12 s, so a fast sideways ball runs briefly off centre. It holds your Angle setting until the ball is 22° above the lens, then tilts up with a growing share of the ball's height, up to 80% by 44°. A small bounce leaves the view alone, and a high ball sits above the middle and can move the car below the frame. The lens sits a boom length behind a focus at the camera height above the car. Near a wall it can glide sideways to keep the ball visible. Obstructing sections of the walls, goal frame and ceiling fade independently.
 - **Demo transition time** controls the flight to the respawn point. **Preview spawn transition time** and **Change spawn preview time** control the first manual preview and the move between previews. Release the number key to return to the actual random spawn. Previewing a spot leaves the match unchanged.
 
 Older saves keep the chosen field of view and stick dead zone. Distance is converted to the nearest 10 cm, height starts at 120 cm, and the old switch setting maps to transition speed. See the [camera research notes](Planung/RLFeelResearch.md#camera-settings-december-2026) for the measurements and approximations.
 
-Choose **Settings → Video → Boost meter** to preview and save **Slim bar**, **Arc dial**, **Rising segments** (default) or **Number only**. The same meter appears in Free Play, bot matches and multiplayer. Amber means 15 boost or less, grey means empty and twin chevrons indicate supersonic speed.
+Choose **Settings → Interface → Boost meter** to preview and save **Slim bar**, **Arc dial**, **Rising segments** (default) or **Number only**. The same meter appears in Free Play, bot matches and multiplayer. Amber means 15 boost or less, grey means empty and twin chevrons indicate supersonic speed.
 
-Under **Settings → Video → Ball cam indicator**, choose **Sport badge** (default), **Focus icon** or **Off**. Both styles appear in the lower left while ball cam is active. The badge briefly shows the bound key or button and whether to hold or toggle it. The icon shows just the ball and focus brackets.
+Under **Settings → Interface → Ball cam indicator**, choose **Sport badge** (default), **Focus icon** or **Off**. Both styles appear in the lower left while ball cam is active. The badge briefly shows the bound key or button and whether to hold or toggle it. The icon shows just the ball and focus brackets.
 
 In **Video**, choose a display mode, a **Resolution**, a **Render scale** and a gameplay limit of **30, 60, 120, 144, 165, 200, 240 or 360 FPS**, **Match monitor** or **Uncapped**. The default is **200 FPS** with **VSync** and **Show FPS** off. On Windows, **Match monitor** uses the current refresh rate of the screen containing the game window.
 
@@ -558,10 +584,10 @@ To repeat one run, use `.\Tools\CaptureStyle.ps1 -Mode Fullscreen -Style Stadium
 4. Press **R** while the car and ball are moving. Both should return to their starting positions with their momentum cleared.
 5. Hold **Boost** until the meter is empty, then drive across an amber pad to recharge.
 6. Tap and hold **Jump** on separate attempts. Jump again in the air with the stick centered, then try a directional flip and cancel it by pushing the stick the opposite way.
-7. Shoot into both goals and confirm that the counter increases and the car and ball reset after each goal.
+7. Score at both ends in Free Play. Check that the counter increases once, the car keeps moving for one second and the car and ball then reset. Try skipping the wait with **R**.
 8. Jump and try pitch, yaw, and both types of air roll. Toggle ball camera while moving around the ball.
 9. Drive the ball up a side bank at moderate speed. Follow it up, jump off just as the car goes vertical and pitch forward to land.
-10. Listen for shifts under throttle, a soft nozzle puff on boost taps, a fine continuous spray when held, a dry ball knock building into a heavier thump on hard shots, and a short wall rebound. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.
+10. Listen for shifts under throttle, a soft nozzle puff on boost taps, a fine continuous spray when held, a dry ball knock building into a heavier thump on hard shots, and a short wall rebound. Jump, dodge, land and powerslide through a pad. In a duel, check that a demolition sounds different from a ball hit. Opponent hits, ball bounces and demolitions come from their side of the screen and fade with distance, keeping about 40% at the far end of the pitch. The engine dips under big hits and the goal cheer. Check that the rear view returns to the previous camera.
 
 After building the editor target, you can run the automated practice tests from the project folder. Use the same engine path as above.
 
@@ -590,17 +616,17 @@ Use `PaddleLeague.Practice.RoofDribble` for roof carries: a centred ball balanci
 
 Use `PaddleLeague.Control.BallHeightCue` to check the ground marker that shows the ball's height. Add `-HeightScreens` with rendering enabled to capture normal carry and 20 cm higher in car cam and ball cam, plus the marker over a bank.
 
-Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, shared inputs, stick tuning, saving and restoring. `PaddleLeague.Settings.StickResponse` checks the dead zone, independent sensitivities and diagonal response. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
+Use `PaddleLeague.Control.BallCamAndPickup` to check chase framing, ball tracking, switching, hold and swivel. `PaddleLeague.Practice.BallPlay` checks rear view and a wall aerial scripted by physics step, which plays identically at any frame rate, and `PaddleLeague.Practice.Shift01` checks right-stick orbit while walking. `PaddleLeague.Practice.ControllerBindings` tests presets, shared inputs, stick tuning, saving and restoring. `PaddleLeague.Settings.StickResponse` checks the dead zone, independent sensitivities and diagonal response. Run `PaddleLeague.Settings.Video` with `-CameraScreens` and rendering enabled for both ends of the camera settings list.
 
-Use `PaddleLeague.Camera` for the view during wall play. `Enclosure` checks that the panels and nets cover the walls, corners, goal pockets and ceiling, fade locally and restore without changing collision. Classic has a solid room recessed 5 m behind the panels. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
+Use `PaddleLeague.Camera` for the view during wall play. `Motion` also scripts a floor wave dash, a wall dash and a bank wave dash in both cameras and checks that each one barely moves the view. `Enclosure` checks that the panels and nets cover the walls, corners, goal pockets and ceiling, fade locally and restore without changing collision. Classic has a solid room recessed 5 m behind the panels. `WallView` also measures how far the camera travels outside the boundary, including runs at the longest boom, and requires it to stay inside the recessed room. `WallView` replays climbs on both side walls, a corner, a goal back, a ceiling transition, a slow reverse, a jump off the wall and a roof carry, and measures ball framing, horizon roll, camera smoothness and which wall patches fade. `LocalFade` checks that the fading wall visuals never block traces or change collision, and that faded patches come back over time. Add `-WallViewScreens` with rendering enabled to capture each run. The fade lives in `PaddleSightFade.h`, which also explains how to register new court visuals with it. The fade belongs to the active visual style, and the tests gather the court from the arena's collision plus the style's visuals.
 
 Use `PaddleLeague.Practice.Supersonic` for the supersonic cues. It runs boost-free at full speed on the floor and checks that the supersonic field-of-view bonus takes 0.2 s and the softest camera extends by 114.7 cm, that the state holds for the grace period after a small dip and ends at once after hard braking, that sliding sideways and travelling backwards count, and that repeated threshold crossings never jump the camera. It also checks that the trails sit behind the car, record only on a surface, stay frozen in the air through a jump with a half turn and never join a landing to the point before takeoff, that a reset clears them, that a high ball keeps the camera on its boom and wall contact limits the pullback, and that the bot draws trails but gets no camera response. Add `-SupersonicScreens` with rendering enabled to capture the ground, wall and spin views with the HUD chevrons. The trails are recorded in `APaddleCar::UpdateSpeedTrails`, the pullback is in `CalcCamera` and the chevrons are drawn in `PaddleControlsHUD.cpp`.
 
 Use `PaddleLeague.Practice.Chassis` for the center of mass, body friction, and recovery from the roof and either side. `PaddleLeague.Practice.StuckRecovery` drops the car on its sides, nose, tail, roof and on the side bank, and checks that throttle or reverse rights it within a second and that a jump turns it off the roof. The auto-roll lives in `APaddleCar::UpdateAutoRoll`. `PaddleLeague.Practice.DirectionalFlips` checks the spin limit, pitch cancellation, and diagonal roll. `PaddleLeague.Practice.FlightAndRecovery` includes a half-flip landing.
 
-Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels. Add `-MotorPreview` to render a six-second sample of acceleration, three boost taps and a sustained press to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
+Use `PaddleLeague.Practice.SpeedAndDodges` for the motor limit, a pair of boost-free flips and the separate ball speed limit. `PaddleLeague.Practice.CourtAudio` measures sound levels, distance fade and left-right panning, and the extra cost of three other cars on the audio thread. `PaddleLeague.Practice.OtherCarSound` checks a bot's engine and jump reach your mix in a duel. `PaddleLeague.Audio.DeviceSwap` moves the mixer to the Windows default output mid-session and checks that the car keeps rendering sound. Run it without `-NoSound`, because it skips when there is no audio output. Add `-MotorPreview` to render a six-second sample of acceleration, three boost taps and a sustained press to `Saved/Motor.wav`, or `-HitPreview` for soft, medium and hard hits, two bounces and a goal over a slow cruise in `Saved/Hits.wav`.
 
-Run `PaddleLeague.Duel.BotInputs` to compare reaction times, rebound routes and boost decisions. `PaddleLeague.Duel.BotLevels` checks menu selection, saving and in-match moves on Raised Goals. Add `-ControlScreens` with rendering enabled to capture the difficulty selector.
+Run `PaddleLeague.Duel.BotInputs` to compare reaction times, rebound routes and boost decisions. `PaddleLeague.Duel.BotTrappedBall` leaves the ball against side walls, beside both posts and in both corners, and checks that Amateur and All-Star bots reach it in time with at most one near miss. Add `-BotTrace` to log the bot's position, waypoint and recovery timers. `PaddleLeague.Duel.BotLevels` checks menu selection, saving and in-match moves on Raised Goals. Add `-ControlScreens` with rendering enabled to capture the difficulty selector.
 
 Use the filter `PaddleLeague.Duel` for controlled match scenarios and `-PaddleDuelScreens` for screenshots. These tests set up specific strikes and move the clock close to zero to cover late goals and overtime. The separate filter `PaddleLeague.MatchDuration` runs the full five minutes without changing the clock. It alternates passive and boosted player kickoffs. Change `-FPS=120` to another rate, such as 60 or 240, to check that play is the same there. The bot steering lives in `PaddleBot.cpp` and the match rules in `PaddleGameMode.cpp`.
 

@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "PaddleArena.h"
 #include "PaddleCar.h"
 #include "PaddleLan.h"
 #include "PaddleCourtStyle.h"
@@ -46,6 +48,7 @@ APaddleBall::APaddleBall()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     SphereMesh = Sphere.Object;
     ColorMaterial = PaddleVisuals::FindColorMaterial();
+    FadeMaterial = PaddleVisuals::FindFadeMaterial();
 
     // Not a primitive, so it can never weld to the ball or change its mass.
     SkinRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SkinRoot"));
@@ -84,6 +87,11 @@ void APaddleBall::BeginPlay()
         Part->SetVisibility(false);
         Part->SetCollisionResponseToAllChannels(ECR_Ignore);
     }
+    GoalTint = PaddleVisuals::AddMesh(*this, Empty, FadeMaterial, FLinearColor::Transparent);
+    GoalTint->SetAbsolute(true, true, true);
+    GoalTint->SetVisibility(false);
+    GoalTint->SetCollisionResponseToAllChannels(ECR_Ignore);
+    GoalTint->SetCastShadow(false);
     SurfaceField.Init(0.0f, MarkerAngles * MarkerRadii);
     RebuildHeightMarker(SpreadForHeight(CarryHeight()));
 
@@ -287,6 +295,66 @@ void APaddleBall::UpdateInlays()
     }
 }
 
+double APaddleBall::GoalTintDepth(const FVector& Center, EPaddleMap Map)
+{
+    // How deep the ball reaches past the goal plane, from 0 to its whole diameter. Only inside a goal mouth, so a ball
+    // beside the goal on a displaced-goal map stays plain. A full diameter is exactly the scoring rule.
+    const double Depth = FMath::Abs(Center.X) + Radius - APaddleArena::GoalLine;
+    if (Depth <= 0.) return 0.;
+    const FPaddleGoal Goal = APaddleArena::GoalAt(Map, Center.Y);
+    if (FMath::Abs(Center.Y - Goal.CenterY) > Goal.HalfWidth || Center.Z < Goal.Base
+        || Center.Z > Goal.Base + APaddleArena::GoalHeight) return 0.;
+    return FMath::Min(Depth, 2. * Radius);
+}
+
+void APaddleBall::UpdateGoalTint()
+{
+    if (!TintArena.IsValid())
+        for (TActorIterator<APaddleArena> It(GetWorld()); It; ++It) TintArena = *It;
+    const FVector Center = SkinRoot->GetComponentLocation();
+    const EPaddleMap Map = TintArena.IsValid() ? TintArena->GetMap() : EPaddleMap::Standard;
+    const double Depth = IsHidden() ? 0. : GoalTintDepth(Center, Map);
+    GoalTint->SetVisibility(Depth > 0.);
+    if (Depth <= 0.)
+    {
+        TintDepth = 0.;
+        return;
+    }
+    GoalTint->SetWorldLocationAndRotation(Center, FQuat::Identity);
+    const int32 Side = Center.X > 0. ? 1 : -1;
+    if (Side != TintSide)
+    {
+        // The goal at +X is orange's: blue scores there.
+        PaddleVisuals::SetColor(*GoalTint, FadeMaterial, Side > 0 ? FLinearColor(1.f, .15f, .012f, .68f)
+            : FLinearColor(.008f, .35f, 1.f, .68f));
+        TintSide = Side;
+        TintDepth = -1.;
+    }
+    if (Depth == TintDepth || (FMath::Abs(Depth - TintDepth) < .5 && Depth < 2. * Radius)) return;
+    TintDepth = Depth;
+    // A spherical cap just outside the skin, around the axis into the goal, cut where the plane crosses the ball.
+    constexpr double Shell = Radius * 1.025;
+    const double Edge = FMath::Acos(FMath::Clamp(1. - Depth / Radius, -1., 1.));
+    constexpr int32 Rings = 12, Segments = 40;
+    const auto Point = [Side](double Polar, double Around)
+    {
+        return Shell * FVector(Side * FMath::Cos(Polar), FMath::Sin(Polar) * FMath::Cos(Around), FMath::Sin(Polar) * FMath::Sin(Around));
+    };
+    PaddleVisuals::FMesh Cap;
+    for (int32 Ring = 0; Ring < Rings; ++Ring)
+    {
+        const double A = Edge * Ring / Rings, B = Edge * (Ring + 1) / Rings;
+        for (int32 Step = 0; Step < Segments; ++Step)
+        {
+            const double C = UE_TWO_PI * Step / Segments, D = UE_TWO_PI * (Step + 1) / Segments;
+            // Wind outward on either side of the court.
+            if (Side > 0) Cap.AddFace(Point(A, C), Point(B, C), Point(B, D), Point(A, D));
+            else Cap.AddFace(Point(A, D), Point(B, D), Point(B, C), Point(A, C));
+        }
+    }
+    Cap.WriteTo(*GoalTint, false);
+}
+
 void APaddleBall::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -302,6 +370,7 @@ void APaddleBall::Tick(float DeltaSeconds)
         SetActorHiddenInGame(false);
     }
     UpdateInlays();
+    UpdateGoalTint();
     FHeightCue Cue = MeasureHeightCue();
     for (UProceduralMeshComponent* Part : {GroundRing.Get(), HeightArcs.Get(), HeightNotch.Get()})
     {
@@ -757,7 +826,7 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
     if (Change >= 1100.0) FlashTime = LastCarHit;
-    Hitter->PlayContact(Change);
+    Hitter->PlayContact(Change, Center);
     LastHitVelocity = Velocity;
 }
 

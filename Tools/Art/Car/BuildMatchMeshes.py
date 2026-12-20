@@ -200,47 +200,56 @@ def ball():
                 for t in circular(112)] for lat in [(j-28)*pi/56 for j in range(1,56)]], seam)
     mesh.export("SM_Orbit")
 
-def wheel():
+def wheel(lod=0):
     mesh = Mesh()
+    # Lower levels keep every circle exactly round with fewer segments and drop the
+    # finest grooves. Automatic reduction pushed the tread up to 2.5 cm out of round.
+    keep = (1, .5, .3)[lod]
     # Outboard face at +Y. Left wheels are yawed 180 degrees at runtime.
     def spin(points, mat, n=64, centre=(0, 0), solid=False):
-        lathe(mesh, (centre[0], 0, centre[1]), 1, points, mat, n, not solid)
+        lathe(mesh, (centre[0], 0, centre[1]), 1, points, mat, max(6, round(n * keep)), not solid)
 
     tread = [(-8.9, 17), (-9.1, 21), (-8.7, 23), (-7.8, 24.3), (-6.7, 24.93)]
     for y in (-4.2, 0, 4.2):
         tread += [(y-.4, 25), (y-.32, 24.42), (y+.32, 24.42), (y+.4, 25)]
     tread += [(6.7, 24.93), (7.8, 24.3), (8.7, 23), (9.1, 21), (8.9, 17)]
     spin(tread, rubber, 96)
-    for r in (18.7, 21.7, 22.2):
-        spin([(8.96, r-.16), (9.18, r), (9.0, r+.16)], black)
-    for t in circular(56):
-        for side in (-1, 1):
-            # Inset sipe across the shoulder.
-            pipe(mesh, [(r*cos(t+u), side*y, r*sin(t+u)) for y, r, u in [
-                (4.7, 24.88, 0), (6.6, 24.86, .03), (7.76, 24.25, .048), (8.5, 23.3, .054)]], .11, black, 5)
+    if lod < 2:
+        for r in (18.7, 21.7, 22.2):
+            spin([(8.96, r-.16), (9.18, r), (9.0, r+.16)], black)
+        for t in circular(56 // (lod + 1)):
+            for side in (-1, 1):
+                # Inset sipe across the shoulder.
+                pipe(mesh, [(r*cos(t+u), side*y, r*sin(t+u)) for y, r, u in [
+                    (4.7, 24.88, 0), (6.6, 24.86, .03), (7.76, 24.25, .048), (8.5, 23.3, .054)]], .11, black,
+                    5 - 2 * lod)
     spin([(-9, 18.1), (8.96, 18.1), (9.22, 17.7), (9.18, 16.8),
           (8.85, 16.5), (-9, 16.5)], trim)
     spin([(9.1, 17.68), (9.32, 17.65), (9.33, 17.31), (9.08, 17.2)], alloy)
     spin([(-5, 16.6), (-4, 16.6)], black, solid=True)
     spin([(1, 13.95), (2, 14), (2.12, 6), (1, 6)], alloy)
-    for r in (9, 10.5, 12.5, 13.8):
-        spin([(2, r-.12), (2.16, r), (2, r+.12)], trim)
+    if lod < 2:
+        for r in (9, 10.5, 12.5, 13.8):
+            spin([(2, r-.12), (2.16, r), (2, r+.12)], trim)
     block(mesh, (-11.6, 3.1, 0), (4.8, 3.1, 12.1), surface((.97, .175, .007), .31, .19), 1.4, 1)
     # Five split spokes, polished highlights along each leading edge.
     for a in circular(5):
         def polar(x, y, z):
             return (x*cos(a)-z*sin(a), y, x*sin(a)+z*cos(a))
         for side in (-1, 1):
-            mesh.loft([[polar(r, y+dy, side*(s+dz)) for dy, dz in rect(1.05, w, .29, 2)]
+            mesh.loft([[polar(r, y+dy, side*(s+dz)) for dy, dz in rect(1.05, w, .29, 2 - lod // 2)]
                        for r, y, s, w in [(3, 5.85, .85, 1.14), (7, 7.68, 1.3, 1.1),
                                            (13, 8.0, 3.65, .78), (16.9, 7.52, 4.65, .95)]], alloy)
-            pipe(mesh, [polar(r, y, side*s) for r, y, s in
-                        [(4.6, 7.66, 1.53), (7, 8.74, 1.86), (13, 9.05, 4.0), (16, 8.65, 4.96)]], .115, steel, 5)
-        spin([(7.2, .65), (8.0, .61)], steel, 8, (3.3*cos(a), 3.3*sin(a)), True)
+            if lod < 2:
+                pipe(mesh, [polar(r, y, side*s) for r, y, s in
+                            [(4.6, 7.66, 1.53), (7, 8.74, 1.86), (13, 9.05, 4.0), (16, 8.65, 4.96)]], .115, steel,
+                     5 - 2 * lod)
+        if lod < 2:
+            spin([(7.2, .65), (8.0, .61)], steel, 8, (3.3*cos(a), 3.3*sin(a)), True)
     spin([(1, 5.6), (6.9, 5.1), (7.58, 4.1)], trim, solid=True)
     spin([(7.28, 2.4), (7.9, 2.3)], steel, 32, solid=True)
     spin([(7.9, 2), (8.12, 1.8)], black, 32, solid=True)
-    mesh.export("SM_RallyWheel")
+    mesh.export("SM_RallyWheel" + (f"_LOD{lod}" if lod else ""))
 
 
 def outlet():
@@ -463,6 +472,7 @@ def body():
 
 if __name__ == "__main__":
     body()
-    wheel()
+    for level in range(3):
+        wheel(level)
     outlet()
     ball()

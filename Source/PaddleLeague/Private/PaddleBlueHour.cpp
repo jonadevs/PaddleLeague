@@ -38,6 +38,14 @@ void PaddleVenue::FScene::BlueHour()
         Unshadowed.Beam(P,Q,T>1.3 ? 142 : 32,Steel);
         if (T<.02) Lights.Beam(P-27*Z,Q-27*Z,17,Light);
     }
+    // A steel sill carries the ribs down to the deck, closing the gap at the base of the dome.
+    // Its top stops just under the lowest light strip.
+    for (int I=0; I<128; ++I)
+    {
+        const V P = Shell(I*UE_TWO_PI/128,0)-126*Z, Q = Shell((I+1)*UE_TWO_PI/128,0)-126*Z;
+        const V D = (Q-P).GetSafeNormal()*12;
+        Unshadowed.Beam(P-D,Q+D,300,Steel,488);
+    }
     // A sluice with radial fasteners and an observation port at the blue end.
     const V Hatch(-8810,0,580);
     Lathe(Hatch,Hatch-2890*X,1490,1490,Teal,36);

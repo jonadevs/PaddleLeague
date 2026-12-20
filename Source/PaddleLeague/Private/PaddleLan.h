@@ -40,6 +40,8 @@ struct FPaddleCarView
     UPROPERTY()
     uint16 FormStep = 0;
     UPROPERTY()
+    uint32 WalkerState = 0;
+    UPROPERTY()
     uint16 Boost = 0;
     // A counter survives skipped snapshots, even with unlimited fuel.
     UPROPERTY()
@@ -115,6 +117,8 @@ struct FPaddleScore
     FVector_NetQuantize GoalCrossing = FVector::ZeroVector;
     UPROPERTY()
     FPaddleReplayPlan Replay;
+    UPROPERTY()
+    uint8 KickoffLeads = 0;
     UPROPERTY()
     FPaddleMatchStats Stats;
 

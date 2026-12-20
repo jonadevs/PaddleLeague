@@ -8,6 +8,8 @@ param(
     [string]$Style = 'Classic',
     [switch]$Kestrel,
     [switch]$CarReview,
+    # Review mode only: close views of the Kiln fireboxes, Blue Hour dome base or Soundcheck pendants and speakers.
+    [switch]$Detail,
     [ValidateRange(1024,65535)][int]$ToolsPort = 18793,
     [string]$Engine = (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine'),
     # Profile mode only: extra console commands for an experiment, e.g. 'r.Shadow.Virtual.Enable 0'. Profile runs
@@ -49,6 +51,10 @@ if ($Mode -eq 'WallRun') {
         $options += '-StyleReview'
         if ($Style -eq 'Breakwater') { $options += '-CoastReview' }
         if ($Style -in 'Cove','Glasshouse','PocketLeague','Soundcheck','BlueHour','Kiln','PaperValley','NightMail','Totality') { $options += '-VenueReview' }
+    }
+    if ($Detail) {
+        if ($Mode -ne 'Review' -or $Style -notin 'Kiln','BlueHour','Soundcheck') { throw 'Use -Detail with -Mode Review and -Style Kiln, BlueHour or Soundcheck.' }
+        $options += '-DetailReview'
     }
     if ($Mode -eq 'Probe') { $options += '-StyleProbe','-DisablePython' }
     # Car and ball fit previews: body, steering, boost, front wheel, roof carry and ground contact.

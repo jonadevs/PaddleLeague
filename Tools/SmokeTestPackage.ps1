@@ -163,15 +163,16 @@ catch { throw "Unlock Windows and run the test from the signed-in desktop." }
 finally { $graphics.Dispose(); $pixel.Dispose() }
 
 try {
-    # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on.
+    # Free Play, a 1v1 with boost, then Settings > Video, where the sixth row down (Show FPS) is switched on,
+    # then Interface for the boost meter and ball cam indicator.
     Invoke-Session 'first' @(
         'shot:home', 'tap:Down,Down,Down,Down,Enter,Right', 'wait:700', 'shot:garage', 'tap:Enter',
         'tap:Up,Up,Up,Up,Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
         'tap:Esc', 'shot:pause', 'tap:M', 'wait:700', 'tap:Down,Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
-        'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab,Tab', 'wait:400', 'shot:camera',
-        'tap:Tab', 'wait:300', 'shot:video',
+        'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab', 'wait:400', 'shot:camera',
+        'tap:Tab,Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',
-        'tap:Down,Right', 'shot:meter', 'tap:Down,Right', 'shot:ballcam',
+        'tap:Tab,Right', 'shot:meter', 'tap:Down,Right', 'shot:ballcam',
         'tap:M', 'shot:confirm', 'tap:Right,Enter', 'wait:1000', 'tap:C', 'wait:600', 'shot:courts',
         'tap:Right,Enter', 'wait:1500', 'shot:classic', 'tap:Right,Enter', 'wait:1500', 'shot:alpine',
         'tap:C', 'wait:1000', 'tap:Esc,M', 'wait:800', 'shot:home-alpine', 'tap:Up,Up', 'quit:menu')

@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-series). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -11,29 +11,14 @@ Reviewed for the [0.15.0 Private Match Series playtest](README.md#private-match-
 The [controller playtests](#controls-and-windows-release) cover alternate and shared bindings, court navigation and stick tuning. See [multiplayer](#multiplayer) for post-goal driving, nametags and SHIFT-01, and [camera checks](#camera-and-sound) for ledges, roof landings and goal floors.
 
 - [ ] Observe a new player switching ball cam without coaching. Identify whether the confusion comes from the active mode, controls or framing during overhead passes and sudden turns. Use the result to guide changes to the tutorial, indicator or tracking.
-- [ ] Check which goalposts and frame panels still fade together. Limit fading to parts blocking the view and restore them as the camera clears the frame.
 
-### Friends playtest · P2 · Free Play and training
+### Friends playtest · P2 · Audio
 
-- [ ] In Free Play, let the car and camera continue for one second after scoring so players can watch the existing goal celebrations. Score once, then reset and regenerate Reshuffle once. Manual reset should skip the wait. Keep matches, tutorials and drills unchanged.
-- [ ] Add a visible explosion at the impact point when a car is demolished. Show the same event to the driver who caused it and the driver who was hit. Leave respawn timing and existing demolition audio intact.
-- [ ] Give stalls a short, symmetric air-pressure burst with outward streaks. Keep it distinct from jump and flip effects, preserve ball visibility and leave physics unchanged.
-- [ ] Use Roof Carry as the reference and keep its preview. Show approach and contact direction in Striker, interception in Goalkeeper, boosted takeoff in Aerial, the transition onto the wall in Wall Ride, release timing in Flick, the rebound and second hit in Double Touch, and wheel contact and regained flip in Flip Reset.
-- [ ] Tune [Reshuffle](README.md#reshuffle) at 100% randomness. Two tiny obstacles are possible today. Trial a minimum of six, favour medium density and avoid small sparse layouts while retaining occasional dense or large parks. Preserve low manual counts at 0% and gradual variation between settings.
-
-### Friends playtest · P3 · Venues and audio
-
-- [ ] Identify the venue with the fireplace and move the logs from in front of the oven into the firebox.
-- [ ] Close the visible gap at the base of the Blue Hour dome.
-- [ ] Stop Soundcheck ceiling lamps flickering and correct the protruding centres of the subwoofers.
-- [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. Prioritize automatic recovery if a device changes or disappears.
+- [ ] Investigate missing Windows audio if the [headphone check](#camera-and-sound) reproduces it. Reconnecting restored audio during the playtest. A forced move to the default output already recovers: `PaddleLeague.Audio.DeviceSwap` passes and the engine follows device changes on its own. A repro needs the `LogAudioMixer` lines from `Saved\Logs` around the moment sound stops, so it is clear whether the device change was missed or the mixer fell back to silent output.
 
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Review [bot predictions](Source/PaddleLeague/Private/PaddleBot.cpp) when the ball is trapped near a wall or post. Improve tight turns where the bot repeatedly misses the ball.
-- [ ] Give opponents, the ball and impacts directional audio and distance falloff. Replace the fixed reduction for bot hits in [PaddleCar.cpp](Source/PaddleLeague/Private/PaddleCar.cpp).
-- [ ] Add lower-detail meshes for Modern Rally’s body and wheels in the [asset importer](Tools/Art/BuildMatchAssets.py).
 
 <a name="10-choose-a-visual-style"></a>
 
@@ -41,22 +26,18 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
-- [ ] Reduce [Classic’s lighting cost](Planung/ClassicBaseline/PerformanceReport.md). Compare fewer shadow-casting strips, emissive distant fixtures and a smaller bounce-light radius.
-
-### Test tools and documentation
-
-- [ ] Replace the mid-jump ball reset in the [wall-aerial test](Source/PaddleLeague/Private/PaddlePracticeTest.cpp). Drive from physics ticks and time the jump from the moving ball so the same approach works at every render rate.
-- [ ] Add `PaddleLeague.Fit` to the focused checks in [ValidateProject.ps1](Tools/ValidateProject.ps1).
-- [ ] Run [CompareStylePerformance.ps1](Tools/CompareStylePerformance.ps1) on the latest fullscreen capture during validation. Keep offscreen results separate.
 
 ## Tests still needed
 
 ### Multiplayer
 
+- [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
-- [ ] Check nametags when the ball passes in front of one or more cars in 1v1, 1v2 and 2v2, including bot teammates. Try overhead passes and screen edges with the scoreboard and goal banner visible. Keep names legible without covering the ball.
-- [ ] In online matches swap host and guest roles with SHIFT-01. Check both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
-- [ ] Check demolition effects on both PCs and in an offline duel. Verify one explosion per demolished car, including simultaneous demolitions, and none on a normal bump or respawn.
+- [ ] Check nametags in 1v1, 1v2 and 2v2, including bot teammates. Each name should stay fixed above its car without jumping, fade while the ball passes in front of that car and stay solid when the ball is behind it. Drive under the scoreboard and goal banner and along the screen edges: names should fade under the panels and only slide to stay on screen.
+- [ ] In a private online match on two PCs, listen as host and as guest to the other car. Its engine should follow its speed and throttle, boost should start with a puff, and jumps, dodges and landings should play once each, with no doubled sounds after a lag spike. Try 2v2 to hear three other cars at once.
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.3 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
+- [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
+- [ ] Compare demolition effects on two PCs and in an offline duel. Check that both drivers see one burst at the impact point per demolished car, including simultaneous demolitions. Check audio, the three-second respawn and no extra burst on a normal bump, reconnect or respawn.
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
 - [ ] Playtest [flexible teams](README.md#flexible-teams) in the Windows build. Run Offline Teams, then play two friends against bots, three friends plus a bot and human 1v2 over the Epic relay. Check kickoffs and defensive rotation at all four levels, change sides, reconnect, vote to skip and rematch, then compare Career views after restarting.
 - [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
@@ -76,8 +57,10 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Controls and Windows release
 
+- [ ] Open each of the six [Settings](README.md#settings) tabs at 16:9, 16:10 and ultrawide, from Home and in a match. Check the two Controls and Camera columns, the device chips and hint below the bindings, Video's short scroll, and that **Restore defaults** on each tab resets only that tab. Cycle the tabs with Tab and both shoulders, and click each one.
+- [ ] Open [Settings](README.md#settings) bindings with a physical controller, then press a keyboard key, then the controller again. Check the table switches each time and keeps the Main or Backup slot. Check it stays put while listening for a new input, while a stick or trigger rests slightly off centre, and when the mouse picks **Keyboard** or **Controller**. Rebind and clear both slots on each device, try Share and Swap, then restart and restore defaults.
 - [ ] Bind alternate Jump for keyboard and controller in [Settings](README.md#settings). In Free Play try both release orders, jump height and rapid double taps. Holding both controller buttons should preserve the flip. Check clearing either binding, sharing, swapping, saving and reloading.
-- [ ] In [View & stick](README.md#settings), try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
+- [ ] On the Settings [Controller](README.md#settings) tab, try the live stick test on Xbox and PlayStation pads. Compare Per axis at 1.00 with an older save, then change steering and aerial sensitivity independently through 3.00. Check switching on takeoff and landing, wall steering, roll, neutral jumps and flips in Free Play and as a guest. Recheck saved dead zones, camera swivel and reset to defaults.
 - [ ] Compare full and partial diagonals and cardinal directions in Circular and Square with the player's Steam Input square profile. Disable external shaping for the native test. Check a remapped stick, drift and returning to menu navigation after testing.
 - [ ] In [Settings](README.md#settings), share Air roll with Reverse on L2 / LT, then with Powerslide on L1 / LB. Verify partial reverse, full trigger, takeoff and landing while held, release and clearing one action. Check Share, Swap and Cancel by pad, keyboard and mouse, then restart and restore defaults.
 - [ ] Playtest [Change court](README.md#court-selection) with physical PlayStation and Xbox controllers and a mouse. On Reshuffle use Down, then try Triangle / Y. Adjust all three sliders, check focus at 100% randomness, lower it again and repeat as lobby host. Check all thumbnails in a packaged build, cancellation after tuning Reshuffle, scenery swaps mid-dribble, kickoff after switching maps and the saved map and scenery after restart.
@@ -88,6 +71,11 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Driving and ball control
 
+- [ ] In Free Play, toggle **Unlimited boost** in the pause menu with the mouse, keyboard and a controller. Check that the switch sits under **Show while driving** at 16:9 and ultrawide, that the meter reads full while it is on, and that the choice survives a restart. Lessons, training challenges and bot duels should still use normal boost. `Practice.FreePlayBoost` covers the rule headless.
+- [ ] Compare quick left-right reversals in Free Play on keyboard and a controller, with grip and while powersliding, against RL. A new profile uses the 20% stick dead zone and car cam now follows turns at the retail rate ([turn reversal](Planung/PhysicsComparison.md#turn-reversal-19-december-2026)). If grip reversals still feel slow, record a clip so the yaw response can be compared frame by frame. Older profiles keep 40% until **Restore defaults** on the Controller tab.
+- [ ] Wall dash and wave dash on the floor, a side wall and a bank in Free Play, in both cameras. The view should stay put through each hop, and a real jump off the wall should still hand over to the air view in about 0.3 s. `Camera.Motion` scripts these hops, assuming a wall dash stays within about 15 cm of the wall for under 0.15 s. If a real wall dash leaves the wall farther or for longer, the view still dips. Note how far it gets, so the `Stay` limits in `CalcCamera` can be tuned.
+- [ ] Compare ball cam with RL clips of low bounces, lobs, overhead passes and fast sideways balls. Ball cam now follows the [retail rule](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026), measuring the ball's pitch from the lens. That matched the telemetry better than measuring from the focus: the view holds Angle until about 30°, then rises slowly. If lobs tilt too much or too little, tune the five `BallCam` constants at the top of `PaddleCar.cpp`. Also check that a ball flying over the lens swings the view round smoothly.
+- [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.
 - [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.
@@ -96,7 +84,8 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Play a wall aerial from the ground through landing, then try air dribbles, double touches and flip resets with keyboard and gamepad.
 - [ ] Cross each Standard goal taper in both directions, diagonally, in reverse and while sliding. Roll the ball across the join. Shoot just inside and outside every Raised Goals corner at both ends and check for one score per valid shot.
 - [ ] In [Split Goals](README.md#split-goals), score through both openings at each end and rebound off the divider. Check that each valid crossing counts once on both peers and that Free Play’s Defend shot picks the nearer opening.
-- [ ] Sample several hundred seeded Reshuffle layouts across randomness levels. Check counts, size distribution, symmetry, collision and clear routes to kickoff, goals, pads and respawns.
+- [ ] Play [Reshuffle](README.md#reshuffle) at 100% randomness over a dozen goals. Check that parks feel medium-dense with no near-empty layouts, that six-obstacle parks use larger pieces and that dense or large parks still appear now and then. Step randomness from 0% to 100% and confirm the park changes gradually.
+- [ ] Extend `PaddleLeague.Reshuffle.Layouts` to randomness levels between 10% and 90%, and to clear routes into both goals and real collision. It already covers 512 seeds at 0%, 50% and 100% for counts, random sizes, symmetry, spacing, pads, kickoff routes and respawns.
 - [ ] In [Reshuffle](README.md#reshuffle), compare obstacle placement and collision across peers after a goal and a reconnect. Check that the park changes at kickoff and the host’s slider settings persist.
 - [ ] Follow the [bike playtest](Planung/BikePlaytest.md). Compare automatic and manual lean, stock and +10% acceleration, shoulder contact, saves, side landings, wall transitions and respawns.
 
@@ -104,15 +93,17 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] Watch the goal-line tint on every venue and ball skin, in Free Play, a replay and as a guest. Roll a ball slowly across each goal line on Standard, Raised Goals and Split Goals, and check the tint reads clearly from the field and from behind the goal. At 4K Performance, compare frame time with the ball resting half over the line against the ball at midfield.
+- [ ] On headphones, play a bot duel in car cam and ball cam. Check that the opponent's engine, boost, jumps and landings come from its side and sit under your own car, and that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
 - [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) in [all 13 venues](PlayCinematics.cmd). Check the flyover on Standard and Reshuffle, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
 - [ ] Rock back and forth over the top edge of a Reshuffle obstacle in car cam. Check for sudden sideways swings or jolts as the camera rises. Land on the roof, slide sideways at low and high speed and recover. Check wall and ceiling exits.
-- [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Confirm ground-level goal floors and lines stay visible while obstructing posts and panels fade and restore. Check raised floors from below.
+- [ ] In both cameras, drive into and behind both ends on Standard, Raised Goals, Split Goals and Reshuffle. Check that only the obstructing sections of each post, crossbar and panel fade and restore. Look for seams in the trim and lamps. Confirm ground-level floors and lines stay visible and check raised floors from below.
 - [ ] Start with headphones connected, change the Windows default output, disconnect and reconnect during play. Check the game in Volume Mixer and whether sound returns without restarting.
 
-- [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
+- [ ] Try SHIFT-01 in Free Play on keyboard and gamepad. Run on Space and RT / R2, skate on Left Shift and RB / R1, then remap both and check the hint follows. Skate through a bank, steer along both walls, jump toward the ball and check the slide on release. Compare free orbit and ball cam near corners and goals. Listen for comfortable footstep volume, a smooth transition to rolling and clear takeoff and landing cues.
 - [ ] Playtest [SHIFT-01](README.md#shift-01) ball cam with keyboard and controller in Free Play and as a guest. Track a low ball at the bank and a close overhead pass. Check visibility past the shoulders, forward movement and the return to free orbit when switching forms. At the bank, check whether losing sight of the robot during an overhead pass makes it hard to steer.
 - [ ] Check height-marker contrast on grass and indoor floors in both cameras during carries, bounces and lobs. Decide whether side ticks help.
-- [ ] Recheck `Camera.WallView` at 120 FPS and mirrored roof exits in rendered and headless runs. If either diverges, capture test order, reset ticks, camera travel and the first differing physics step.
+- [ ] Investigate `Camera.WallView` at 120 FPS on Classic with camera distance 400. Both the standalone rendered run and the headless suite measured 143 cm of clearance on FarRight and 145 cm on FarCeiling against the 150 cm minimum. Recheck mirrored roof exits in both modes. If the runs diverge, capture test order, reset ticks, camera travel and the first differing physics step.
 - [ ] In Free Play, try powerslides, aerial recoveries, reverse flight and close overhead passes. Check for an early camera turn, a jump when switching views or a wrong heading after rear view. Compare with the [camera measurements](Planung/RLFeelResearch.md#camera-motion-checks-18-december-2026).
 - [ ] Review the Sport badge, Focus icon and Off settings during play. Check that the badge reflects remapped controls and Hold or Toggle mode, and that the indicator disappears in car cam.
 - [ ] Compare 86°, 90° and 110° views against matched footage. Measure wall framing, wheel visibility, swivel, shake and switching. Separate input, simulation and display delay before trying `p.AsyncInterpolationMultiplier 1`.
@@ -120,8 +111,10 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Graphics and performance
 
-- [ ] Check the fireplace, Blue Hour dome and Soundcheck lamps and speakers from floor, wall and elevated views on each graphics preset.
-- [ ] Verify Free Play celebrations last through the one-second delay, manual reset cancels any pending reset and the next goal counts once. Check Reshuffle timing and confirm drills and duels still use their own rules.
+- [ ] Play Classic after the [lighting change](Planung/ClassicBaseline/PerformanceReport.md#lighting-changes-on-18-december-2026) at 4K. Check that the ball's shadow still shows its height in the air and against the walls, the end walls behind the goals are not too dark, an inverted car stays visible, and no bright stripe crosses metallic paint at midfield. Confirm the gain with `CaptureStyle.ps1 -Mode Fullscreen`.
+- [ ] Play Modern Rally against a Modern Rally bot in Classic at 4K. Watch the opponent drive away to the far goal and back, and check for visible pops in the body, tyres or outlets as each level of detail switches.
+- [ ] Check the Kiln fireboxes, the sill at the base of the Blue Hour dome, and the pendant lamps and speakers in Soundcheck and Night Mail from floor, wall and elevated views on each graphics preset. Confirm the lamps no longer flicker in motion and the logs and goal flames stay inside the firebox. [Detail captures](README.md#court-selection) passed at the default preset.
+- [ ] After a Free Play goal, keep driving in both cameras for one second. Try skipping with R, View / Create or a ball shortcut. Preview and cancel a change of court while paused. Verify one score and one Reshuffle layout change per goal with no second reset. Check drills and duels still use their own timing.
 - [ ] Compare stalls with neutral second jumps, flips and cancels in both cameras on both peers. Look for one clear burst per stall without hiding the ball.
 
 - [ ] Playtest the [jump and flip effects](Tools/Art/README.md#jump-and-flip-effects) on both teams. Check wall and ceiling takeoffs, neutral second jumps, flip cancels and hard landings. Verify both players see a single underbody flash for each earned ball reset and none for ordinary touches. Watch the ball through diagonal flips with boost in chase and ball camera.
@@ -163,20 +156,21 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### High priority · Match highlights, progress and multiplayer
 
-- [ ] Save favourite goal replays for later viewing.
+- [ ] [0.17 Lobby Warm-up](Planung/MultiplayerRoadmap.md#017-lobby-warm-up) — Practise together and ready up from the pitch.
+- [ ] [0.18 Spectator Mode](Planung/MultiplayerRoadmap.md#018-spectator-mode) — Watch a full match without taking a driver seat or voting.
+- [ ] [0.19 Saved Goal Replays and Highlights](Planung/MultiplayerRoadmap.md#019-saved-goal-replays-and-highlights) — Save favourite goals for later viewing.
+- [ ] [0.20 Multiplayer Reliability and Performance](Planung/MultiplayerRoadmap.md#020-multiplayer-reliability-and-performance) — Measure and improve movement, frame times and reconnects under poor network conditions.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
-- [ ] **Spectate online.** Let a viewer watch an ongoing online match without occupying a driver seat or affecting ready checks and replay votes.
-- [ ] **Lobby practice.** Let players practise together while waiting for a match to start.
 - [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
 
 ### Medium-high priority · Arcade and custom games
 
 - [ ] **Arcade menu.** Feature Raised Goals, Split Goals and Reshuffle together. Explain what changes in each layout and keep Standard easy to find for competitive play.
+- [ ] **More arcade layouts.** The [map studies](Planung/Concepts/MapStudies/README.md#status) sketch 14 unbuilt ideas, such as a goal you can drive behind, an hourglass pitch, a bowl-shaped crater and a low-ceilinged cage. Prototype one at a time and keep kickoff routes, boost pads and respawns clear, as Reshuffle does.
 - [ ] **Custom rules.** Let hosts save presets for gravity, game speed, ball size, weight and bounce, boost regeneration, jumps, demolition rules and respawn time. Offer first-to-score targets alongside timed matches.
 
 ### Medium priority · Teamwork and player identity
 
-- [ ] **Team communication.** Add a pass request to [Quick Chat](README.md#quick-chat). Show teammate boost, off-screen direction and who is taking kickoff.
 - [ ] **Custom goal explosions.** Let players choose a personal scoring effect in the Garage and show it to everyone in the match alongside venue celebrations.
 - [ ] **Garage presets.** Save combinations of paint colours, finishes, decals, wheels, boost, goal explosions and player banners. Offer cosmetic unlocks through challenges and championships.
 - [ ] **Visible boost choices.** Show each driver’s equipped boost effect to everyone in a match. Today each viewer’s choice applies to every car.

@@ -80,8 +80,11 @@ struct FPaddleCameraSettings
     int32 PreviewChangeTime = 10;
     UPROPERTY()
     bool bCenterDot = false;
+    // Saves skip values equal to these defaults, so 40 stays the stored default and old profiles keep it.
+    // New profiles and Restore defaults use FreshDeadZone, the retail controller default.
     UPROPERTY()
     int32 DeadZonePercent = 40;
+    static constexpr int32 FreshDeadZone = 20;
     UPROPERTY()
     int32 SteeringSensitivity = 100;
     UPROPERTY()
@@ -149,7 +152,18 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     UPROPERTY()
     bool bResetNotice = true;
     UPROPERTY()
+    bool bTeamBoost = true;
+    UPROPERTY()
+    bool bTeamDirection = true;
+    UPROPERTY()
+    bool bTeamRespawn = true;
+    UPROPERTY()
+    bool bKickoffRole = true;
+    UPROPERTY()
     bool bShowBallControls = false;
+    // Free Play only. Saves from before this option have no value and start with it on.
+    UPROPERTY()
+    bool bFreePlayUnlimitedBoost = true;
     UPROPERTY()
     EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
     // Stable across changes to the Garage display order. None uses the first body in the roster.
@@ -214,10 +228,11 @@ public:
     static constexpr int32 ControlCount = static_cast<int32>(EPaddleControl::Count);
     static constexpr int32 DrivingCount = static_cast<int32>(EPaddleControl::PitchUp);
     static constexpr int32 FirstPreference = ControlCount + 2;
-    static constexpr int32 VideoCount = 14;
-    // Rows in the order the menu lists them. Video starts at DisplayModeRow.
+    // Rows in the order the menu lists them, tab by tab. ControlCount and ControlCount + 1 are
+    // the shared Restore defaults and Back actions.
     enum EPreferenceRow : int32
     {
+        // Camera
         CameraPresetRow = FirstPreference,
         ShakeRow,
         FieldOfViewRow,
@@ -234,10 +249,12 @@ public:
         PreviewRow,
         PreviewChangeRow,
         DotRow,
+        // Controller
         SteeringSensitivityRow,
         AerialSensitivityRow,
         StickShapeRow,
         DeadZoneRow,
+        // Video
         DisplayModeRow,
         ResolutionRow,
         RenderScaleRow,
@@ -245,13 +262,19 @@ public:
         VSyncRow,
         IdleFpsRow,
         ShowFpsRow,
+        QualityRow,
+        EnvironmentRow,
+        GrassRow,
+        // Interface
         BoostMeterRow,
         BallCamIndicatorRow,
         FlipStatusRow,
         ResetNoticeRow,
-        QualityRow,
-        EnvironmentRow,
-        GrassRow,
+        TeamBoostRow,
+        TeamDirectionRow,
+        TeamRespawnRow,
+        KickoffRoleRow,
+        // Audio
         MasterRow,
         EngineRow,
         EffectsRow,
@@ -259,16 +282,36 @@ public:
         CrowdRow,
         EndRow
     };
-    static constexpr int32 FirstVideo = DisplayModeRow;
-    static_assert(MasterRow == FirstVideo + VideoCount);
-    static constexpr int32 SectionCount = 5;
+    enum ESettingsTab : int32 { ControlsTab, CameraTab, ControllerTab, VideoTab, InterfaceTab, AudioTab, SectionCount };
+    // The first row of a tab, and one past its last row.
+    static constexpr int32 SectionStart(int32 Section)
+    {
+        return Section <= ControlsTab ? 0 : Section == CameraTab ? CameraPresetRow : Section == ControllerTab ? SteeringSensitivityRow
+            : Section == VideoTab ? DisplayModeRow : Section == InterfaceTab ? BoostMeterRow : Section == AudioTab ? MasterRow : EndRow;
+    }
+    static constexpr int32 SectionEnd(int32 Section) { return Section <= ControlsTab ? ControlCount : SectionStart(Section + 1); }
+    static constexpr int32 SectionOf(int32 Row)
+    {
+        int32 Section = ControlsTab;
+        while (Section + 1 < SectionCount && Row >= SectionStart(Section + 1)) ++Section;
+        return Section;
+    }
+    // Controls, Camera and Audio use the whole width in two columns or wide rows. The others keep a preview on the right.
+    static constexpr bool HasPreview(int32 Section) { return Section != ControlsTab && Section != CameraTab && Section != AudioTab; }
+    // Camera splits after Swivel speed: the chase view on the left, ball cam and the rest on the right.
+    static constexpr int32 CameraSplit = TransitionRow;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
+    // The bindings table shows one device at a time, with a Main and a Backup slot per action.
+    // The device follows the last keyboard or controller input. Left / Right picks the slot.
     enum class EDevice : uint8 { Keyboard, Alternate, Gamepad, AlternateGamepad, Count };
     bool EditingGamepad() const { return BindingDevice == EDevice::Gamepad || BindingDevice == EDevice::AlternateGamepad; }
+    bool EditingBackup() const { return BindingDevice == EDevice::Alternate || BindingDevice == EDevice::AlternateGamepad; }
     EDevice BindingDevice = EDevice::Keyboard;
     void SelectDevice(EDevice Device);
+    void SelectBindingSlot(bool bGamepad, bool bBackup) { SelectDevice(EDevice(2 * int32(bGamepad) + int32(bBackup))); }
     FKey EditingKey(int32 Row) const;
+    FKey GetSlotKey(int32 Row, bool bGamepad, bool bBackup) const;
     bool UsesPlayStation() const { return bPlayStation; }
     void SetPlayStation(bool bActive) { bPlayStation = bActive; }
     bool IsConfirmingQuit() const { return PendingExit == EExit::Quit; }
@@ -411,6 +454,8 @@ public:
     void ClearSelectedBinding();
     void SwitchMode();
     bool IsFreePlayPaused() const { return bFreePlayPause; }
+    // Sets Free Play's boost switch without saving it and applies the rule. Tests of normal boost turn it off.
+    void SetFreePlayUnlimitedBoost(bool bUnlimited);
     int32 GetPauseChoice() const { return PauseChoice; }
     void FocusPauseChoice(int32 Choice) { PauseChoice = Choice; }
     void ChoosePause(int32 Choice);
@@ -436,8 +481,8 @@ protected:
     void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class APaddleLanState; // Clears chat when a new lobby opens.
 #if WITH_DEV_AUTOMATION_TESTS
-    friend class APaddleLanState;
     bool bTestControllerInput = false;
     friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
@@ -455,6 +500,7 @@ private:
     friend class FPaddleKeyboardTest;
     friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
+    friend class FPaddleFreePlayBoostTest;
     friend class FPaddleControlTest;
     friend class FPaddleCameraMotionTest;
     friend class FPaddleWallViewTest;
@@ -604,3 +650,9 @@ private:
     void BackFromSettings();
     bool bCapturingBinding = false;
 };
+
+static_assert(APaddlePlayerController::SectionOf(APaddlePlayerController::ControlCount - 1) == APaddlePlayerController::ControlsTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::DotRow) == APaddlePlayerController::CameraTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::GrassRow) == APaddlePlayerController::VideoTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::KickoffRoleRow) == APaddlePlayerController::InterfaceTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::CrowdRow) == APaddlePlayerController::AudioTab);

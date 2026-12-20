@@ -1,7 +1,6 @@
 #include "PaddleCourtPicker.h"
 #include "PaddlePlayerController.h"
 #include "PaddleArena.h"
-#include "PaddleCar.h"
 #include "PaddleGameMode.h"
 #include "PaddleStyle.h"
 #include "Engine/World.h"
@@ -63,8 +62,8 @@ void APaddlePlayerController::CloseCourtPicker(bool bApply, bool bPlay)
             Preferences.OfflineMap = SavedMap;
             return;
         }
-        if (CourtResetsPlay())
-            if (auto* Car = GetPawn<APaddleCar>()) GetWorld()->GetAuthGameMode<APaddleGameMode>()->ResetPractice(*Car);
+        // Only a committed layout change replaces a pending Free Play goal and its park seed.
+        if (CourtResetsPlay()) GetWorld()->GetAuthGameMode<APaddleGameMode>()->ReturnToTraining();
     }
     bPickingCourt = false;
     MenuFeedback.Reset();

@@ -606,13 +606,17 @@ void APaddleCourtStyle::BuildGoal(double Side, const FPaddleGoal& Goal, const FL
     for (int32 Index = 0; Index < Sections.Num(); ++Index)
     {
         const auto& Section = Sections[Index];
-        const int32 Patch = SightFade.AddPatch(FTransform::Identity);
-        SightFade.AddPart(Patch, FrameMesh(Section.Frame));
-        SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Section.Paint, ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
-        auto* Light = PaddleVisuals::AddMesh(*this, Section.Light, GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp);
-        SightFade.AddPart(Patch, Light);
-        if (GoalShow) GoalShow->AddLamp(Side, Goal, *Light, Lamp);
-        if (bMotor) AddMotorTrim(Side, Goal, Index, Patch, Accent);
+        const FGoalTrim Trim = bMotor ? BuildMotorTrim(Side, Goal, Index) : FGoalTrim{};
+        for (const FGoalSlice& Slice : GoalSlices(Goal,Index))
+        {
+            const int32 Patch = SightFade.AddPatch(FTransform::Identity);
+            SightFade.AddPart(Patch, FrameMesh(Slice.Clip(Section.Frame)));
+            SightFade.AddPart(Patch, PaddleVisuals::AddMesh(*this, Slice.Clip(Section.Paint), ColorMaterial, Accent, PaddleVisuals::EMeshRole::Shaded));
+            auto* Light = PaddleVisuals::AddMesh(*this, Slice.Clip(Section.Light), GlowMaterial ? GlowMaterial.Get() : ColorMaterial.Get(), Lamp);
+            SightFade.AddPart(Patch, Light);
+            if (GoalShow) GoalShow->AddLamp(Side, Goal, *Light, Lamp);
+            if (bMotor) AddMotorTrim(Side, Goal, Trim, Patch, Slice, Accent);
+        }
         if (!Section.Return.Vertices.IsEmpty())
         {
             SightFade.AddPart(SightFade.AddPatch(FTransform::Identity),

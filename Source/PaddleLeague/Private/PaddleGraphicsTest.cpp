@@ -543,11 +543,11 @@ bool FPaddleGraphicsTest::RunTest(const FString& Parameters)
         : FString(TEXT("Editor viewport: only the saved choices and the style detail were checked"));
     AddInfo(Scope);
     UE_LOG(LogTemp, Display, TEXT("PaddleLeague.Settings.Graphics: %s"), *Scope);
-    // The View tab's reset leaves graphics alone.
+    // The Camera tab's reset leaves graphics alone.
     Player->SetGraphicsChoice(Active, ActiveChoice);
-    Player->SelectMenuSection(2);
+    Player->SelectMenuSection(APaddlePlayerController::CameraTab);
     Player->ActivateMenuRow(APaddlePlayerController::ControlCount);
-    TestTrue(TEXT("View reset keeps graphics"), P.GetGraphics(Active) == ActiveChoice);
+    TestTrue(TEXT("Camera reset keeps graphics"), P.GetGraphics(Active) == ActiveChoice);
 
     // 5. A damaged save is repaired on load, with everything valid kept.
     auto* Damaged = NewObject<UPaddleControllerSave>();

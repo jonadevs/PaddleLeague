@@ -1,4 +1,5 @@
 #include "PaddleGameMode.h"
+#include "PaddleTeam.h"
 #include "PaddleCinema.h"
 #include "PaddleCourtGeometry.h"
 #include "PaddleScript.h"
@@ -287,8 +288,12 @@ FTransform APaddleGameMode::RespawnPlacement(int32 Index, bool bOrange)
 
 void APaddleGameMode::RunScript(const TSharedRef<FPaddleScript>& Script)
 {
-    FScopeLock Lock(&ScriptLock);
-    PendingScript = Script;
+    {
+        FScopeLock Lock(&ScriptLock);
+        PendingScript = Script;
+    }
+    // Scripts measure normal boost. A car that had unlimited boost keeps its full tank until the script places it.
+    ApplyBoostRule();
 }
 
 APaddleCar* APaddleGameMode::SpawnRival(const FTransform& Start, int32 Seat)
@@ -409,7 +414,23 @@ void APaddleGameMode::StepDuel(APaddleCar& Car, APaddleCar& Rival, APaddleBall& 
         if (IsValid(Driver)) StepRespawn(*Driver);
     if (Phase == EDuelPhase::Kickoff)
     {
-        if (!StepBall.HasKickoffTouch()) return;
+        if (!StepBall.HasKickoffTouch())
+        {
+            // Give the designated driver time to launch before an idle player's bot takes over.
+            if (Drivers[2] && RuleSteps - LiveStart == PaddlePhysics::StepsFor(.75))
+            {
+                for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
+                {
+                    const auto* Lead = Drivers[I].Get();
+                    if (!(KickoffLeads & (1 << I)) || !IsValid(Lead) || Lead->IsBotDriver() ||
+                        !Lead->GetStepBody() || Lead->GetStepBody()->V().SizeSquared2D() >= 80.*80.) continue;
+                    for (int32 J = 0; J < UE_ARRAY_COUNT(Drivers); ++J)
+                        if (IsValid(Drivers[J]) && Drivers[J]->IsBotDriver() && Drivers[J]->IsOrange() == Lead->IsOrange())
+                            AssignKickoff(J);
+                }
+            }
+            return;
+        }
         Phase = EDuelPhase::Playing;
     }
     else
@@ -914,6 +935,7 @@ void APaddleGameMode::StartDuel()
 {
     APaddleCar* Car = GetPlayerCar();
     if (!Car || (IsDuel() && Phase != EDuelPhase::Finished)) return;
+    bFreePlayResetPending = false;
     if (Car->IsShiftActive()) ResetPractice(*Car);
     if (!IsValid(Drivers[1]))
     {
@@ -934,8 +956,24 @@ void APaddleGameMode::StartDuel()
     Trace = {.bKeepStates = Trace.bKeepStates};
     MatchRandom.Initialize(MatchSeed);
     RequestKickoff();
+    ApplyBoostRule();
     const auto Venue = State ? EPaddleVisualStyle(State->Lobby.Arena) : Style ? Style->GetStyle() : EPaddleVisualStyle::Count;
     if (FPaddleCinema::Supports(Venue)) PhaseSteps += PaddlePhysics::StepsFor(FPaddleCinema::Intro);
+}
+
+void APaddleGameMode::ApplyBoostRule()
+{
+    if (bLan) return;
+    APaddleCar* Car = GetPlayerCar();
+    if (!Car) return;
+    // Scripted reference runs always measure the normal boost rules.
+    bool bScripted;
+    {
+        FScopeLock Lock(&ScriptLock);
+        bScripted = ActiveScript.IsValid() || PendingScript.IsValid();
+    }
+    const auto* Player = Cast<APaddlePlayerController>(Car->GetController());
+    Car->SetFreePlayBoost(!bScripted && !IsDuel() && !InGuidedPractice() && Player && Player->GetPreferences().bFreePlayUnlimitedBoost);
 }
 
 void APaddleGameMode::SkipIntroduction()
@@ -948,6 +986,7 @@ void APaddleGameMode::ReturnToTraining()
 {
     if (bLan) return;
     EndGuidedPractice();
+    bFreePlayResetPending = false;
     GoalAnnouncementUntil = 0;
     Phase = EDuelPhase::Training;
     bKickoffPending = false;
@@ -977,6 +1016,19 @@ void APaddleGameMode::RequestKickoff()
     Phase = EDuelPhase::Countdown;
     PhaseSteps = PaddlePhysics::StepsFor(FPaddleCinema::Countdown);
     bKickoffPending = true;
+    KickoffLeads = 0;
+}
+
+void APaddleGameMode::AssignKickoff(int32 Seat)
+{
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
+    {
+        auto* Driver = Drivers[I].Get();
+        if (!IsValid(Driver) || Driver->IsOrange() != Drivers[Seat]->IsOrange()) continue;
+        KickoffLeads &= ~(1 << I);
+        if (Driver->IsBotDriver()) Driver->bCoverTeammate = I != Seat;
+    }
+    KickoffLeads |= 1 << Seat;
 }
 
 void APaddleGameMode::PlaceKickoff(APaddleBall& StepBall)
@@ -984,14 +1036,21 @@ void APaddleGameMode::PlaceKickoff(APaddleBall& StepBall)
     // Each team gets the same mirrored pair, even after arbitrary swaps.
     const int32 First = MatchRandom.RandRange(0, UE_ARRAY_COUNT(KickoffSpots) - 1);
     const int32 Second = First == 4 ? 0 : (First ^ 1);
-    bool Taken[2] = {};
-    for (auto& Driver : Drivers)
+    const auto& A = KickoffSpots[First];
+    const auto& B = KickoffSpots[Second];
+    const bool FirstGoes = PaddleTeam::FirstGoes({A.X,A.Y}, {B.X,B.Y});
+    int32 Lead[2] = {INDEX_NONE, INDEX_NONE};
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Drivers); ++I)
     {
+        auto* Driver = Drivers[I].Get();
         if (!IsValid(Driver)) continue;
         const bool Orange = Driver->IsOrange();
-        Driver->PlaceInStep(KickoffPlacement(Taken[Orange] ? Second : First, Orange));
-        Taken[Orange] = true;
+        const bool Taken = Lead[Orange] != INDEX_NONE;
+        Driver->PlaceInStep(KickoffPlacement(Taken ? Second : First, Orange));
+        if (!Taken || !FirstGoes) Lead[Orange] = I;
     }
+    for (int32 Seat : Lead)
+        if (Seat != INDEX_NONE) AssignKickoff(Seat);
     StepBall.ResetInStep(BallStart);
     if (IsValid(Arena)) Arena->ResetBoostPads();
     bKickoffPending = false;
@@ -1113,6 +1172,7 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         if (auto* State = GetGameState<APaddleLanState>()) State->Publish(*this, MatchBodies());
         return;
     }
+    ApplyBoostRule();
     // The match rules run inside the physics step (StepDuel).
     if (Phase == EDuelPhase::Finished)
         if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
@@ -1134,19 +1194,26 @@ void APaddleGameMode::Tick(float DeltaSeconds)
         }
         return;
     }
+    // Keep physics and the chase camera live, but ignore rebounds and further
+    // crossings until the same reset used by the manual shortcut ends the goal.
+    if (bFreePlayResetPending)
+    {
+        if (Car && GoalAge() >= 1.) ResetPractice(*Car);
+        return;
+    }
     if (bScored)
     {
         GoalCrossing = Ball->GetActorLocation();
         ++GoalsScored;
-        RegeneratePark();
         GoalAnnouncementUntil = GetWorld()->GetTimeSeconds() + 1.5;
         if (Car)
         {
+            bFreePlayResetPending = true;
             Car->PlayGoal();
-            ResetPractice(*Car);
         }
         else
         {
+            RegeneratePark();
             Ball->ResetTo(BallStart);
         }
     }
@@ -1176,6 +1243,13 @@ float APaddleGameMode::GoalAnnouncementOpacity() const
 void APaddleGameMode::ResetPractice(APaddleCar& Car)
 {
     if (IsDuel()) return;
+    ApplyBoostRule();
+    if (bFreePlayResetPending)
+    {
+        bFreePlayResetPending = false;
+        if (!InGuidedPractice()) RegeneratePark();
+        else GoalAnnouncementUntil = 0;
+    }
     if (Challenges.InProgress() && IsValid(Ball))
     {
         Challenges.Reset(Car, *Ball);

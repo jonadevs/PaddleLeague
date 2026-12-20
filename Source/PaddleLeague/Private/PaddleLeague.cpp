@@ -7,9 +7,9 @@ public:
     void StartupModule() override
     {
         FDefaultGameModuleImpl::StartupModule();
-        // Private series, arena votes and match-scoped result actions.
-        FNetworkVersion::SetGameNetworkProtocolVersion(14);
-        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(14);
+        // SHIFT-01 runs on its own button, a new bit in the driving input that older builds would ignore.
+        FNetworkVersion::SetGameNetworkProtocolVersion(18);
+        FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(18);
     }
 };
 

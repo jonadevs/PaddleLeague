@@ -4,6 +4,8 @@
 
 **Afternoon session.** For the controller defaults and the non-visual tasks merged as #24–#28, see the [afternoon session](#afternoon-session-15-december-controls-and-non-visual-tasks).
 
+**Backlog session (18–20 December).** For the backlog work merged while Jona was away and what is still open, see the [backlog session](#backlog-session-1820-december).
+
 Start with the [final release results](#combined-release-validation-final), [art validation guide](#for-codex-validating-new-car-ball-and-venue-art) and [corrected lighting report](ClassicBaseline/PerformanceReport.md#lighting-in-detail). The four fixed-step editor runs verify gameplay at those simulation rates. For measured rendering speed, see the [native fullscreen results](ClassicBaseline/README.md#fullscreen-baseline).
 
 ## 1. Tasks
@@ -485,3 +487,48 @@ Built from `7219193` and run with the full suite (35 tests, `-NullRHI -UseFixedT
 - The editor is built from the merged `main`.
 - The `-PaddleBallScreens` runs rewrote the capture images in `Saved/Screenshots/WindowsEditor` (untracked).
 - No user settings, saves or packaged builds were changed. The packaged builds in `Build\Windows` don't have the new controller defaults until they are packaged again.
+
+## Backlog session (18–20 December)
+
+Jona asked Claude to work through **Open work** in [TODO.md](../TODO.md) from top to bottom while away, merging each finished item to `main` and skipping anything that needs a playtest or Jona's judgement of how something looks. Status checked on 20 December 2026: everything from this session is on GitHub `main`, and no branch or working copy from it is left.
+
+### Merged
+
+| Commit | Change |
+|---|---|
+| `b0958b8` | Venue fixes |
+| `c1057ac` | Reshuffle tuning |
+| `cc48a72` | Training challenge previews show each drill's key moment |
+| `c893e52` | Game sound keeps playing when Windows switches output device. The missing-sound report from the playtest was not reproduced, so its backlog item stays open |
+| `d3f8c72` | Bots no longer circle or back away from a ball trapped at a wall or in a corner. The far corner went from 6.2 to 4.7 s; checked by `PaddleLeague.Duel.BotTrappedBall` |
+| `0e92598` | Other players' hits, ball bounces and demolitions are panned to their side and fade with distance. Far sounds keep about 40% of their volume ("gentle fade", Jona's choice) |
+| `672e1ba` | Modern Rally levels of detail: a distant car draws about 12,800 triangles instead of 106,700. The simpler wheels are built in Blender, because automatic reduction made the tyres out of round |
+| `d32291f` | Classic lighting about 5 ms faster per frame at 4K (Kickoff 59 → 83 FPS). See [the lighting changes](ClassicBaseline/PerformanceReport.md#lighting-changes-on-18-december-2026) |
+| `b8fa632` | Quick validation also runs the strict car fit checks and compares the newest fullscreen timing with the previous one |
+| `4f09d60` | The wall-aerial test in `PaddleLeague.Practice.BallPlay` runs on physics steps and gives identical results at 60, 120, 200 and 240 FPS |
+
+Two follow-ups this session added, opponent engine and boost sounds and the `Practice.Shift01` timeout at 240 FPS, were done separately in `5063160` and `74a0fdf`.
+
+### Comparison images
+
+The source captures were in working copies that have since been removed. Smaller copies are kept here:
+
+- [Classic lighting](Backlog1218/ClassicLighting.jpg): five views, each in three versions. **base** is the old lighting, **comboB** the merged one, and **comboC** the merged one with four shadow-casting roof strips (1.2 ms slower and not visibly different). `L` is the average brightness of the view. The end wall behind the goal came out about 6% darker; elsewhere brightness stayed within 2%.
+- [Modern Rally levels of detail](Backlog1218/RallyLevelsOfDetail.jpg): levels 0–3 side by side from three angles.
+
+### Still open
+
+**Open work** has five items, none of which an agent can finish alone:
+
+- Watch a new player switch ball cam without coaching (needs Jona and a new player).
+- Missing Windows sound (waits for it to happen again, with the log from that moment).
+- Roof-carry tuning (waits for its native-scale playtest).
+- Alpine Dusk painted-turf trial (a question of how it looks).
+- Classic shadows and floor reflections (a question of how it looks).
+
+**Tests still needed** has 119 hands-on checks. The ones this session added:
+
+- Classic lighting: does the ball's shadow still show its height, and is the end wall too dark?
+- Sound direction on headphones.
+- Whether Modern Rally visibly pops when it switches level of detail.
+- Bots at walls and in corners in a real match.

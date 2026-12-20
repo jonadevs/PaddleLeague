@@ -21,7 +21,9 @@ The largest weak hit lost 23.6% of its exit speed even though the extra push mat
 
 **Regression coverage.** `PaddleLeague.Reference.Impact` retains 23 reference shots and mirrors lateral cases. It checks the first touch, car recoil, ball spin magnitude (2% or 0.15 rad/s), exit velocity and ten ticks of free flight from the measured exit. `Reference.Ball` checks the first rebound tick and exit velocities for the floor and wall. All 80 headless automation tests passed at 120 FPS on Windows. Ball, BallTouch, Impact, Pinches and RoofCarry also passed at 60 and 240 FPS. The two-player LAN check passed with 80 ms round trip, 10 ms jitter and 1% packet loss.
 
-These are simulator measurements. Retail gameplay, arena seams, simultaneous impacts and sustained carries into flicks still need direct comparison. The older source-based baseline follows.
+**Playtest.** The player confirmed that hits felt good after the fix in `80865fc`. The timing difference above is a simulator measurement. Its effect on fast glancing hits and oncoming returns remains unverified.
+
+Retail gameplay, arena seams, simultaneous impacts and sustained carries into flicks still need direct comparison. The older source-based baseline follows.
 
 ## After the native port
 

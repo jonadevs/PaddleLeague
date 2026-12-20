@@ -140,7 +140,7 @@ Use the [physics comparison](Planung/PhysicsComparison.md) for the baseline. Use
 - [ ] **P05 · Driving.** Measure turning, braking, coasting, slides, boost depletion and repeated supersonic threshold crossings.
 - [ ] **P06 · Flight.** Check jump taps and holds, aerial control, wall departures and second presses just before, at and after expiry.
 - [ ] **P07 · Flips and recovery.** Trace stick thresholds, diagonal and speed flips, cancels, stalls, reset eligibility and recovery on banks and goal frames.
-- [ ] **P08 · Touches.** Compare sustained contact, carries, flicks, pinches and simultaneous car hits against RocketSim. Record timing, exit speed, direction and spin. Playtest fast glancing hits and oncoming returns, including first touches that register one tick early.
+- [ ] **P08 · Touches.** Check whether the [one-tick timing difference](Planung/PhysicsComparison.md#isolated-car-hits-and-ball-flight) affects fast glancing hits and oncoming returns. Compare sustained contact, carries, flicks, pinches and simultaneous car hits against RocketSim. Record timing, exit speed, direction and spin.
 - [ ] **P09 · Car collisions.** Verify bump cooldowns, glancing and mutual demolitions, seeded respawns and the complete return to play in a real duel.
 - [ ] **P10 · Match rules.** Check all 34 pads, contested pickups, mirrored kickoffs, scoring thresholds, last-ball floor contact, overtime and resets.
 - [ ] **P11 · Feedback.** Confirm camera and sound options leave physics traces unchanged. Check speed cues, touch colours and impact timing against the same events.

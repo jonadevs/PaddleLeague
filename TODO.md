@@ -152,7 +152,7 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Very high priority · Learning and solo play
 
-- [ ] **Single-player championship.** Start with a small league of named rivals with distinct playing styles, a fixture list, standings, a final and a trophy. Save progress between sessions. Explore themed cups across venues and layouts.
+- [ ] **[Single-player championship](Planung/SoloRoadmap.md#first-season).** Give seven named rivals distinct playing styles. Save fixtures and standings per Career profile, then take the top four through playoffs to a trophy final.
 
 ### High priority · Match highlights, progress and multiplayer
 

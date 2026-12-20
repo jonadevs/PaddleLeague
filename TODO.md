@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the 0.16.2 playtest with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the [0.16.3 multiplayer handoff](Planung/MultiplayerRoadmap.md#handoff-for-0163) with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -48,7 +48,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
 - [ ] Repeat the [two-PC internet playtest](README.md#two-pc-playtest) with each PC hosting in turn. Try rapid neutral, forward and diagonal double taps with and without boost. Watch for an extra impulse, cancelled flip or camera snap. Save the guest’s [network CSV](README.md#playtest-diagnostics) and match time if it recurs.
-- [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
+- [ ] Run a [four-PC 2v2 match](README.md#four-pc-playtest) over the live Epic relay. Keep the host and guest [network CSVs](README.md#playtest-diagnostics) as a baseline for 0.20. Check identities, team changes, nameplates, host and guest pings, simultaneous kickoffs, guest collisions, demolitions, goals and rematch votes.
 - [ ] Compare [match statistics](README.md#match-statistics) on all four PCs after a pass, a deflected shot, a save and an own goal. Check scorer, assist, speed and MVP. Verify that reconnecting and changing cars at full time keep totals, and that a rematch clears them.
 - [ ] In a [private lobby](README.md#match-lobby), cancel a guest removal and then confirm one. Check that the seat opens, ready votes clear and the removed guest stays out until they manually rejoin. Try a mismatched build and check the version message.
 - [ ] On separate PCs over LAN and online, compare rebounds, scores and clocks. Open local settings during play, disconnect a guest, then rejoin before the reservation expires. Verify the match resumes with the same score, time, seats and local preferences. Check host departure too.
@@ -156,10 +156,10 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### High priority · Match highlights, progress and multiplayer
 
-- [ ] [0.17 Lobby Warm-up](Planung/MultiplayerRoadmap.md#017-lobby-warm-up) — Practise together and ready up from the pitch.
+- [ ] [0.17 Lobby Warm-up](Planung/MultiplayerRoadmap.md#017-lobby-warm-up) — Practise with unlimited boost, ready up on the pitch and enter the match intro together.
 - [ ] [0.18 Spectator Mode](Planung/MultiplayerRoadmap.md#018-spectator-mode) — Watch a full match without taking a driver seat or voting.
 - [ ] [0.19 Saved Goal Replays and Highlights](Planung/MultiplayerRoadmap.md#019-saved-goal-replays-and-highlights) — Save favourite goals for later viewing.
-- [ ] [0.20 Multiplayer Reliability and Performance](Planung/MultiplayerRoadmap.md#020-multiplayer-reliability-and-performance) — Measure and improve movement, frame times and reconnects under poor network conditions.
+- [ ] [0.20 Multiplayer Reliability and Performance](Planung/MultiplayerRoadmap.md#020-multiplayer-reliability-and-performance) — Compare movement corrections, frame times, bandwidth and reconnects under poor network conditions.
 - [ ] **Achievements.** Recognise a first aerial goal, a wall shot, a clean sheet, a three-goal comeback and a goal at zero seconds. Keep rewards cosmetic.
 - [ ] **Casual online play for public release.** Make online play available in the public build without the private Friends package. Start with one casual queue or a public server browser so players can find opponents without exchanging codes.
 

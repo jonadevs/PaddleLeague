@@ -11,12 +11,13 @@ How to play
 Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
 A gamepad is recommended; keyboard and mouse also work.
 
-Choose Free Play to practise or Play 1v1 for a five-minute match against the bot.
-In a Development build, open Offline Teams.cmd to play 2v2 without a network.
-Choose Format > 2v2, add one bot to your team and two to the other side,
-then select Bot level and Ready up.
-From Free Play on the main menu, press Up to reach Map. Use Left / Right to
-choose Standard, Raised Goals or Reshuffle, then pick your mode.
+New here? Start with Learn to drive on the first screen. You can replay it from
+Practice > Tutorial. Choose Practice > Free Play to practise alone.
+Choose Play > Against bots for a five-minute 1v1 or a 2v2 with bots. Set the
+bot level on the same page. Play > Arcade maps starts a 1v1 on Raised Goals,
+Split Goals or Reshuffle.
+Press C (X / Square) on the home screen to change the court for Free Play and
+bot matches.
 
 Press Esc or Menu / Options to pause offline or open settings online.
 In Free Play, the pause menu shows the ball controls. Try 4

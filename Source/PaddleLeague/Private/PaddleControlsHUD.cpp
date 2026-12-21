@@ -125,7 +125,7 @@ void APaddleControlsHUD::DrawHUD()
             Match.Names[I] = TEXT("...");
             continue;
         }
-        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetPreferences().BotLevel) : TEXT("YOU");
+        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetBotLevel()) : TEXT("YOU");
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
     if (!Lan && Player->Cinema.Active()) Match.Names[0] = Player->GetCareer()->Current().Name;

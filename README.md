@@ -12,19 +12,21 @@ See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team
 
 ## Tutorial
 
-Choose **Tutorial** on the home screen. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.
+On a first launch the home screen shows **Start here: Learn to drive** above the menu, already highlighted. Press Enter or A / Cross to begin. Finish the tutorial from this card and the last screen offers **Play Rookie 1v1**, a first match against the easiest bot, or **Skip to menu**. That match leaves your saved bot level alone. The card disappears for good once you finish the tutorial or choose **Don’t show this again**. Leaving a lesson early keeps it. Players with saved settings, a Career or challenge records never see it.
+
+You can replay the tutorial at any time from **Practice → Tutorial**. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.
 
 After scoring, choose **Raised Goals**. Accelerate and boost together without steering. The ball launches when you start moving. Meet it on its way back from the wall and score in the high opening. Choose **Finish** to return to the menu.
 
 Use **Reset practice** (R or View / Create) or pause and choose **Retry lesson** to repeat the current step. The prompts follow your bindings. Free Play ball shortcuts and SHIFT-01 transformation are disabled during lessons. **Main Menu** lets you leave early. Your previous map, Reshuffle layout and Free Play goal count carry over.
 
-Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
+Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough and `PaddleLeague.Practice.FirstMatch` for the hand-off to the Rookie match. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
 
 ## Training challenges
 
-Open **Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. A caption names each step, a flash marks every touch and an arrow shows where the ball goes next. Goalkeeper traces the incoming shot, Aerial marks the 2 m line, Double touch numbers both touches and Flip reset shows when the car spends and regains its flip. Choose a drill to load a fresh Standard court.
+Open **Practice → Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. A caption names each step, a flash marks every touch and an arrow shows where the ball goes next. Goalkeeper traces the incoming shot, Aerial marks the 2 m line, Double touch numbers both touches and Flip reset shows when the car spends and regains its flip. Choose a drill to load a fresh Standard court.
 
-Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the home screen. Free Play shortcuts and transformation are disabled during drills.
+Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the Practice page. Free Play shortcuts and transformation are disabled during drills.
 
 | Drill | What counts | Record |
 |---|---|---|
@@ -61,13 +63,13 @@ For the automated round trip, run `PaddleLeague.Practice.Shift01` at a fixed fra
 
 ## Split Goals
 
-Open **Change court** and select **Split Goals**. Choose **Free Play** or **Play 1v1**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1, 1v2 or 2v2. All players need the updated build.
+Choose **Play → Arcade maps → Split Goals** for a 1v1. For Free Play, open **Change court** and select **Split Goals**. Launch with `-Training -SplitGoals` for direct practice. In multiplayer, the host selects the map in the lobby for 1v1, 1v2 or 2v2. All players need the updated build.
 
 Each end has two 10 m openings, each centred 13 m from the middle of the end wall. Either goal scores one point once the whole ball crosses the line. Drive up the 16 m divider or play a rebound off it. In Free Play, **Defend shot** targets the nearer opening on the selected end. Move the ball across the pitch to practice both sides.
 
 ## Reshuffle
 
-Open **Change court** and select **Reshuffle**. Choose **Free Play** or **Play 1v1**. For direct practice, launch with `-Training -Reshuffle`.
+Choose **Play → Arcade maps → Reshuffle** for a 1v1. For Free Play, or to tune the layout first, open **Change court** and select **Reshuffle**. For direct practice, launch with `-Training -Reshuffle`.
 
 Every goal changes the skate park. The default layout has 12 obstacles in mirrored pairs. The goal mouths, kickoff routes, boost pads and respawns stay clear. Resetting the ball in Free Play keeps the current layout so you can practice the same trick.
 
@@ -107,7 +109,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 ### Team awareness
 
-Use the same **0.16.3** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, launch [PlayTeams.cmd](PlayTeams.cmd), choose **2v2**, fill the three empty seats with bots and ready up.
+Use the same **0.16.3** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, choose **Play → Against bots → 2v2** and ready up.
 
 In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
 
@@ -184,7 +186,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Online → Host match**, host a LAN room or launch [PlayTeams.cmd](PlayTeams.cmd) for offline teams. Use 0.16.3 on every PC. Choose **Series** before readying up.
+Start **Play → Online with friends → Host match**, host a LAN room or choose **Play → Against bots → 2v2** for offline teams. Use 0.16.3 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -205,7 +207,9 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.16.3** build on each PC. Open **Online → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, run **Offline Teams.cmd** in a Windows Development build. With a compiled editor build, launch [PlayTeams.cmd](PlayTeams.cmd). It keeps the playtest profile under `Saved/TeamPlaytest`.
+Use the same **0.16.3** build on each PC. Open **Play → Online with friends → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, choose **Play → Against bots → 2v2**. The lobby opens on 2v2 with your map, your bot level and three bots seated, so you only need to ready up. **Leave** returns to that row.
+
+**Offline Teams.cmd** in a Windows Development build and [PlayTeams.cmd](PlayTeams.cmd) with a compiled editor build still open the same lobby directly, with empty seats. PlayTeams keeps its playtest profile under `Saved/TeamPlaytest`.
 
 | People | Setup |
 |---|---|
@@ -234,7 +238,7 @@ Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. C
 
 ### Private online 1v1, 1v2 and 2v2
 
-Open **Online** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. Share the same code privately with up to three friends. Each guest opens **Online**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted lobby for up to four people and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
+Open **Play → Online with friends** on the home screen. **Host match** starts a private court and shows a code. Press **C** while waiting to copy it. Share the same code privately with up to three friends. Each guest opens **Online with friends**, types or pastes the code and chooses **Join match**. The host runs the simulation. Epic Online Services handles device sign-in, an unlisted lobby for up to four people and relayed game traffic. Keep the code private. The guest can leave and rejoin while the host stays. Closing the host ends the match.
 
 For local development, follow [the setup guide](Tools/Packaging/ONLINE.txt) once and save the restricted Epic game client in `%LOCALAPPDATA%\PaddleLeague\Online\PaddleOnline.ini`. This survives rebuilds and works across worktrees. Online play runs in standalone Windows games, including `-game`, outside PIE.
 
@@ -296,7 +300,18 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 
 ## Start pitch-side
 
-Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tutorial**, **Challenges** or **Quit**. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. Drag over the car or use the right stick to orbit it. The view eases back when idle. Esc, Backspace or B / Circle returns from Settings to the highlighted Settings choice. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
+| Home | Opens |
+|---|---|
+| **Play** | **Against bots**: 1v1, 2v2 and the bot level. **Online with friends**. **Arcade maps**: a 1v1 on Raised Goals, Split Goals or Reshuffle. |
+| **Practice** | **Free Play**, **Tutorial** and **Challenges** |
+| **Garage**, **Career**, **Settings** | Your car and boost, local results and options |
+| **Quit** | Closes the game |
+
+On the pages below Home, a line under the rows says what the highlighted choice does. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. **Back** on a page, Esc, Backspace or B / Circle goes up one level and highlights the choice you came from. Leaving a match, a lobby, Settings, Garage or Challenges also returns to the choice that opened it. Menu / Options opens Settings from any page. Free Play is two confirms away: **Practice**, then **Free Play**.
+
+An arcade map lasts for that match and its rematches. Your own court comes back when you return to the menu.
+
+Drag over the car or use the right stick to orbit it. The view eases back when idle. In Free Play, Back returns from Settings to the pause menu. In a bot match, Back resumes play.
 
 [Kestrel](Tools/Art/README.md#kestrel-playtest) is the default car. Open **Garage** to compare Kestrel, Modern Rally, the [Vesper fastback, Rampart pickup and Manta racer](Tools/Art/Lineup.jpg), [Argent coupe](Tools/Art/README.md#argent), SHIFT-01 and Bike. Browse with Left / Right, the D-pad, the left stick or the arrows alongside the name. Drag or use the right stick to inspect the rotating car. Choose **Done** or press **Back** to save the previewed car for future sessions. All cars, including SHIFT-01 in car form, share handling and a rectangular hitbox. In a network game everyone sees each driver’s chosen body.
 
@@ -306,11 +321,11 @@ Choose **Free Play**, **Play 1v1**, **Settings**, **Online**, **Garage**, **Tuto
 
 ### Court selection
 
-Choose **Free Play** to start immediately. To switch courts, click the **Change court** card below Quit or choose **Change court** in the Free Play pause menu. **C** or **X / Square** opens the picker from either menu. Up from Free Play also wraps to the card.
+To switch courts, click the **Change court** card at the bottom of the home screen or choose **Change court** in the Free Play pause menu. **C** or **X / Square** opens the picker from either menu. Up from the first row also wraps to the card. The card stays on every page except **Arcade maps**, where each row brings its own map.
 
 Pick a **Map** for the geometry and a **Scenery** thumbnail for the surroundings. Use the arrows, D-pad or left stick to move and Enter or A / Cross to preview. The shoulder buttons switch maps directly. **Random scenery** picks another venue without changing the map.
 
-**Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the menu so you can choose **Play 1v1**. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
+**Free Play** or **Apply & resume** saves both choices and starts play. Press **C** or **X / Square** again for the same action. At home, **Apply** saves and returns to the row you came from. **Back** discards the preview. Changing scenery keeps the car and ball in place. Applying a different map or obstacle layout resets them to kickoff.
 
 Raised Goals centers a rounded opening halfway up each end wall and continues the bank underneath. On Standard the bank tapers into the floor beside each post. Only the sections of the posts and crossbar blocking your view fade as you drive behind the goal. The ground-level goal floor and line stay visible. All four maps work with all 13 sceneries. Multiplayer hosts choose the map separately in the lobby. For direct practice, launch with `-Training -RaisedGoals`.
 
@@ -403,7 +418,7 @@ To check a package without playing it yourself, run `.\Tools\SmokeTestPackage.ps
 
 With the editor closed, `.\Tools\TestPackagedViews.ps1` runs the **Development** package offscreen. It exercises ball cam, the wall approach, menu navigation, the preview, Video settings and paused venue changes through Unreal automation. Review the saved game frames under `Saved\PackageSmoke\Rendered-*\Saved\Screenshots\Windows`. Desktop focus and menu Quit still require the interactive check. The test leaves your own settings alone.
 
-For just the menu review, run `PaddleLeague.Menu.Views` with `-MenuScreens` and rendering enabled. This captures Home, the settings tabs, binding capture and the controller conflict prompt on a fresh profile, 110° and 90° views, the last stick setting, pause and leave confirmation. It checks a Slate mouse click, changing input devices, idle and rapid preview updates, and resource cleanup. Use an isolated `-UserDir` for repeatable results.
+For just the menu review, run `PaddleLeague.Menu` with `-MenuScreens` and rendering enabled. `PaddleLeague.Menu.HomeViews` captures the first-launch card and each menu page, then clicks through them with the mouse. `PaddleLeague.Menu.Views` captures Home, the settings tabs, binding capture and the controller conflict prompt on a fresh profile, 110° and 90° views, the last stick setting, pause and leave confirmation. It checks a Slate mouse click, changing input devices, idle and rapid preview updates, and resource cleanup. Use an isolated `-UserDir` for repeatable results.
 
 The game draws in physical pixels on scaled Windows desktops (`bAllowHighDPIInGameMode` in `Config/DefaultEngine.ini`), so **Native** on a 4K monitor at 150% scaling is 3840x2160.
 
@@ -442,7 +457,7 @@ The channel name `windows` tags the download for Windows on the page. Butler upl
 
 ## Offline 1v1
 
-Highlight **Play 1v1** on the main menu. Use Left / Right, the D-pad or the arrows at the ends of the row to choose an opponent. Press Enter or A / Cross, or click the middle of the row, to start. Your choice is saved locally and carries into rematches.
+Open **Play → Against bots**. Use Left / Right, the D-pad or the arrows at the ends of the **Bot level** row to choose an opponent. Then choose **1v1**. The level applies to **2v2** and **Arcade maps** too. Your choice is saved locally and carries into rematches.
 
 | Difficulty | What to expect |
 |---|---|

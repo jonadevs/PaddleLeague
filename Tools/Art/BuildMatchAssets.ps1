@@ -6,7 +6,7 @@ param(
     [Parameter(ParameterSetName='Boosts')][switch]$Boosts,
     [Parameter(ParameterSetName='Sunburst')][switch]$Sunburst,
     [Parameter(ParameterSetName='Lineup')][switch]$Lineup,
-    [Parameter(ParameterSetName='NVision74')][switch]$NVision74,
+    [Parameter(ParameterSetName='Argent')][switch]$Argent,
     [Parameter(ParameterSetName='Kestrel', Mandatory)][string]$Stage06,
     [ValidateRange(1024,65535)][int]$ToolsPort = 18791,
     [string]$Blender = "$env:ProgramFiles\Blender Foundation\Blender 5.3\blender.exe",
@@ -18,7 +18,7 @@ $project = Join-Path $root 'PaddleLeague.uproject'
 $editor = Join-Path $Engine 'Binaries\Win64\UnrealEditor-Cmd.exe'
 $source = Join-Path $root 'Saved\Art\Match'
 $generator = switch ($PSCmdlet.ParameterSetName) {
-    'NVision74' { 'BuildNVision74.py' }
+    'Argent'    { 'BuildArgent.py' }
     'Lineup'    { 'BuildLineup.py' }
     'Kestrel'   { 'BuildKestrel.py' }
     default     { 'BuildMatchMeshes.py' }
@@ -45,7 +45,7 @@ $render = if (Test-Path -LiteralPath "$root\Content\PaddleLeague\Styles\Match\M_
 $logName = "MatchAssets-$PID.log"
 if ($Kestrel) { $render = @($render) + '-Kestrel' }
 if ($Lineup) { $render = @($render) + '-CarLineup' }
-if ($NVision74) { $render = @($render) + '-NVision74' }
+if ($Argent) { $render = @($render) + '-Argent' }
 $log = Join-Path $root "Saved\Logs\$logName"
 # The Python commandlet expands backslash escapes in paths such as \n-vision-74.
 $scriptName = if ($AirPressure) { 'BuildAirPressure.py' } elseif ($Boosts) { 'BuildBoosts.py' } elseif ($Sunburst) { 'BuildSunburst.py' } else { 'BuildMatchAssets.py' }

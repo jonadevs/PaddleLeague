@@ -18,15 +18,15 @@ To regenerate these three body meshes, build PaddleLeagueEditor and run `.\Tools
 
 For [strict fit checks](../FitChecks.md), add `-CarBody=Vesper`, `-CarBody=Rampart` or `-CarBody=Manta` to the editor game command. This startup override takes precedence over `-Kestrel`, `-ModernRally` and the saved choice. Launch normally to use the Garage selection.
 
-## Hyundai N Vision 74
+## Argent
 
-Select **Hyundai N Vision 74** in the Garage or launch with `-CarBody=NVision74` for one session. The silver coupe picks up team colours on its bonnet, mirrors, splitter, side skirts, rear bumper and wing.
+Select **Argent** in the Garage or launch with `-CarBody=Argent` for one session. The silver coupe carries team colours on its centre stripe, splitter, side skirts, rear bumper, wing and wheel caps. It is an original design and replaces the Hyundai N Vision 74 from 0.16.3. `PaddleSkins::ModelIndex` opens saves that used that car as Argent.
 
-[BuildNVision74.py](Car/BuildNVision74.py) models the body and vented disc wheels from [Hyundai’s design photos](https://www.hyundai-n.com/en/brand/hyundai-n/n-vision-74). The body measures 220 × 104.66 × 66.3 cm before visual scaling. The wheelbase is 130 cm and the track is 80 cm. It uses the existing Rally boost outlets and match material.
+[BuildArgent.py](Car/BuildArgent.py) models the body and five-blade wheels. The body measures 218.5 × 102.6 × 65.2 cm before visual scaling. The wheelbase is 130 cm and the track is 80 cm. It uses the existing Rally boost outlets and match material.
 
 The original collision box and suspension stay in place. At game scale the low roof sits 9.7 cm below the top of the box, so a carried ball can show a gap.
 
-To rebuild just these two meshes, build PaddleLeagueEditor, close the editor in this checkout and run `.\Tools\Art\BuildMatchAssets.ps1 -NVision74 -ToolsPort 58194` with an unused port. Run the [strict fit checks](../FitChecks.md) with `-CarBody=NVision74`.
+To rebuild just these two meshes, build PaddleLeagueEditor, close the editor in this checkout and run `.\Tools\Art\BuildMatchAssets.ps1 -Argent -ToolsPort 58194` with an unused port. Run the [strict fit checks](../FitChecks.md) with `-CarBody=Argent`.
 
 ## Kestrel playtest
 

@@ -9367,6 +9367,8 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
     P->ShowHome();
     for (int32 I = 0; I < APaddlePlayerController::GarageRow; ++I) TapKey(*P, EKeys::Down);
     TestEqual(TEXT("Unknown body falls back to Kestrel"), PaddleSkins::ModelIndex(TEXT("Missing")), 0);
+    TestEqual(TEXT("Older saves open the coupe as Argent"),
+        PaddleSkins::Models()[PaddleSkins::ModelIndex(TEXT("NVision74"))].Id, FName(TEXT("Argent")));
     const auto DefaultId = PaddleSkins::Models()[PaddleSkins::ModelIndex(NAME_None)].Id;
     TestEqual(TEXT("Legacy save defaults to Kestrel"), DefaultId, FName(TEXT("Kestrel")));
     TestEqual(TEXT("Saved Rally choice remains valid"),

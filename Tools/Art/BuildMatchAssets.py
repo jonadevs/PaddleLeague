@@ -258,9 +258,9 @@ def import_mesh(name, size, material, lod_scale=None, authored=False):
 
 mat = pbr_material()
 flags = ue.SystemLibrary.get_command_line().split()
-if "-NVision74" in flags:
-    import_mesh("SM_NVision74", (220, 104.66, 66.3), mat)
-    import_mesh("SM_NVision74Wheel", (40, 15.63, 40), mat)
+if "-Argent" in flags:
+    import_mesh("SM_Argent", (218.5, 102.6, 65.2), mat)
+    import_mesh("SM_ArgentWheel", (40, 15.22, 40), mat)
 elif "-CarLineup" in flags:
     import_mesh("SM_Vesper", (210.25, 105.77, 57.2), mat)
     import_mesh("SM_Rampart", (202.57, 113.4, 58.55), mat)

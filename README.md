@@ -6,7 +6,7 @@ Paddle League is a car-soccer game for Unreal Engine 5.9. Learn the controls in 
 
 See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team-awareness) for kickoff roles and team chat, [Private match series](#private-match-series) for best-of games, [Flexible teams](#flexible-teams) for bots and uneven teams, [Instant goal replays](#instant-goal-replays) for goal playback, [Career](#career) for local profiles and [Quick Chat](#quick-chat) for communication shortcuts.
 
-[Solo roadmap](Planung/SoloRoadmap.md) proposes an eight-driver championship and explains how it could build on offline duels and Career.
+[Championship](#championship) is a seven-round single-player season against named rivals. The [Solo roadmap](Planung/SoloRoadmap.md) covers what comes next, starting with playoffs.
 
 [Multiplayer roadmap](Planung/MultiplayerRoadmap.md) covers the proposed milestones for 0.17 through 0.20, starting with shared lobby warm-up.
 
@@ -458,6 +458,34 @@ A goal counts once the whole ball is past the goal line. While the ball is in a 
 The [match opening](#cinematic-match-presentation) leads into a three-second countdown. Kickoffs alternate between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
 Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
+
+## Championship
+
+Play a season against seven named rivals. You meet each of them once over seven rounds, at a different venue every time, while the other drivers play their own matches. Start the game with `-Championship` to open the season. The main menu has no entry for it yet.
+
+Pick a level for the whole season. It doesn't change the **Play 1v1** difficulty. Every rival plays at that level with a few habits of their own.
+
+| Rival | Car | Style | How to beat them |
+|---|---|---|---|
+| Apex | Kestrel | All-rounder. Reads the play sooner and covers the goal line. | Take the safe shot and get back in goal early. |
+| Nova | Vesper | High flyer. Goes up for high balls and never flips into a low one. | Keep the ball on the floor. |
+| Blitz | Argent | Early challenger. Attacks the ball from far out and spends boost to get there. | Wait for the lunge, touch the ball past and use the space. |
+| Vortex | Manta | Rebound reader. Drives to where the ball will be, off the walls included. | Stop the ball or turn it back. |
+| Echo | Rampart | Goalkeeper. Drops back early and hoards boost for saves. | Build patiently and shoot from an angle. |
+| Drift | Modern Rally | Powerslider. Carries speed through corners and slides into turns. | Change the ball's direction late. |
+| Juno | Kestrel | Newcomer. Careful and a beat late. | Press from kickoff. |
+
+The screen shows the table, the next rival with their style and venue, and the results of the last round. Choose **Play round** to start. A round is an ordinary [offline duel](#offline-1v1) on the Standard layout with sudden-death overtime, and the scoreboard names your rival. At the final whistle the result is saved and the other three matches of the round are decided. **Continue** returns to the updated table.
+
+A win earns three points and a loss none. Drivers level on points are separated by their results against each other, then goal difference, then goals scored, then an order drawn at the start of the season. The table names the deciding rule. After round seven it marks the top four.
+
+Leaving a match or closing the game costs nothing. That round waits to be played again from the start. Finished matches also count under **Vs bot** in [Career](#career). Each Career profile has its own season, and starting a new one asks before it replaces a season under way. Your own court and difficulty choices stay as they were. All cars and cosmetics stay unlocked.
+
+Use the mouse, the arrow keys with Enter and Esc, or the D-pad with A / Cross and B / Circle.
+
+Seasons are saved on this PC as **PaddleChampionship_<profile id>**. If a file is damaged or comes from a newer version, the game says so and leaves it alone until you start a new season. It then keeps the old file with the ending **_Backup**. Every file carries a checksum, so a scrambled one is refused before Unreal tries to load it.
+
+Run `PaddleLeague.Championship` at a fixed 120 FPS for the rules, save files and a walkthrough of round one. `PaddleLeague.Championship.Flow` takes `-ChampionshipSeason` for all seven rounds, `-ChampionshipFull` for full five-minute matches, `-ControlScreens` for pictures, and `-ChampionshipRestart=1` then `=2` with the same `-UserDir` to continue after a restart.
 
 ## Controls
 

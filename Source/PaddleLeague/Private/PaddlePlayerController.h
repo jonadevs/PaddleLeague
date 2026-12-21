@@ -355,6 +355,16 @@ public:
     void RecordCareerResult();
     void CloseCareer();
     class UPaddleCareerSave* GetCareer();
+    // Single-player championship (PaddleChampionship.cpp). The main menu opens it with ShowChampionship. Back
+    // returns to the menu with its selection unchanged.
+    void ShowChampionship();
+    void CloseChampionship();
+    class UPaddleChampionship* GetChampionship();
+    bool StartChampionship(EPaddleBotLevel Level);
+    bool PlayChampionshipRound();
+    // The rival on the pitch, or null outside a championship match.
+    const struct FPaddleRival* ChampionshipRival() const;
+    void PrepareRival(class APaddleCar& Bot, const FGuid& Match);
     bool IsChallengeMenu() const { return bChallengeMenu; }
     int32 HomeRows() const
     {
@@ -487,6 +497,7 @@ private:
     friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
     friend class FPaddleCareerMenuTest;
+    friend struct FPaddleChampionshipDriver;
     friend class FPaddleBotLevelTest;
     friend class FPaddleGarageTest;
     friend class FPaddleShiftTest;
@@ -541,6 +552,11 @@ private:
     TObjectPtr<class UPaddleCareerSave> Career;
     TSharedPtr<class SPaddleCareer> CareerMenu;
     FGuid LastCareerResult;
+    UPROPERTY(Transient)
+    TObjectPtr<class UPaddleChampionship> Championship;
+    TSharedPtr<class SPaddleChampionship> ChampionshipMenu;
+    void FinishChampionshipMatch();
+    bool ApplyChampionshipCourt(EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Park, EPaddleVisualStyle Scenery);
     bool bGarage = false;
     int32 EquippedIndex = 0;
     int32 PreviewIndex = 0;

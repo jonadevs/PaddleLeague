@@ -36,6 +36,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
 #include "SPaddleCareer.h"
+#include "SPaddleChampionship.h"
 #include "SPaddleLobby.h"
 #include "SPaddleParkControls.h"
 #include "Widgets/SOverlay.h"
@@ -1072,7 +1073,7 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     if (Up || Down)
     {
         do ResultChoice = (ResultChoice + (Up ? 4 : 1)) % 5;
-        while (ResultChoice == 2 && !IsLan());
+        while ((ResultChoice == 2 && !IsLan()) || (ResultChoice == 4 && ChampionshipRival()));
         return true;
     }
     if (Key != EKeys::Enter && Key != EKeys::Gamepad_FaceButton_Bottom) return false;
@@ -1080,6 +1081,7 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     if (ResultChoice == 0)
     {
         if (State) ServerLanReady(State->Score.Stats.MatchId, true);
+        else if (ChampionshipRival()) RequestHome();
         else if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->StartDuel();
     }
     else if (ResultChoice == 1) OpenMatchGarage();
@@ -1164,7 +1166,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         return true;
     }
     if (Args.Event == IE_Pressed && ((bFreePlayPause && !InGuidedPractice()) || (bHome && !bControlsMenuOpen && !bGarage && !bOnlineMenu
-        && !bChallengeMenu && !CareerMenu && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
+        && !bChallengeMenu && !CareerMenu && !ChampionshipMenu && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
     {
         OpenCourtPicker();
         return true;
@@ -1434,6 +1436,7 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     if (bVisible)
     {
         if (CareerMenu) ControlsMenu = CareerMenu;
+        else if (ChampionshipMenu) ControlsMenu = ChampionshipMenu;
         else if (bPickingCourt || bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
         else if (bLobbyOpen) ControlsMenu = SNew(SPaddleLobby).Player(this);
         else if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
@@ -2166,6 +2169,7 @@ void APaddlePlayerController::ShowHome()
     Ambience->Inputs->Home.Store(true);
     SetMenuVisible(true);
     RefreshFrameLimit();
+    FinishChampionshipMatch();
 }
 
 void APaddlePlayerController::StartMenuAudio()
@@ -2358,6 +2362,8 @@ void APaddlePlayerController::RequestExit(EExit Destination)
         return;
     }
     if (!Game) return;
+    // Every way out of a championship match leads back to the season.
+    if (ChampionshipRival()) Destination = EExit::Home;
     if (Game->IsDuel() && Game->GetPhase() != EDuelPhase::Finished)
     {
         PendingExit = Destination;
@@ -2600,6 +2606,11 @@ void APaddlePlayerController::CloseCareer()
 void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
 {
     FKey Key = Args.Key;
+    if (auto Menu = ChampionshipMenu)
+    {
+        if (Args.Event == IE_Pressed) Menu->Key(Key);
+        return;
+    }
     if (auto Menu = CareerMenu)
     {
         if (Args.Event == IE_Pressed) Menu->Key(Key);

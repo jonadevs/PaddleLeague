@@ -1,4 +1,6 @@
 #include "PaddleControlsHUD.h"
+#include "PaddleChampionship.h"
+#include "PaddleRivals.h"
 
 #include "Components/SceneComponent.h"
 #include "Engine/Canvas.h"
@@ -117,6 +119,9 @@ void APaddleControlsHUD::DrawHUD()
     Match.Voters = Lan ? Lan->Lobby.Humans() : 1;
     Match.LocalSeat = Lan ? Local : 0;
     Match.OrangeSeats = 0;
+    const auto* Opponent = Player->ChampionshipRival();
+    Match.RivalName = Opponent ? Opponent->Name : TEXT("");
+    Match.ChampionshipRound = Opponent ? Player->GetChampionship()->MatchRound() + 1 : 0;
     for (int32 I = 0; I < Match.Drivers; ++I)
     {
         // A newly opened room can have a capacity of four and just the host.
@@ -125,7 +130,8 @@ void APaddleControlsHUD::DrawHUD()
             Match.Names[I] = TEXT("...");
             continue;
         }
-        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I ? PaddleBotName(Player->GetPreferences().BotLevel) : TEXT("YOU");
+        Match.Names[I] = Lan ? Lan->Lobby.Players[I].Name : I == 0 ? TEXT("YOU") :
+            Opponent ? Opponent->Name : PaddleBotName(Player->GetPreferences().BotLevel);
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
     if (!Lan && Player->Cinema.Active()) Match.Names[0] = Player->GetCareer()->Current().Name;
@@ -175,7 +181,7 @@ void APaddleControlsHUD::DrawHUD()
         if (!InView(Tag)) Tag = Project(Centre);
         if (InView(Tag))
         {
-            const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : TEXT("BOT");
+            const FString Name = Lan && Lan->Lobby.Occupied(I) ? Lan->Lobby.Players[I].Name : Opponent ? Opponent->Name : TEXT("BOT");
             FVector Camera;
             FRotator Rotation;
             Player->GetPlayerViewPoint(Camera, Rotation);

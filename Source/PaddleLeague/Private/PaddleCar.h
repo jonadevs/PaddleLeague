@@ -198,6 +198,8 @@ public:
     const FPaddleControls& BotInput() const { return StepControls; }
     bool RemoteStalled(double Now) const { return LastPacket > 0 && Now - LastPacket > .5; }
     EPaddleBotLevel BotLevel = EPaddleBotLevel::Amateur;
+    // A championship rival's own style. Without one the level decides.
+    TOptional<FPaddleBotProfile> BotProfile;
     bool bCoverTeammate = false;
     bool IsBotDriver() const { return bBot; }
     // The bot defends the copper goal. On the mint side it plays the same way, turned round to defend the mint goal.

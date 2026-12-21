@@ -154,6 +154,7 @@ private:
     friend class FPaddleDuelTest;
     friend class FPaddleCinemaTest;
     friend class FPaddleRepeatableMatchTest;
+    friend struct FPaddleChampionshipDriver;
 #endif
     APaddleCar* GetPlayerCar() const;
     void TickTutorial(APaddleCar& Car, bool bScored);

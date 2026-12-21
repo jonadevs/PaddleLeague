@@ -167,7 +167,8 @@ namespace
         const float Y = Base-88.f+(1.f-In)*15.f;
         Touring::Label(G,Out,Layer,L.Scale,{Mid,Y},Title,Touring::Title(53),Cream,840);
         FString Detail;
-        if (Venue) Detail = Match.bOnline ? TEXT("PRIVATE MATCH") : TEXT("BOT MATCH");
+        if (Venue) Detail = Match.bOnline ? TEXT("PRIVATE MATCH") : Match.ChampionshipRound ?
+            FString::Printf(TEXT("CHAMPIONSHIP     /     ROUND %d"),Match.ChampionshipRound) : TEXT("BOT MATCH");
         else
         {
             const auto Drivers = [&](uint8 Mask)
@@ -253,8 +254,8 @@ namespace
             const FString Points = FString::FromInt(Blue ? Score.Blue : Score.Orange);
             Label(C+Vec(Sign*(Half+Side*.26f),0),Points,Points.Len()>2 ? 24 : 32,Cream,.5f);
             Label(C+Vec(Sign*(Half+Side-37),0),Match.bDoubles ? (Local ? TEXT("US") : TEXT("THEM")) :
-                Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : TEXT("BOT"),
-                15,Team,.5f);
+                Local ? TEXT("YOU") : Match.bOnline ? TEXT("OPP") : Match.RivalName.IsEmpty() ? TEXT("BOT") : *Match.RivalName.ToUpper(),
+                Local || Match.RivalName.IsEmpty() ? 15 : 13,Team,.5f);
         }
     }
 
@@ -608,7 +609,7 @@ namespace
         Touring::Label(G,Out,Layer,L.Scale,O+Vec(242,TallDiagnostics ? 246 : 206),
             Final ? (Win ? TEXT("Series won") : TEXT("Series lost")) :
             Series ? (Win ? TEXT("Game won") : TEXT("Game lost")) :
-            Win ? TEXT("You win") : Match.bOnline ? TEXT("You lose") : TEXT("Bot wins"),
+            Win ? TEXT("You win") : Match.bOnline ? TEXT("You lose") : Match.RivalName.IsEmpty() ? FString(TEXT("Bot wins")) : Match.RivalName+TEXT(" wins"),
             Touring::Title(TallDiagnostics ? 38 : 62),(Win ? Honey : Cream)*Tint,420);
 
         const bool Pad = Player.UsesMenuGamepad();
@@ -667,12 +668,13 @@ namespace
             Touring::Label(G,Out,Layer,L.Scale,P+Vec(213,31),Name,Touring::Font(20),Ink*Tint,210);
         };
         const int32 Choice = Player.GetResultChoice();
-        Action(Final ? TEXT("New series") : Series ? TEXT("Next game") : TEXT("Rematch"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
+        Action(Final ? TEXT("New series") : Series ? TEXT("Next game") : Match.RivalName.IsEmpty() ? TEXT("Rematch") : TEXT("Continue"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
         Action(TEXT("Change Car"),TEXT(""),TEXT(""),TEXT(""),Choice == 1);
         if (Match.bOnline)
             Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
         Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),Choice == 3,false);
-        Action(Match.bOnline ? TEXT("Leave Match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
+        // Continue already leads back to the championship.
+        if (Match.RivalName.IsEmpty()) Action(Match.bOnline ? TEXT("Leave Match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
         const bool Choosing = State && State->Lobby.Players.ContainsByPredicate(
             [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
         if (Choosing || Match.bVotedLobby || Match.bVotedRematch)

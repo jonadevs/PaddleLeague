@@ -35,6 +35,9 @@ struct FPaddleMatchHUD
     int32 LocalSeat = 0;
     uint8 OrangeSeats = 0;
     FString Names[4];
+    // Set during a championship match.
+    FString RivalName;
+    int32 ChampionshipRound = 0;
     struct FTag
     {
         FVector2f Position;

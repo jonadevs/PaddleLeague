@@ -16,6 +16,7 @@
 #include "PaddleOnline.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "PaddleAudio.h"
+#include "PaddleRumble.h"
 #include "PaddlePlayStation.h"
 #include "EngineUtils.h"
 #include "PaddleSkins.h"
@@ -345,8 +346,10 @@ void FPaddlePreferences::Clamp()
     if (BotLevel >= EPaddleBotLevel::Count) BotLevel = EPaddleBotLevel::Amateur;
     // The old ambience control set the stadium crowd level. Preserve that choice, including mute.
     if (Volume.Num() == 4) Volume.Add(int32(Volume[3]));
-    if (Volume.Num() != 5) Volume = {100, 100, 100, 100, 100};
+    if (Volume.Num() == MusicVolume) Volume.Add(DefaultMusic);
+    if (Volume.Num() != MusicVolume + 1) Volume = FPaddlePreferences{}.Volume;
     for (int32& Level : Volume) Level = FMath::Clamp(Level, 0, 100);
+    Vibration = FMath::Clamp(Vibration, 0, 100);
     FieldOfView = FMath::Clamp(FieldOfView, 60, 110);
     Distance = FMath::Clamp(Distance, 100, 400);
     CameraHeight = FMath::Clamp(CameraHeight, 40, 200);
@@ -648,6 +651,8 @@ FString APaddlePlayerController::GetRowDescription(int32 Row) const
     case EffectsRow: return TEXT("Driving effects, impacts, goals and menu clicks.");
     case AmbienceRow: return TEXT("Soft background wind in the arena.");
     case CrowdRow: return TEXT("Spectators and goal cheers. Set to 0% to silence the crowd.");
+    case MusicRow: return TEXT("Menu music and the quiet last-minute layer in matches.");
+    case VibrationRow: return TEXT("Strength of controller vibration. Each step plays a short sample on the controller in use.");
     case CameraPresetRow: return TEXT("Choose a preset or adjust the settings below for a custom view. Modern sets keyboard ball cam to Hold.");
     case ShakeRow: return TEXT("Add camera shake during boost, flips and collisions.");
     case FieldOfViewRow: return TEXT("Wider angles show more of the court.");
@@ -857,6 +862,7 @@ void APaddlePlayerController::BeginPlay()
     if (FCString::Stristr(FCommandLine::Get(), TEXT("Automation RunTests"))) Preferences.bStartCard = false;
     ApplyKeyboard();
     ApplyAudio();
+    if (IsLocalController()) UPaddleRumble::SetMaster(Preferences.Vibration, false);
     if (GetLocalPlayer()) PlayStation = FPaddlePlayStation::Start(this);
     const int32 Body = PaddleSkins::StartupModel(Preferences.CarModel);
     ApplyLoadout(Body, PaddleBoost::Startup(Preferences.BoostEffect, PaddleSkins::Models()[Body].Layout.bKestrel));
@@ -1610,6 +1616,21 @@ void APaddlePlayerController::SetVolume(int32 Row, int32 Percent)
     else Value = Previous;
 }
 
+void APaddlePlayerController::SetVibration(int32 Percent)
+{
+    SelectMenuRow(VibrationRow);
+    const int32 Previous = Preferences.Vibration;
+    Preferences.Vibration = FMath::Clamp(Percent, 0, 100);
+    if (Preferences.Vibration == Previous) return;
+    if (!SaveBindings(Bindings))
+    {
+        Preferences.Vibration = Previous;
+        return;
+    }
+    UPaddleRumble::SetMaster(Preferences.Vibration, true);
+    UPaddleRumble::Sample(*this);
+}
+
 void APaddlePlayerController::SelectMenuRow(int32 Row)
 {
     bLeaveFocused = false;
@@ -1636,6 +1657,7 @@ void APaddlePlayerController::AdjustPreference(int32 Row, int32 Direction)
         SetVolume(Row, Preferences.Volume[Row - MasterRow] + 5 * Direction);
         return;
     }
+    if (Row == VibrationRow) return SetVibration(Preferences.Vibration + 5 * Direction);
     if (Row >= QualityRow && Row <= GrassRow)
     {
         const auto Active = GetActiveVisualStyle();
@@ -1773,6 +1795,7 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
             Preferences.SteeringSensitivity = Defaults.SteeringSensitivity;
             Preferences.AerialSensitivity = Defaults.AerialSensitivity;
             Preferences.StickShape = Defaults.StickShape;
+            Preferences.Vibration = Defaults.Vibration;
         }
         else if (MenuSection == VideoTab)
         {
@@ -1802,6 +1825,11 @@ void APaddlePlayerController::ActivateMenuRow(int32 Row)
         else
         {
             if (MenuSection == AudioTab) ApplyAudio();
+            if (MenuSection == ControllerTab && Preferences.Vibration != Previous.Vibration)
+            {
+                UPaddleRumble::SetMaster(Preferences.Vibration, true);
+                UPaddleRumble::Sample(*this);
+            }
             if (MenuSection == VideoTab)
             {
                 ApplyVideo(Previous.DisplayMode != Preferences.DisplayMode

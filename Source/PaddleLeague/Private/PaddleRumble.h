@@ -10,7 +10,7 @@ class APaddlePlayerController;
 // Which driver reaches the local player's last-used controller.
 enum class EPaddlePad : uint8 { None, Xbox, PlayStation };
 
-enum class EPaddleRumble : uint8 { BallHit, CarBump, Demolition, BoostStart, Landing, Goal, Count };
+enum class EPaddleRumble : uint8 { BallHit, CarBump, Demolition, BoostStart, Landing, Goal, Sample, Count };
 
 // The real controller, or a fake one in tests. Low drives the heavy motor and High the light one, both 0..1.
 struct IPaddleRumbleDevice
@@ -30,6 +30,8 @@ public:
     void BoostStart(double Strength = .45, double Seconds = .12) { Play(EPaddleRumble::BoostStart, Strength, Seconds); }
     void Landing(double Strength, double Seconds = .14) { Play(EPaddleRumble::Landing, Strength, Seconds); }
     void Goal(double Strength = .85, double Seconds = .7) { Play(EPaddleRumble::Goal, Strength, Seconds); }
+    // Shown while the player changes the strength in Settings.
+    void Sample(double Seconds = .22) { Play(EPaddleRumble::Sample, 1., Seconds); }
 
     // Once a frame, also while the game is paused. Without a pad or while suspended everything ends at once and
     // the pad that was running is told to stop. Master scales the result, 0..1.
@@ -45,7 +47,7 @@ private:
     };
     FPulse Pulses[8];
     double Clock = 0.;
-    double LastPlayed[int32(EPaddleRumble::Count)] = {-10., -10., -10., -10., -10., -10.};
+    double LastPlayed[int32(EPaddleRumble::Count)] = {-10., -10., -10., -10., -10., -10., -10.};
     double LastStrength[int32(EPaddleRumble::Count)] = {};
     EPaddlePad Running = EPaddlePad::None;
     void Play(EPaddleRumble Kind, double Strength, double Seconds);
@@ -66,7 +68,14 @@ public:
 
     // The console variable Paddle.Vibration, 0..1.
     static float Master();
+    // The saved setting. A value from the console or the command line outranks it on load, but not once the player
+    // moves the slider.
+    static void SetMaster(int32 Percent, bool bByPlayer);
+    // One pulse at the current strength, also in menus, where everything else is still.
+    static void Sample(const APaddlePlayerController& Player);
     static EPaddlePad PadOf(const APaddlePlayerController& Player);
+    // True while the sample from Settings may run: in focus, whatever the menu.
+    bool IsSampling(bool bFocused) const { return bFocused && SampleLeft > 0.; }
     // Paused, in a menu, watching a replay, out of focus or not driving.
     static bool IsSuspended(const APaddlePlayerController& Player, bool bFocused);
 
@@ -84,6 +93,7 @@ private:
     static UPaddleRumble* For(const APaddleCar& Car);
     void Feel(const APaddleCar& Car, double Seconds);
     TWeakObjectPtr<const APaddleCar> Driven;
+    double SampleLeft = 0.;
     TSharedPtr<struct FPaddleRumbleOutput> Output;
     double AirTime = 0.;
     double Closing = 0.;

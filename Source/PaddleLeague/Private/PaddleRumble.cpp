@@ -27,7 +27,8 @@ namespace
         {1.f, 1.f, .3},    // demolition
         {.12f, .7f, .25},  // boost start
         {.7f, .25f, .2},   // landing
-        {1.f, .65f, 1.}};  // goal
+        {1.f, .65f, 1.},   // goal
+        {.9f, 1.f, .1}};   // sample, as a full ball hit
     static_assert(UE_ARRAY_COUNT(Feels) == int32(EPaddleRumble::Count));
 }
 
@@ -126,6 +127,18 @@ struct FPaddleRumbleOutput final : IPaddleRumbleDevice
             return;
         }
         if (!Owner) return;
+        if (Owner->GetWorld()->IsPaused())
+        {
+            // The player controller only mixes its own effects while the game runs. In a paused menu, write the
+            // motors directly. This runs after the controller has written its zeroes for the frame.
+            FForceFeedbackValues Values;
+            Values.LeftLarge = Values.RightLarge = Low;
+            Values.LeftSmall = Values.RightSmall = High;
+            if (FSlateApplication::IsInitialized())
+                if (IInputInterface* Input = FSlateApplication::Get().GetInputInterface())
+                    Input->SetForceFeedbackChannelValues(0, Values);
+            return;
+        }
         // Short and restarted every frame, so vibration also ends by itself if these calls ever stop.
         Heavy = Owner->PlayDynamicForceFeedback(Low, .2f, true, false, true, false, EDynamicForceFeedbackAction::Start, Heavy);
         Light = Owner->PlayDynamicForceFeedback(High, .2f, false, true, false, true, EDynamicForceFeedbackAction::Start, Light);
@@ -133,6 +146,21 @@ struct FPaddleRumbleOutput final : IPaddleRumbleDevice
 };
 
 float UPaddleRumble::Master() { return CVarVibration.GetValueOnGameThread(); }
+
+void UPaddleRumble::SetMaster(int32 Percent, bool bByPlayer)
+{
+    const float Value = .01f * FMath::Clamp(Percent, 0, 100);
+    if (bByPlayer) CVarVibration->SetWithCurrentPriority(Value);
+    else CVarVibration->Set(Value, ECVF_SetByGameSetting);
+}
+
+void UPaddleRumble::Sample(const APaddlePlayerController& Player)
+{
+    auto* Self = Player.GetWorld()->GetSubsystem<UPaddleRumble>();
+    if (!Self) return;
+    Self->Engine.Sample();
+    Self->SampleLeft = .3;
+}
 
 EPaddlePad UPaddleRumble::PadOf(const APaddlePlayerController& Player)
 {
@@ -218,8 +246,11 @@ void UPaddleRumble::Tick(float DeltaTime)
     if (!Output) Output = MakeShared<FPaddleRumbleOutput>();
     if (!Player || !Player->IsLocalController()) return Engine.Stop(*Output);
     Output->Player = Player;
-    const bool bSuspended = IsSuspended(*Player, FApp::HasFocus());
-    if (bSuspended) Driven = nullptr;
+    const bool bFocused = FApp::HasFocus();
+    const bool bStill = IsSuspended(*Player, bFocused);
+    const bool bSuspended = bStill && !IsSampling(bFocused);
+    SampleLeft = FMath::Max(0., SampleLeft - DeltaTime);
+    if (bStill) Driven = nullptr;
     else Feel(*CastChecked<APaddleCar>(Player->GetPawn()), DeltaTime);
     Engine.Update(DeltaTime, PadOf(*Player), bSuspended, Master(), *Output);
 }

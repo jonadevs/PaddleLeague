@@ -19,7 +19,6 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
-- [ ] Add a Vibration row to Settings and save it with the profile. The strength is `Paddle.Vibration`, 0 to 1, default 0.6 ([hit feedback](README.md#hit-feedback)).
 
 <a name="10-choose-a-visual-style"></a>
 
@@ -79,7 +78,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Remap primary and alternate keyboard keys and controller bindings. Check conflicts, cancellation, Free Play shortcuts, old saves, restart and restored defaults in solo play and both network roles.
 - [ ] Playtest [Touring](Planung/Concepts/README.md#pitch-side-menu) with a controller. From the lobby and match results, open Change Car, switch between Vehicle and Boost, and confirm the preview with Done or Back. Check the focus on return, the host’s end-match warning and the readability of both flip cues above each boost meter.
 - [ ] Run the [Shipping build](README.md#package-a-windows-build) with the editor closed. Check first launch and a migrated profile, Garage and menu focus, orbit, Esc/Back, leave confirmation, re-entry into both modes, fullscreen Alt+Tab, saved display and arena choices after restart, and Quit.
-- [ ] Feel the [vibration](README.md#hit-feedback) on a physical DualShock 4 and DualSense over USB and Bluetooth, and on an Xbox pad. Compare a tap, a rocket, a bump, both sides of a demolition, boost taps, landings and goals, and judge the default strength of 0.6. Check that it stops at once on pause, Alt+Tab, a replay, unplugging, leaving the match and closing the game, that only the pad used last vibrates, and that the keyboard keeps it still.
+- [ ] Feel the [vibration](README.md#hit-feedback) on a physical DualShock 4 and DualSense over USB and Bluetooth, and on an Xbox pad. Compare a tap, a rocket, a bump, both sides of a demolition, boost taps, landings and goals, and judge the default strength of 60%. Move **Settings → Controller → Vibration** from the menu and from a paused match and feel the sample pulse on each pad. Check that it stops at once on pause, Alt+Tab, a replay, unplugging, leaving the match and closing the game, that only the pad used last vibrates, and that the keyboard keeps it still.
 
 ### Driving and ball control
 
@@ -108,6 +107,9 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] Listen to both [music pieces](README.md#audio-settings) on speakers and headphones. Judge the style, the mix and whether the menu loop wears thin after ten minutes. Check that no seam is audible, that the menu crowd and wind still come through under it, and that 60% is a good starting level. Repeat briefly in a [packaged build](README.md#package-a-windows-build).
+- [ ] Play a duel into the last minute and overtime. Check that the layer fades in gently, never covers the engine, ball or boost, pauses for goal replays and stops at the whistle. Then start and leave matches from the menu and check the fades, also with Alt+Tab.
+- [ ] On two PCs, let an online match run into the last minute and overtime with a goal and a replay in between. Check that both PCs start and stop the layer together, and that the menu piece plays in the lobby without restarting.
 - [ ] With the sound off, play Free Play and a duel and tell a tap from a rocket by the [contact burst](README.md#hit-feedback) alone. Check bright and dark arenas, roof carries, wall and ceiling hits, and that the burst never hides the ball. Then turn the sound up and check the crowd's answer to big hits feels rare enough.
 - [ ] On two PCs over the Epic relay, check that host and guest see one burst per hit, with your own at once, also in 50-50s and with packet loss. Look for bursts on hits the host rejected. Check that goal replays show the same bursts on both PCs.
 - [ ] Watch the goal-line tint on every venue and ball skin, in Free Play, a replay and as a guest. Roll a ball slowly across each goal line on Standard, Raised Goals and Split Goals, and check the tint reads clearly from the field and from behind the goal. At 4K Performance, compare frame time with the ball resting half over the line against the ball at midfield.

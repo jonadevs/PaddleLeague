@@ -111,3 +111,6 @@ https://freesound.org/people/JeffPearson/sounds/849839/
 
 15  Wind
 Wind.wav is a generated loop of soft filtered noise, independent of the stadium and goal crowd recordings.
+
+16  Music
+The menu loop and the last-minute layer are original pieces, composed and synthesised by Tools/Audio/RenderMusic.py. They use no recordings, samples or presets.

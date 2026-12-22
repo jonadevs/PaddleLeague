@@ -119,9 +119,14 @@ struct FPaddlePreferences : public FPaddleCameraSettings
 {
     GENERATED_BODY()
 
-    // Master, engine, effects, ambience, crowd.
+    // Master, engine, effects, ambience, crowd, music. Older saves have the first five or four.
+    static constexpr int32 MusicVolume = 5;
+    static constexpr int32 DefaultMusic = 60;
     UPROPERTY()
-    TArray<int32> Volume = {100, 100, 100, 100, 100};
+    TArray<int32> Volume = {100, 100, 100, 100, 100, DefaultMusic};
+    // Strength of controller vibration in percent.
+    UPROPERTY()
+    int32 Vibration = 60;
 
     // 0 fullscreen, 1 borderless window, 2 windowed.
     UPROPERTY()
@@ -269,6 +274,7 @@ public:
         AerialSensitivityRow,
         StickShapeRow,
         DeadZoneRow,
+        VibrationRow,
         // Video
         DisplayModeRow,
         ResolutionRow,
@@ -295,6 +301,7 @@ public:
         EffectsRow,
         AmbienceRow,
         CrowdRow,
+        MusicRow,
         EndRow
     };
     enum ESettingsTab : int32 { ControlsTab, CameraTab, ControllerTab, VideoTab, InterfaceTab, AudioTab, SectionCount };
@@ -317,6 +324,7 @@ public:
     static constexpr int32 CameraSplit = TransitionRow;
     void SetVolume(int32 Row, int32 Percent);
     void ApplyAudio();
+    void SetVibration(int32 Percent);
     // The bindings table shows one device at a time, with a Main and a Backup slot per action.
     // The device follows the last keyboard or controller input. Left / Right picks the slot.
     enum class EDevice : uint8 { Keyboard, Alternate, Gamepad, AlternateGamepad, Count };
@@ -476,6 +484,8 @@ public:
     void ServerDrive(uint16 Sequence, int8 Throttle, int8 Steering, int8 Pitch, int8 Roll, uint8 Buttons, uint32 JumpCount, uint32 JumpAxes);
 
     bool IsHome() const { return bHome; }
+    // The camera is moving from the menu to the car.
+    bool IsLeavingHome() const { return BlendRemaining > 0; }
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
     int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : bGarage ? 0 : HomeChoice; }
     void ShowHome();
@@ -558,6 +568,8 @@ private:
     friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
     friend class FPaddleKeyboardTest;
+    friend class FPaddleSoundSettingsTest;
+    friend class FPaddleMusicTest;
     friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
     friend class FPaddleFreePlayBoostTest;
@@ -738,6 +750,7 @@ private:
 
 static_assert(APaddlePlayerController::SectionOf(APaddlePlayerController::ControlCount - 1) == APaddlePlayerController::ControlsTab
     && APaddlePlayerController::SectionOf(APaddlePlayerController::DotRow) == APaddlePlayerController::CameraTab
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::VibrationRow) == APaddlePlayerController::ControllerTab
     && APaddlePlayerController::SectionOf(APaddlePlayerController::GrassRow) == APaddlePlayerController::VideoTab
     && APaddlePlayerController::SectionOf(APaddlePlayerController::KickoffRoleRow) == APaddlePlayerController::InterfaceTab
-    && APaddlePlayerController::SectionOf(APaddlePlayerController::CrowdRow) == APaddlePlayerController::AudioTab);
+    && APaddlePlayerController::SectionOf(APaddlePlayerController::MusicRow) == APaddlePlayerController::AudioTab);

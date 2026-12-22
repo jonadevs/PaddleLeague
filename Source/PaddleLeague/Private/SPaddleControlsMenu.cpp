@@ -45,6 +45,8 @@ namespace
     constexpr float BindingCellGap = 8.f;
     constexpr float BindingTrailing = 8.f;
     constexpr float PreferenceRowHeight = 40.f;
+    // Six sliders fill the 324 px table without scrolling.
+    constexpr float AudioRowHeight = 53.f;
     using Touring::Cream;
     using Touring::Honey;
     using Touring::Pine;
@@ -174,6 +176,7 @@ namespace
         {FPlayer::AerialSensitivityRow, TEXT("Aerial sensitivity")},
         {FPlayer::StickShapeRow, TEXT("Stick response")},
         {FPlayer::DeadZoneRow, TEXT("Stick dead zone")},
+        {FPlayer::VibrationRow, TEXT("Vibration")},
         {FPlayer::DisplayModeRow, TEXT("Display mode")},
         {FPlayer::ResolutionRow, TEXT("Resolution")},
         {FPlayer::RenderScaleRow, TEXT("Render scale")},
@@ -197,6 +200,7 @@ namespace
         {FPlayer::EffectsRow, TEXT("Sound effects")},
         {FPlayer::AmbienceRow, TEXT("Ambience")},
         {FPlayer::CrowdRow, TEXT("Crowd")},
+        {FPlayer::MusicRow, TEXT("Music")},
     };
     constexpr bool LabelsInRowOrder()
     {
@@ -595,7 +599,7 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
 
     if (Row >= FPlayer::MasterRow)
     {
-        return SNew(SBox).HeightOverride(64)
+        return SNew(SBox).HeightOverride(AudioRowHeight)
         [
             SNew(SOverlay)
             + SOverlay::Slot().Padding(12,2)[Highlight]
@@ -691,6 +695,54 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeRow(int32 Row)
     }
     // Compact rows: Camera's two columns, Controller and Interface fit without scrolling; Video scrolls a little.
     const bool bWideValue = Row >= FPlayer::DisplayModeRow;
+    if (Row == FPlayer::VibrationRow)
+    {
+        // A slider in the width the other rows use for their arrows and value.
+        return SNew(SBox).HeightOverride(PreferenceRowHeight)
+        [
+            SNew(SOverlay)
+            + SOverlay::Slot().Padding(12,1)[Highlight]
+            + SOverlay::Slot().Padding(12,1)
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().FillWidth(1)
+                [
+                    SNew(SButton).ButtonStyle(&QuietButton).IsFocusable(false).ContentPadding(FMargin(21,0,2,0))
+                    .HAlign(HAlign_Left).VAlign(VAlign_Center)
+                    .OnClicked_Lambda([this,Row]
+                    {
+                        if (Player.IsValid()) Player->SelectMenuRow(Row);
+                        return FReply::Handled();
+                    })
+                    [Fit(SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(17,true)).ColorAndOpacity_Lambda(Ink))]
+                ]
+                + SHorizontalBox::Slot().AutoWidth()
+                [
+                    SNew(SBox).WidthOverride(212)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+                        [
+                            SNew(SBox).HeightOverride(36)
+                            [
+                                SNew(Touring::STrack).Tag(TEXT("VibrationTrack")).IsFocusable(false).StepSize(.01f)
+                                .Value_Lambda([this] { return Player.IsValid() ? .01f * Player->GetPreferences().Vibration : 0.f; })
+                                .OnValueChanged_Lambda([this](float Value)
+                                {
+                                    if (Player.IsValid()) Player->SetVibration(FMath::RoundToInt(Value * 100));
+                                })
+                            ]
+                        ]
+                        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8,0,14,0)
+                        [
+                            SNew(SBox).WidthOverride(66).HAlign(HAlign_Right)
+                            [SNew(STextBlock).Text(this,&SPaddleControlsMenu::GetValue,Row).Font(Font(18,true)).ColorAndOpacity(Cream)]
+                        ]
+                    ]
+                ]
+            ]
+        ];
+    }
     return SNew(SBox).HeightOverride(PreferenceRowHeight)
     [
         SNew(SOverlay)
@@ -776,6 +828,7 @@ FText SPaddleControlsMenu::GetValue(int32 Row) const
     if (Row == FPlayer::StickShapeRow)
         return FText::FromString(P.StickShape == EPaddleStickShape::Square ? TEXT("Square") :
             P.StickShape == EPaddleStickShape::Circular ? TEXT("Circular") : TEXT("Per axis"));
+    if (Row == FPlayer::VibrationRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.Vibration));
     if (Row == FPlayer::DeadZoneRow) return FText::FromString(FString::Printf(TEXT("%d%%"), P.DeadZonePercent));
     if (Row == FPlayer::GameFpsRow || Row == FPlayer::IdleFpsRow)
     {

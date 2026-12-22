@@ -69,12 +69,13 @@ namespace
         return INDEX_NONE;
     }
 
-    int32 Hit(const FGeometry& G, const FPointerEvent& E, bool Learning)
+    int32 Hit(const FGeometry& G, const FPointerEvent& E, const APaddlePlayerController& Player)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
-        const int32 Side = Learning ? 3 : 4;
-        for (int32 I=0; I<=Side+(Learning ? 0 : 1); ++I)
+        const int32 Side = Player.InGuidedPractice() ? 3 : 4;
+        const int32 Rows = Player.PauseRows();
+        for (int32 I=0; I<Rows; ++I)
         {
             const Vec D = P-Button(I,Side);
             if (D.X >= 0 && D.Y >= 0 && D.X <= (I>=Side ? 325 : 308) && D.Y < (I>=Side ? 44 : 56)) return I;
@@ -1127,7 +1128,7 @@ namespace
             Hint = Won ? TEXT("You scored off the wall.") :
                 FString::Printf(TEXT("Hold %s and %s together."), *KeyName(C::Accelerate), *KeyName(C::Boost));
             Tip = Player.OffersFirstMatch() ? TEXT("Next, a 1v1 against a Rookie bot.") :
-                Won ? TEXT("Try your own shots in Free Play.") : Game.ReboundReady() ?
+                Won ? TEXT("Test your shot speed in Striker.") : Game.ReboundReady() ?
                 TEXT("Drive through the returning ball.") : TEXT("Stay straight for the wall rebound.");
             break;
         default: return;
@@ -1162,7 +1163,7 @@ namespace
         const bool Drill = Learning && Game->Challenges.InProgress();
         const bool Result = Drill && Game->Challenges.Finished;
         const int32 Goals = Game ? Game->GetGoalsScored() : 0;
-        Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),Drill ? TEXT("Training") : Learning ? TEXT("Tutorial") : TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(218,109),Drill ? TEXT("Challenges") : Learning ? TEXT("Tutorial") : TEXT("Free Play"),Touring::Title(53),Cream*Tint,326);
         Label(O+Vec(218,183),Learning ? FString(Result ? TEXT("Result") : Won ? TEXT("Goal!") : TEXT("Paused")) :
             FString::Printf(TEXT("Paused    /    %d %s"),Goals,Goals==1 ? TEXT("goal") : TEXT("goals")),15,Honey,.5f);
         const TCHAR* Practice[] = {TEXT("Resume"),TEXT("Change court"),TEXT("Settings"),TEXT("Main Menu")};
@@ -1174,6 +1175,11 @@ namespace
         const bool FirstMatch = Player.OffersFirstMatch();
         if (Won) Actions[0] = Game->GetLesson() == EPaddleLesson::Goal ? TEXT("Raised Goals") : FirstMatch ? TEXT("Play Rookie 1v1") : TEXT("Finish");
         if (FirstMatch) Actions[2] = TEXT("Skip to menu");
+        if (Player.OffersStriker())
+        {
+            Actions[1] = TEXT("Try Striker");
+            Actions[2] = TEXT("Settings");
+        }
         for (int32 I=0; I<Side; ++I)
         {
             const Vec B = O+Button(I,Side);
@@ -1189,6 +1195,14 @@ namespace
             const bool Active = Player.GetPauseChoice()==Side;
             if (Active) Box(Retry,{325,44},Honey,0,&Touring::Button);
             Label(Retry+Vec(162,22),Result ? TEXT("Next drill") : Drill ? TEXT("Restart drill") : TEXT("Retry lesson"),18,Active ? Pine : Cream,.5f);
+            if (Player.OffersDrillMatch())
+            {
+                const Vec Match = O+Button(Side+1,Side);
+                const bool Chosen = Player.GetPauseChoice()==Side+1;
+                Box(Match,{325,44},Chosen ? Honey : Touring::Surface,0,&Touring::Button);
+                const auto Name = FString::Printf(TEXT("Play 1v1   ·   %s"),PaddleBotName(Player.GetPreferences().BotLevel));
+                Touring::Label(G,Out,Layer,L.Scale,Match+Vec(162,22),Name,Touring::Font(16),(Chosen ? Pine : Honey)*Tint,301);
+            }
         }
         else
         {
@@ -1482,7 +1496,7 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
     }
     if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
     Player->UseMenuPointer();
-    const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
+    const int32 I = Hit(G,E,*Player);
     if (I!=INDEX_NONE) Player->FocusPauseChoice(I);
     return FReply::Handled();
 }
@@ -1498,7 +1512,7 @@ FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerE
         return FReply::Handled().CaptureMouse(SharedThis(this));
     }
     if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
-    Pressed = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
+    Pressed = Hit(G,E,*Player);
     if (Player.IsValid() && Pressed!=INDEX_NONE) Player->FocusPauseChoice(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
@@ -1514,8 +1528,8 @@ FReply SPaddlePlayOverlay::OnMouseButtonUp(const FGeometry& G, const FPointerEve
             Player->ChooseResult(Choice);
         return FReply::Handled().ReleaseMouseCapture();
     }
-    if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
-    const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
+    if (Mode != EPaddleOverlay::Pause || !Player.IsValid()) return FReply::Unhandled();
+    const int32 I = Hit(G,E,*Player);
     const bool Click = I!=INDEX_NONE && I==Pressed;
     Pressed = INDEX_NONE;
     if (Click && Player.IsValid()) Player->ChoosePause(I);

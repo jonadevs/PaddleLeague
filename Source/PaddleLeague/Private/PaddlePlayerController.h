@@ -510,6 +510,9 @@ public:
     EPaddleBotLevel GetBotLevel() const { return bRookieMatch ? EPaddleBotLevel::Rookie : Preferences.BotLevel; }
     // True on the tutorial's last screen when it was started from the "Start here" card.
     bool OffersFirstMatch() const;
+    bool OffersStriker() const;
+    bool OffersDrillMatch() const;
+    int32 PauseRows() const;
     void ChooseHome(int32 Choice);
     void OrbitBy(float Degrees);
     bool SelectStyle(EPaddleVisualStyle Style);
@@ -563,6 +566,7 @@ private:
     friend class FPaddleHomePagesTest;
     friend class FPaddleFirstLaunchTest;
     friend class FPaddleFirstMatchTest;
+    friend class FPaddleProgressionTest;
     friend class FPaddleArcadeTest;
     friend class FPaddleOfflineTeamsTest;
     friend class FPaddleHomeViewsTest;
@@ -610,7 +614,7 @@ private:
     TArray<FString> ProgressSlots = {TEXT("PaddleCareer"), TEXT("PaddleTraining")};
     bool IsNewPlayer() const;
     void RetireStartCard();
-    void StartFirstMatch();
+    void PlayFromPractice();
     void StartBotMatch();
     // An arcade match borrows its map. The player's own court returns with the menu.
     struct FHomeCourt { EPaddleMap Map; uint32 Seed; FPaddleParkSettings Park; };

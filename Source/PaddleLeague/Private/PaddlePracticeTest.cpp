@@ -106,6 +106,27 @@ namespace
         SendKey(Player, Key, IE_Released);
     }
 
+    // Click through Slate at a point in the centred 1280x720 overlay, including
+    // the real hit-test path used after leaving game-only input at full time.
+    void ClickOverlay(UWorld* World, double X, double Y)
+    {
+        const auto View = World->GetGameViewport()->GetGameViewportWidget();
+        if (!View) return;
+        auto& Slate = FSlateApplication::Get();
+        const auto Window = Slate.FindWidgetWindow(View.ToSharedRef());
+        if (!Window) return;
+        const auto& G = View->GetCachedGeometry();
+        const FVector2D Size(G.GetLocalSize());
+        const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+        const auto Point = G.LocalToAbsolute(Size*.5 + FVector2D(X-640,Y-360)*Scale);
+        const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+        const TSet<FKey> Held = {EKeys::LeftMouseButton};
+        const TSet<FKey> Released;
+        Slate.RoutePointerMoveEvent(Path,FPointerEvent(0,Point,Point-FVector2D(1.,0.),Released,EKeys::Invalid,0,{}),false);
+        Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+        Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,Released,EKeys::LeftMouseButton,0,{}));
+    }
+
     void SendAxis(APlayerController& Player, const FKey& Key, float Value)
     {
         Player.InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
@@ -1959,6 +1980,15 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                     Capture(TEXT("ResultsLoss.png"));
                     LossCaptured = true;
                     return false;
+                }
+                if (LossCaptured)
+                {
+                    auto* Controller = CastChecked<APaddlePlayerController>(Player);
+                    TestTrue(TEXT("Results show the pointer"), Player->bShowMouseCursor);
+                    ClickOverlay(World,244,479);
+                    TestTrue(TEXT("Click opens Career"), Controller->IsViewingCareer());
+                    if (Controller->IsViewingCareer()) TapKey(*Player,EKeys::Escape);
+                    TestTrue(TEXT("Back to the loss"), Controller->ShowingResults());
                 }
                 TestNotNull(TEXT("Recap belongs to the loss"), Career->RecapFor(Game->GetMatchStats().MatchId));
                 TestTrue(TEXT("Rematch recorded separately including overtime"), Career->Current().Tables[3].Games() == PreviousBots + 2
@@ -4661,6 +4691,7 @@ bool FPaddleChallengeTest::RunTest(const FString& Parameters)
                     TestTrue(TEXT("Scored from scripted inputs"), Run.Score>0 && Run.NewBest && !Run.SaveFailed);
                 else
                     TestTrue(TEXT("Driving straight cannot earn an advanced trick"), !Run.Score && !Run.Best(Run.Active));
+                TestEqual(TEXT("Only a completed drill offers 1v1"), P->OffersDrillMatch(), Run.Score > 0);
                 Go(3);
                 break;
             }
@@ -5094,6 +5125,96 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
     {
         if (P->GetPawn<APaddleCar>()->IsBallCameraActive()) TapKey(*P, EKeys::V);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.1));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleProgressionTest, "PaddleLeague.Practice.Progression",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleProgressionTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !P->GetPawn<APaddleCar>() || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const auto Level = P->GetPreferences().BotLevel;
+    const int32 Goals = Game->GetGoalsScored();
+    const int32 Games = P->GetCareer()->Current().Tables[0].Games();
+    const FString Slot = TEXT("ProgressionTest-") + FGuid::NewGuid().ToString();
+    const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("ControlScreens"));
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
+    const uint32 Seed = Game->GetArena()->GetLayoutSeed();
+    DriveTutorial(*this,P,APaddlePlayerController::TutorialRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Frame=0,ResultFrames=0]() mutable
+    {
+        TGuardValue<bool> AllowScriptedPad(P->bTestControllerInput, true);
+        auto& Run = Game->Challenges;
+        if (++Frame == 1)
+        {
+            TestTrue(TEXT("A replay offers Striker"), P->OffersStriker() && !P->OffersFirstMatch());
+            TapKey(*P,EKeys::Up);
+            TapKey(*P,EKeys::Up);
+            TapKey(*P,EKeys::Enter);
+            TestTrue(TEXT("Tutorial settings"), P->IsControlsMenuOpen() && !P->IsFreePlayPaused());
+            TapKey(*P,EKeys::Escape);
+            TestEqual(TEXT("Settings restores focus"), P->GetPauseChoice(), 2);
+            TapKey(*P,EKeys::Gamepad_DPad_Up);
+        }
+        if (Frame == 16 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("TryStriker.png"),true,false);
+        if (Frame == 20)
+        {
+            TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
+            if (!TestTrue(TEXT("Start Striker on Standard"), !World->IsPaused() && !Game->InTutorial() &&
+                Run.Active == EPaddleDrill::Shot && P->GetSelectedMap() == EPaddleMap::Standard)) return true;
+            Run.LoadRecords(Slot);
+        }
+        if (Frame == 40) SendKey(*P,EKeys::W,IE_Pressed);
+        if (Frame <= 40 || !Run.Finished)
+        {
+            if (Frame <= 4000) return false;
+            AddError(TEXT("Timed out driving to the goal"));
+            SendKey(*P,EKeys::W,IE_Released);
+            return true;
+        }
+        if (++ResultFrames == 1)
+        {
+            SendKey(*P,EKeys::W,IE_Released);
+            if (!TestTrue(TEXT("Earn a medal and offer a match"), P->OffersDrillMatch() && Run.Score > 0)) return true;
+            TapKey(*P,EKeys::Gamepad_DPad_Right);
+            TestEqual(TEXT("Right still selects Next drill"), P->GetPauseChoice(), 3);
+            TapKey(*P,EKeys::Gamepad_DPad_Down);
+            TestEqual(TEXT("Then down selects 1v1"), P->GetPauseChoice(), 4);
+        }
+        if (ResultFrames == 20 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("DrillMatch.png"),true,false);
+        if (ResultFrames < 25) return false;
+        if (Screens) ClickOverlay(World,1040,558);
+        else TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
+        TestTrue(TEXT("The drill leads to a duel at the saved level"), Game->IsDuel() && !World->IsPaused() &&
+            !Game->InGuidedPractice() && Game->GetBot() && Game->GetBot()->BotLevel == Level);
+        TestTrue(TEXT("Match uses the player's original park"), P->GetSelectedMap() == EPaddleMap::Reshuffle &&
+            Game->GetArena()->GetLayoutSeed() == Seed);
+        TestEqual(TEXT("No training goals added"), Game->GetGoalsScored(), Goals);
+        TestEqual(TEXT("Neither lesson nor medal counts as a match"), P->GetCareer()->Current().Tables[0].Games(), Games);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        P->ShowHome();
+        if (P->IsChallengeMenu()) TapKey(*P,EKeys::Escape);
+        UGameplayStatics::DeleteGameInSlot(Slot,0);
+        SelectPracticeMap(*P,Original);
+        P->ChooseHome(APaddlePlayerController::FreePlayRow);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        if (P->GetPawn<APaddleCar>()->IsBallCameraActive()) TapKey(*P,EKeys::V);
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.1));

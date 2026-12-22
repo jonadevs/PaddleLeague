@@ -1157,13 +1157,11 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
 {
     FInputKeyEventArgs Args = Raw;
 #if WITH_DEV_AUTOMATION_TESTS
-    // Guided practice automation sends keyboard events without a viewport. A connected
-    // stick can otherwise change the prompt device or turn a neutral jump into a flip.
-    if (GIsAutomationTesting && InGuidedPractice() && (Args.Viewport || Args.Key.IsGamepadKey())) return true;
-    // Only the LAN harness may inject gamepad input into a hidden test
-    // window. Native events from connected devices stay out of the replay.
+    // Keep connected devices out of guided practice and LAN automation. Only
+    // their scripted taps may change prompts or steer a neutral jump.
     static const bool bLanSmoke = FParse::Param(FCommandLine::Get(), TEXT("LanSmoke"));
-    if (bLanSmoke && (Args.Viewport || (Args.Key.IsGamepadKey() && !bTestControllerInput))) return true;
+    if ((bLanSmoke || (GIsAutomationTesting && InGuidedPractice())) &&
+        (Args.Viewport || (Args.Key.IsGamepadKey() && !bTestControllerInput))) return true;
     // Keep live viewport input out of offscreen captures. The wall replay
     // drives through SendKey, which supplies no viewport for scripted keys.
     static const bool bWallReplay = FParse::Param(FCommandLine::Get(), TEXT("WallViewMotion"));
@@ -1386,12 +1384,30 @@ void APaddlePlayerController::StartBotMatch()
     if (bRookieMatch && !ChampionshipRival() && Game->GetBot()) Game->GetBot()->BotLevel = GetBotLevel();
 }
 
-void APaddlePlayerController::StartFirstMatch()
+bool APaddlePlayerController::OffersStriker() const
 {
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return !bFirstDrive && Game && Game->GetLesson() == EPaddleLesson::Rebound && Game->LessonScored();
+}
+
+bool APaddlePlayerController::OffersDrillMatch() const
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return Game && Game->Challenges.InProgress() && Game->Challenges.Finished && Game->Challenges.Score > 0;
+}
+
+int32 APaddlePlayerController::PauseRows() const
+{
+    return InGuidedPractice() ? (OffersDrillMatch() ? 5 : 4) : 6;
+}
+
+void APaddlePlayerController::PlayFromPractice()
+{
+    bRookieMatch = OffersFirstMatch();
+    if (!bRookieMatch) HighlightHome(ChallengesRow);
     bFirstDrive = false;
-    // Ends the tutorial and brings back the player's court while play is still paused.
+    // Both routes restore the player's court and park seed while play is paused.
     GetWorld()->GetAuthGameMode<APaddleGameMode>()->ReturnToTraining();
-    bRookieMatch = true;
     StartBotMatch();
     ToggleControlsMenu();
 }
@@ -1405,10 +1421,22 @@ void APaddlePlayerController::ShowLessonResult()
 
 void APaddlePlayerController::ChoosePause(int32 Choice)
 {
-    if (!bFreePlayPause) return;
-    // Lessons omit Change court. Keep Settings, Main Menu and Retry in the same order.
-    if (Choice > 0 && InGuidedPractice()) ++Choice;
+    if (!bFreePlayPause || Choice < 0 || Choice >= PauseRows()) return;
     PlayMenuConfirm();
+    if (Choice == 4 && OffersDrillMatch()) return PlayFromPractice();
+    // At the end of a replayed tutorial, Finish already returns to the
+    // menu. Use the extra row to offer a first drill and move Settings down.
+    if (Choice == 1 && OffersStriker())
+    {
+        auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+        Game->ReturnToTraining();
+        Game->Challenges.LoadRecords(TEXT("PaddleTraining"));
+        if (!Game->StartGuidedPractice(EPaddleDrill::Shot)) return ShowHome();
+        ToggleControlsMenu();
+        return;
+    }
+    // Guided practice omits Change court.
+    if (Choice > 0 && InGuidedPractice() && !(Choice == 2 && OffersStriker())) ++Choice;
     if (Choice == 0) ToggleControlsMenu();
     else if (Choice == 1) OpenCourtPicker();
     else if (Choice == 2)
@@ -1454,7 +1482,7 @@ void APaddlePlayerController::BackFromSettings()
 {
     if (bHome || IsInDuel()) return ToggleControlsMenu();
     bFreePlayPause = true;
-    PauseChoice = InGuidedPractice() ? 1 : 2;
+    PauseChoice = InGuidedPractice() && !OffersStriker() ? 1 : 2;
     MenuFeedback.Reset();
     SetMenuVisible(true);
 }
@@ -1477,7 +1505,7 @@ void APaddlePlayerController::ToggleControlsMenu()
         auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
         if (Game->Challenges.InProgress() && Game->Challenges.Finished)
             Game->ResetPractice(*GetPawn<APaddleCar>());
-        if (OffersFirstMatch()) return StartFirstMatch();
+        if (OffersFirstMatch()) return PlayFromPractice();
         if (Game->LessonScored() && !Game->AdvanceTutorial()) return ShowHome();
     }
     if (bHome || IsLan() || SetPause(bOpening))
@@ -1943,8 +1971,7 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
     {
         const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
         const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-        // Free Play has two switches in the right column, lessons one Retry row.
-        const int32 Rows = InGuidedPractice() ? 4 : 6;
+        const int32 Rows = PauseRows();
         const int32 FirstSwitch = InGuidedPractice() ? 3 : 4;
         if (bUp || bDown) PauseChoice = (PauseChoice + (bDown ? 1 : Rows-1)) % Rows;
         else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) { if (PauseChoice < FirstSwitch) PauseChoice = FirstSwitch; }

@@ -16,17 +16,17 @@ On a first launch the home screen shows **Start here: Learn to drive** above the
 
 You can replay the tutorial at any time from **Practice → Tutorial**. Follow the prompts to steer, track the ball, boost and jump. For a forward flip, start on your wheels, hold **W** or push the **left stick up** and tap **Jump** twice quickly. Land to line up your first shot on Standard.
 
-After scoring, choose **Raised Goals**. Accelerate and boost together without steering. The ball launches when you start moving. Meet it on its way back from the wall and score in the high opening. Choose **Finish** to return to the menu.
+After scoring, choose **Raised Goals**. Accelerate and boost together without steering. The ball launches when you start moving. Meet it on its way back from the wall and score in the high opening. When replaying the tutorial, choose **Finish** to return to the menu or **Try Striker** to practise your shot in the first challenge.
 
 Use **Reset practice** (R or View / Create) or pause and choose **Retry lesson** to repeat the current step. The prompts follow your bindings. Free Play ball shortcuts and SHIFT-01 transformation are disabled during lessons. **Main Menu** lets you leave early. Your previous map, Reshuffle layout and Free Play goal count carry over.
 
-Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough and `PaddleLeague.Practice.FirstMatch` for the hand-off to the Rookie match. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and both goal breaks.
+Run `PaddleLeague.Practice.Tutorial` at a fixed 120 FPS for the walkthrough, `PaddleLeague.Practice.FirstMatch` for the first Rookie match and `PaddleLeague.Practice.Progression` for the route from the replayed tutorial through Striker to a duel. Add `-ControlScreens` with rendering enabled to capture the menu, driving prompts and results.
 
 ## Training challenges
 
 Open **Practice → Challenges** on the home screen. Highlight a drill to see a looping diagram of the move, your personal best and the medal targets. Blue represents the car and gold represents the ball. A caption names each step, a flash marks every touch and an arrow shows where the ball goes next. Goalkeeper traces the incoming shot, Aerial marks the 2 m line, Double touch numbers both touches and Flip reset shows when the car spends and regains its flip. Choose a drill to load a fresh Standard court.
 
-Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. After a result, choose **Retry**, **Next drill** or **Challenges** to return to the list. Back returns to the Practice page. Free Play shortcuts and transformation are disabled during drills.
+Move, boost or jump to start a 12-second attempt. Press **Reset practice** (R or View / Create) to start over. At the result, choose **Retry** to go again, **Next drill** to move on or **Challenges** to see the list. Earn a medal and **Play 1v1** also appears. It starts a duel on your own court at your saved bot level. Back from the list returns to the Practice page. Free Play shortcuts and transformation are disabled during drills.
 
 | Drill | What counts | Record |
 |---|---|---|

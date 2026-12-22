@@ -30,7 +30,7 @@ foreach ($test in $tests) {
 $shots = Join-Path $profile 'Saved\Screenshots\Windows'
 foreach ($name in 'Video','FPS','Stiffness','Hood','Left','Right','Wall4','Jump4',
     'Slim','Dial','Segments','Number','Guide','PausePad','PauseKeyboard','MeterPreview',
-    'Home','HomeSettings','Driving','Binding','Aerial','View110','View90','Stick','Court','Audio','Keyboard','Pause','Confirm') {
+    'Home','HomeSettings','Controls','Camera','Binding','View110','View90','Stick','Court','Audio','Keyboard','Pause','Confirm') {
     $file = Get-Item -LiteralPath (Join-Path $shots "$name.png")
     if (!$file.Length) { throw "Empty capture $name.png" }
 }

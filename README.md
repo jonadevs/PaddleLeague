@@ -99,7 +99,7 @@ In overtime the lights pulse gently at a different tempo in each venue and the c
 
 ### Instant goal replays
 
-Use the same **0.17.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.17.1** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -109,7 +109,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 ### Team awareness
 
-Use the same **0.17.0** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, choose **Play → Against bots → 2v2** and ready up.
+Use the same **0.17.1** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, choose **Play → Against bots → 2v2** and ready up.
 
 In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
 
@@ -194,7 +194,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Play → Online with friends → Host match**, host a LAN room or choose **Play → Against bots → 2v2** for offline teams. Use 0.17.0 on every PC. Choose **Series** before readying up.
+Start **Play → Online with friends → Host match**, host a LAN room or choose **Play → Against bots → 2v2** for offline teams. Use 0.17.1 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -215,7 +215,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.17.0** build on each PC. Open **Play → Online with friends → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, choose **Play → Against bots → 2v2**. The lobby opens on 2v2 with your map, your bot level and three bots seated, so you only need to ready up. **Leave** returns to that row.
+Use the same **0.17.1** build on each PC. Open **Play → Online with friends → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, choose **Play → Against bots → 2v2**. The lobby opens on 2v2 with your map, your bot level and three bots seated, so you only need to ready up. **Leave** returns to that row.
 
 **Offline Teams.cmd** in a Windows Development build and [PlayTeams.cmd](PlayTeams.cmd) with a compiled editor build still open the same lobby directly, with empty seats. PlayTeams keeps its playtest profile under `Saved/TeamPlaytest`.
 

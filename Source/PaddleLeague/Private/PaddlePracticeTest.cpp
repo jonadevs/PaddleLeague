@@ -4460,7 +4460,7 @@ bool FPaddleBotLevelTest::RunTest(const FString& Parameters)
     {
         TGuardValue<FString> Slot(P->BindingsSlot,TEXT("BotTest-") + FGuid::NewGuid().ToString());
         P->Preferences.BotLevel = L::Amateur;
-        TapKey(*P, EKeys::Down);
+        P->HighlightHome(APaddlePlayerController::DuelRow);
         TapKey(*P, EKeys::Left);
         TestTrue(TEXT("Left from Amateur picks Rookie"), P->Preferences.BotLevel == L::Rookie);
         TapKey(*P, EKeys::Gamepad_DPad_Left);
@@ -4859,25 +4859,14 @@ bool FPaddleAudioSwapTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTutorialTest, "PaddleLeague.Practice.Tutorial",
-    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
-
-bool FPaddleTutorialTest::RunTest(const FString& Parameters)
+// Drives the whole tutorial with real inputs, from a home row to the screen after the last goal.
+static void DriveTutorial(FAutomationTestBase& Test, APaddlePlayerController* P, int32 Row)
 {
-    UWorld* World = AutomationCommon::GetAnyGameWorld();
-    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
-    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
-    auto* Car = P ? P->GetPawn<APaddleCar>() : nullptr;
-    if (!Car || !Game || !Game->GetBall() || Game->IsLan()) return false;
-    const auto Original = P->GetSelectedMap();
-    const int32 Goals = Game->GetGoalsScored();
-    P->ShowHome();
-    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
-    const auto Seed = Game->GetArena()->GetLayoutSeed();
-    const auto Park = P->GetParkSettings();
+    UWorld* World = P->GetWorld();
+    auto* Game = World->GetAuthGameMode<APaddleGameMode>();
+    auto* Car = P->GetPawn<APaddleCar>();
     const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
-    P->HighlightHome(APaddlePlayerController::TutorialRow);
-    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Stage=0, Frame=0, Start=0., Held=false]() mutable
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, &Test, Stage=0, Frame=0, Start=0., Held=false]() mutable
     {
         const double Now = World->GetTimeSeconds();
         const double Age = Now-Start;
@@ -4885,12 +4874,9 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
         const auto Key = [&](EPaddleControl C, EInputEvent E) { SendKey(*P,P->GetPromptKey(C),E); };
         const auto NextStage = [&] { ++Stage; Frame=0; Start=Now; };
         const auto Capture = [&](const TCHAR* Name) { if (Screens) FScreenshotRequest::RequestScreenshot(Name,true,false); };
-        if (Stage != 12 && (++Frame > 3000 || (Stage > 0 && Age > 9.)))
+        if (++Frame > 3000 || (Stage > 0 && Age > 9.))
         {
-            AddError(FString::Printf(TEXT("Tutorial stalled in stage %d, lesson %d"), Stage, int32(Step)));
-            P->ShowHome();
-            SelectPracticeMap(*P,Original);
-            P->ChooseHome(0);
+            Test.AddError(FString::Printf(TEXT("Tutorial stalled in stage %d, lesson %d"), Stage, int32(Step)));
             return true;
         }
         using C = EPaddleControl;
@@ -4898,10 +4884,11 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
         switch (Stage)
         {
         case 0:
+            if (Frame == 1) P->HighlightHome(Row);
             if (Frame == 4) Capture(TEXT("TutorialMenu.png"));
             if (Frame < 8) break;
             TapKey(*P,EKeys::Enter);
-            TestTrue(TEXT("Tutorial starts on Standard"), Game->InTutorial() && P->GetSelectedMap()==EPaddleMap::Standard);
+            Test.TestTrue(TEXT("Tutorial starts on Standard"), Game->InTutorial() && P->GetSelectedMap()==EPaddleMap::Standard);
             NextStage();
             break;
         case 1:
@@ -4937,13 +4924,13 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
             break;
         case 6:
             if (Age < 1.6 || !Car->IsDriving()) break;
-            TestTrue(TEXT("Neutral double jump is not a flip"),Step==L::Flip);
+            Test.TestTrue(TEXT("Neutral double jump is not a flip"),Step==L::Flip);
             TapKey(*P,EKeys::Escape);
-            TestTrue(TEXT("Tutorial pauses"),P->IsFreePlayPaused());
+            Test.TestTrue(TEXT("Tutorial pauses"),P->IsFreePlayPaused());
             TapKey(*P,EKeys::C);
-            TestFalse(TEXT("Tutorial keeps its lesson court"),P->IsPickingCourt());
+            Test.TestFalse(TEXT("Tutorial keeps its lesson court"),P->IsPickingCourt());
             P->ChoosePause(3);
-            TestTrue(TEXT("Retry stays on the lesson"), Game->GetLesson()==L::Flip && !World->IsPaused());
+            Test.TestTrue(TEXT("Retry stays on the lesson"), Game->GetLesson()==L::Flip && !World->IsPaused());
             NextStage();
             break;
         case 7:
@@ -4968,7 +4955,7 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
             if (Age < .35) break;
             if (Game->LessonScored())
             {
-                TestTrue(TEXT("First goal pauses"), P->IsFreePlayPaused());
+                Test.TestTrue(TEXT("First goal pauses"), P->IsFreePlayPaused());
                 Held=false;
                 Key(C::Accelerate,IE_Released);
                 NextStage();
@@ -4980,7 +4967,7 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
             if (Frame == 30)
             {
                 P->ChoosePause(0);
-                TestTrue(TEXT("Bonus uses Raised Goals"),P->GetSelectedMap()==EPaddleMap::RaisedGoals);
+                Test.TestTrue(TEXT("Bonus uses Raised Goals"),P->GetSelectedMap()==EPaddleMap::RaisedGoals);
             }
             if (Age < .3) break;
             if (!Game->LessonScored())
@@ -4993,23 +4980,53 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
             }
             Key(C::Accelerate,IE_Released);
             Key(C::Boost,IE_Released);
-            TestTrue(TEXT("Scored from a real wall return"),Game->ReboundReady() && P->IsFreePlayPaused());
-            NextStage();
-            break;
-        case 12:
-            if (++Frame == 24) Capture(TEXT("TutorialComplete.png"));
+            Test.TestTrue(TEXT("Scored from a real wall return"),Game->ReboundReady() && P->IsFreePlayPaused());
+            return true;
+        }
+        return false;
+    }));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleTutorialTest, "PaddleLeague.Practice.Tutorial",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleTutorialTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !P->GetPawn<APaddleCar>() || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->GetSelectedMap();
+    const int32 Goals = Game->GetGoalsScored();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
+    const auto Seed = Game->GetArena()->GetLayoutSeed();
+    const auto Park = P->GetParkSettings();
+    const bool Screens = FParse::Param(FCommandLine::Get(), TEXT("ControlScreens"));
+    DriveTutorial(*this, P, APaddlePlayerController::TutorialRow);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Stage=0, Frame=0, Start=0.]() mutable
+    {
+        const double Age = World->GetTimeSeconds()-Start;
+        switch (Stage)
+        {
+        case 0:
+            if (++Frame == 24 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("TutorialComplete.png"),true,false);
             if (Frame < 30) break;
+            TestFalse(TEXT("The practice tutorial leads back to the menu"),P->OffersFirstMatch());
             if (!P->IsHome()) P->ChoosePause(0);
+            if (!P->IsHome()) P->ShowHome();
+            TestEqual(TEXT("Focus returns to Tutorial"),P->GetHomeChoice(),APaddlePlayerController::TutorialRow);
             TestTrue(TEXT("Finish restores original park"),P->IsHome() && !Game->InTutorial() &&
                 P->GetSelectedMap()==EPaddleMap::Reshuffle && Game->GetArena()->GetLayoutSeed()==Seed && P->GetParkSettings()==Park);
             TestEqual(TEXT("Separate Free Play goals"),Game->GetGoalsScored(),Goals);
             SelectPracticeMap(*P,Original);
             P->ChooseHome(APaddlePlayerController::TutorialRow);
-            NextStage();
+            ++Stage;
+            Start = World->GetTimeSeconds();
             break;
-        case 13:
+        case 1:
             if (P->IsHome() || Age < .2) break;
-            TestTrue(TEXT("Restart begins with steering"), Step==L::Steer);
+            TestTrue(TEXT("Restart begins with steering"), Game->GetLesson()==EPaddleLesson::Steer);
             TapKey(*P,EKeys::Escape);
             P->ChoosePause(2);
             TestTrue(TEXT("Early exit restores the map"), P->IsHome() && !Game->InTutorial() && P->GetSelectedMap()==Original);
@@ -5019,6 +5036,13 @@ bool FPaddleTutorialTest::RunTest(const FString& Parameters)
         return false;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.2));
+    // The lessons leave ball cam on. The next test expects car cam.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        if (P->GetPawn<APaddleCar>()->IsBallCameraActive()) TapKey(*P, EKeys::V);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.1));
     return true;
 }
 
@@ -5036,6 +5060,7 @@ bool FPaddleParkTest::RunTest(const FString& Parameters)
     const auto Original = Player->GetSelectedMap();
     const int32 Goals = Game->GetGoalsScored();
     Player->ShowHome();
+    Player->HighlightHome(APaddlePlayerController::PlayRow);
     TapKey(*Player, EKeys::Up);
     TapKey(*Player, EKeys::Enter);
     Player->ChooseCourt(int32(EPaddleMap::Reshuffle));
@@ -5290,6 +5315,7 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
     const auto Style = Player->GetActiveVisualStyle();
     const auto Original = Player->GetSelectedMap();
     Player->ShowHome();
+    Player->HighlightHome(APaddlePlayerController::PlayRow);
     TapKey(*Player, EKeys::Up);
     TestEqual(TEXT("Up wraps to the court card"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
     TapKey(*Player, EKeys::Enter);
@@ -5302,7 +5328,7 @@ bool FPaddleRaisedGoalsTest::RunTest(const FString& Parameters)
             FScreenshotRequest::RequestScreenshot(TEXT("RaisedMenu.png"), true, false);
         if (Frame < 12) return false;
         CommitPracticeCourt(*Player,PaddlePicker::Apply);
-        TestEqual(TEXT("Apply returns to Free Play"), Player->GetHomeChoice(), 0);
+        TestEqual(TEXT("Apply returns to the court card"), Player->GetHomeChoice(), APaddlePlayerController::MapRow);
         Player->ChooseHome(0);
         return true;
     }));
@@ -8776,7 +8802,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
         if (Frame < 32) return false;
         Click(110,670);
         TestTrue(TEXT("Back discards the preview"), !P->IsPickingCourt() && P->GetActiveVisualStyle() == Venue);
-        P->HighlightHome(0);
+        P->HighlightHome(APaddlePlayerController::PlayRow);
         return true;
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
@@ -8862,8 +8888,8 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
             const int32 Count = bMeasure ? 100 : 36;
             if (Stage == 0 && Frame == Count+3)
             {
-                TapKey(*P, EKeys::Gamepad_DPad_Down);
-                TapKey(*P, EKeys::Gamepad_DPad_Down);
+                for (int32 I = 0; I < 4; ++I) TapKey(*P, EKeys::Gamepad_DPad_Down);
+                TestEqual(TEXT("Settings is the fifth row"), P->GetHomeChoice(), Player::SettingsRow);
             }
             if (Stage == 0 && Frame == Count+6)
                 FScreenshotRequest::RequestScreenshot(TEXT("HomeSettings.png"), true, false);
@@ -9365,7 +9391,8 @@ bool FPaddleGarageTest::RunTest(const FString& Parameters)
     const int32 InitialBoost = P->EquippedBoost();
     P->BindingsSlot = TEXT("PaddleGarageTest-") + FGuid::NewGuid().ToString();
     P->ShowHome();
-    for (int32 I = 0; I < APaddlePlayerController::GarageRow; ++I) TapKey(*P, EKeys::Down);
+    P->HighlightHome(APaddlePlayerController::PlayRow);
+    for (int32 I = 0; I < 2; ++I) TapKey(*P, EKeys::Down);
     TestEqual(TEXT("Unknown body falls back to Kestrel"), PaddleSkins::ModelIndex(TEXT("Missing")), 0);
     TestEqual(TEXT("Older saves open the coupe as Argent"),
         PaddleSkins::Models()[PaddleSkins::ModelIndex(TEXT("NVision74"))].Id, FName(TEXT("Argent")));
@@ -9646,12 +9673,13 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     if (!Player || !Game || !Game->GetBall() || !Player->GetPawn()) return false;
     Player->ShowHome();
+    Player->HighlightHome(APaddlePlayerController::PlayRow);
     TapKey(*Player, EKeys::Escape);
     TestTrue(TEXT("Esc asks before quitting with Stay focused"), Player->IsConfirmingQuit() && Player->GetHomeChoice() == 0);
     TapKey(*Player, EKeys::Escape);
     TestFalse(TEXT("Esc cancels quit"), Player->IsConfirmingLeave());
-    TestTrue(TEXT("Free Play focused with no active play"), Player->IsHome() && World->IsPaused()
-        && !Game->GetBot() && Player->GetHomeChoice() == 0 && Player->GetPawn()->IsHidden() && Game->GetBall()->IsHidden());
+    TestTrue(TEXT("Play focused with no active play"), Player->IsHome() && World->IsPaused()
+        && !Game->GetBot() && Player->GetHomeChoice() == APaddlePlayerController::PlayRow && Player->GetPawn()->IsHidden() && Game->GetBall()->IsHidden());
     if (TestNotNull(TEXT("Separate display body"), Player->ParkedCar.Get()))
     {
         const auto* Car = CastChecked<APaddleCar>(Player->GetPawn());
@@ -9701,16 +9729,19 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
             {
                 if (Frames < 8) return false;
                 TestTrue(TEXT("Only the menu camera moves"), Player->Orbit != 0 && World->GetTimeSeconds() == Start
-                    && Player->GetHomeChoice() == 0);
+                    && Player->GetHomeChoice() == APaddlePlayerController::PlayRow);
                 SendAxis(*Player, EKeys::Gamepad_RightX, 0);
                 TapKey(*Player, EKeys::Down);
+                TapKey(*Player, EKeys::Down);
+                TapKey(*Player, EKeys::Gamepad_DPad_Down);
                 TapKey(*Player, EKeys::Gamepad_DPad_Down);
                 TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
                 TestTrue(TEXT("Settings on the parked car"), Player->IsControlsMenuOpen() && World->IsPaused());
                 TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
                 TestTrue(TEXT("Back restores focus"), !Player->IsControlsMenuOpen() && Player->GetHomeChoice() == 2);
-                TapKey(*Player, EKeys::Up);
-                TapKey(*Player, EKeys::Enter);
+                // Play, Against bots, 1v1.
+                for (int32 I = 0; I < 4; ++I) TapKey(*Player, EKeys::Up);
+                for (int32 I = 0; I < 3; ++I) TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("No kickoff time lost while blending"), !Game->IsDuel() && World->IsPaused());
                 ++Stage;
                 return false;
@@ -9731,7 +9762,12 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
                 TapKey(*Player, EKeys::M);
                 TapKey(*Player, EKeys::Right);
                 TapKey(*Player, EKeys::Enter);
-                TestTrue(TEXT("Confirmed return to the menu"), Player->IsHome() && !Game->GetBot() && World->IsPaused());
+                TestTrue(TEXT("Confirmed return to the menu, on the row that started the match"), Player->IsHome()
+                    && !Game->GetBot() && World->IsPaused() && Player->GetHomeChoice() == APaddlePlayerController::DuelRow);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+                TapKey(*Player, EKeys::Gamepad_DPad_Down);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
                 TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
                 ++Stage;
                 return false;
@@ -9753,6 +9789,553 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHomePagesTest, "PaddleLeague.Menu.Pages",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleHomePagesTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    using E = C::EHomePage;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || !P->GetPawn() || Game->IsLan()) return false;
+    const auto Original = P->Preferences;
+    P->Preferences.bStartCard = false;
+    P->ShowHome();
+    P->HighlightHome(C::PlayRow);
+    const auto At = [&](const TCHAR* What, E Page, int32 Row)
+    {
+        TestTrue(FString::Printf(TEXT("%s (page %d, row %d)"), What, int32(P->GetHomePage()), P->GetHomeChoice()),
+            P->IsHome() && P->OnHomePage() && P->GetHomePage() == Page && P->GetHomeChoice() == Row);
+    };
+
+    // Every row can be reached from the top level, and each page wraps both ways.
+    TArray<int32> Seen;
+    for (int32 Page = 0; Page < int32(E::Count); ++Page)
+    {
+        const auto Rows = P->PageRows(E(Page));
+        for (const int32 Row : Rows) Seen.AddUnique(Row);
+        P->HighlightHome(Rows[0]);
+        for (const FKey Down : {EKeys::Down, EKeys::Gamepad_DPad_Down})
+        {
+            for (int32 I = 1; I <= Rows.Num(); ++I)
+            {
+                TapKey(*P, Down);
+                TestEqual(TEXT("Down follows the page and wraps"), P->GetHomeChoice(), Rows[I % Rows.Num()]);
+            }
+        }
+        TapKey(*P, EKeys::Gamepad_DPad_Up);
+        TestEqual(TEXT("Up wraps to the last row"), P->GetHomeChoice(), Rows.Last());
+        TestTrue(TEXT("Every page below the top has Back"), Page == 0 || Rows.Contains(C::BackRow));
+    }
+    for (const int32 Row : {C::FreePlayRow, C::DuelRow, C::SettingsRow, C::OnlineRow, C::GarageRow, C::TutorialRow,
+        C::ChallengesRow, C::CareerRow, C::QuitRow, C::MapRow, C::DoublesRow, C::RaisedGoalsRow, C::SplitGoalsRow, C::ReshuffleRow})
+        TestTrue(FString::Printf(TEXT("Row %d is on a page"), Row), Seen.Contains(Row));
+
+    // Down each branch with one device and back up with every Back input.
+    P->HighlightHome(C::PlayRow);
+    TapKey(*P, EKeys::Enter);
+    At(TEXT("Play opens on Against bots"), E::Play, C::BotsRow);
+    TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
+    At(TEXT("Against bots opens on 1v1"), E::Bots, C::DuelRow);
+    TapKey(*P, EKeys::Escape);
+    At(TEXT("Esc returns to Against bots"), E::Play, C::BotsRow);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Enter);
+    At(TEXT("Arcade maps opens on Raised Goals"), E::Arcade, C::RaisedGoalsRow);
+    TapKey(*P, EKeys::C);
+    TestFalse(TEXT("No court picker where the rows choose the map"), P->IsPickingCourt());
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    At(TEXT("B returns to Arcade maps"), E::Play, C::ArcadeRow);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Enter);
+    At(TEXT("The Back row returns to Play"), E::Main, C::PlayRow);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Enter);
+    At(TEXT("Practice opens on Free Play"), E::Practice, C::FreePlayRow);
+    TapKey(*P, EKeys::BackSpace);
+    At(TEXT("Backspace returns to Practice"), E::Main, C::PracticeRow);
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    At(TEXT("B does nothing at the top"), E::Main, C::PracticeRow);
+    TapKey(*P, EKeys::Escape);
+    TestTrue(TEXT("Esc asks to quit at the top"), P->IsConfirmingQuit());
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    At(TEXT("Staying keeps the row"), E::Main, C::PracticeRow);
+
+    // The stick moves like the D-pad.
+    SendAxis(*P, EKeys::Gamepad_LeftY, -1);
+    P->ProcessMenuStick();
+    SendAxis(*P, EKeys::Gamepad_LeftY, 0);
+    At(TEXT("The stick moves one row"), E::Main, C::GarageRow);
+
+    // Other screens return to the row that opened them.
+    P->HighlightHome(C::OnlineRow);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Online opens"), P->IsOnlineMenu() && P->GetHomeChoice() == 0);
+    TapKey(*P, EKeys::Escape);
+    At(TEXT("Back to Online with friends"), E::Play, C::OnlineRow);
+    P->HighlightHome(C::ChallengesRow);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Challenges open"), P->IsChallengeMenu() && P->GetHomeChoice() == 0);
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    At(TEXT("Back to Challenges"), E::Practice, C::ChallengesRow);
+    TapKey(*P, EKeys::Gamepad_Special_Right);
+    TestTrue(TEXT("The menu button opens Settings from any page"), P->IsControlsMenuOpen());
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    At(TEXT("Settings keeps the row"), E::Practice, C::ChallengesRow);
+    TapKey(*P, EKeys::C);
+    TestTrue(TEXT("C opens the court picker from Practice"), P->IsPickingCourt());
+    TapKey(*P, EKeys::Escape);
+    At(TEXT("The court picker keeps the row"), E::Practice, C::ChallengesRow);
+    P->HighlightHome(C::GarageRow);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Garage opens"), P->IsGarage() && P->GetHomeChoice() == 0);
+    TapKey(*P, EKeys::Escape);
+    At(TEXT("Back to Garage"), E::Main, C::GarageRow);
+    P->HighlightHome(C::CareerRow);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Career opens"), P->CareerMenu.IsValid());
+    TapKey(*P, EKeys::Escape);
+    At(TEXT("Back to Career"), E::Main, C::CareerRow);
+
+    // Free Play stays two confirms away. The menu then opens where the player left it.
+    P->HighlightHome(C::PlayRow);
+    TapKey(*P, EKeys::Down);
+    TapKey(*P, EKeys::Enter);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Two confirms start Free Play"), P->BlendRemaining > 0 && !P->bEnterDuel);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frames = 0]() mutable
+    {
+        if (P->IsHome() && ++Frames < 900) return false;
+        TestTrue(TEXT("Free Play runs"), !P->IsHome() && !World->IsPaused() && !Game->IsDuel());
+        P->ShowHome();
+        TestTrue(TEXT("Free Play is focused on return"), P->GetHomePage() == E::Practice && P->GetHomeChoice() == C::FreePlayRow);
+        P->Preferences = Original;
+        P->ChooseHome(C::FreePlayRow);
+        P->FinishEntry();
+        return true;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFirstLaunchTest, "PaddleLeague.Menu.FirstLaunch",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFirstLaunchTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || !P->GetPawn() || Game->IsLan()) return false;
+    const auto Original = P->Preferences;
+    const auto Keys = P->Bindings;
+    const auto Keyboard = P->KeyboardBindings;
+    const FString Id = FGuid::NewGuid().ToString();
+    const FString Career = TEXT("LaunchCareer-") + Id, Training = TEXT("LaunchTraining-") + Id;
+    {
+        // Point every save the detection reads at an empty profile.
+        TGuardValue<FString> Slot(P->BindingsSlot, TEXT("LaunchTest-") + Id);
+        TGuardValue<TArray<FString>> Progress(P->ProgressSlots, {Career, Training});
+        const auto Launch = [&]
+        {
+            // What a new process does: load the profile, then open the menu with nothing remembered.
+            if (P->IsHome())
+            {
+                P->HighlightHome(C::FreePlayRow);
+                P->ChooseHome(C::FreePlayRow);
+                P->FinishEntry();
+            }
+            P->Preferences = {};
+            P->LoadSettings();
+            P->HomePage = C::EHomePage::Main;
+            P->HomeChoice = INDEX_NONE;
+            P->ShowHome();
+        };
+        const auto HasCard = [&] { return P->PageRows(C::EHomePage::Main).Contains(C::StartCardRow); };
+
+        Launch();
+        TestTrue(TEXT("A new player starts on the card"), HasCard() && P->GetHomeChoice() == C::StartCardRow);
+        TestEqual(TEXT("New players keep the fresh dead zone"), P->Preferences.DeadZonePercent, FPaddlePreferences::FreshDeadZone);
+        TestTrue(TEXT("The first launch saves the profile"), UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
+        TapKey(*P, EKeys::Right);
+        TestEqual(TEXT("Right reaches the dismiss button"), P->GetHomeChoice(), C::DismissCardRow);
+        TapKey(*P, EKeys::Gamepad_DPad_Left);
+        TestEqual(TEXT("Left returns to the card"), P->GetHomeChoice(), C::StartCardRow);
+
+        // Played a match and a drill without touching the card: still a new player.
+        UGameplayStatics::SaveGameToSlot(NewObject<UPaddleControllerSave>(), Career, 0);
+        Launch();
+        TestTrue(TEXT("The card survives a restart and a first match"), HasCard() && P->GetHomeChoice() == C::StartCardRow);
+        TapKey(*P, EKeys::Down);
+        TapKey(*P, EKeys::Enter);
+        TestTrue(TEXT("Dismissing focuses Play"), !HasCard() && P->GetHomeChoice() == C::PlayRow);
+        Launch();
+        TestTrue(TEXT("A dismissed card stays away"), !HasCard() && P->GetHomeChoice() == C::PlayRow);
+
+        // A profile from a build without the card. Defaults are not written, so the field is absent.
+        auto* Old = NewObject<UPaddleControllerSave>();
+        Old->Bindings.Append(Keys.GetData(), C::ControlCount);
+        UGameplayStatics::SaveGameToSlot(Old, P->BindingsSlot, 0);
+        Launch();
+        TestTrue(TEXT("Saved preferences mean an existing player"), !HasCard() && P->GetHomeChoice() == C::PlayRow);
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+        Launch();
+        TestTrue(TEXT("A career without preferences means an existing player"), !HasCard() && P->GetHomeChoice() == C::PlayRow);
+        TestFalse(TEXT("No profile is written for them"), UGameplayStatics::DoesSaveGameExist(P->BindingsSlot, 0));
+        UGameplayStatics::DeleteGameInSlot(Career, 0);
+        UGameplayStatics::SaveGameToSlot(NewObject<UPaddleControllerSave>(), Training, 0);
+        Launch();
+        TestTrue(TEXT("Drill records mean an existing player"), !HasCard() && P->GetHomeChoice() == C::PlayRow);
+        for (const FString& Name : {P->BindingsSlot, Career, Training}) UGameplayStatics::DeleteGameInSlot(Name, 0);
+        Launch();
+        TestTrue(TEXT("An empty profile shows the card again"), HasCard());
+        P->ChooseHome(C::FreePlayRow);
+        P->FinishEntry();
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+    }
+    P->Preferences = Original;
+    P->Bindings = Keys;
+    P->KeyboardBindings = Keyboard;
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFirstMatchTest, "PaddleLeague.Practice.FirstMatch",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleFirstMatchTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !P->GetPawn<APaddleCar>() || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Original = P->Preferences;
+    const FString Slot = P->BindingsSlot;
+    const auto Map = P->GetSelectedMap();
+    P->BindingsSlot = TEXT("FirstMatchTest-") + FGuid::NewGuid().ToString();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::SplitGoals);
+    // Once through to each choice on the last screen: skip to the menu, then play.
+    for (const bool bPlay : {false, true})
+    {
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+        {
+            P->Preferences.bStartCard = true;
+            P->Preferences.BotLevel = EPaddleBotLevel::Pro;
+            P->HomePage = C::EHomePage::Main;
+            P->HomeChoice = INDEX_NONE;
+            P->ShowHome();
+            return true;
+        }));
+        DriveTutorial(*this, P, C::StartCardRow);
+        ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame = 0]() mutable
+        {
+            ++Frame;
+            if (Frame == 24 && bPlay && FParse::Param(FCommandLine::Get(), TEXT("ControlScreens")))
+                FScreenshotRequest::RequestScreenshot(TEXT("TutorialFirstMatch.png"), true, false);
+            if (Frame < 30) return false;
+            TestTrue(TEXT("The card's tutorial offers the first match"), P->OffersFirstMatch() && P->GetPauseChoice() == 0);
+            const auto* Saved = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(P->BindingsSlot, 0));
+            TestTrue(TEXT("Finishing retires the card for good"), Saved && !Saved->Preferences.bStartCard && !P->Preferences.bStartCard);
+            TapKey(*P, bPlay ? EKeys::Enter : EKeys::Escape);
+            if (!bPlay)
+            {
+                TestTrue(TEXT("Back skips to the menu"), P->IsHome() && !Game->IsDuel() && !Game->InTutorial()
+                    && P->GetHomeChoice() == C::PlayRow && P->GetSelectedMap() == EPaddleMap::SplitGoals);
+                return true;
+            }
+            TestTrue(TEXT("Confirm starts a Rookie duel on the player's court"), !P->IsHome() && !P->IsControlsMenuOpen()
+                && !World->IsPaused() && Game->IsDuel() && !Game->InTutorial() && Game->GetBot()
+                && Game->GetBot()->BotLevel == EPaddleBotLevel::Rookie && P->GetSelectedMap() == EPaddleMap::SplitGoals);
+            TestTrue(TEXT("The HUD names a Rookie"), P->GetBotLevel() == EPaddleBotLevel::Rookie);
+            const auto* After = Cast<UPaddleControllerSave>(UGameplayStatics::LoadGameFromSlot(P->BindingsSlot, 0));
+            TestTrue(TEXT("The chosen level is kept"), P->Preferences.BotLevel == EPaddleBotLevel::Pro
+                && After && After->Preferences.BotLevel == EPaddleBotLevel::Pro);
+            Game->ReturnToTraining();
+            P->StartBotMatch();
+            TestTrue(TEXT("A rematch stays on Rookie"), Game->GetBot() && Game->GetBot()->BotLevel == EPaddleBotLevel::Rookie);
+            Game->ReturnToTraining();
+            P->ShowHome();
+            TestTrue(TEXT("The menu opens at the top without the card"), P->GetHomePage() == C::EHomePage::Main
+                && P->GetHomeChoice() == C::PlayRow);
+            P->StartBotMatch();
+            TestTrue(TEXT("The next match uses the chosen level"), Game->GetBot() && Game->GetBot()->BotLevel == EPaddleBotLevel::Pro);
+            Game->ReturnToTraining();
+            return true;
+        }));
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        if (!P->IsHome()) P->ShowHome();
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+        P->BindingsSlot = Slot;
+        P->Preferences = Original;
+        SelectPracticeMap(*P, Map);
+        P->ChooseHome(C::FreePlayRow);
+        P->FinishEntry();
+        return true;
+    }));
+    // The lessons leave ball cam on. The next test expects car cam.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        if (P->GetPawn<APaddleCar>()->IsBallCameraActive()) TapKey(*P, EKeys::V);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World,.1));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleArcadeTest, "PaddleLeague.Menu.ArcadeMaps",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleArcadeTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !P->GetPawn() || !Game || !Game->GetBall() || Game->IsLan()) return false;
+    const auto Map = P->GetSelectedMap();
+    P->ShowHome();
+    SelectPracticeMap(*P, EPaddleMap::Reshuffle);
+    const uint32 Seed = Game->GetArena()->GetLayoutSeed();
+    const auto Saved = P->Preferences.OfflineMap;
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Stage = 0, Frames = 0]() mutable
+    {
+        const TPair<int32, EPaddleMap> Arcade[] = {{C::RaisedGoalsRow, EPaddleMap::RaisedGoals},
+            {C::SplitGoalsRow, EPaddleMap::SplitGoals}, {C::ReshuffleRow, EPaddleMap::Reshuffle}};
+        if (++Frames > 1500)
+        {
+            AddError(TEXT("Arcade match did not start"));
+            return true;
+        }
+        if (P->BlendRemaining > 0) return false;
+        if (!P->IsHome())
+        {
+            const auto& [Row, Wanted] = Arcade[Stage];
+            TestTrue(TEXT("The arcade row starts a duel on its map"), Game->IsDuel() && Game->GetBot() && P->GetSelectedMap() == Wanted);
+            P->RequestHome();
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Enter);
+            TestTrue(TEXT("The menu returns to the same row"), P->IsHome() && P->GetHomePage() == C::EHomePage::Arcade && P->GetHomeChoice() == Row);
+            TestTrue(TEXT("The player's own court is back"), P->GetSelectedMap() == EPaddleMap::Reshuffle
+                && Game->GetArena()->GetLayoutSeed() == Seed && P->Preferences.OfflineMap == Saved);
+            if (++Stage == UE_ARRAY_COUNT(Arcade))
+            {
+                SelectPracticeMap(*P, Map);
+                P->ChooseHome(C::FreePlayRow);
+                P->FinishEntry();
+                return true;
+            }
+        }
+        P->HighlightHome(Arcade[Stage].Key);
+        TapKey(*P, EKeys::Enter);
+        return false;
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleOfflineTeamsTest, "PaddleLeague.Menu.OfflineTeams",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleOfflineTeamsTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    {
+        UWorld* World = AutomationCommon::GetAnyGameWorld();
+        auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+        if (!P || !P->GetPawn() || P->IsLan()) return false;
+        P->ShowHome();
+        P->HighlightHome(C::DoublesRow);
+        TapKey(*P, EKeys::Enter);
+    }
+    // Each level has its own world, controller and game state, so look them up on every step.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([this, Stage = 0, Began = FPlatformTime::Seconds()]() mutable
+    {
+        if (FPlatformTime::Seconds() - Began > 60.)
+        {
+            AddError(FString::Printf(TEXT("Offline teams timed out in stage %d"), Stage));
+            return true;
+        }
+        UWorld* World = AutomationCommon::GetAnyGameWorld();
+        auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+        auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+        if (!P || !P->GetPawn() || !Game || !World->HasBegunPlay()) return false;
+        auto* State = World->GetGameState<APaddleLanState>();
+        const auto Next = [&] { ++Stage; Began = FPlatformTime::Seconds(); };
+        switch (Stage)
+        {
+        case 0:
+        {
+            if (!State || !P->InLobby() || !State->Lobby.Players[0].bLoaded) return false;
+            const auto& Lobby = State->Lobby;
+            TestTrue(TEXT("The lobby opens as a full 2v2 with three bots"), Lobby.bDoubles && !Lobby.bUneven && Lobby.Count() == 4
+                && Lobby.Humans() == 1 && Lobby.TeamSize(false) == 2 && Lobby.TeamSize(true) == 2);
+            TestTrue(TEXT("The saved bot level and court carry over"), Lobby.Difficulty == P->Preferences.BotLevel
+                && Lobby.Map == P->Preferences.OfflineMap);
+            TestTrue(TEXT("No connection is opened"), World->GetNetMode() == NM_Standalone && !P->IsPrivateMatch());
+            // A different saved level and court reach the lobby as well, without writing to the player's profile.
+            const auto Saved = P->Preferences;
+            P->Preferences.BotLevel = EPaddleBotLevel::Pro;
+            P->Preferences.OfflineMap = EPaddleMap::SplitGoals;
+            P->bSeatedBots = false;
+            P->SeatBots();
+            P->Preferences = Saved;
+            TestTrue(TEXT("Another level and court"), Lobby.Difficulty == EPaddleBotLevel::Pro && Lobby.Map == EPaddleMap::SplitGoals
+                && Lobby.Count() == 4);
+            Next();
+            return false;
+        }
+        case 1:
+            if (!State->Lobby.Players[0].bLoaded) return false;
+            // Ready is focused, so one more confirm starts the match.
+            TapKey(*P, EKeys::Enter);
+            TestTrue(TEXT("Ready starts the match"), Game->IsDuel());
+            Next();
+            return false;
+        case 2:
+            if (Game->GetPhase() != EDuelPhase::Playing) return false;
+            for (int32 I = 1; I < 4; ++I)
+                TestTrue(TEXT("Three Pro bots drive"), IsValid(State->Cars[I]) && State->Cars[I]->IsBotDriver()
+                    && State->Cars[I]->BotLevel == EPaddleBotLevel::Pro);
+            TestTrue(TEXT("Played on the chosen court"), Game->GetArena()->GetMap() == EPaddleMap::SplitGoals);
+            P->RequestHome();
+            P->ChooseHome(1);
+            Next();
+            return false;
+        case 3:
+            // Automated sessions do not open the menu by themselves.
+            if (State) return false;
+            P->ShowHome();
+            TestTrue(TEXT("The menu returns to 2v2"), P->GetHomePage() == C::EHomePage::Bots && P->GetHomeChoice() == C::DoublesRow);
+            // The address PlayTeams.cmd starts with.
+            UGameplayStatics::OpenLevel(P, TEXT("/Engine/Maps/Entry"), true, TEXT("TeamPractice"));
+            Next();
+            return false;
+        case 4:
+            if (!State || !P->InLobby() || !State->Lobby.Players[0].bLoaded) return false;
+            TestTrue(TEXT("PlayTeams still opens an empty 1v1 lobby"), State->Lobby.Count() == 1 && !State->Lobby.bDoubles);
+            TapKey(*P, EKeys::Escape);
+            if (P->InLobby()) P->LeaveNetworkMatch();
+            Next();
+            return false;
+        default:
+            if (State) return false;
+            P->ShowHome();
+            TestTrue(TEXT("A lobby opened outside the menu leaves the focus at the top"), P->GetHomeChoice() == C::PlayRow);
+            P->ChooseHome(C::FreePlayRow);
+            P->FinishEntry();
+            return true;
+        }
+    }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleHomeViewsTest, "PaddleLeague.Menu.HomeViews",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+// Captures every home page and clicks through them. Needs -MenuScreens and rendering.
+bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("MenuScreens"))) return true;
+    using C = APaddlePlayerController;
+    using E = C::EHomePage;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    if (!P || !P->GetPawn() || P->IsLan()) return false;
+    const auto Original = P->Preferences;
+    const FString Slot = P->BindingsSlot;
+    P->BindingsSlot = TEXT("HomeViewsTest-") + FGuid::NewGuid().ToString();
+    P->Preferences.bStartCard = true;
+    P->HomePage = E::Main;
+    P->HomeChoice = INDEX_NONE;
+    P->ShowHome();
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Shot = 0, Frame = 0]() mutable
+    {
+        const auto Click = [P](double X, double Y)
+        {
+            auto& Slate = FSlateApplication::Get();
+            const auto Window = Slate.FindWidgetWindow(P->ControlsMenu.ToSharedRef());
+            if (!Window.IsValid()) return;
+            const auto& G = P->ControlsMenu->GetCachedGeometry();
+            const FVector2D Size(G.GetLocalSize());
+            const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
+            // The menu keeps to the left edge on wide windows.
+            const auto Point = G.LocalToAbsolute(FVector2D(X, Size.Y/Scale*.5 + Y - 360)*Scale);
+            const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
+            const TSet<FKey> Held = {EKeys::LeftMouseButton};
+            Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
+            Slate.RoutePointerUpEvent(Path,FPointerEvent(0,Point,Point,TSet<FKey>{},EKeys::LeftMouseButton,0,{}));
+        };
+        const auto At = [&](const TCHAR* What, E Page, int32 Row)
+        {
+            TestTrue(FString::Printf(TEXT("%s (page %d, row %d)"), What, int32(P->GetHomePage()), P->GetHomeChoice()),
+                P->OnHomePage() && P->GetHomePage() == Page && P->GetHomeChoice() == Row);
+        };
+        const TCHAR* Names[] = {TEXT("HomeFirstLaunch"), TEXT("HomeFirstLaunchDismiss"), TEXT("HomeMain"), TEXT("HomePlay"), TEXT("HomeBots"),
+            TEXT("HomeArcade"), TEXT("HomePractice"), TEXT("HomePracticePad")};
+        ++Frame;
+        if (Frame == (Shot ? 12 : 60)) FScreenshotRequest::RequestScreenshot(FString(Names[Shot]) + TEXT(".png"), true, false);
+        if (Frame < (Shot ? 18 : 66)) return false;
+        Frame = 0;
+        switch (Shot++)
+        {
+        case 0:
+            At(TEXT("Card focused"), E::Main, C::StartCardRow);
+            P->HighlightHome(C::DismissCardRow);
+            return false;
+        case 1:
+            Click(220,315);
+            At(TEXT("Click dismisses the card"), E::Main, C::PlayRow);
+            return false;
+        case 2:
+            Click(220,284);
+            At(TEXT("Click opens Play"), E::Play, C::BotsRow);
+            return false;
+        case 3:
+            Click(220,293);
+            At(TEXT("Click opens Against bots"), E::Bots, C::DuelRow);
+            P->HighlightHome(C::BotLevelRow);
+            return false;
+        case 4:
+        {
+            const auto Level = P->Preferences.BotLevel;
+            Click(84,405);
+            Click(360,405);
+            Click(360,405);
+            TestTrue(TEXT("The arrows change the level"), int32(P->Preferences.BotLevel) == (int32(Level)+1) % int32(EPaddleBotLevel::Count));
+            Click(220,461);
+            At(TEXT("Click goes back to Play"), E::Play, C::BotsRow);
+            Click(220,405);
+            At(TEXT("Click opens Arcade maps"), E::Arcade, C::RaisedGoalsRow);
+            return false;
+        }
+        case 5:
+            Click(220,517);
+            At(TEXT("Click goes back to Play again"), E::Play, C::ArcadeRow);
+            Click(220,461);
+            At(TEXT("Click goes back to the top"), E::Main, C::PlayRow);
+            Click(220,338);
+            At(TEXT("Click opens Practice"), E::Practice, C::FreePlayRow);
+            return false;
+        case 6:
+            TapKey(*P, EKeys::Gamepad_DPad_Down);
+            return false;
+        default:
+            UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+            P->BindingsSlot = Slot;
+            P->Preferences = Original;
+            P->ChooseHome(C::FreePlayRow);
+            P->FinishEntry();
+            return true;
+        }
+    }));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleFreePlayBoostTest, "PaddleLeague.Practice.FreePlayBoost",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)

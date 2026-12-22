@@ -7,14 +7,24 @@ Start here
 ----------
 1. Extract the entire ZIP into a new folder. Leave the files together.
 2. On each PC, open PaddleLeague.exe from the extracted folder.
-3. Choose Online. Use the same Friends version on all PCs. No Epic account,
-   setup file, developer tools, dedicated server or port forwarding needed.
+3. Choose Play, then Online with friends. Use the same Friends version on
+   all PCs. No Epic account, setup file, developer tools, dedicated server
+   or port forwarding needed.
+
+New here? Choose Learn to drive on the first screen, or Practice > Tutorial
+later.
 
 Career
 ------
 Choose Career on the main menu to rename Player 1 or create a separate local
 profile. Select the profile name to switch players before playing. Finished
 matches save on this PC. Your lobby name is separate.
+
+Championship
+------------
+Choose Play, then Championship for a seven-round season against named bot
+rivals. Pick a level, then Play round. Each finished round is saved, so you
+can stop and continue later.
 
 Host
 ----
@@ -25,6 +35,14 @@ to make room for a friend. Bot level sets the difficulty for all bots.
 For co-op, choose 2v2, join the same side and add two opposing bots.
 Only humans need to ready up or vote. Offline Teams.cmd in Development
 builds opens the same lobby for solo play with bots.
+
+Warm-up
+-------
+While the seats fill, choose Warm up in the lobby to drive on the court.
+Goals don't count and boost is unlimited. Friends who join arrive on the
+pitch. Press Enter or View / Create to ready up while driving, and Esc or
+Menu / Options to go back to the lobby. The match starts when every seat
+is ready. The host can set Warm-up to Off.
 
 Guest
 -----
@@ -59,7 +77,7 @@ In 2v2 and on the paired side of 1v2, check below the player list for
 your teammate's boost and respawn timer. The arrow points toward a
 teammate off screen. Down means behind the camera. The closer driver
 takes kickoff and the left driver goes on a tie. The other driver covers.
-Change the four indicators separately in Settings > Video.
+Change the four indicators separately in Settings > Interface.
 For a human teammate, press 5 or unassigned B / Circle, then 1 or D-pad
 Up for "Pass here!" during play.
 
@@ -92,7 +110,8 @@ the ball's speed in km/h at the goal line. Rejoining keeps your stats.
 Rematches reset them.
 F3 toggles network diagnostics. Esc or Menu opens local settings.
 Move up from the first settings row to reach Leave during a match.
-In Video, toggle Flip availability and Flip reset notice independently.
+In Interface, toggle Flip availability and Flip reset notice independently.
+Set the music under Settings > Audio and vibration under Controller.
 For guests, F3 counts corrections of at least 1 cm in the last second.
 After a match or disconnect, open %LOCALAPPDATA%\PaddleLeague\Saved\Network
 to find the local network CSV. If a car or ball jumps unexpectedly, note

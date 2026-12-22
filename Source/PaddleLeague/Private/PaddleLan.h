@@ -72,6 +72,9 @@ struct FPaddleCarView
 
     UPROPERTY()
     uint32 JumpAxes = 0;
+    // Counts the times the lobby warm-up put this car on a starting spot, so a guest moves only that car.
+    UPROPERTY()
+    uint8 Placed = 0;
     void Capture(const APaddleCar& Car);
     void CaptureInput(const FPaddleControls& Driver);
 };
@@ -89,6 +92,9 @@ struct FPaddlePhysicsFrame
     FPaddleCarView Cars[4];
     UPROPERTY()
     FPaddleRigidFrame Ball;
+    // The same for the ball, after a warm-up goal.
+    UPROPERTY()
+    uint8 BallPlaced = 0;
 
     void Capture(const struct FPaddleBodies& Bodies);
 };
@@ -138,6 +144,12 @@ public:
     void EndPlay(const EEndPlayReason::Type Reason) override;
     void CaptureStep(const FPaddleBodies& Bodies, const FPaddleControls* Inputs);
     void NextRound() { ++Frame.Round; }
+    void CarPlaced(int32 Seat) { ++Frame.Cars[Seat].Placed; }
+    void BallPlaced() { ++Frame.BallPlaced; }
+    // In the lobby warm-up, driving rather than in the lobby panel.
+    bool OnPitch(int32 Seat) const;
+    // The room's boost setting, or unlimited boost for everyone while the warm-up runs.
+    void ApplyBoostRule();
     const FPaddlePhysicsFrame& LatestFrame() const { return Frame; }
     void Predict(const FPaddleControls& Controls, uint16 Sequence);
     void PresentPrediction(float DeltaSeconds);
@@ -160,6 +172,9 @@ public:
     FPaddleScore Score;
     UPROPERTY(Replicated)
     FPaddleLobby Lobby;
+    // The host's lobby warm-up. Separate from Score, so no match phase stands for it.
+    UPROPERTY(Replicated)
+    FPaddleWarmup Warmup;
     UPROPERTY(Replicated)
     FPaddleSeries Series;
     UPROPERTY(Replicated)
@@ -201,11 +216,13 @@ private:
     void RunSmokeTest();
     void RunDoublesTest();
     void RunFlexibleTest(int32 Humans, bool Uneven);
+    void RunWarmupTest(int32 Humans);
 #endif
     uint32 AppliedRevision = 0;
     void UpdateLobby();
     bool bReady = false;
     EDuelPhase LastPhase = EDuelPhase::Training;
+    bool bWarmupGoal = false;
 };
 
 namespace PaddleLan

@@ -11,6 +11,9 @@ param(
     [ValidateRange(0,400)][int[]]$GuestRttMs,
     [ValidateRange(0,3600)][int]$SoakSeconds = 0,
     [ValidateSet('None','Remove','Mismatch')][string]$LobbyTest = 'None',
+    # Host alone, friends joining on the pitch, a drop, a court change, the kickoff and a resumed match.
+    [ValidateSet('Duel','Bots','Doubles')][string]$Warmup,
+    [ValidatePattern('^\d+x\d+$')][string]$RenderSize = '1280x720',
     [switch]$PrivateLoopback,
     [switch]$NoReplays,
     [switch]$RaisedGoals,
@@ -56,7 +59,13 @@ if ($Flexible) {
     if ($Flexible -eq 'Solo') { $sides = @('Blue') }
     if ($Flexible -in 'Trio','Uneven') { $sides += 'Blue2' }
 }
-if ($Doubles) { $sides += @('Blue2','Orange2') }
+if ($Warmup) {
+    if ($Doubles -or $Flexible -or $Series -or $Reconnect -or $GuestExit -or $Vehicles -or $NoReplays -or $LobbyTest -ne 'None' -or
+        $Jump -ne 'Single' -or $RaisedGoals -or $SplitGoals -or $Reshuffle -or $Port -gt 65531) {
+        throw 'The warm-up scenario brings its own court, teams and reconnects. Reserve the port and four following ports.'
+    }
+}
+if ($Doubles -or $Warmup -eq 'Doubles') { $sides += @('Blue2','Orange2') }
 if (($RaisedGoals -and $Reshuffle) -or ($SplitGoals -and ($RaisedGoals -or $Reshuffle))) { throw 'Choose one map.' }
 if ($Reconnect -and $GuestExit) { throw 'Choose either an interrupted connection or a deliberate departure.' }
 if (!$Reconnect -and $SeatAction -ne 'Resume') { throw 'Use -Reconnect to test the reserved seat.' }
@@ -73,7 +82,8 @@ for ($i = 1; $i -lt $sides.Count; ++$i) {
 $root = Split-Path -Parent $PSScriptRoot
 # Parallel test runs can start in the same second. Keep each pair's profiles and logs separate.
 $run = Join-Path $root ('Saved\LanTest\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Port-$PID")
-New-Item -ItemType Directory -Force -Path $run | Out-Null
+$temp = Join-Path $run 'Temp'
+New-Item -ItemType Directory -Force -Path $run, $temp | Out-Null
 if ($RunDirectory) { $RunDirectory.Value = $run }
 Write-Host "LAN test logs in $run"
 $project = ''
@@ -83,12 +93,16 @@ if (!$Game) {
 }
 function Start-LanPlayer([string]$Side, [string]$Url) {
     if ($PrivateLoopback) { $Url = '' }
-    $options = $project + $Url + " -game -NoGamepad -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
+    $options = $project + $Url + " -game -NoGamepad -DisablePlugins=XInputDevice -nosplash -Unattended -NoSound -NoSaveConfig -NullRHI -LanSmoke -multihome=127.0.0.1 -port=$Port -NoSteam -NoCrashDialog"
     if ($Doubles) { $options += ' -TestDoubles' }
     if ($Flexible) {
         if ($Series) { $options += ' -TestSeries' }
         $options += " -FlexHumans=$($sides.Count)"
         if ($Flexible -eq 'Uneven') { $options += ' -TestUneven' }
+    }
+    if ($Warmup) {
+        $options += " -WarmupHumans=$($sides.Count)"
+        if ($Warmup -eq 'Bots') { $options += ' -WarmupBots' }
     }
     if ($NoReplays) { $options += ' -TestNoReplays' }
     if ($Vehicles) { $options += ' -TestVehicles' }
@@ -117,16 +131,23 @@ function Start-LanPlayer([string]$Side, [string]$Url) {
         $toolsPort = $Port + 1 + [array]::IndexOf($sides, $Side)
         $options += " -ModelContextProtocolPort=$toolsPort"
     }
-    if ($Render -and (!$Doubles -or $Side -eq 'Blue')) { $options = $options.Replace('-NullRHI', '-RenderOffscreen -ResX=1280 -ResY=720 -ForceRes -LanScreens') }
+    if ($Render -and (!($Doubles -or $Warmup) -or $Side -eq 'Blue')) {
+        $width, $height = $RenderSize -split 'x'
+        $options = $options.Replace('-NullRHI', "-RenderOffscreen -ResX=$width -ResY=$height -ForceRes -LanScreens")
+    }
     $options += ' -abslog="' + "$run\$Side.log" + '" -UserDir="' + "$run\$Side" + '"'
     # Already-built editor games do not need to queue a new SDK discovery
     # behind another worktree's compiler for each player.
     $priorSetup = $env:UE_SKIP_UBT_SDK_SETUP
+    $priorTemp = $env:TEMP, $env:TMP
     try {
+        # A build in another worktree holds locks in the shared temporary folder.
+        $env:TEMP = $env:TMP = $temp
         if ($project) { $env:UE_SKIP_UBT_SDK_SETUP = '1' }
         Start-Process -FilePath $Game -ArgumentList $options -PassThru -WindowStyle Hidden
     } finally {
         $env:UE_SKIP_UBT_SDK_SETUP = $priorSetup
+        $env:TEMP, $env:TMP = $priorTemp
     }
 }
 function Wait-LanEvent($Process, [string]$Side, [string]$Event, [int]$Seconds = 90) {
@@ -147,6 +168,7 @@ try {
     Wait-LanEvent $players.Blue Blue 'LAN waiting for opponent'
     if ($Doubles) { Wait-LanEvent $players.Blue Blue 'LAN TEST doubles open' }
     if ($Flexible) { Wait-LanEvent $players.Blue Blue 'LAN TEST flexible open' }
+    if ($Warmup) { Wait-LanEvent $players.Blue Blue 'LAN TEST warm-up open' }
     foreach ($side in ($sides | Select-Object -Skip 1)) {
         $players[$side] = Start-LanPlayer $side "127.0.0.1:$Port"
         if ($LobbyTest -eq 'Mismatch') { break }
@@ -175,6 +197,27 @@ try {
     foreach ($side in $sides) {
         $log = "$run\$side.log"
         $errors = @(Select-String -Pattern 'Fatal error:|Error:|Ensure condition failed' -Path $log)
+        if ($Warmup) {
+            $events = @('warm-up clean kickoff', 'warm-up match runs', 'warm-up match resumed 2-1', 'warm-up open again after the match')
+            if ($side -eq 'Blue') { $events += 'warm-up switched off', 'warm-up goal did not count', 'warm-up friends joined', 'warm-up went on after a drop' }
+            else { $events += 'joined on the pitch', 'warm-up ready and back', 'warm-up court and teams changed' }
+            foreach ($event in $events) {
+                if (!(Select-String -Quiet -SimpleMatch $event $log)) { throw "Missing $event in $log" }
+            }
+            if ($side -eq 'Orange') {
+                # This guest drops out twice: from the warm-up and from the match. Nothing else may go wrong.
+                foreach ($event in 'LAN TEST closing guest transport', 'Guest reconnect scheduled', 'Guest reconnected to lobby') {
+                    $count = @(Select-String -SimpleMatch $event -Path $log).Count
+                    if ($count -ne 2) { throw "Expected two of '$event' in $log, found $count" }
+                }
+                $errors = @($errors | Where-Object { $_.Line -notmatch 'LogNet: .*ConnectionLost,' })
+            }
+            if ($errors.Count) { throw "Errors in $log" }
+            if ($delays[$side] -and !(Select-String -Quiet -Pattern ("PktLag set to " + $delays[$side] + '\b') -Path $log)) { throw "Delay unavailable in $log" }
+            if ($LossPercent -and !(Select-String -Quiet -SimpleMatch "PktLoss set to $LossPercent" -Path $log)) { throw "Loss unavailable in $log" }
+            (Select-String -SimpleMatch 'LAN TEST' -Path $log).Line | Where-Object { $_ -notmatch 'warm-up stage' }
+            continue
+        }
         if ($Reconnect) {
             $expected = if ($SeatAction -eq 'Resume') { 'resumed 2-1 with 87.25 seconds' } else { 'fresh kickoff' }
             if (!$Series -and !(Select-String -Quiet -SimpleMatch "LAN TEST $expected after rejoin" -Path $log)) { throw "Missing $side rejoin" }

@@ -33,8 +33,8 @@ FPaddleMusicScene FPaddleMusicScene::Read(const APaddlePlayerController& Player)
         Scene.Phase = Lan->Score.Phase;
         Scene.Clock = Lan->Score.Clock;
         Scene.bOvertime = Lan->Score.bOvertime;
-        // Joining: the lobby opens as soon as its first state has arrived.
-        Scene.bMenu |= Scene.Phase == EDuelPhase::Training;
+        // Joining: the lobby opens as soon as its first state has arrived. Driving in the warm-up is quiet, like a match.
+        Scene.bMenu |= Scene.Phase == EDuelPhase::Training && !Lan->OnPitch(Lan->LocalSeat());
     }
     else if (Game)
     {

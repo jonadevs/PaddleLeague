@@ -8,7 +8,7 @@ See [SHIFT-01](#shift-01) for 0.16.1 multiplayer skating, [Team awareness](#team
 
 [Championship](#championship) is a seven-round single-player season against named rivals. The [Solo roadmap](Planung/SoloRoadmap.md) covers what comes next, starting with playoffs.
 
-[Multiplayer roadmap](Planung/MultiplayerRoadmap.md) covers the proposed milestones for 0.17 through 0.20, starting with shared lobby warm-up.
+[Multiplayer roadmap](Planung/MultiplayerRoadmap.md) covers what the 0.17 [lobby warm-up](#lobby-warm-up) does and the proposed milestones for 0.18 through 0.20, starting with spectators.
 
 ## Tutorial
 
@@ -99,7 +99,7 @@ In overtime the lights pulse gently at a different tempo in each venue and the c
 
 ### Instant goal replays
 
-Use the same **0.16.3** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
+Use the same **0.17.0** build on every PC. After a goal in a bot match, 1v1, 1v2 or 2v2, watch up to 5.5 seconds of the play from a ball-following camera. The replay slows to half speed around the credited touch or the goal line crossing. The banner shows the scorer, assist or own goal when available, and goal speed. The match clock stays stopped throughout.
 
 You can drive, jump and boost during the 1.75-second celebration before the replay. The score and clock stay fixed, boost pads stay inactive and cars cannot demolish each other. Driving pauses for the replay and kickoff countdown.
 
@@ -109,7 +109,7 @@ Each PC keeps recent ball and car positions in memory. Online playback uses the 
 
 ### Team awareness
 
-Use the same **0.16.3** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, choose **Play → Against bots → 2v2** and ready up.
+Use the same **0.17.0** build on every PC. In 2v2 and on the two-driver side of 1v2, look below the player list for your teammate. This works with bots too. To try it locally, choose **Play → Against bots → 2v2** and ready up.
 
 In **Settings → Interface**, toggle each cue separately. Your choices stay on this PC.
 
@@ -186,7 +186,7 @@ Run `.\Tools\TestNetworkStress.ps1 -Port 19721` with three consecutive free port
 
 ### Private match series
 
-Start **Play → Online with friends → Host match**, host a LAN room or choose **Play → Against bots → 2v2** for offline teams. Use 0.16.3 on every PC. Choose **Series** before readying up.
+Start **Play → Online with friends → Host match**, host a LAN room or choose **Play → Against bots → 2v2** for offline teams. Use 0.17.0 on every PC. Choose **Series** before readying up.
 
 | Series | Wins needed | Teams |
 |---|---|---|
@@ -207,7 +207,7 @@ Run `.\Tools\TestLan.ps1 -Flexible Coop -PrivateLoopback -Series -Port 19741` wi
 
 ### Flexible teams
 
-Use the same **0.16.3** build on each PC. Open **Play → Online with friends → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, choose **Play → Against bots → 2v2**. The lobby opens on 2v2 with your map, your bot level and three bots seated, so you only need to ready up. **Leave** returns to that row.
+Use the same **0.17.0** build on each PC. Open **Play → Online with friends → Host match** or run **Host LAN.cmd**. For solo play without opening a network connection, choose **Play → Against bots → 2v2**. The lobby opens on 2v2 with your map, your bot level and three bots seated, so you only need to ready up. **Leave** returns to that row.
 
 **Offline Teams.cmd** in a Windows Development build and [PlayTeams.cmd](PlayTeams.cmd) with a compiled editor build still open the same lobby directly, with empty seats. PlayTeams keeps its playtest profile under `Saved/TeamPlaytest`.
 
@@ -226,7 +226,7 @@ To test a full game and rematch locally, run `.\Tools\TestLan.ps1 -Flexible Coop
 
 ### Match lobby
 
-As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost**, **Replays**, **Bot level**, **Series**, **Arena rotation**, **Break** or **Teams** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
+As host, press **Cross / A / Enter** on **Format**, **Arena**, **Map**, **Duration**, **Boost**, **Replays**, **Bot level**, **Series**, **Arena rotation**, **Break**, **Teams** or **Warm-up** to open its options. Move up or down with the stick, D-pad or arrows. The checkmark shows the current setting. Arena and Map show a preview of the highlighted choice. Press the same button again to confirm or **Circle / B / Esc** to cancel. With a mouse, click a field, scroll or hover to browse, then click an option or click outside to cancel. Browsing, cancelling and choosing the current value preserve ready votes.
 
 LAN and private internet matches default to 1v1. The host can select **Format** in the lobby to open a 1v2 or 2v2 room. Choose the format before inviting everyone. All players need the same build. The 0.10 network messages include car models and transformation state. Check the version on the Online screen and lobby. Unreal checks the project version and network protocol when connecting. If versions differ, update all PCs before joining again.
 
@@ -235,6 +235,20 @@ Choose **Edit name** and type up to 16 characters, then press Enter. **Switch te
 In an ordinary lobby the host can select **Remove** next to a guest and **Confirm** within five seconds. Moving focus, going back or changing the roster cancels confirmation. The guest returns to the menu without an automatic retry. Removal opens the seat and clears ready votes. Anyone who knows the code can try joining again. Open a new room for a different code. Removal is unavailable in a match or during a reconnect pause.
 
 Navigate with the left stick, arrows, D-pad or mouse. Confirm with Enter or A. Choose **Change car** in the lobby or on the results screen. Browsing withdraws only your own vote, so ready up or vote again when you return. All human players choose **Ready up** after the court loads. Anyone can unready before the final vote. Changing sides or rules resets all votes. After a single match, highlight **Rematch** or **Lobby** and confirm. **L / Y** goes straight to the lobby vote. Once everyone responds, a rematch starts only if everyone requested it. Otherwise all players return to the lobby. Leaving as host ends the room.
+
+### Lobby warm-up
+
+While the seats fill in a LAN or private online room, choose **Warm up** in the lobby to drive onto the selected court. Everyone on the pitch shares one ball. Friends who join while someone is driving arrive on the pitch as soon as their court has loaded. Press **Esc** or **Menu / Options** to return to the lobby panel and choose **Warm up** to drive again. The others keep playing.
+
+Boost is unlimited for everyone and goals do not count. The ball returns to the middle a second after a goal. The warm-up has no score, clock, statistics, Career entry, MVP, replay or vote. Contact bursts and vibration work as usual.
+
+The panel at the top right lists each seat as Ready, Not ready, In the lobby, Choosing car or Joining. Press **Enter** or **View / Create** to ready up and again to take it back. If you bound one of these to a driving control, the panel shows **Backspace** or **B / Circle** instead. With both taken, ready up in the lobby. A vote stays when you move between the panel and the pitch.
+
+When every seat is ready, the usual match opening starts. The score is 0–0 with the full clock, the room's own boost setting and new kickoff positions. Changing the map, arena or teams keeps everyone on the pitch and clears the votes. A new map or Reshuffle layout puts all cars back on a starting spot near their own goal. Bots and the cars of players in the lobby panel stay parked.
+
+The host can select **Warm-up → Off** to keep the lobby without driving. It is available only while a room has no match. During a [reconnect pause](#reconnecting), between the games of a series and on the results screen it stays closed, so a returning player always comes back to the paused score. A guest who drops out of the warm-up rejoins it like any new friend. Offline teams have no warm-up.
+
+Run `.\Tools\TestLan.ps1 -Warmup Duel -PrivateLoopback -Port 19861` with five free consecutive ports to test it. The host warms up alone, a friend joins on the pitch, readies up and back, drops out and returns, the court and teams change, and both vote at full speed. The script checks the kickoff on every PC, then interrupts the match and resumes it. Use `Bots` for two players with a bot each or `Doubles` for four players. Add `-RoundTripMs`, `-JitterMs` and `-LossPercent` for a poor connection, or `-Render` with `-RenderSize 2560x1080` for screenshots.
 
 ### Private online 1v1, 1v2 and 2v2
 
@@ -570,7 +584,7 @@ When a controller input is already assigned, **Share** (A / Cross or Enter) keep
 <a name="audio-settings"></a>
 Under **Audio**, drag a slider or press Left / Right to adjust **Master**, **Engine**, **Sound effects**, **Ambience**, **Crowd** or **Music**. Set **Crowd** to **0%** to silence spectators in the menu, on the court and after goals. The goal impact stays audible under Sound effects, alongside boost, jumps, dodges, landings, slides, pad pickups, ball impacts, demolitions and menu confirmation. You also hear the three nearest other cars, bots and online players alike: their engines on the Engine slider, and their boost, jumps, dodges and landings on Sound effects. They come from where each car is and stay quieter than your own car. Ambience controls the wind. All six levels apply locally. Music starts at 60%, the others at 100%. Older profiles keep their levels, get Music at 60% and start with Crowd at their saved Ambience level.
 
-**Music** covers two original pieces in the same key and tempo. A warm synth loop plays on the home menu and all its pages, in the Garage, Career and the championship, and in the online lobby. It fades out as you start driving and picks up where it left off when you return. A quiet layer fades in for the last minute of a match and for overtime, and stops at the final whistle. It follows the match clock, so online every PC hears the same bar. Free Play, the tutorial, challenges and goal replays have no music.
+**Music** covers two original pieces in the same key and tempo. A warm synth loop plays on the home menu and all its pages, in the Garage, Career and the championship, and in the online lobby. It fades out as you start driving and picks up where it left off when you return. A quiet layer fades in for the last minute of a match and for overtime, and stops at the final whistle. It follows the match clock, so online every PC hears the same bar. Free Play, the [lobby warm-up](#lobby-warm-up), the tutorial, challenges and goal replays have no music.
 
 In **Camera**, select a row with Up / Down and change it with Left / Right or the on-screen buttons. Down runs through the left column, then the right one. New profiles and **Restore defaults** use **Custom** with 110° horizontal field of view, 270 cm distance, 100 cm height, −3° angle, 0.40 stiffness, 7.00 swivel speed and 1.50 transition speed. Swivel pitch is inverted and ball cam uses Toggle on both devices. **Controller** holds steering and aerial sensitivity, stick response, the stick dead zone and vibration. New profiles and **Restore defaults** use a 20% dead zone. Profiles saved before 19 December keep their 40% until you change it or restore defaults. Restoring either tab leaves the other one, video settings and bindings alone.
 

@@ -43,7 +43,7 @@ void FPaddlePhysicsFrame::Capture(const FPaddleBodies& Bodies)
     ++Step;
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
         if (Bodies.Cars[I]) Cars[I].Capture(*Bodies.Cars[I]);
-    Ball.Capture(*Bodies.Ball->GetStepBody());
+    if (Bodies.Ball) Ball.Capture(*Bodies.Ball->GetStepBody());
 }
 
 void FPaddleCarView::CaptureInput(const FPaddleControls& Driver)
@@ -97,6 +97,7 @@ void APaddleLanState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(APaddleLanState, Ball);
     DOREPLIFETIME(APaddleLanState, Score);
     DOREPLIFETIME(APaddleLanState, Lobby);
+    DOREPLIFETIME(APaddleLanState, Warmup);
     DOREPLIFETIME(APaddleLanState, Series);
     DOREPLIFETIME(APaddleLanState, RematchVotes);
     DOREPLIFETIME(APaddleLanState, LobbyVotes);
@@ -176,6 +177,9 @@ void APaddleLanState::Tick(float DeltaSeconds)
         ClientArena->BoostPads[I].bAvailable = (AvailablePads & (uint64(1) << I)) != 0;
     if (LastPhase != Score.Phase && Score.Phase == EDuelPhase::Goal) Cars[Local]->PlayGoal();
     LastPhase = Score.Phase;
+    const bool bGoal = Warmup.State == EPaddleWarmup::Goal;
+    if (bGoal && !bWarmupGoal) Cars[Local]->PlayGoal();
+    bWarmupGoal = bGoal;
     bReady = true;
 }
 
@@ -291,7 +295,8 @@ void APaddleLanState::UpdateLobby()
     // An automatic court change keeps the same drivers and their chat mutes.
     if (bOpen && !Lobby.bAdvancing && !Lobby.bResuming && AppliedRevision != Lobby.Revision)
         Local->Chat.LeaveMatch();
-    Local->ShowLobby(bOpen);
+    Local->ShowLobby(bOpen && !OnPitch(LocalSeat()));
+    ApplyBoostRule();
     // Model changes are independent of court revisions, including rematches.
     if (auto* Active = PaddleLan::LocalStyle(GetWorld()))
     {
@@ -311,7 +316,7 @@ void APaddleLanState::UpdateLobby()
     for (int32 I = 0; I < Lobby.Capacity(); ++I)
         if (Lobby.Occupied(I))
         {
-            Cars[I]->ConfigureMatch(Lobby.Players[I].bOrange, Lobby.bUnlimited);
+            Cars[I]->ConfigureMatch(Lobby.Players[I].bOrange, Lobby.bUnlimited || Warmup.IsRunning());
             if (Cars[I]->IsBotDriver()) Cars[I]->BotLevel = Lobby.Difficulty;
         }
     const auto Wanted = static_cast<EPaddleVisualStyle>(Lobby.Arena);
@@ -320,6 +325,8 @@ void APaddleLanState::UpdateLobby()
     const APaddleArena* Arena = Game ? Game->GetArena() : ClientArena.Get();
     const bool bChangeCourt = !Style || Style->GetStyle() != Wanted || Arena->GetMap() != Lobby.Map ||
         Arena->GetLayoutSeed() != Lobby.LayoutSeed;
+    // New walls or obstacles could stand where someone is driving. Put everyone back on a starting spot.
+    if (Game && (bChangeCourt || (Lobby.Map == EPaddleMap::Reshuffle && Arena->GetParkSettings() != Lobby.Park))) Game->PlaceWarmup();
     if (bChangeCourt)
     {
         const auto Detail = PaddleGraphics::Resolve(Local->GetPreferences().GetGraphics(Wanted), Wanted);

@@ -49,13 +49,13 @@ namespace
         const double Side = bOrange ? -1.0 : 1.0;
         return APaddleCar::PlacementFor(FVector(Side * Spot.X, Side * Spot.Y, MassHeight), Spot.Yaw + (bOrange ? 180.0 : 0.0));
     }
+}
 
-    bool IsOutsideArena(const FVector& Location)
-    {
-        return Location.Z < -300.0
-            || FMath::Abs(Location.X) > APaddleArena::HalfLength + APaddleArena::GoalDepth + 250.0
-            || FMath::Abs(Location.Y) > APaddleArena::HalfWidth + 250.0;
-    }
+bool APaddleGameMode::IsOutsideArena(const FVector& Location)
+{
+    return Location.Z < -300.0
+        || FMath::Abs(Location.X) > APaddleArena::HalfLength + APaddleArena::GoalDepth + 250.0
+        || FMath::Abs(Location.Y) > APaddleArena::HalfWidth + 250.0;
 }
 
 APaddleGameMode::APaddleGameMode()
@@ -219,9 +219,12 @@ FPaddleBodies APaddleGameMode::MatchBodies() const
 
 void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
 {
-    const auto Bodies = MatchBodies();
+    auto Bodies = MatchBodies();
     const auto& Cars = Bodies.Cars;
     APaddleBall* StepBall = Bodies.Ball;
+    const bool bWarmup = IsWarmup();
+    // Seats fill one at a time. A car whose body is still being made joins on a later step.
+    if (bWarmup) Bodies.DropUnready();
     for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
         if (Cars[I] && !Cars[I]->IsBotDriver() && (bLan || I == 0))
             Cars[I]->SetStepControls(Input.Inputs[I]);
@@ -233,6 +236,11 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
     StepScript(Cars[0], Cars[1], StepBall);
     // The rules judge the state the last step left, so this step already plays by their outcome.
     if (IsDuel() && Cars[0] && Cars[1] && StepBall) StepDuel(*Cars[0], *Cars[1], *StepBall);
+    else if (bWarmup)
+    {
+        ++RuleSteps;
+        StepWarmup(Bodies);
+    }
     else
     {
         ++RuleSteps;
@@ -245,12 +253,13 @@ void APaddleGameMode::RunStep(double DeltaTime, const FPaddleStepInput& Input)
     const bool bCanDrive = CanDrive();
     const bool bKickoff = Phase == EDuelPhase::Kickoff;
     const double RuleTime = RuleSteps * PaddlePhysics::StepSeconds;
-    if (bLan && Bodies.Ready())
+    if (bLan && (bWarmup ? Bodies.Ball != nullptr : Bodies.Ready()))
     {
         if (auto* Lan = GetGameState<APaddleLanState>())
             Lan->CaptureStep(Bodies, Input.Inputs);
     }
-    Bodies.Drive(DeltaTime, RuleTime, Court, bCanDrive, bKickoff);
+    // Bots stay parked in the warm-up, so the players share the ball. So does the car of anyone in the lobby panel.
+    Bodies.Drive(DeltaTime, RuleTime, Court, bCanDrive, bKickoff, bWarmup ? uint8(~WarmupDrivers) : 0);
     // Drivers can celebrate without taking pads or triggering new demolitions.
     if (IsValid(Arena) && IsLivePlay()) Arena->StepBoostPads(RuleSteps, Cars);
 }
@@ -658,8 +667,10 @@ void APaddleGameMode::RestartPlayer(AController* NewPlayer)
     Drivers[Seat] = Car;
     if (!bLan) return;
     Controllers[Seat] = NewPlayer;
+    PlaceWarmup(Seat);
     if (bGuest)
     {
+        Arriving |= 1 << Seat;
         GuestSeats[Seat].Arrive(Address);
         Car->SetRival();
     }
@@ -712,6 +723,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
     }
     if (IsDuel()) return;
     if (RemovingGuest.IsValid() && Action != EPaddleLobbyAction::Loaded) return;
+    if (Action == EPaddleLobbyAction::Drive && !Warmup.IsOffered()) return;
     if (Action == EPaddleLobbyAction::Release)
     {
         if (Index == 0 && (State->ReservedSeconds > 0 || State->Lobby.bAdvancing) && Revision == State->Lobby.Revision) ReleaseSeat(*State);
@@ -730,6 +742,7 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
             auto* Bot = SpawnRival(KickoffPlacement(Slot, Next.Players[Slot].bOrange), Slot);
             if (!Bot) return;
             State->Cars[Slot] = Bot;
+            PlaceWarmup(Slot);
         }
         else
         {
@@ -741,9 +754,23 @@ void APaddleGameMode::LobbyAction(APlayerController* Sender, EPaddleLobbyAction 
         State->Lobby = MoveTemp(Next);
     }
     else if (!State->Lobby.Apply(Index, Action, Revision, Text, Option)) return;
+    if (Action == EPaddleLobbyAction::Loaded && (Arriving & (1 << Index)))
+    {
+        // A friend who joins while others drive goes straight onto the pitch.
+        Arriving &= ~(1 << Index);
+        if (Warmup.IsRunning()) State->Lobby.Apply(Index, EPaddleLobbyAction::Drive, Revision);
+    }
     State->ForceNetUpdate();
+    UpdateWarmup(*State);
     if (State->Lobby.CanStart() && IsValid(Drivers[0]) && IsValid(Drivers[1]))
     {
+        // Out of the warm-up before anything of a match exists. The kickoff then places the cars, the ball and
+        // the pads as after any goal, with the room's own boost rule already back in force.
+        State->Lobby.ParkDrivers();
+        Warmup = {};
+        State->Warmup = {};
+        State->ApplyBoostRule();
+        if (IsValid(Ball)) Ball->ForgetHits();
         State->RematchVotes = State->LobbyVotes = 0;
         State->Lobby.bAdvancing = false;
         const bool bResume = State->Lobby.bResuming;
@@ -917,7 +944,13 @@ void APaddleGameMode::Logout(AController* Exiting)
             }
             else ReleaseSeat(*State);
         }
-        if (IsValid(Drivers[0]) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*Drivers[0]);
+        Arriving &= ~(1 << Index);
+        if (IsWarmup())
+        {
+            // The others drive on. Only the seat empties.
+            if (auto* State = GetGameState<APaddleLanState>()) UpdateWarmup(*State);
+        }
+        else if (IsValid(Drivers[0]) && IsValid(Arena) && IsValid(Ball)) ResetPractice(*Drivers[0]);
         UE_LOG(LogPaddleGame, Display, TEXT("LAN opponent left, waiting for opponent"));
     }
     Super::Logout(Exiting);
@@ -938,7 +971,8 @@ void APaddleGameMode::StartDuel()
     APaddleCar* Car = GetPlayerCar();
     if (!Car || (IsDuel() && Phase != EDuelPhase::Finished)) return;
     bFreePlayResetPending = false;
-    if (Car->IsShiftActive()) ResetPractice(*Car);
+    // On a LAN the kickoff itself folds SHIFT-01, as after a goal.
+    if (!bLan && Car->IsShiftActive()) ResetPractice(*Car);
     if (!IsValid(Drivers[1]))
     {
         if (bLan || !SpawnRival(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0))) return;
@@ -1174,7 +1208,11 @@ void APaddleGameMode::Tick(float DeltaSeconds)
     APaddleCar* Car = GetPlayerCar();
     if (bLan)
     {
-        if (auto* State = GetGameState<APaddleLanState>()) State->Publish(*this, MatchBodies());
+        if (auto* State = GetGameState<APaddleLanState>())
+        {
+            State->Publish(*this, MatchBodies());
+            UpdateWarmup(*State);
+        }
         return;
     }
     ApplyBoostRule();

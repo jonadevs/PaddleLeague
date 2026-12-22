@@ -2,7 +2,7 @@
 
 [Open work](#open-work) · [Tests still needed](#tests-still-needed) · [Future ideas](#future-ideas)
 
-Reviewed for the [0.16.3 multiplayer handoff](Planung/MultiplayerRoadmap.md#handoff-for-0163) with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
+Reviewed for the 0.17 [lobby warm-up](README.md#lobby-warm-up) and the [0.16.3 multiplayer handoff](Planung/MultiplayerRoadmap.md#handoff-for-0163) with [SHIFT-01 multiplayer](README.md#shift-01) and [Team Awareness](README.md#team-awareness). The checks below cover remaining playtests and measurements. Future ideas are proposals.
 
 ## Open work
 
@@ -37,11 +37,14 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Multiplayer
 
+- [ ] Play the [lobby warm-up](README.md#lobby-warm-up) on four PCs over Epic. Start alone in a standard-boost 2v2 room, score, then have three friends join one at a time while the others drive. Switch teams and court, go back to the lobby panel and return, and ready up from the pitch. Have one guest skip the intro. Check for a single kickoff at 0–0 with the full clock, standard boost and correct roles on every PC. Repeat with **Warm-up → Off**.
+- [ ] Pull the network cable of one of the four PCs in the warm-up, in the running match and in a series break. The guest should return to the warm-up, to the paused score and to the series. Try a 0.16.3 guest against a 0.17.0 host and check the version message.
+- [ ] Try the warm-up panel with physical Xbox and PlayStation controllers. Check the View / Create and Menu / Options prompts, ready up while driving, and repeat with those buttons bound to a driving control. Watch the ball and the other cars for jumps when a friend joins or a goal resets the ball at a real 50 to 150 ms ping.
 - [ ] Playtest [team awareness](README.md#team-awareness) with four PCs over Epic. Swap sides and reconnect, compare teammate boost and respawn timing, and check off-screen arrows in rear view and ball cam. Try mirrored kickoffs and idle-driver coverage with bots. Verify each Video toggle on a packaged build and send a pass request with Xbox and PlayStation controllers, including a remapped B or Circle.
 - [ ] Score as host and guest with replays on and off. Both drivers should be able to steer, jump and boost during the celebration. Check the clock and score stay fixed, replay and countdown lock controls, and both drivers regain control at kickoff. Investigate any lock that persists into live play.
 - [ ] Check nametags in 1v1, 1v2 and 2v2, including bot teammates. Each name should stay fixed above its car without jumping, fade while the ball passes in front of that car and stay solid when the ball is behind it. Drive under the scoreboard and goal banner and along the screen edges: names should fade under the panels and only slide to stay on screen.
 - [ ] In a private online match on two PCs, listen as host and as guest to the other car. Its engine should follow its speed and throttle, boost should start with a puff, and jumps, dodges and landings should play once each, with no doubled sounds after a lag spike. Try 2v2 to hear three other cars at once.
-- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.16.3 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
+- [ ] Play [SHIFT-01](README.md#shift-01) in a private 0.17.0 match on two PCs, swapping host and guest. Have both players skate along the wall, contest a ball and jump away. Check wheel motion on the other PC, ball cam, slide on release, landing, folding and demolition recovery. Save network diagnostics if the robot snaps or loses grip.
 - [ ] Check the online SHIFT-01 display as host and guest. Try both forms, keyboard and controller hints, ball cam and car cam, with network diagnostics on and off. Keep the centre clear at 16:9 and ultrawide.
 - [ ] Compare demolition effects on two PCs and in an offline duel. Check that both drivers see one burst at the impact point per demolished car, including simultaneous demolitions. Check audio, the three-second respawn and no extra burst on a normal bump, reconnect or respawn.
 - [ ] Play a [private match series](README.md#private-match-series) on four PCs over Epic in the Windows build. Take best of 5 to a deciding game, tie an arena vote, change cars across the countdown and reconnect during a break. Compare series totals, fastest goals, shared MVP and Career on each PC. Try an early Next game, New series and a shuffled single-match rematch.
@@ -49,7 +52,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Playtest [instant goal replays](README.md#instant-goal-replays) on four PCs over the Epic relay. Check the camera on high shots, fast flips and Reshuffle, compare scorer and assist details, and try partial and unanimous skips. Verify the next kickoff and overtime results agree on all PCs.
 
 - [ ] Check [Career](README.md#career) in a packaged build on four PCs over the Epic relay. Swap teams, reconnect and finish a rematch. Restart on each PC and compare local scores, MVPs and fastest goals against the results. Switch profiles and check that another player's results and the lobby name stay unchanged.
-- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all eleven host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
+- [ ] In a packaged [match lobby](README.md#match-lobby), use physical PlayStation and Xbox controllers and a mouse to browse all twelve host settings. Check the arena and map previews, scroll to the last arena, cancel over Reshuffle and verify focus returns. Have a ready guest confirm that only a changed selection clears their vote.
 
 - [ ] Try [Quick Chat](README.md#quick-chat) with four PCs over the Epic relay. Swap teams and confirm both sides receive only their own team calls. Check individual mutes and mute all, cooldown feedback, and sending GG from results. Try real Xbox and PlayStation D-pads with default and remapped driving controls.
 
@@ -176,7 +179,7 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### High priority · Match highlights, progress and multiplayer
 
-- [ ] [0.17 Lobby Warm-up](Planung/MultiplayerRoadmap.md#017-lobby-warm-up) — Practise with unlimited boost, ready up on the pitch and enter the match intro together.
+- [ ] **Warm-up in more places.** Extend the [lobby warm-up](README.md#lobby-warm-up) to series breaks and the wait after a rematch vote. A held score exists there, so it needs its own safe state first. Also consider Quick Chat during the warm-up and bots that can be sent onto the pitch.
 - [ ] [0.18 Spectator Mode](Planung/MultiplayerRoadmap.md#018-spectator-mode) — Watch a full match without taking a driver seat or voting.
 - [ ] [0.19 Saved Goal Replays and Highlights](Planung/MultiplayerRoadmap.md#019-saved-goal-replays-and-highlights) — Save favourite goals for later viewing.
 - [ ] [0.20 Multiplayer Reliability and Performance](Planung/MultiplayerRoadmap.md#020-multiplayer-reliability-and-performance) — Compare movement corrections, frame times, bandwidth and reconnects under poor network conditions.

@@ -11,7 +11,15 @@ bool FPaddleBodies::Ready() const
     return Cars[0] && Cars[1] && IsValid(Ball) && Ball->GetStepBody();
 }
 
-void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff) const
+void FPaddleBodies::DropUnready()
+{
+    for (auto*& Car : Cars)
+        if (Car && (!IsValid(Car) || !Car->GetStepBody())) Car = nullptr;
+    if (Ball && (!IsValid(Ball) || !Ball->GetStepBody())) Ball = nullptr;
+}
+
+void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff,
+    uint8 Idle) const
 {
     if (Ball) Ball->BeginStep(Time, Cars);
     // Pick one challenger per team before anyone drives. Read the same physics
@@ -44,9 +52,9 @@ void FPaddleBodies::Drive(double Delta, double Time, const FPaddleCourtQuery& Co
         for (auto* Car : Cars)
             if (Car && Car->IsBotDriver()) Car->bCoverTeammate = Lead[Car->IsOrange()] != Car;
     }
-    for (APaddleCar* Car : Cars)
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Cars); ++I)
     {
-        if (Car) Car->StepPhysics(Delta, Court, Ball, Cars, bCanDrive, bKickoff);
+        if (Cars[I]) Cars[I]->StepPhysics(Delta, Court, Ball, Cars, bCanDrive && !(Idle & (1 << I)), bKickoff);
     }
     if (Ball) Ball->EndStep(Delta);
 }

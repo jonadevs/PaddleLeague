@@ -94,6 +94,12 @@ private:
     FPaddlePhysicsFrame History[Capacity];
     int32 Count = 0;
     PaddleReconciliation::FWorldClock WorldClock;
+    // The next host frame places every body, whatever this guest predicted before.
+    bool bResync = true;
+    // Lobby warm-up: the cars seen so far and the host's placement counts already followed.
+    TWeakObjectPtr<APaddleCar> Known[4];
+    uint8 Placed[4] = {};
+    uint8 BallPlaced = 0;
 
     FPaddlePhysicsFrame& Ago(int32 Age) { return History[(Steps - Age) % Capacity]; }
 
@@ -142,11 +148,26 @@ private:
         Car.BoostCharge = 0.01 * Truth.Boost;
     }
 
+    void PlaceBall(const FPaddleRigidFrame& Truth)
+    {
+        Bodies.Ball->ResetInStep(Truth.Position);
+        auto& Ball = *Bodies.Ball->GetStepBody();
+        Ball.SetV(Truth.Velocity);
+        Ball.SetW(Truth.Spin);
+    }
+
     void Reconcile(const FPaddlePhysicsFrame& Truth, FPaddleCorrections& Stats)
     {
-        if (Round != Truth.Round || Count == 1 || StaleSteps >= Capacity)
+        if (Round != Truth.Round || Count == 1 || StaleSteps >= Capacity || bResync || Placed[Seat] != Truth.Cars[Seat].Placed)
         {
             Round = Truth.Round;
+            bResync = false;
+            BallPlaced = Truth.BallPlaced;
+            for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
+            {
+                Known[I] = Bodies.Cars[I];
+                Placed[I] = Truth.Cars[I].Placed;
+            }
             for (auto& View : Views) View = {};
             BallView = {};
             CarPeak = BallPeak = 0;
@@ -154,13 +175,35 @@ private:
             RemoteDecay = .045;
             for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
                 if (Bodies.Cars[I]) Place(*Bodies.Cars[I], Truth.Cars[I]);
-            Bodies.Ball->ResetInStep(Truth.Ball.Position);
-            auto& Ball = *Bodies.Ball->GetStepBody();
-            Ball.SetV(Truth.Ball.Velocity);
-            Ball.SetW(Truth.Ball.Spin);
+            PlaceBall(Truth.Ball);
             Count = 0;
             Record();
             return;
+        }
+        // The warm-up moves one body at a time. The history has to agree, or the jump would count as an error.
+        uint8 Skip = 0;
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
+        {
+            if (!Bodies.Cars[I] || I == Seat) continue;
+            const bool bNew = Known[I] != Bodies.Cars[I];
+            if (Placed[I] == Truth.Cars[I].Placed)
+            {
+                // A friend's new car. Until the host has placed it, the frame still describes the last one.
+                if (bNew) Skip |= 1 << I;
+                continue;
+            }
+            Known[I] = Bodies.Cars[I];
+            Placed[I] = Truth.Cars[I].Placed;
+            Views[I] = {};
+            Place(*Bodies.Cars[I], Truth.Cars[I]);
+            for (int32 Back = 0; Back < Count; ++Back) Ago(Back).Cars[I] = Truth.Cars[I];
+        }
+        if (BallPlaced != Truth.BallPlaced)
+        {
+            BallPlaced = Truth.BallPlaced;
+            BallView = {};
+            PlaceBall(Truth.Ball);
+            for (int32 Back = 0; Back < Count; ++Back) Ago(Back).Ball = Truth.Ball;
         }
         const int32 Age = Find(Truth.Cars[Seat]);
         const int32 WorldAge = WorldClock.Observe(Steps, Truth.Step, Age, Count);
@@ -224,7 +267,7 @@ private:
             }
         };
         for (int32 I = 0; I < UE_ARRAY_COUNT(Bodies.Cars); ++I)
-            if (Bodies.Cars[I]) CorrectCar(I);
+            if (Bodies.Cars[I] && !(Skip & (1 << I))) CorrectCar(I);
         const auto SampleBall = [&](int32 I) -> const FPaddleRigidFrame& { return Ago(I).Ball; };
         const int32 Index = PaddleReconciliation::AlignImpact(Truth.Ball, WorldAge, Count, SampleBall);
         const int32 Travel = PaddleReconciliation::BallTravelSteps(Index, SampleBall);
@@ -246,20 +289,31 @@ private:
         bActive = false;
         APaddleLanState* Lan = State.Get();
         if (!Lan || !Lan->Frame.Step) return;
-        if (Lan->Score.Phase == EDuelPhase::Training)
+        // Besides a match, only the lobby warm-up is predicted, and only on the host's court.
+        const bool bWarmup = Lan->Score.Phase == EDuelPhase::Training && Lan->Warmup.IsRunning();
+        const auto* Court = Lan->ClientArena.Get();
+        if (Lan->Score.Phase == EDuelPhase::Training && (!bWarmup || !Court ||
+            Court->GetMap() != Lan->Lobby.Map || Court->GetLayoutSeed() != Lan->Lobby.LayoutSeed))
         {
             Count = GapSteps = StaleSteps = 0;
+            bResync = true;
             return;
         }
         Bodies = {};
         Bodies.Ball = Lan->Ball.Get();
         for (int32 I = 0; I < Lan->Lobby.Capacity(); ++I)
         {
-            if (!IsValid(Lan->Cars[I])) return;
+            if (!IsValid(Lan->Cars[I]))
+            {
+                if (!bWarmup) return;
+                continue;
+            }
             Bodies.Cars[I] = Lan->Cars[I].Get();
         }
+        // Friends join the warm-up one at a time, so it runs with the cars that are here.
+        if (bWarmup) Bodies.DropUnready();
         if (Seat <= 0 || !Bodies.Cars[Seat]) return;
-        if (!Bodies.Ready()) return;
+        if (bWarmup ? !Bodies.Ball : !Bodies.Ready()) return;
         if (const auto* Input = GetConsumerInput_Internal()) Local = Input->Driver;
         const auto& Server = Lan->Frame;
         ++Steps;
@@ -277,17 +331,20 @@ private:
             Reconcile(Server, Lan->NetworkStats.Pending);
             // Every visible car uses the confirmed notice for its underbody pulse.
             for (int32 I = 0; I < Lan->Lobby.Capacity(); ++I)
-                Bodies.Cars[I]->ResetNoticeSteps = Server.Cars[I].ResetNoticeSteps;
+                if (Bodies.Cars[I]) Bodies.Cars[I]->ResetNoticeSteps = Server.Cars[I].ResetNoticeSteps;
             StaleSteps = 0;
         }
         else ++StaleSteps;
         GapSteps = StaleSteps;
         const auto Phase = Lan->Score.Phase;
         bActive = true;
-        bLiveContacts = StaleSteps < 30 && APaddleGameMode::IsLivePhase(Phase);
+        bLiveContacts = StaleSteps < 30 && (bWarmup || APaddleGameMode::IsLivePhase(Phase));
         const bool bCanDrive = bLiveContacts || (StaleSteps < 30 && Phase == EDuelPhase::Goal);
+        uint8 Idle = 0;
         for (int32 I = 0; I < Lan->Lobby.Capacity(); ++I)
         {
+            if (!Bodies.Cars[I]) continue;
+            if (bWarmup && !Lan->OnPitch(I)) Idle |= 1 << I;
             if (I == Seat)
             {
                 Bodies.Cars[I]->SetStepControls(Local);
@@ -309,7 +366,7 @@ private:
             Bodies.Cars[I]->SetStepControls(Remote);
             Bodies.Cars[I]->Controls = Remote;
         }
-        Bodies.Drive(GetDeltaTime_Internal(), Steps * PaddlePhysics::StepSeconds, Lan->ClientCourt, bCanDrive, Phase == EDuelPhase::Kickoff);
+        Bodies.Drive(GetDeltaTime_Internal(), Steps * PaddlePhysics::StepSeconds, Lan->ClientCourt, bCanDrive, Phase == EDuelPhase::Kickoff, Idle);
     }
 
     void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override
@@ -352,7 +409,7 @@ void APaddleLanState::PresentPrediction(float DeltaSeconds)
 {
     if (Score.Phase == EDuelPhase::Replay) return;
     if (!Prediction || !IsValid(Ball)) return;
-    const bool bPlaying = APaddleGameMode::IsLivePhase(Score.Phase) || Score.Phase == EDuelPhase::Goal;
+    const bool bPlaying = APaddleGameMode::IsLivePhase(Score.Phase) || Score.Phase == EDuelPhase::Goal || Warmup.IsRunning();
     auto Present = [&](USceneComponent* Skin, PaddleReconciliation::FVisualOffset& View, bool bOutOfPlay, double DecayTime)
     {
         if (!bPlaying || bOutOfPlay) View = {};

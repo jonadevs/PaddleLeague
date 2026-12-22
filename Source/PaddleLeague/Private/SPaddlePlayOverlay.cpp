@@ -119,6 +119,7 @@ namespace
         void Broadcast(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Scoreboard(const FPaddleMatchHUD& Match);
         void PlayerPings(const APaddleLanState& Lan);
+        void Warmup(const APaddleLanState& Lan, const APaddlePlayerController& Player);
         float Teammate(const FPaddleMatchHUD& Match, const FPaddlePreferences& Pref);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop);
@@ -390,6 +391,74 @@ namespace
                     FString::Printf(TEXT("%d ms"),Driver.Ping);
                 Label(P+Vec(233,12),Value,11,Cream,1);
             }
+    }
+
+    // Where the match shows its roster: who is ready, who is still on the way, and how to answer.
+    void FPainter::Warmup(const APaddleLanState& Lan, const APaddlePlayerController& Player)
+    {
+        const auto& Lobby = Lan.Lobby;
+        const int32 Local = Lan.LocalSeat();
+        const bool Pad = Player.UsesMenuGamepad(), PS = Player.UsesPlayStation();
+        const FLinearColor Mint = FLinearColor::FromSRGBColor(FColor(166,225,182));
+        constexpr float W = 344.f, Row = 27.f;
+        const int32 Seats = Lobby.Capacity();
+        const float Height = 62.f + Row*Seats + 84.f;
+        const Vec P(L.Size.X-W-26,65);
+        Box(P,{W,Height},Panel);
+        Label(P+Vec(16,20),TEXT("WARM-UP"),16,Honey);
+        if (Lan.Warmup.State == EPaddleWarmup::Goal)
+            Label(P+Vec(W-16,20),Lan.Warmup.bBlueScored ? TEXT("BLUE GOAL") : TEXT("ORANGE GOAL"),13,
+                Lan.Warmup.bBlueScored ? TeamBlue : Orange,1);
+        Label(P+Vec(16,43),TEXT("Goals don't count. Unlimited boost."),12,Cream,0,false);
+        int32 Ready = 0, Line = 0;
+        for (int32 Seat = 0; Seat < Seats; ++Seat) Ready += Lobby.Occupied(Seat) && Lobby.Players[Seat].bReady;
+        const auto Entry = [&](const FString& Name, const FLinearColor& Color, const TCHAR* Status, const FLinearColor& Ink)
+        {
+            const Vec R = P+Vec(0,62+Row*Line++);
+            Box(R+Vec(8,0),{W-16,Row-3},Touring::Surface);
+            Box(R+Vec(8,0),{3,Row-3},Color);
+            const float Room = W-52-Width(Status,12);
+            FString Short = Name;
+            if (Width(Short,13) > Room)
+            {
+                while (!Short.IsEmpty() && Width(Short+TEXT("..."),13) > Room) Short.LeftChopInline(1);
+                Short += TEXT("...");
+            }
+            Label(R+Vec(19,(Row-3)*.5f),Short,13,Color);
+            Label(R+Vec(W-17,(Row-3)*.5f),Status,12,Ink,1);
+        };
+        for (int32 Team = 0; Team < 2; ++Team)
+            for (int32 Seat = 0; Seat < Seats; ++Seat)
+            {
+                if (!Lobby.Occupied(Seat) || int32(Lobby.Players[Seat].bOrange) != Team) continue;
+                const auto& Driver = Lobby.Players[Seat];
+                const TCHAR* Status = Driver.bBot ? TEXT("Bot") : !Driver.bLoaded ? (Driver.bDriving ? TEXT("Loading...") : TEXT("Joining...")) :
+                    Driver.bReady ? TEXT("Ready") : Driver.bChoosingCar ? TEXT("Choosing car") :
+                    Driver.bDriving ? TEXT("Not ready") : TEXT("In the lobby");
+                Entry(Seat == Local ? Driver.Name+TEXT(" (you)") : Driver.Name,Team ? Orange : TeamBlue,Status,
+                    Driver.bReady && !Driver.bBot ? Mint : Driver.bLoaded ? Cream : Honey);
+            }
+        while (Line < Seats) Entry(TEXT("Open seat"),Touring::Muted,TEXT("Waiting for player"),Touring::Muted);
+
+        const Vec Foot = P+Vec(0,62+Row*Seats+4);
+        const bool Mine = Lobby.Occupied(Local) && Lobby.Players[Local].bReady;
+        const FString Count = Lobby.Count() < Seats ? FString::Printf(TEXT("%d of %d ready. Kickoff needs every seat."),Ready,Seats) :
+            FString::Printf(TEXT("%d of %d ready. Kickoff when all are."),Ready,Seats);
+        Label(Foot+Vec(16,10),Count,12,Mine ? Mint : Cream,0,false);
+        const FKey ReadyKey = Player.WarmupReadyKey(Pad);
+        const FString Labels[] = {ReadyKey == EKeys::Gamepad_Special_Left ? FString(PS ? TEXT("Create") : TEXT("View")) :
+                ReadyKey == EKeys::BackSpace ? FString(TEXT("Back")) : Player.GetBindingLabel(ReadyKey),
+            Pad ? (PS ? TEXT("Options") : TEXT("Menu")) : TEXT("Esc")};
+        float X = 16;
+        const auto Prompt = [&](const FString& Key, const TCHAR* Action)
+        {
+            const float K = Width(Key,13)+13;
+            this->Key(Foot+Vec(X+K*.5f,46),Key,K);
+            Label(Foot+Vec(X+K+8,46),Action,12,Cream);
+            X += K+8+Width(Action,12)+16;
+        };
+        if (ReadyKey.IsValid()) Prompt(Labels[0],Mine ? TEXT("Unready") : TEXT("Ready up"));
+        Prompt(Labels[1],TEXT("Lobby"));
     }
 
     float FPainter::Teammate(const FPaddleMatchHUD& Match, const FPaddlePreferences& Pref)
@@ -1179,6 +1248,7 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
     if (const auto* Lan = Player->GetWorld()->GetGameState<APaddleLanState>())
     {
         if (Match.Score.Phase != EDuelPhase::Training && !(Finished && Match.BestOf > 1)) Paint.PlayerPings(*Lan);
+        if (Lan->OnPitch(Lan->LocalSeat())) Paint.Warmup(*Lan,*Player);
         const bool Host = Lan->HasAuthority();
         if (Lan->bShowNetwork && Lan->Lobby.Humans() > 1)
         {

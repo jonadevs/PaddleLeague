@@ -169,9 +169,13 @@ void APaddleLanState::RunSmokeTest()
         UE_LOG(LogTemp, Display, TEXT("LAN TEST replay vote seat %d goal %d-%d mask %u"), Local, Score.Blue, Score.Orange, Plan.Votes);
         return;
     }
+    // Every run: the lobby of a paused match, a series break or a held result never offers the warm-up.
+    if (Warmup.IsOffered() && (Score.Phase != EDuelPhase::Training || Lobby.bResuming || Lobby.bAdvancing || Score.Stats.MatchId.IsValid()))
+        UE_LOG(LogTemp, Error, TEXT("LAN TEST warm-up offered while a match exists"));
     int32 Humans = 0;
     if (FParse::Value(FCommandLine::Get(), TEXT("FlexHumans="), Humans))
         return RunFlexibleTest(Humans, FParse::Param(FCommandLine::Get(), TEXT("TestUneven")));
+    if (FParse::Value(FCommandLine::Get(), TEXT("WarmupHumans="), Humans)) return RunWarmupTest(Humans);
     static const bool bDoubles = FParse::Param(FCommandLine::Get(), TEXT("TestDoubles"));
     if (bDoubles) return RunDoublesTest();
     if (FParse::Param(FCommandLine::Get(), TEXT("TestRemove")))

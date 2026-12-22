@@ -2,7 +2,7 @@
 
 ## Handoff for 0.16.3
 
-**Next up is [0.17 Lobby Warm-up](#017-lobby-warm-up).** The four milestones below are in priority order, with no release dates attached. The [backlog](../TODO.md#multiplayer) tracks hands-on checks for existing features.
+**[0.17 Lobby Warm-up](#017-lobby-warm-up) is implemented and waits for a four-PC playtest. Next up is [0.18 Spectator Mode](#018-spectator-mode).** The milestones below are in priority order, with no release dates attached. The [backlog](../TODO.md#multiplayer) tracks hands-on checks for existing features.
 
 ### What works today
 
@@ -19,16 +19,21 @@ At the 0.16 merge, 47 focused automated checks passed. A local bot series and a 
 
 ## 0.17 Lobby Warm-up
 
-Let the host start an optional shared warm-up on the selected court. Friends can join one at a time and drive straight onto the pitch with the same ball. Keep the existing lobby available for players who want to skip practice.
+**Status: implemented in 0.17.0, not yet played by four people.** The README explains [how it plays](../README.md#lobby-warm-up).
 
-- Give everyone unlimited boost during practice. Preserve each player's solo Free Play preferences and the host's match boost setting.
-- Show who is ready and let drivers ready up or withdraw their vote from the pitch. Keep the existing [lobby rules](../README.md#match-lobby) for team and settings changes.
-- Keep the match clock stopped. Practice goals and touches leave the score, Career and series standings unchanged.
-- When the last required player is ready, reset cars, ball and pads, restore match boost and start the [cinematic introduction](../README.md#cinematic-match-presentation). A player who skips the intro should still share the same kickoff clock as everyone else.
+- Players drive onto the selected court with one shared ball while the seats fill. Friends who join later arrive on the pitch. It is on by default and the host can switch it off.
+- Everyone has unlimited boost. The solo Free Play preferences and the host's match boost setting stay as they are.
+- A panel on the pitch shows who is ready and who is joining. Drivers ready up or withdraw their vote there. The [lobby rules](../README.md#match-lobby) for team and settings changes are unchanged.
+- Goals and touches leave the score, clock, Career and series standings unchanged.
+- The last ready vote closes the warm-up, restores the match boost, and runs the normal kickoff and [cinematic introduction](../README.md#cinematic-match-presentation).
 
-**Where to start.** [PaddleCar.cpp](../Source/PaddleLeague/Private/PaddleCar.cpp) currently blocks driving input in the lobby. [PaddleGameMode.cpp](../Source/PaddleLeague/Private/PaddleGameMode.cpp) handles ready votes, new matches and reconnects. Keep warm-up distinct from resuming a match so a reconnect preserves the score, clock and series. Extend [lobby tests](../Source/PaddleLeague/Private/PaddleLobbyTest.cpp) and [LAN tests](../Source/PaddleLeague/Private/PaddleLanTest.cpp) using the [worktree and port rules](../AGENTS.md).
+**Kept apart from a match.** The warm-up has its own replicated state in [PaddleWarmup.h](../Source/PaddleLeague/Private/PaddleWarmup.h). It is not a match phase. The host offers it only while no match, series or result is on hold, and asks that question again on every tick. A paused match can therefore never open a warm-up and a warm-up can never be resumed as a match.
 
-**Playtest.** Start alone in a standard-boost 2v2 room, score during practice and have three friends join one at a time. Switch teams, ready up again and have one guest skip the intro. Confirm a single synchronized kickoff at 0–0 with the full clock, standard boost and correct roles. Repeat with warm-up disabled.
+**Decisions.** Bots stay parked in the warm-up so the players share the ball. There is no warm-up between the games of a series or after a rematch vote, because a held score exists there. The network data changed, so 0.17.0 refuses older builds with the existing version message.
+
+**Tests.** `PaddleLeague.Online.WarmupRules` and `.WarmupLobby` cover the rules. `Tools\TestLan.ps1 -Warmup Duel`, `Bots` and `Doubles` run the whole path with real processes, including reconnects.
+
+**Playtest, still needed.** Start alone in a standard-boost 2v2 room, score during practice and have three friends join one at a time. Switch teams, ready up again and have one guest skip the intro. Confirm a single synchronized kickoff at 0–0 with the full clock, standard boost and correct roles. Repeat with warm-up disabled.
 
 ## 0.18 Spectator Mode
 

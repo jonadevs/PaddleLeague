@@ -9,6 +9,7 @@
 #include "PaddleReplay.h"
 #include "PaddleReconnect.h"
 #include "PaddleChallenges.h"
+#include "PaddleWarmup.h"
 #include "PaddleGameMode.generated.h"
 
 class APaddleArena;
@@ -81,7 +82,9 @@ public:
     EDuelPhase GetPhase() const { return Phase; }
     bool IsDuel() const { return Phase != EDuelPhase::Training; }
     static bool IsLivePhase(EDuelPhase InPhase) { return InPhase == EDuelPhase::Kickoff || InPhase == EDuelPhase::Playing; }
-    bool IsLivePlay() const { return (!bLan && !IsDuel()) || IsLivePhase(Phase); }
+    // The lobby warm-up. Never true together with IsDuel.
+    bool IsWarmup() const { return !IsDuel() && Warmup.IsRunning(); }
+    bool IsLivePlay() const { return (!bLan && !IsDuel()) || IsWarmup() || IsLivePhase(Phase); }
     bool CanDrive() const { return IsLivePlay() || Phase == EDuelPhase::Goal; }
     bool IsOvertime() const { return bOvertime; }
     int32 GetBlueGoals() const { return BlueGoals; }
@@ -218,6 +221,17 @@ private:
     int32 SeatFor(const AController* Player) const;
     struct FPaddleBodies MatchBodies() const;
     void ReleaseSeat(class APaddleLanState& State);
+    // Lobby warm-up (PaddleWarmup.cpp). It keeps its own state and never touches the match rules.
+    FPaddleWarmup Warmup;
+    uint8 WarmupDrivers = 0;      // seats whose controls count
+    uint8 WarmupPlaces = 0xF;     // seats the next warm-up step puts on a starting spot
+    bool bWarmupBall = true;      // the same for the ball
+    uint8 Arriving = 0;           // guests who have not loaded the lobby yet
+    void UpdateWarmup(class APaddleLanState& State);
+    // One seat, or every car and the ball after a court change.
+    void PlaceWarmup(int32 Seat = INDEX_NONE);
+    void StepWarmup(const struct FPaddleBodies& Bodies);
+    static bool IsOutsideArena(const FVector& Location);
     void CheckReservation();
 
     int32 GoalsScored = 0;

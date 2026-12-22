@@ -22,11 +22,11 @@ namespace
         bool Contains(FVector2f P) const { return P.X >= X && P.X < X+W && P.Y >= Y && P.Y < Y+H; }
     };
     constexpr FButton Buttons[] = {
-        {52,527,160,62}, {224,527,197,62}, {433,527,162,62},
+        {52,527,140,62}, {202,527,160,62}, {372,527,130,62},
         {52,306,174,78}, {234,306,151,78}, {393,306,134,78}, {535,306,131,78}, {674,306,105,78},
-        {817,44,103,44}, {812,527,108,62}, {337,42,126,56}, {607,527,193,62},
+        {817,44,103,44}, {822,527,98,62}, {337,42,126,56}, {512,527,140,62},
         {787,306,133,78}, {358,128,107,30}, {801,128,107,30},
-        {52,392,211,74}, {271,392,211,74}, {490,392,211,74}, {709,392,211,74}
+        {52,392,167,74}, {227,392,168,74}, {403,392,167,74}, {578,392,167,74}, {753,392,167,74}, {662,527,150,62}
     };
     static_assert(UE_ARRAY_COUNT(Buttons) == Remove1);
 
@@ -42,6 +42,7 @@ namespace
         case Rotation: return A::Rotation;
         case BreakTime: return A::BreakTime;
         case TeamRotation: return A::TeamRotation;
+        case WarmUp: return A::WarmUp;
         case Difficulty: return A::Difficulty;
         case Arena: return A::Arena;
         case Map: return A::Map;
@@ -52,7 +53,7 @@ namespace
         }
     }
 
-    bool IsSetting(int32 Row) { return (Row >= SeriesLength && Row <= TeamRotation) || Row == Format || Row == Difficulty || (Row >= Arena && Row <= Replays); }
+    bool IsSetting(int32 Row) { return (Row >= SeriesLength && Row <= WarmUp) || Row == Format || Row == Difficulty || (Row >= Arena && Row <= Replays); }
 
     struct FOptionsLayout
     {
@@ -164,11 +165,13 @@ bool APaddlePlayerController::LobbyRowEnabled(int32 Row) const
     if (Row == Copy) return HasAuthority() && IsPrivateMatch();
     const auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (State && State->Lobby.bAdvancing) return Row == Leave || (Row == Team && HasAuthority());
-    if (Row >= SeriesLength && Row <= TeamRotation)
+    if (Row == Drive) return State && State->Warmup.IsOffered();
+    if (Row == WarmUp && GetNetMode() == NM_Standalone) return false;
+    if (Row >= SeriesLength && Row <= WarmUp)
     {
         if (!HasAuthority() || !State || State->Lobby.bResuming) return false;
         if (Row == TeamRotation) return State->Lobby.BestOf == 1;
-        return Row == SeriesLength || State->Lobby.BestOf > 1;
+        return Row == SeriesLength || Row == WarmUp || State->Lobby.BestOf > 1;
     }
     if (Row >= Remove1)
         return HasAuthority() && State && State->Lobby.CanRemove(Row - Remove1 + 1, State->Lobby.Revision);
@@ -255,6 +258,7 @@ void APaddlePlayerController::ChooseLobby(int32 Row)
     case Ready:
         Action = Lobby.Players[Seat].bReady ? A::Unready : A::Ready;
         break;
+    case Drive: Action = A::Drive; break;
     case Team: Action = Lobby.bResuming || Lobby.bAdvancing ? A::Release : A::SwapTeams; break;
     case Name:
         bEditingName = true;
@@ -557,7 +561,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             Caption(X+16,Y,Title,Manage ? 12 : 14,Seat == Local ? Cream : Tone,Manage ? 140 : 186);
             if (!Manage) Caption(X+208,Y+3,Seat == Local ? TEXT("YOU") : Seat == 0 ? TEXT("HOST") : TEXT(""),10,Muted);
             Caption(X+(Manage ? 164 : 258),Y+2,P.bBot ? PaddleBotName(Lobby.Difficulty) : P.bChoosingCar ? TEXT("Choosing car") :
-                !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : TEXT("Not ready"),
+                !P.bLoaded ? TEXT("Loading") : P.bReady ? TEXT("Ready") : P.bDriving ? TEXT("Warming up") : TEXT("Not ready"),
                 10,P.bChoosingCar ? Honey : P.bReady ? Mint : Muted,90);
             if (Seat > 0 && !P.bBot)
                 Caption(X+(Manage ? 263 : 354),Y+3,P.Ping < 0 ? TEXT("...") : FString::Printf(TEXT("%d ms"),P.Ping),10,Muted,64);
@@ -593,13 +597,16 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bUneven ? TEXT("1v2") : Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car"),
         PaddleBotName(Lobby.Difficulty), TEXT("+ Add bot"), TEXT("+ Add bot"),
         Value(SeriesLength), Lobby.BestOf > 1 ? Value(Rotation) : FString(TEXT("Off")),
-        Lobby.BestOf > 1 ? Value(BreakTime) : FString(TEXT("Off")), Value(TeamRotation)};
-    const TCHAR* SeriesFields[] = {TEXT("SERIES"),TEXT("ARENA ROTATION"),TEXT("BREAK"),TEXT("TEAMS")};
+        Lobby.BestOf > 1 ? Value(BreakTime) : FString(TEXT("Off")), Value(TeamRotation),
+        Offline ? FString(TEXT("Off")) : Value(WarmUp), TEXT("Warm up")};
+    const TCHAR* SeriesFields[] = {TEXT("SERIES"),TEXT("ARENA ROTATION"),TEXT("BREAK"),TEXT("TEAMS"),TEXT("WARM-UP")};
+    static_assert(UE_ARRAY_COUNT(SeriesFields) == Drive - SeriesLength);
     const TCHAR* Fields[] = {TEXT("ARENA"),TEXT("MAP"),TEXT("DURATION"),TEXT("BOOST"),TEXT("REPLAYS")};
     static_assert(UE_ARRAY_COUNT(Captions) == Remove1 && UE_ARRAY_COUNT(Fields) == Replays - Arena + 1);
     const auto PaintControl = [&](int32 I)
     {
         if (I == Copy && !(bPrivate && bHost)) return;
+        if (Offline && (I == WarmUp || I == PaddleLobbyUI::Drive)) return;
         const auto B = L.Button(I);
         const bool bEnabled = Player->LobbyRowEnabled(I);
         const bool bFocus = bEnabled && Player->LobbyChoice == I;
@@ -612,7 +619,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
             }
             return;
         }
-        const bool bOption = I >= SeriesLength || I == Difficulty || (I >= Arena && I <= Replays);
+        const bool bOption = (I >= SeriesLength && I <= WarmUp) || I == Difficulty || (I >= Arena && I <= Replays);
         const bool Field = IsSetting(I);
         if (Field && bFocus) Box(B.X,B.Y,B.W,B.H,Touring::Focus.GetTint(FWidgetStyle()),Touring::Focus);
         else Box(B.X,B.Y,B.W,B.H,bFocus ? Honey : Surface);
@@ -645,7 +652,8 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         Lobby.bAdvancing ? TEXT("Loading the next game. Kickoff starts when all drivers have loaded.") :
         Lobby.bResuming ? (Lobby.BestOf > 1 ? FString::Printf(TEXT("Series %d - %d    /    "), State->Series.Blue, State->Series.Orange) : FString()) + Resume :
         Lobby.Count() < Lobby.Capacity() ? FString::Printf(TEXT("%d / %d drivers    %s"),Lobby.Count(),Lobby.Capacity(),
-            Offline ? TEXT("Add bots to fill the open seats.") : bHost ? TEXT("Invite friends or add bots to fill the open seats.") : TEXT("Waiting for the host to fill the open seats.")) :
+            Offline ? TEXT("Add bots to fill the open seats.") : State->Warmup.IsOffered() ? (bHost ? TEXT("Invite friends or add bots. Warm up while you wait.") : TEXT("Warm up while the seats fill.")) :
+            bHost ? TEXT("Invite friends or add bots to fill the open seats.") : TEXT("Waiting for the host to fill the open seats.")) :
         Lobby.Humans() == 1 ? TEXT("Ready up to start the match.") :
         bReady ? TEXT("Waiting for other players to ready up.") : TEXT("Kickoff starts when everyone is ready.");
     const bool Pad = Player->UsesMenuGamepad(), PS = Pad && Player->UsesPlayStation();

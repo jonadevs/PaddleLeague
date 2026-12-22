@@ -13,7 +13,8 @@ UENUM()
 enum class EPaddleLobbyAction : uint8
 {
     Loaded, Ready, Unready, SwapTeams, Rename, Arena, Duration, Boost, Map, Release, Format, BrowseCar, EquipCar, Replays, Difficulty, AddBot, RemoveBot,
-    SeriesLength, Rotation, BreakTime, TeamRotation
+    SeriesLength, Rotation, BreakTime, TeamRotation,
+    WarmUp, Drive, Park
 };
 
 USTRUCT()
@@ -37,6 +38,9 @@ struct FPaddleSeat
     FName CarModel;
     UPROPERTY()
     bool bChoosingCar = false;
+    // On the pitch in the lobby warm-up (PaddleWarmup.h). False in the lobby panel and in every match.
+    UPROPERTY()
+    bool bDriving = false;
 };
 
 // The server assigns stable seats. A vacant slot has an empty name so that
@@ -86,7 +90,12 @@ struct FPaddleLobby
     bool bShuffle = false;
     UPROPERTY()
     bool bAdvancing = false;
+    // The host's choice whether players may drive on the court while the seats fill.
+    UPROPERTY()
+    bool bWarmup = true;
 
+    int32 Driving() const;
+    void ParkDrivers() { for (auto& Player : Players) Player.bDriving = false; }
     void ShuffleTeams();
     int32 Capacity() const { return bUneven ? 3 : bDoubles ? 4 : 2; }
     int32 TeamSize(bool Orange) const;

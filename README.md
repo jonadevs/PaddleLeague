@@ -325,7 +325,14 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 | **Garage**, **Career**, **Settings** | Your car and boost, local results and options |
 | **Quit** | Closes the game |
 
-On the pages below Home, a line under the rows says what the highlighted choice does. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. **Back** on a page, Esc, Backspace or B / Circle goes up one level and highlights the choice you came from. Leaving a match, a lobby, Settings, Garage, Challenges or the championship also returns to the choice that opened it. Menu / Options opens Settings from any page. Free Play is two confirms away: **Practice**, then **Free Play**.
+Once the **Learn to drive** card is gone, the top right of Home shows the active [Career](#career) profile, its record and current winning streak or fastest goal. Click the player name to open Career. Two shortcuts below it use the court shown at bottom left.
+
+| Start from Home | Keyboard | Xbox | PlayStation |
+|---|---|---|---|
+| Free Play | F | LB | L1 |
+| 1v1 at your saved bot level | 1 | RB | R1 |
+
+Click either shortcut or use the regular Play and Practice menus. On the pages below Home, a line under the rows says what the highlighted choice does. Navigate with the arrows, D-pad or left stick. Confirm with Enter or A / Cross, or click a choice. **Back** on a page, Esc, Backspace or B / Circle goes up one level and highlights the choice you came from. Leaving a match, a lobby, Settings, Garage, Challenges or the championship also returns to the choice that opened it. Menu / Options opens Settings from any page.
 
 An arcade map lasts for that match and its rematches. Your own court comes back when you return to the menu.
 

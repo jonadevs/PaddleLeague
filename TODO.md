@@ -29,7 +29,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Championship
 
-- [ ] Give the Career save the checksum header that [championship seasons](README.md#championship) have. `LoadGameFromSlot` crashed on scrambled bytes in `Championship.Files`, and Career still loads that way, so a damaged file could stop the game at startup.
+- [ ] Give the Career save the checksum header that [championship seasons](README.md#championship) have. Home rejects a missing Unreal save tag and preserves the unreadable file, but corruption inside a correctly tagged file could still stop startup. Keep existing careers readable.
 - [ ] Balance the rivals on Rookie, Amateur and All-Star. `PaddleLeague.Championship.Strength` plays them against a plain bot. On Pro the order fits the table, from Apex down to Juno. On the other levels it does not yet: Blitz won every Amateur match and Vortex none. Bot matches swing widely, so check changes with a person too.
 
 ## Tests still needed
@@ -66,7 +66,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Controls and Windows release
 
 - [ ] Finish three [offline duels](README.md#offline-1v1) with a physical controller and mouse. Check the first win, a second win in a row and a faster goal in a loss against [Career](README.md#career). Open **View Career**, return to results and rematch. Confirm that the player and totals stay put, the cursor disappears in play and **Back to season** names the right destination during a championship.
-- [ ] Walk the grouped [home menu](README.md#start-pitch-side) with a mouse, a keyboard and physical Xbox and PlayStation controllers. Open every page, go back with the Back row and with Esc / B / Circle, and check that the highlight returns to the choice you came from after Free Play, a 1v1, an offline 2v2 lobby, Online, Settings, Garage and Challenges. Read the one-line hints at 16:9, 16:10 and ultrawide. `Menu.Pages` and `Menu.HomeViews` cover this with simulated input, rendered at 1280x720 and 1720x720.
+- [ ] Walk the grouped [home menu](README.md#start-pitch-side) with a mouse, a keyboard and physical Xbox and PlayStation controllers. Switch profiles, check the name and record on Home, then try **Free Play** and **1v1** with F / 1 and both shoulder buttons. Open every page, go back with the Back row and with Esc / B / Circle, and check that the highlight returns to the choice you came from after Free Play, a 1v1, an offline 2v2 lobby, Online, Settings, Garage and Challenges. Read the one-line hints at 16:9, 16:10 and ultrawide with FPS on and off.
 - [ ] Start the packaged build once with a fresh profile and once with an existing 0.16.3 profile. Only the fresh one should show **Learn to drive**. Leave a lesson early, restart and check that the card is still there, then choose **Don’t show this again**, restart and check that it stays away.
 - [ ] Rerun [SmokeTestPackage.ps1](Tools/SmokeTestPackage.ps1) on a new package. Its key presses were updated for the grouped home menu and have not been run since. It needs an unlocked desktop, so it did not run for the 0.17.0 Friends release.
 - [ ] Play each of the three **Arcade maps** from the menu, rematch once and return. Your own court and Reshuffle layout should come back, and **Change court** should still show your saved map.

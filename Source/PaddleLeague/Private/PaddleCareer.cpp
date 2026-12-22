@@ -106,7 +106,14 @@ const FPaddleCareerRecap* UPaddleCareerSave::RecapFor(const FGuid& Match) const
 UPaddleCareerSave* UPaddleCareerSave::Load(const FString& SlotName)
 {
     const bool bExists = !SlotName.IsEmpty() && UGameplayStatics::DoesSaveGameExist(SlotName, 0);
-    auto* Save = bExists ? Cast<UPaddleCareerSave>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)) : nullptr;
+    // Home reads the active player at startup. All Paddle League careers are
+    // UE5 saves. Reject a missing file tag here, before Unreal treats unrelated
+    // bytes as a legacy class name. Keep the existing file format on disk.
+    TArray<uint8> Data;
+    constexpr uint32 FileTag = 0x53415647; // UE_SAVEGAME_FILE_TYPE_TAG
+    const bool bHeader = bExists && UGameplayStatics::LoadDataFromSlot(Data, SlotName, 0) &&
+        Data.Num() >= 16 && !FMemory::Memcmp(Data.GetData(), &FileTag, sizeof(FileTag));
+    auto* Save = bHeader ? Cast<UPaddleCareerSave>(UGameplayStatics::LoadGameFromMemory(Data)) : nullptr;
     if (!Save || !Save->Profiles.IsValidIndex(Save->Active))
     {
         Save = NewObject<UPaddleCareerSave>();

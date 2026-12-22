@@ -12,6 +12,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Misc/App.h"
 #include "PaddlePlayerController.h"
+#include "PaddleCareer.h"
 #include "PaddleSkins.h"
 #include "PaddleBoost.h"
 #include "PaddleOnline.h"
@@ -1021,6 +1022,10 @@ namespace
     constexpr int32 BoostTab = -6;
     constexpr int32 EasierBot = -7;
     constexpr int32 HarderBot = -8;
+    // Shortcut hits never move focus to a row on a different page on hover.
+    constexpr int32 QuickPractice = -9;
+    constexpr int32 QuickDuel = -10;
+    constexpr int32 QuickCareer = -11;
     constexpr float BotArrowWidth = 40.f;
     struct FHomeBox { FVector2f Pos, Size; };
     struct FHomeText { const TCHAR* Label; const TCHAR* Hint = TEXT(""); };
@@ -1066,6 +1071,8 @@ namespace
         float Step;
         bool bChallenges;
         bool bPage;
+        bool bShortcuts;
+        FVector2f Profile;
         // Top and spacing of the plain rows on the current home page.
         float Top = 0;
         FPlayer::FHomeRows Rows;
@@ -1079,12 +1086,21 @@ namespace
             Rows = Owner.HomeItems();
             const bool bCard = Rows.Contains(FPlayer::StartCardRow);
             const bool bMain = bPage && Owner.GetHomePage() == FPlayer::EHomePage::Main;
+            bShortcuts = bMain && !bCard;
             Step = bChallenges ? 52.f : bCard ? 45.f : bMain ? 54.f : bPage ? 56.f : Owner.IsOnlineMenu() ? 70.f : 60.f;
             Top = bCard ? 72.f : bMain ? -8.f : 0.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
             Size /= Scale;
             Origin = bConfirm ? (Size - FVector2f(504, 200)) * .5f : FVector2f(64, (Size.Y - 720) * .5f + 267);
+            Profile = {Size.X - 428, Origin.Y - (Owner.GetPreferences().bShowFPS ? 203.f : 239.f)};
+        }
+
+        FHomeBox Shortcut(int32 Id) const
+        {
+            if (Id == QuickCareer) return {Profile, {380,68}};
+            if (Id == QuickPractice) return {Profile + FVector2f(0,76), {160,48}};
+            return {Profile + FVector2f(168,76), {212,48}};
         }
 
         FVector2f Button(int32 Index, bool bConfirm) const
@@ -1161,6 +1177,15 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
     }
     if (Layout.bPage)
     {
+        if (Layout.bShortcuts)
+        {
+            for (const int32 Id : {QuickCareer, QuickPractice, QuickDuel})
+            {
+                const auto Box = Layout.Shortcut(Id);
+                const auto Point = Cursor - Box.Pos;
+                if (Point.X >= 0 && Point.Y >= 0 && Point.X < Box.Size.X && Point.Y < Box.Size.Y) return Id;
+            }
+        }
         for (const int32 Row : Layout.Rows)
         {
             const auto Box = Layout.Row(Row);
@@ -1198,6 +1223,9 @@ FReply SPaddleHome::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
     {
         if (Pressed == EasierBot || Pressed == HarderBot) Player->CycleBotLevel(Pressed == EasierBot ? -1 : 1);
         else if (Pressed == PasteCode) Player->PasteMatchCode();
+        else if (Pressed == QuickPractice) Player->ChooseHome(FPlayer::FreePlayRow);
+        else if (Pressed == QuickDuel) Player->ChooseHome(FPlayer::DuelRow);
+        else if (Pressed == QuickCareer) Player->ChooseHome(FPlayer::CareerRow);
         else if (Pressed == VehicleTab || Pressed == BoostTab) Player->SetBoostTab(Pressed == BoostTab);
         else if (Pressed == PreviousCar || Pressed == NextCar) Player->BrowseGarage(Pressed == NextCar ? 1 : -1);
         else if (Player->IsPickingCourt()) Player->ChooseCourt(Pressed);
@@ -1228,6 +1256,7 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 
 FReply SPaddleHome::OnKeyDown(const FGeometry&, const FKeyEvent& E)
 {
+    Hovered = INDEX_NONE;
     if (Player.IsValid() && Player->IsOnlineMenu() && E.IsControlDown() && E.GetKey() == EKeys::V)
     {
         Player->PasteMatchCode();
@@ -1555,6 +1584,51 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         if (bBike && Row == FPlayer::GarageRow) return {Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock")};
         return HomeText(Row);
     };
+    if (Layout.bShortcuts)
+    {
+        const bool Pad = Player->UsesMenuGamepad();
+        const bool Sony = Pad && Player->UsesPlayStation();
+        const auto Hot = [&](int32 Id) { return !Pad && (Pressed == Id || Hovered == Id); };
+        if (const auto* Save = Player->LoadedCareer())
+        {
+            const auto& Profile = Save->Current();
+            const auto& All = Profile.Tables[int32(EPaddleCareerMode::All)];
+            const auto [B,Size] = Layout.Shortcut(QuickCareer);
+            const bool Hover = Hot(QuickCareer);
+            Box(B,Size,Hover ? Honey : Pine);
+            const auto Ink = Hover ? Pine : Cream;
+            const auto Accent = Hover ? Pine : Honey;
+            TextAt(B+FVector2f(90,19),TEXT("CAREER"),11,Accent,152);
+            TextAt(B+FVector2f(90,44),Save->bReadOnly ? FString(TEXT("Unavailable")) : Profile.Name,18,Ink,152);
+            Box(B+FVector2f(179,13),{2,42},Ink.CopyWithNewOpacity(.22f));
+            if (Save->bReadOnly || Save->bSaveFailed || !All.Games())
+                TextAt(B+FVector2f(280,34),Save->bReadOnly ? TEXT("Can't read save") :
+                    Save->bSaveFailed ? TEXT("Progress unsaved") : TEXT("No matches yet"),14,Ink,178);
+            else
+            {
+                TextAt(B+FVector2f(280,22),FString::Printf(TEXT("%d W   /   %d L"),All.Wins,All.Losses),15,Ink,178);
+                const FString Detail = All.Streak >= 2 ? FString::Printf(TEXT("%d wins in a row"),All.Streak) :
+                    All.Totals.FastestKmh ? FString::Printf(TEXT("Fastest  ·  %d km/h"),All.Totals.FastestKmh) :
+                    FString::Printf(TEXT("%d%% wins"),All.WinRate());
+                TextAt(B+FVector2f(280,47),Detail,12,Hover ? Pine : Muted,178);
+            }
+        }
+        const auto Shortcut = [&](int32 Id, const TCHAR* Key, const FString& Label)
+        {
+            const auto [B,Size] = Layout.Shortcut(Id);
+            const bool Hover = Hot(Id);
+            Box(B,Size,Pressed == Id ? Cream : Hover ? Honey : Surface);
+            const float Width = Pad ? 36.f : 25.f;
+            const auto K = B + FVector2f(12,12);
+            FSlateDrawElement::MakeBox(Out,++Layer,Geo(K,{Width,24}),Hover ? &DarkPrompt : &PromptOutline,
+                ESlateDrawEffect::None,FLinearColor::Transparent);
+            TextAt(K+FVector2f(Width*.5f,12),Key,12,Hover ? Pine : Cream,Width-4);
+            TextAt(B+FVector2f((Size.X+Width+6)*.5f,24),Label,15,Hover ? Pine : Cream,Size.X-Width-28);
+        };
+        Shortcut(QuickPractice,!Pad ? TEXT("F") : Sony ? TEXT("L1") : TEXT("LB"),TextOf(FPlayer::FreePlayRow).Label);
+        Shortcut(QuickDuel,!Pad ? TEXT("1") : Sony ? TEXT("R1") : TEXT("RB"),
+            FString::Printf(TEXT("%s  ·  %s"),TextOf(FPlayer::DuelRow).Label,PaddleBotName(Player->GetPreferences().BotLevel)));
+    }
     TextAt(Axis+FVector2f(0,-30),PageTitle(Player->GetHomePage()),14,Honey,316);
     for (const int32 Row : Layout.Rows)
     {

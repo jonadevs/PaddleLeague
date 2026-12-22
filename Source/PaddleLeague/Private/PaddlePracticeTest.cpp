@@ -9957,22 +9957,28 @@ bool FPaddleCareerMenuTest::RunTest(const FString& Parameters)
         }
         if (Screens && Frame == Wait + 20) FScreenshotRequest::RequestScreenshot(TEXT("Career.png"), true, false);
         if (Frame < Wait + 25) return false;
-        const auto& Active = P->GetCareer()->Current();
-        TestTrue(TEXT("Active player and history"), Active.Name == TEXT("Morgan") &&
-            Active.Tables[0].Games() == 9 && Active.Tables[0].Recent.Num() == 9 &&
-            Active.Tables[0].Totals.FastestKmh == 111 && Active.Tables[2].Wins == 3);
-        TapKey(*P, EKeys::Up);
-        TapKey(*P, EKeys::Enter);
-        TestEqual(TEXT("Switch profiles"), P->GetCareer()->Active, 0);
-        TapKey(*P, EKeys::Right);
-        TapKey(*P, EKeys::Enter);
-        TapKey(*P, EKeys::Escape);
-        TestTrue(TEXT("Cancel rename stays in Career"), P->CareerMenu.IsValid());
-        TapKey(*P, EKeys::Left);
-        TapKey(*P, EKeys::Enter);
-        TestEqual(TEXT("Restore selected player"), P->GetCareer()->Active, 1);
-        TapKey(*P, EKeys::Escape);
-        TestTrue(TEXT("Return to Career row"), !P->CareerMenu && P->GetHomeChoice() == APaddlePlayerController::CareerRow);
+        if (Frame == Wait + 25)
+        {
+            const auto& Active = P->GetCareer()->Current();
+            TestTrue(TEXT("Active player and history"), Active.Name == TEXT("Morgan") &&
+                Active.Tables[0].Games() == 9 && Active.Tables[0].Recent.Num() == 9 &&
+                Active.Tables[0].Totals.FastestKmh == 111 && Active.Tables[2].Wins == 3);
+            TapKey(*P, EKeys::Up);
+            TapKey(*P, EKeys::Enter);
+            TestEqual(TEXT("Switch profiles"), P->GetCareer()->Active, 0);
+            TapKey(*P, EKeys::Right);
+            TapKey(*P, EKeys::Enter);
+            TapKey(*P, EKeys::Escape);
+            TestTrue(TEXT("Cancel rename stays in Career"), P->CareerMenu.IsValid());
+            TapKey(*P, EKeys::Left);
+            TapKey(*P, EKeys::Enter);
+            TestEqual(TEXT("Restore selected player"), P->GetCareer()->Active, 1);
+            TapKey(*P, EKeys::Escape);
+            TestTrue(TEXT("Return to Career row"), !P->CareerMenu && P->GetHomeChoice() == APaddlePlayerController::CareerRow);
+        }
+        TestTrue(TEXT("Home uses the restored player"), P->LoadedCareer() && P->LoadedCareer()->Current().Name == TEXT("Morgan"));
+        if (Screens && Frame == Wait + 40) FScreenshotRequest::RequestScreenshot(TEXT("HomeProfile.png"), true, false);
+        if (Screens && Frame < Wait + 44) return false;
         if (Restart == 2) UGameplayStatics::DeleteGameInSlot(P->Career->Slot, 0);
         P->Career = Original.Get();
         P->ChooseHome(0);
@@ -10157,6 +10163,9 @@ bool FPaddleHomePagesTest::RunTest(const FString& Parameters)
     P->HighlightHome(C::PlayRow);
     TapKey(*P, EKeys::Enter);
     At(TEXT("Play opens on Championship"), E::Play, C::ChampionshipRow);
+    TapKey(*P, EKeys::Gamepad_RightShoulder);
+    TapKey(*P, EKeys::F);
+    TestTrue(TEXT("Shortcuts are confined to the main page"), P->BlendRemaining <= 0);
     TapKey(*P, EKeys::Enter);
     TestTrue(TEXT("Championship opens"), P->ChampionshipMenu.IsValid());
     TapKey(*P, EKeys::C);
@@ -10228,6 +10237,22 @@ bool FPaddleHomePagesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Career opens"), P->CareerMenu.IsValid());
     TapKey(*P, EKeys::Escape);
     At(TEXT("Back to Career"), E::Main, C::CareerRow);
+
+    // Fast starts use the ordinary entry paths, with the same court, level and return focus.
+    const auto Map = P->GetSelectedMap();
+    const auto Level = P->GetPreferences().BotLevel;
+    for (const FKey Key : {EKeys::F, EKeys::Gamepad_LeftShoulder, EKeys::One, EKeys::Gamepad_RightShoulder})
+    {
+        P->HighlightHome(C::PlayRow);
+        const bool Duel = Key == EKeys::One || Key == EKeys::Gamepad_RightShoulder;
+        TapKey(*P, Key);
+        if (!TestTrue(TEXT("Quick start enters the selected mode"), P->BlendRemaining > 0 && P->bEnterDuel == Duel)) return false;
+        P->FinishEntry();
+        TestTrue(TEXT("The chosen court and level carry over"), P->GetSelectedMap() == Map && Game->IsDuel() == Duel &&
+            (!Duel || (Game->GetBot() && Game->GetBot()->BotLevel == Level)));
+        P->ShowHome();
+        At(TEXT("Return to the matching row"), Duel ? E::Bots : E::Practice, Duel ? C::DuelRow : C::FreePlayRow);
+    }
 
     // Free Play stays two confirms away. The menu then opens where the player left it.
     P->HighlightHome(C::PlayRow);
@@ -10578,6 +10603,7 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
     const auto Original = P->Preferences;
     const FString Slot = P->BindingsSlot;
     P->BindingsSlot = TEXT("HomeViewsTest-") + FGuid::NewGuid().ToString();
+    P->Preferences.bShowFPS = false;
     P->Preferences.bStartCard = true;
     P->HomePage = E::Main;
     P->HomeChoice = INDEX_NONE;
@@ -10592,8 +10618,8 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
             const auto& G = P->ControlsMenu->GetCachedGeometry();
             const FVector2D Size(G.GetLocalSize());
             const double Scale = FMath::Min(Size.X/1280.,Size.Y/720.);
-            // The menu keeps to the left edge on wide windows.
-            const auto Point = G.LocalToAbsolute(FVector2D(X, Size.Y/Scale*.5 + Y - 360)*Scale);
+            // Negative X is measured in from the right, also on ultrawide windows.
+            const auto Point = G.LocalToAbsolute(FVector2D(X < 0 ? Size.X/Scale + X : X, Size.Y/Scale*.5 + Y - 360)*Scale);
             const auto Path = Slate.LocateWindowUnderMouse(Point,{Window.ToSharedRef()});
             const TSet<FKey> Held = {EKeys::LeftMouseButton};
             Slate.RoutePointerDownEvent(Path,FPointerEvent(0,Point,Point,Held,EKeys::LeftMouseButton,0,{}));
@@ -10605,7 +10631,8 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
                 P->OnHomePage() && P->GetHomePage() == Page && P->GetHomeChoice() == Row);
         };
         const TCHAR* Names[] = {TEXT("HomeFirstLaunch"), TEXT("HomeFirstLaunchDismiss"), TEXT("HomeMain"), TEXT("HomePlay"),
-            TEXT("HomeChampionship"), TEXT("HomePlayAgain"), TEXT("HomeBots"), TEXT("HomeArcade"), TEXT("HomePractice"), TEXT("HomePracticePad")};
+            TEXT("HomeChampionship"), TEXT("HomePlayAgain"), TEXT("HomeBots"), TEXT("HomeArcade"), TEXT("HomePractice"),
+            TEXT("HomePracticePad"), TEXT("HomeMainPad"), TEXT("HomeQuickFPS"), TEXT("HomeQuickDuel")};
         ++Frame;
         if (Frame == (Shot ? 12 : 60)) FScreenshotRequest::RequestScreenshot(FString(Names[Shot]) + TEXT(".png"), true, false);
         if (Frame < (Shot ? 18 : 66)) return false;
@@ -10614,6 +10641,9 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
         {
         case 0:
             At(TEXT("Card focused"), E::Main, C::StartCardRow);
+            TapKey(*P, EKeys::Gamepad_LeftShoulder);
+            TapKey(*P, EKeys::One);
+            TestTrue(TEXT("No hidden shortcuts under the card"), P->BlendRemaining <= 0);
             P->HighlightHome(C::DismissCardRow);
             return false;
         case 1:
@@ -10661,7 +10691,29 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
         case 8:
             TapKey(*P, EKeys::Gamepad_DPad_Down);
             return false;
+        case 9:
+            TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+            At(TEXT("Controller returns to the shortcuts"), E::Main, C::PracticeRow);
+            return false;
+        case 10:
+            Click(-220,62);
+            TestTrue(TEXT("The player name opens Career"), P->IsViewingCareer());
+            TapKey(*P, EKeys::Escape);
+            P->Preferences.bShowFPS = true;
+            return false;
+        case 11:
+            Click(-348,164);
+            if (!TestTrue(TEXT("Click into Free Play with FPS visible"), P->BlendRemaining > 0 && !P->bEnterDuel)) return true;
+            P->FinishEntry();
+            P->ShowHome();
+            TapKey(*P, EKeys::Escape);
+            P->Preferences.bShowFPS = false;
+            return false;
         default:
+            Click(-154,128);
+            if (!TestTrue(TEXT("Click into the duel"), P->BlendRemaining > 0 && P->bEnterDuel)) return true;
+            P->FinishEntry();
+            P->ShowHome();
             UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
             P->BindingsSlot = Slot;
             P->Preferences = Original;

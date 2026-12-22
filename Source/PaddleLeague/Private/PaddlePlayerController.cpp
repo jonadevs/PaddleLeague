@@ -2291,6 +2291,9 @@ void APaddlePlayerController::ShowHome()
     // Keep the card for the next launch, whatever the player does first. Their first match would otherwise leave a
     // Career save that looks like an existing player.
     if (Preferences.bStartCard && !UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0)) SaveBindings(Bindings);
+    // The main page can show the active profile immediately after dismissing
+    // the first-drive card. Never hit the disk from a paint or pointer event.
+    GetCareer();
     MenuFeedback.Reset();
     bChallengeMenu = bOnlineMenu = false;
     if (auto* Memory = GetGameInstance() ? GetGameInstance()->GetSubsystem<UPaddleHomeMemory>() : nullptr;
@@ -2940,6 +2943,11 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
     const int32 At = FMath::Max(0, Items.Find(GetHomeChoice()));
     if (OnHomePage())
     {
+        if (HomePage == EHomePage::Main && !Preferences.bStartCard)
+        {
+            if (Key == EKeys::F || Key == EKeys::Gamepad_LeftShoulder) return ChooseHome(FreePlayRow);
+            if (Key == EKeys::One || Key == EKeys::Gamepad_RightShoulder) return ChooseHome(DuelRow);
+        }
         if (HomePage != EHomePage::Main && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
             return ChooseHome(BackRow);
         const bool bLeft = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;

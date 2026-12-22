@@ -154,6 +154,14 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     const auto* Defence = Save->RecapFor(Score.Stats.MatchId);
     TestTrue(TEXT("Defensive credit for a scoreless match"), Defence && Defence->Highlight == TEXT("2 saves") &&
         Defence->Progress == TEXT("First match") && !Defence->bFaster);
+    // The title screen can now be the first reader of the file.
+    TArray<uint8> Damaged;
+    Damaged.Init(0xf1, 150);
+    TestTrue(TEXT("Seed damaged slot"), UGameplayStatics::SaveDataToSlot(Damaged, Slot, 0));
+    auto* Unreadable = UPaddleCareerSave::Load(Slot);
+    TestTrue(TEXT("Keep the damaged file read only"), Unreadable->bReadOnly && !Unreadable->Store());
+    TArray<uint8> Check;
+    TestTrue(TEXT("Never replace it with an empty career"), UGameplayStatics::LoadDataFromSlot(Check, Slot, 0) && Check == Damaged);
     UGameplayStatics::DeleteGameInSlot(Slot, 0);
     return true;
 }

@@ -1,6 +1,6 @@
 # itch.io page text
 
-The description for <https://vibecoding67.itch.io/paddle-league>, live since 15 December 2026 and last updated for 0.17.0 on 22 December 2026. Keep it in step with the game. Paste the part below the line into **Edit game → Description**. The editor there is rich text, so paste rendered text (for example from GitHub's preview), not the Markdown source. It has no tables, so the page lists the controls as "controller · keyboard" bullets. Don't repeat the title: itch.io already shows it above the description.
+The description for <https://vibecoding67.itch.io/paddle-league>, prepared for the Windows Friends 0.17.1 release. Keep it in step with the game. Paste the part below the line into **Edit game → Description**. The editor there is rich text, so paste rendered text (for example from GitHub's preview), not the Markdown source. It has no tables, so the page lists the controls as "controller · keyboard" bullets. Don't repeat the title: itch.io already shows it above the description.
 
 Playtest builds are **Windows only**; Jona decided on 15 December 2026 not to ship Linux or macOS builds because all playtesters use Windows.
 
@@ -10,11 +10,11 @@ Playtest builds are **Windows only**; Jona decided on 15 December 2026 not to sh
 
 Extract the full Windows ZIP into a fresh folder. Read FriendsTerms.txt before opening PaddleLeague.exe. Keep the Engine and PaddleLeague folders next to it. Your settings are saved separately in `%LOCALAPPDATA%\PaddleLeague\Saved`.
 
-If Windows reports a missing MSVCP or VCRUNTIME file, run `Engine\Extras\Redist\en-us\vc_redist.x64.exe` once. Choose Learn to drive on the first screen to learn the controls, or Practice → Challenges for timed drills. For private 1v1, 1v2 or 2v2, install 0.17.0-friends.fb9254f on every PC. Open Play → Online with friends and compare versions before joining. See README.txt for hosting and joining.
+If Windows reports a missing MSVCP or VCRUNTIME file, run `Engine\Extras\Redist\en-us\vc_redist.x64.exe` once. Choose Learn to drive on the first screen to learn the controls, or Practice → Challenges for timed drills. For private 1v1, 1v2 or 2v2, install 0.17.1-friends.276e4f3 on every PC. Open Play → Online with friends and compare versions before joining. See README.txt for hosting and joining.
 
 ## Upload channel
 
-Since 0.12 the `windows` channel carries the private **Friends** build from `.\Tools\PackageWindows.ps1 -Friends`, so any player can host an online match. Push `Build\Windows\Friends` with `--userversion <ProjectVersion>-friends.<short commit>`. 0.17.0-friends.fb9254f went up on 22 December 2026 and replaced 0.16.3-friends.74a0fdf.
+Since 0.12 the `windows` channel carries the private **Friends** build from `.\Tools\PackageWindows.ps1 -Friends`, so any player can host an online match. Push `Build\Windows\Friends` with `--userversion <ProjectVersion>-friends.<short commit>`. 0.17.1-friends.276e4f3 replaces 0.17.0-friends.fb9254f.
 
 ## Look and images (16 December 2026)
 
@@ -28,19 +28,16 @@ Since 0.12 the `windows` channel carries the private **Friends** build from `.\T
 
 **Can you score off the wall?** Drive into the rebound and send the ball through a goal halfway up the arena wall. Learn the shot in the tutorial, then try it against a bot or up to three friends.
 
-### What’s new in 0.17.0
+### What’s new in 0.17.1
 
-- **Warm up together.** Drive on the court while your friends join. Goals don’t count, boost is unlimited, and you can ready up from the pitch.
-- **Play a championship season.** Seven rounds against seven named rivals, each with their own car, habits and venue. Find it under **Play → Championship**.
-- **Feel every hit.** Touches light up at the point of contact and grow with the strength of the shot. The crowd answers big hits, and your controller vibrates.
-- **Hear the new music.** A warm synth loop plays in the menus, and a quiet layer joins for the last minute and overtime. Set it under **Settings → Audio**.
-- **Find your way faster.** The menu is grouped into **Play**, **Practice**, **Garage** and **Career**. New players start with **Learn to drive** and a first match against an easy bot.
-- **Watch the opening.** Every match starts with a short flyover of the venue and both teams. Press **Enter / A** to skip it.
-- **Drive Argent.** This original silver coupe joins the Garage and replaces the earlier retro coupe.
+- **See your records at full time.** Open Career after an offline duel, then return to the result for a rematch. Even a loss can give you a new fastest goal.
+- **Practise the shot or the save.** Lose to a bot and you can try Striker if you didn’t score or Goalkeeper if you did. Earn a medal to jump back into a duel.
+- **Pick up where you left off.** Home shows your profile and your next championship opponent. After your first drive, press **F** for Free Play or **1** for a duel.
+- **Leave a series safely.** Fixed a crash when leaving a 2v2 series during the countdown.
 
 ### Play with friends on Windows
 
-This private playtest is for invited players. Install **0.17.0-friends.fb9254f** on every PC. Check the version on the Online screen before joining. Older builds can’t join this room. Please keep the build and room code private.
+This private playtest is for invited players. Install **0.17.1-friends.276e4f3** on every PC. Check the version on the Online screen before joining. Older builds can’t join this room. Please keep the build and room code private.
 
 1. Choose **Play → Online with friends → Host match**. Pick the format, map, arena, clock and series, then add bots to any empty seats.
 2. Press **C** to copy the code and send it privately to your guests. They can paste it in **Online with friends** and select **Join match**.

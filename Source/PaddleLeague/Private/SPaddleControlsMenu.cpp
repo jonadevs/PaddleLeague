@@ -979,6 +979,7 @@ namespace
         case FPlayer::CareerRow: return {TEXT("Career")};
         case FPlayer::SettingsRow: return {TEXT("Settings")};
         case FPlayer::QuitRow: return {TEXT("Quit")};
+        case FPlayer::ChampionshipRow: return {TEXT("Championship"), TEXT("Seven rounds against named rivals")};
         case FPlayer::BotsRow: return {TEXT("Against bots"), TEXT("1v1 or 2v2, offline")};
         case FPlayer::OnlineRow: return {TEXT("Online with friends"), TEXT("Host or join with a private code")};
         case FPlayer::ArcadeRow: return {TEXT("Arcade maps"), TEXT("1v1 on unusual courts")};

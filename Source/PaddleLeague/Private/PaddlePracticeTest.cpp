@@ -9741,7 +9741,7 @@ bool FPaddleHomeTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("Back restores focus"), !Player->IsControlsMenuOpen() && Player->GetHomeChoice() == 2);
                 // Play, Against bots, 1v1.
                 for (int32 I = 0; I < 4; ++I) TapKey(*Player, EKeys::Up);
-                for (int32 I = 0; I < 3; ++I) TapKey(*Player, EKeys::Enter);
+                for (const FKey Key : {EKeys::Enter, EKeys::Down, EKeys::Enter, EKeys::Enter}) TapKey(*Player, Key);
                 TestTrue(TEXT("No kickoff time lost while blending"), !Game->IsDuel() && World->IsPaused());
                 ++Stage;
                 return false;
@@ -9831,13 +9831,22 @@ bool FPaddleHomePagesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Every page below the top has Back"), Page == 0 || Rows.Contains(C::BackRow));
     }
     for (const int32 Row : {C::FreePlayRow, C::DuelRow, C::SettingsRow, C::OnlineRow, C::GarageRow, C::TutorialRow,
-        C::ChallengesRow, C::CareerRow, C::QuitRow, C::MapRow, C::DoublesRow, C::RaisedGoalsRow, C::SplitGoalsRow, C::ReshuffleRow})
+        C::ChallengesRow, C::CareerRow, C::QuitRow, C::MapRow, C::DoublesRow, C::RaisedGoalsRow, C::SplitGoalsRow, C::ReshuffleRow, C::ChampionshipRow})
         TestTrue(FString::Printf(TEXT("Row %d is on a page"), Row), Seen.Contains(Row));
 
     // Down each branch with one device and back up with every Back input.
     P->HighlightHome(C::PlayRow);
     TapKey(*P, EKeys::Enter);
-    At(TEXT("Play opens on Against bots"), E::Play, C::BotsRow);
+    At(TEXT("Play opens on Championship"), E::Play, C::ChampionshipRow);
+    TapKey(*P, EKeys::Enter);
+    TestTrue(TEXT("Championship opens"), P->ChampionshipMenu.IsValid());
+    TapKey(*P, EKeys::C);
+    TestFalse(TEXT("No court picker over the championship"), P->IsPickingCourt());
+    TapKey(*P, EKeys::Gamepad_FaceButton_Right);
+    TestFalse(TEXT("B closes the championship"), P->ChampionshipMenu.IsValid());
+    At(TEXT("Back to Championship"), E::Play, C::ChampionshipRow);
+    TapKey(*P, EKeys::Down);
+    At(TEXT("Against bots comes next"), E::Play, C::BotsRow);
     TapKey(*P, EKeys::Gamepad_FaceButton_Bottom);
     At(TEXT("Against bots opens on 1v1"), E::Bots, C::DuelRow);
     TapKey(*P, EKeys::Escape);
@@ -10276,8 +10285,8 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
             TestTrue(FString::Printf(TEXT("%s (page %d, row %d)"), What, int32(P->GetHomePage()), P->GetHomeChoice()),
                 P->OnHomePage() && P->GetHomePage() == Page && P->GetHomeChoice() == Row);
         };
-        const TCHAR* Names[] = {TEXT("HomeFirstLaunch"), TEXT("HomeFirstLaunchDismiss"), TEXT("HomeMain"), TEXT("HomePlay"), TEXT("HomeBots"),
-            TEXT("HomeArcade"), TEXT("HomePractice"), TEXT("HomePracticePad")};
+        const TCHAR* Names[] = {TEXT("HomeFirstLaunch"), TEXT("HomeFirstLaunchDismiss"), TEXT("HomeMain"), TEXT("HomePlay"),
+            TEXT("HomeChampionship"), TEXT("HomePlayAgain"), TEXT("HomeBots"), TEXT("HomeArcade"), TEXT("HomePractice"), TEXT("HomePracticePad")};
         ++Frame;
         if (Frame == (Shot ? 12 : 60)) FScreenshotRequest::RequestScreenshot(FString(Names[Shot]) + TEXT(".png"), true, false);
         if (Frame < (Shot ? 18 : 66)) return false;
@@ -10294,14 +10303,22 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
             return false;
         case 2:
             Click(220,284);
-            At(TEXT("Click opens Play"), E::Play, C::BotsRow);
+            At(TEXT("Click opens Play"), E::Play, C::ChampionshipRow);
             return false;
         case 3:
             Click(220,293);
+            TestTrue(TEXT("Click opens Championship"), P->ChampionshipMenu.IsValid());
+            return false;
+        case 4:
+            TapKey(*P, EKeys::Escape);
+            At(TEXT("Esc returns to Championship"), E::Play, C::ChampionshipRow);
+            return false;
+        case 5:
+            Click(220,349);
             At(TEXT("Click opens Against bots"), E::Bots, C::DuelRow);
             P->HighlightHome(C::BotLevelRow);
             return false;
-        case 4:
+        case 6:
         {
             const auto Level = P->Preferences.BotLevel;
             Click(84,405);
@@ -10310,19 +10327,19 @@ bool FPaddleHomeViewsTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("The arrows change the level"), int32(P->Preferences.BotLevel) == (int32(Level)+1) % int32(EPaddleBotLevel::Count));
             Click(220,461);
             At(TEXT("Click goes back to Play"), E::Play, C::BotsRow);
-            Click(220,405);
+            Click(220,461);
             At(TEXT("Click opens Arcade maps"), E::Arcade, C::RaisedGoalsRow);
             return false;
         }
-        case 5:
+        case 7:
             Click(220,517);
             At(TEXT("Click goes back to Play again"), E::Play, C::ArcadeRow);
-            Click(220,461);
+            Click(220,517);
             At(TEXT("Click goes back to the top"), E::Main, C::PlayRow);
             Click(220,338);
             At(TEXT("Click opens Practice"), E::Practice, C::FreePlayRow);
             return false;
-        case 6:
+        case 8:
             TapKey(*P, EKeys::Gamepad_DPad_Down);
             return false;
         default:

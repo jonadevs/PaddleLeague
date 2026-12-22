@@ -172,7 +172,7 @@ try {
         'tap:Up,Enter', 'wait:300', 'shot:practice', 'tap:Enter', 'wait:900', 'shot:freeplay', 'hold:W@2000', 'shot:driving',
         'tap:Esc', 'shot:pause', 'tap:M', 'wait:700',
         # Home opens on Free Play again. Back, up to Play, Against bots, 1v1.
-        'tap:Esc,Up,Enter,Enter', 'wait:300', 'shot:bots', 'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
+        'tap:Esc,Up,Enter,Down,Enter', 'wait:300', 'shot:bots', 'tap:Enter', 'wait:5500', 'hold:W+Shift@1500', 'shot:duel',
         'tap:Esc', 'wait:600', 'shot:bindings', 'tap:Tab', 'wait:400', 'shot:camera',
         'tap:Tab,Tab', 'wait:300', 'shot:video',
         'tap:Down,Down,Down,Down,Down,Down,Right', 'wait:300', 'shot:showfps',

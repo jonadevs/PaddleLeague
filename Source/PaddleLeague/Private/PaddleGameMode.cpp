@@ -165,7 +165,9 @@ void APaddleGameMode::StartPlay()
         || FParse::Param(Args, TEXT("StyleFrames")) || FCString::Stristr(Args, TEXT("Automation RunTests"))) return;
     if (auto* Player = Cast<APaddlePlayerController>(GetWorld()->GetFirstPlayerController()))
     {
-        if (Player->IsLocalController()) Player->ShowHome();
+        if (!Player->IsLocalController()) return;
+        Player->ShowHome();
+        if (FParse::Param(Args, TEXT("Championship"))) Player->ShowChampionship();
     }
 }
 
@@ -942,14 +944,17 @@ void APaddleGameMode::StartDuel()
         if (bLan || !SpawnRival(APaddleCar::PlacementFor(FVector(1400, 0, APaddleCar::RestMassHeight), 180.0))) return;
     }
     const auto* State = GetGameState<APaddleLanState>();
-    if (!bLan)
-    {
-        if (const auto* Player = Cast<APaddlePlayerController>(Car->GetController()))
-            Drivers[1]->BotLevel = Player->GetPreferences().BotLevel;
-    }
     Clock = State ? State->Lobby.Minutes * 60. : 300.;
     MatchTracker = {};
     MatchTracker.Stats.MatchId = FGuid::NewGuid();
+    if (!bLan)
+    {
+        if (auto* Player = Cast<APaddlePlayerController>(Car->GetController()))
+        {
+            Drivers[1]->BotLevel = Player->GetPreferences().BotLevel;
+            Player->PrepareRival(*Drivers[1], MatchTracker.Stats.MatchId);
+        }
+    }
     bOvertime = false;
     BlueGoals = OrangeGoals = 0;
     GoalAnnouncementUntil = 0;

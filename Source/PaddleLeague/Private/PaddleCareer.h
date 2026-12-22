@@ -70,6 +70,9 @@ struct FPaddleCareerProfile
 
     UPROPERTY()
     FString Name = TEXT("Player 1");
+    // Names other saves of this profile, such as its championship. Empty until something needs it.
+    UPROPERTY()
+    FGuid Id;
     // All matches has its own chronological streak and history across modes.
     UPROPERTY()
     FPaddleCareerTable Tables[6];
@@ -84,6 +87,8 @@ public:
     static UPaddleCareerSave* Load(const FString& SlotName);
     bool Store();
     bool SetName(const FString& Text, bool bNew);
+    // Gives the active profile a stored Id. False if it can't be saved.
+    bool Identify();
     bool Record(const FPaddleScore& Score, int32 Seat, const FPaddleLobby* Lobby, EPaddleMap Map);
     const FPaddleCareerProfile& Current() const { return Profiles[Active]; }
 

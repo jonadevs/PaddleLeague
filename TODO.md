@@ -28,6 +28,12 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Try painted turf, simpler shading and alternate ink outlines on Alpine Dusk’s Performance preset.
 - [ ] Refine Classic’s shadows and floor reflections. Preserve the contact shadows under the ball and cars.
 
+### Championship
+
+- [ ] Give the Career save the checksum header that [championship seasons](README.md#championship) have. `LoadGameFromSlot` crashed on scrambled bytes in `Championship.Files`, and Career still loads that way, so a damaged file could stop the game at startup.
+- [ ] Balance the rivals on Rookie, Amateur and All-Star. `PaddleLeague.Championship.Strength` plays them against a plain bot. On Pro the order fits the table, from Apex down to Juno. On the other levels it does not yet: Blitz won every Amateur match and Vortex none. Bot matches swing widely, so check changes with a person too.
+- [ ] During a [championship](README.md#championship) match the pause menu still says **Leave for training**, although it leads back to the season like every other exit. Name the destination there.
+
 ## Tests still needed
 
 ### Multiplayer
@@ -83,6 +89,8 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Compare ball cam with RL clips of low bounces, lobs, overhead passes and fast sideways balls. Ball cam now follows the [retail rule](Planung/RLFeelResearch.md#retail-ball-cam-reference-18-december-2026), measuring the ball's pitch from the lens. That matched the telemetry better than measuring from the focus: the view holds Angle until about 30°, then rises slowly. If lobs tilt too much or too little, tune the five `BallCam` constants at the top of `PaddleCar.cpp`. Also check that a ball flying over the lens swings the view round smoothly.
 - [ ] Play a duel against Amateur and All-Star bots and leave the ball against side walls, beside posts and in corners. Check the bot reaches it without circling or backing away more than once, and note any spot where it still hesitates.
 - [ ] Play full [offline duels](README.md#offline-1v1) at all four difficulties. Compare scoring and saves on Standard and Raised Goals, check rebounds near the Split Goals divider and watch for missed turns in Reshuffle. Try the selector with a mouse and physical controller, rematch and restart with a migrated profile.
+- [ ] Play a [championship](README.md#championship) season on keyboard and a physical controller, with mouse checks on every screen. Can you tell the seven rivals apart, do their hints help, and does each level stay fair with their habits added? Watch whether Juno is too easy on Rookie and Apex too hard on All-Star. So far the styles are only measured in scripted scenes and bot matches, not tuned in play.
+- [ ] In a championship, close the game mid-match, leave from pause and from results, switch Career profiles between rounds and replace a running season. Open it from **Play → Championship** and check that your own court and scenery come back afterwards. Check that the table is easy to read at 16:9, ultrawide and on a small window, including who moved and why a tie was split.
 - [ ] Finish the [tutorial](README.md#tutorial) from the first-launch card with a new player and take the Rookie match it offers. Check that the offer is clear, that **Skip to menu** is easy to find on keyboard, mouse and controller, and that the Rookie bot is a fair first opponent. Afterwards the card should be gone and **Bot level** should still show Amateur.
 - [ ] Play all eight [training challenges](README.md#training-challenges) on keyboard and a physical controller. Check that the previews explain the timing, especially for Flick, Double touch and Flip reset. Compare medal targets with actual player results, retry with remapped controls and confirm personal bests survive a game restart.
 - [ ] Watch a new player try the [tutorial](README.md#tutorial) without coaching on keyboard and a physical controller. Check remapped prompts, hold and toggle ball camera, retry after a missed flip, both goals and leaving early. Try Bike and SHIFT-01, then confirm the previous map and Free Play shortcuts return.
@@ -162,7 +170,7 @@ These priorities reflect the game review. They suggest what to explore first and
 
 ### Very high priority · Learning and solo play
 
-- [ ] **[Single-player championship](Planung/SoloRoadmap.md#first-season).** Give seven named rivals distinct playing styles. Save fixtures and standings per Career profile, then take the top four through playoffs to a trophy final.
+- [ ] **[Championship playoffs](Planung/SoloRoadmap.md#playoffs).** The seven-round [season](README.md#championship) is playable. Take its top four through semifinals to a final with a trophy, and keep finished seasons to look back at in Career.
 
 ### High priority · Match highlights, progress and multiplayer
 

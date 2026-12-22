@@ -1336,6 +1336,7 @@ void APaddleCar::DriveBot(const PaddlePhysics::FBody& Body, const FTransform& Po
     View.Up = Pose.GetUnitAxis(EAxis::Z);
     View.bDriving = bOnGround;
     View.Level = BotLevel;
+    View.Profile = BotProfile.GetPtrOrNull();
     View.bCover = bCoverTeammate;
     View.Boost = BoostCharge;
     View.Map = Court.GetMap();

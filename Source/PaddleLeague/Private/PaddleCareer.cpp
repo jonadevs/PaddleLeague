@@ -1,5 +1,6 @@
 #include "PaddleCareer.h"
 #include "PaddleArena.h"
+#include "PaddleChampionship.h"
 #include "PaddleGameMode.h"
 #include "PaddleLan.h"
 #include "PaddlePlayerController.h"
@@ -60,6 +61,15 @@ bool UPaddleCareerSave::SetName(const FString& Text, bool bNew)
     if (bNew) Active = Profiles.AddDefaulted();
     Profiles[Active].Name = Name;
     return true;
+}
+
+bool UPaddleCareerSave::Identify()
+{
+    if (bReadOnly) return false;
+    auto& Id = Profiles[Active].Id;
+    if (Id.IsValid() && !bSaveFailed) return true;
+    if (!Id.IsValid()) Id = FGuid::NewGuid();
+    return Store();
 }
 
 bool UPaddleCareerSave::Record(const FPaddleScore& Score, int32 Seat, const FPaddleLobby* Lobby, EPaddleMap Map)
@@ -126,8 +136,10 @@ void APaddlePlayerController::RecordCareerResult()
     FPaddleScore Offline;
     if (!State)
     {
-        if (!Game || !Game->GetArena() || Game->GetPhase() != EDuelPhase::Finished ||
-            LastCareerResult == Game->GetMatchStats().MatchId) return;
+        if (!Game || !Game->GetArena() || Game->GetPhase() != EDuelPhase::Finished) return;
+        // Independent of Career, which may have this match already or be unable to save it.
+        if (Championship) Championship->Record(Game->GetMatchStats().MatchId, Game->GetPlayerGoals(), Game->GetBotGoals(), Game->IsOvertime());
+        if (LastCareerResult == Game->GetMatchStats().MatchId) return;
         Offline.Capture(*Game);
     }
     const auto& Score = State ? State->Score : Offline;

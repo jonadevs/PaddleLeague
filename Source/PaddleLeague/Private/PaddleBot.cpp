@@ -14,6 +14,48 @@ const TCHAR* PaddleBotName(EPaddleBotLevel Level)
     }
 }
 
+FPaddleBotProfile FPaddleBotProfile::ForLevel(EPaddleBotLevel Level)
+{
+    FPaddleBotProfile P; // Amateur, the original opponent.
+    P.SprintSpeed = PaddlePhysics::MaxSpeed;
+    if (Level == EPaddleBotLevel::Rookie)
+    {
+        P.FarReaction = P.NearReaction = .32;
+        P.MaxLead = .20;
+        P.bChases = true;
+        P.MaxThrottle = .72;
+        P.bBoosts = false;
+        P.bSlides = false;
+    }
+    else if (Level >= EPaddleBotLevel::Pro)
+    {
+        P.FarReaction = P.NearReaction = .045;
+        P.bReadsRebounds = true;
+        P.BoostReserve = 10.;
+        P.BoostTurn = .18;
+        P.BoostRun = 660.;
+        P.CruiseSpeed = 1850.;
+        P.SprintSpeed = 2250.;
+        P.bJumps = true;
+    }
+    if (Level == EPaddleBotLevel::AllStar)
+    {
+        P.FarReaction = P.NearReaction = .025;
+        P.MaxLead = 1.25;
+        P.bCoversGoal = true;
+        P.BoostReserve = 16.;
+        P.BoostTurn = .24;
+        P.CruiseSpeed = 2250.;
+        P.StrikeWindow = .24;
+        P.AerialWindow = 1.2;
+        P.AerialClimb = 770.;
+        P.AerialCeiling = 790.;
+        P.RaisedCeiling = 1000.;
+        P.bDoubleJumps = true;
+    }
+    return P;
+}
+
 namespace
 {
     // Project the first rebound back into play. Leave the openings clear
@@ -87,10 +129,11 @@ void FPaddleBot::PlayMove(const FPaddleBotView& View, double Delta)
 void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
 {
     if (Move != EMove::None) return PlayMove(View, Delta);
-    using L = EPaddleBotLevel;
-    const bool Rookie = View.Level == L::Rookie;
-    const bool Skilled = View.Level >= L::Pro;
-    const bool Expert = View.Level == L::AllStar;
+    static const FPaddleBotProfile Levels[] = {FPaddleBotProfile::ForLevel(EPaddleBotLevel::Rookie),
+        FPaddleBotProfile::ForLevel(EPaddleBotLevel::Amateur), FPaddleBotProfile::ForLevel(EPaddleBotLevel::Pro),
+        FPaddleBotProfile::ForLevel(EPaddleBotLevel::AllStar)};
+    static_assert(UE_ARRAY_COUNT(Levels) == int32(EPaddleBotLevel::Count));
+    const auto& P = View.Profile ? *View.Profile : Levels[int32(View.Level)];
     const FVector Position = View.Position;
     const FVector Center = View.BallCenter;
     const FVector Motion = View.BallVelocity;
@@ -106,16 +149,16 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     ReconsiderIn -= Delta;
     if (ReconsiderIn <= 0)
     {
-        ReconsiderIn = Rookie ? .32 : Expert ? .025 : Skilled ? .045 : Distance < 800 ? .05 : .10;
-        const double Lead = FMath::Clamp(Distance / 2000.0, 0.0, Rookie ? .20 : Expert ? 1.25 : .95);
-        FVector Intercept = Skilled ? Predict(View, Lead) : Center + Motion * Lead;
+        ReconsiderIn = Distance < 800 ? P.NearReaction : P.FarReaction;
+        const double Lead = FMath::Clamp(Distance / 2000.0, 0.0, P.MaxLead);
+        FVector Intercept = P.bReadsRebounds ? Predict(View, Lead) : Center + Motion * Lead;
         Intercept.X = FMath::Clamp(Intercept.X, -APaddleArena::HalfLength + APaddleBall::Radius, APaddleArena::HalfLength - APaddleBall::Radius);
         Intercept.Y = FMath::Clamp(Intercept.Y, -APaddleArena::HalfWidth + APaddleArena::BankRadius, APaddleArena::HalfWidth - APaddleArena::BankRadius);
         const bool bBehindPlay = Position.X < Intercept.X - 67;
-        bDefending = bBehindPlay || (Motion.X > 400 && Intercept.X > APaddleArena::HalfLength * 0.17);
-        if (Rookie || bKickoff || PursuitTime > 2.0 + APaddleArena::HalfLength / PaddlePhysics::MotorLimit || Distance < 360)
+        bDefending = bBehindPlay || (Motion.X > 400 && Intercept.X > APaddleArena::HalfLength * P.DefendFrom);
+        if (P.bChases || bKickoff || PursuitTime > 2.0 + APaddleArena::HalfLength / PaddlePhysics::MotorLimit || Distance < P.CommitDistance)
         {
-            Target = Skilled ? Predict(View, FMath::Min(.17, Lead)) : Center + Motion * FMath::Min(.17, Lead);
+            Target = P.bReadsRebounds ? Predict(View, FMath::Min(.17, Lead)) : Center + Motion * FMath::Min(.17, Lead);
         }
         else if (bBehindPlay && Intercept.X < APaddleArena::HalfLength - 800)
         {
@@ -138,7 +181,7 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             if (bDefending)
             {
                 // Meet an incoming shot on its path to the copper goal.
-                if ((Expert || View.Map == EPaddleMap::SplitGoals) && Motion.X > 400.)
+                if ((P.bCoversGoal || View.Map == EPaddleMap::SplitGoals) && Motion.X > 400.)
                 {
                     const double TimeToLine = (APaddleArena::HalfLength - Center.X) / Motion.X;
                     const double CrossingY = Center.Y + Motion.Y * TimeToLine;
@@ -148,7 +191,7 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
                 }
                 Target.X = FMath::Min(APaddleArena::HalfLength - 187, Intercept.X + 140.0 * Approach);
             }
-            if (!Skilled && FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 360)
+            if (!P.bReadsRebounds && FMath::Abs(Center.Y) > APaddleArena::HalfWidth - 360)
             {
                 Target.Y = Center.Y;
             }
@@ -221,30 +264,23 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
     else if (FMath::Abs(Angle) > 0.2) TurnSide = FMath::Sign(Angle);
     const double Turn = FMath::Abs(Angle);
     Steering = FMath::Clamp(Angle * 1.85, -1.0, 1.0);
-    bSlide = Turn > 1.15 && Speed > 567;
+    bSlide = P.bSlides && Turn > P.SlideTurn && Speed > 567;
     const double ForwardSpeed = Forward.Dot(View.Velocity);
     // The turning circle grows with speed. When the target sits inside it, driving on only
     // orbits the ball, so brake into a tighter turn instead of passing it again.
     const double Radius = 145. + .25 * FMath::Max(ForwardSpeed, 0.);
     const FVector Pivot = Position + FVector(-Forward.Y, Forward.X, 0.) * (Angle >= 0 ? Radius : -Radius);
     const bool Orbiting = Turn > .3 && FVector::Dist2D(Target, Pivot) < Radius;
-    const double CornerSpeed = Turn > 1.0 || (Orbiting && Run < 700) ? 353 : (Turn > 0.48 ? 660 : PaddlePhysics::MotorLimit);
+    const double CornerSpeed = Turn > 1.0 || (Orbiting && Run < 700) ? 353 * P.CornerPace : (Turn > 0.48 ? 660 * P.CornerPace : PaddlePhysics::MotorLimit);
     Throttle = ForwardSpeed > CornerSpeed + 67 ? -0.75 : CornerSpeed / PaddlePhysics::MotorLimit;
     const bool bLongRun = Run > APaddleArena::HalfLength * 0.5;
-    bBoost = Turn < 0.15 && Run > 933 && Speed < (bDefending || bLongRun ? PaddlePhysics::MaxSpeed : 1660)
-        && View.Up.Z > 0.94;
-    if (Rookie)
+    Throttle = FMath::Min(Throttle, P.MaxThrottle);
+    // Keep enough fuel for a jump or save. Spend the reserve at kickoff or under threat.
+    const double Reserve = bDefending || bKickoff ? FMath::Min(P.BoostReserve, 0.) : P.BoostReserve;
+    bBoost = P.bBoosts && View.Boost > Reserve && Turn < P.BoostTurn && Run > P.BoostRun &&
+        View.Up.Z > .94 && Speed < (bDefending || bLongRun ? P.SprintSpeed : P.CruiseSpeed);
+    if (P.bJumps)
     {
-        Throttle = FMath::Min(Throttle, .72);
-        bBoost = false;
-        bSlide = false;
-    }
-    else if (Skilled)
-    {
-        // Keep enough fuel for a jump or save. Spend the reserve at kickoff or under threat.
-        const double Reserve = bDefending || bKickoff ? 0. : Expert ? 16. : 10.;
-        bBoost = View.Boost > Reserve && Turn < (Expert ? .24 : .18) && Run > 660 &&
-            View.Up.Z > .94 && Speed < (bDefending || bLongRun || Expert ? 2250. : 1850.);
         if (!View.bCover && View.bDriving && !bKickoff && View.Up.Z > .95 && ReverseTime <= 0 && EscapeTime <= 0)
         {
             // Judge time to contact from relative motion. Arrive underneath a lob,
@@ -254,16 +290,16 @@ void FPaddleBot::Drive(const FPaddleBotView& View, bool bKickoff, double Delta)
             const FVector Contact = Predict(View, FMath::Clamp(Arrival, 0., 1.2));
             const FVector Path = (Contact - Position).GetSafeNormal2D();
             const bool Raised = View.Map == EPaddleMap::RaisedGoals;
-            const double Ceiling = Expert ? (Raised ? 1000. : 790.) : 380.;
-            if (Arrival > .13 && Arrival < (Expert ? 1.2 : .65) && Contact.Z > 176 && Contact.Z < Ceiling &&
-                Contact.Z < 145. + Arrival * (Expert ? 770. : 510.) && Forward.Dot(Path) > .94 &&
+            const double Ceiling = Raised ? P.RaisedCeiling : P.AerialCeiling;
+            if (Arrival > .13 && Arrival < P.AerialWindow && Contact.Z > 176 && Contact.Z < Ceiling &&
+                Contact.Z < 145. + Arrival * P.AerialClimb && Forward.Dot(Path) > .94 &&
                 (Contact.Z < 360. || View.Boost >= 8.))
             {
                 Move = EMove::Aerial;
-                bDoubleJump = Expert && Contact.Z > 380.;
+                bDoubleJump = P.bDoubleJumps && Contact.Z > 380.;
             }
             else if (Position.X > Center.X && Forward.X < -.48 && Forward.Dot(Path) > .986 &&
-                ForwardSpeed > 740. && Arrival >= .11 && Arrival < (Expert ? .24 : .19) &&
+                ForwardSpeed > 740. && Arrival >= .11 && Arrival < P.StrikeWindow &&
                 Contact.Z < 155. && FMath::Abs(Center.Y) < APaddleArena::HalfWidth - 390.)
             {
                 Move = EMove::Strike;

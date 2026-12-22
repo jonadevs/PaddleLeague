@@ -36,6 +36,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "SPaddleControlsMenu.h"
 #include "SPaddleCareer.h"
+#include "SPaddleChampionship.h"
 #include "SPaddleLobby.h"
 #include "SPaddleParkControls.h"
 #include "Widgets/SOverlay.h"
@@ -1085,7 +1086,7 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     if (Up || Down)
     {
         do ResultChoice = (ResultChoice + (Up ? 4 : 1)) % 5;
-        while (ResultChoice == 2 && !IsLan());
+        while ((ResultChoice == 2 && !IsLan()) || (ResultChoice == 4 && ChampionshipRival()));
         return true;
     }
     if (Key != EKeys::Enter && Key != EKeys::Gamepad_FaceButton_Bottom) return false;
@@ -1093,6 +1094,7 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     if (ResultChoice == 0)
     {
         if (State) ServerLanReady(State->Score.Stats.MatchId, true);
+        else if (ChampionshipRival()) RequestHome();
         else StartBotMatch();
     }
     else if (ResultChoice == 1) OpenMatchGarage();
@@ -1177,7 +1179,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         return true;
     }
     if (Args.Event == IE_Pressed && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left) &&
-        ((bFreePlayPause && !InGuidedPractice()) || (OnHomePage() && !bControlsMenuOpen && !CareerMenu &&
+        ((bFreePlayPause && !InGuidedPractice()) || (OnHomePage() && !bControlsMenuOpen && !CareerMenu && !ChampionshipMenu &&
             BlendRemaining <= 0 && HomeItems().Contains(MapRow))))
     {
         OpenCourtPicker();
@@ -1330,7 +1332,8 @@ void APaddlePlayerController::StartBotMatch()
     auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     if (!Game) return;
     Game->StartDuel();
-    if (bRookieMatch && Game->GetBot()) Game->GetBot()->BotLevel = GetBotLevel();
+    // A championship rival keeps the level of the season.
+    if (bRookieMatch && !ChampionshipRival() && Game->GetBot()) Game->GetBot()->BotLevel = GetBotLevel();
 }
 
 void APaddlePlayerController::StartFirstMatch()
@@ -1481,6 +1484,7 @@ void APaddlePlayerController::SetMenuVisible(bool bVisible)
     if (bVisible)
     {
         if (CareerMenu) ControlsMenu = CareerMenu;
+        else if (ChampionshipMenu) ControlsMenu = ChampionshipMenu;
         else if (bPickingCourt || bGarage) ControlsMenu = SNew(SPaddleHome).Player(this);
         else if (bLobbyOpen) ControlsMenu = SNew(SPaddleLobby).Player(this);
         else if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
@@ -2231,13 +2235,14 @@ void APaddlePlayerController::ShowHome()
     Ambience->Inputs->Home.Store(true);
     SetMenuVisible(true);
     RefreshFrameLimit();
+    FinishChampionshipMatch();
 }
 
 APaddlePlayerController::FHomeRows APaddlePlayerController::PageRows(EHomePage Page) const
 {
     switch (Page)
     {
-    case EHomePage::Play: return {BotsRow, OnlineRow, ArcadeRow, BackRow, MapRow};
+    case EHomePage::Play: return {ChampionshipRow, BotsRow, OnlineRow, ArcadeRow, BackRow, MapRow};
     case EHomePage::Bots: return {DuelRow, DoublesRow, BotLevelRow, BackRow, MapRow};
     // These rows choose the map themselves, so the court card stays away.
     case EHomePage::Arcade: return {RaisedGoalsRow, SplitGoalsRow, ReshuffleRow, BotLevelRow, BackRow};
@@ -2503,6 +2508,8 @@ void APaddlePlayerController::RequestExit(EExit Destination)
         return;
     }
     if (!Game) return;
+    // Every way out of a championship match leads back to the season.
+    if (ChampionshipRival()) Destination = EExit::Home;
     if (Game->IsDuel() && Game->GetPhase() != EDuelPhase::Finished)
     {
         PendingExit = Destination;
@@ -2700,6 +2707,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
     }
     if (Choice == PlayRow) OpenHomePage(EHomePage::Play);
     else if (Choice == PracticeRow) OpenHomePage(EHomePage::Practice);
+    else if (Choice == ChampionshipRow) ShowChampionship();
     else if (Choice == BotsRow) OpenHomePage(EHomePage::Bots);
     else if (Choice == ArcadeRow) OpenHomePage(EHomePage::Arcade);
     // Back focuses the row that opened this page.
@@ -2785,6 +2793,11 @@ void APaddlePlayerController::CloseCareer()
 void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
 {
     FKey Key = Args.Key;
+    if (auto Menu = ChampionshipMenu)
+    {
+        if (Args.Event == IE_Pressed) Menu->Key(Key);
+        return;
+    }
     if (auto Menu = CareerMenu)
     {
         if (Args.Event == IE_Pressed) Menu->Key(Key);

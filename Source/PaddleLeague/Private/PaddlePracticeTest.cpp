@@ -2130,10 +2130,10 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
     APaddleCar* Car = Player ? Cast<APaddleCar>(Player->GetPawn()) : nullptr;
     if (!Car || !Game || Game->IsDuel()) return false;
 
-    // The clock stops through the goal break, countdown and drive to the
-    // first touch. Allow for multiple short kickoffs before the final whistle.
+    // Keep at least five minutes of physics. The match clock stops during
+    // each goal break, countdown and drive to the first touch.
     constexpr double MatchClock = 180.0;
-    constexpr int64 CompareSteps = 300 * PaddlePhysics::StepsPerSecond;
+    constexpr int64 MinimumSteps = 300 * PaddlePhysics::StepsPerSecond;
     // Frame lengths that never line up with the 1/120 s steps: from several steps per frame to none.
     static constexpr double Uneven[] = {1 / 37.0, 1 / 240.0, 1 / 90.0, 1 / 16.0, 1 / 200.0, 1 / 144.0, 1 / 60.0, 1 / 333.0, 1 / 75.0};
     const double EvenDelta = FApp::GetFixedDeltaTime();
@@ -2146,7 +2146,11 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
         TArray<double> States;
         int32 Frames = 0;
     };
-    const auto Keep = [](const FPaddleMatchTrace& Trace)
+    const auto EndsRegulation = [](const FString& Event)
+    {
+        return Event.Contains(TEXT(" final ")) || Event.Contains(TEXT(" overtime"));
+    };
+    const auto Keep = [](const FPaddleMatchTrace& Trace, int64 CompareSteps)
     {
         FRun Run;
         Run.States = Trace.States;
@@ -2174,7 +2178,8 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
 
     Begin();
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
-        [=, this, Run = 0, Runs = TArray<FRun>(), Frames = 0, WarmUntil = -1.0, Started = World->GetTimeSeconds()]() mutable
+        [=, this, Run = 0, Runs = TArray<FRun>(), Frames = 0, WarmUntil = -1.0, Started = World->GetTimeSeconds(),
+            CompareSteps = MinimumSteps]() mutable
         {
             const double Now = World->GetTimeSeconds();
             if (Now - Started > 600.0)
@@ -2199,9 +2204,18 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
                 if (bFixedStep) FApp::SetFixedDeltaTime(Uneven[Frames % UE_ARRAY_COUNT(Uneven)]);
                 else if (Frames % 7 == 0) FPlatformProcess::Sleep(0.03f);
             }
-            if (Game->GetMatchTrace().Steps < CompareSteps) return false;
+            const auto& Trace = Game->GetMatchTrace();
+            if (Trace.Steps < CompareSteps) return false;
+            // Eight quick goals can use up the original window. Extend the
+            // first run by whole seconds, then replay exactly that many steps.
+            if (Run == 0 && !Trace.Events.ContainsByPredicate([&](const FString& Event)
+                { return EndsRegulation(Event) && FCString::Atoi64(*Event) < CompareSteps; }))
+            {
+                CompareSteps += PaddlePhysics::StepsPerSecond;
+                return false;
+            }
 
-            FRun Done = Keep(Game->GetMatchTrace());
+            FRun Done = Keep(Trace, CompareSteps);
             Done.Frames = Frames;
             Runs.Add(MoveTemp(Done));
             Finish();
@@ -2220,10 +2234,9 @@ bool FPaddleRepeatableMatchTest::RunTest(const FString& Parameters)
             int32 Goals = 0;
             for (const FString& Event : A.Events) Goals += Event.Contains(TEXT(" goal ")) ? 1 : 0;
             TestTrue(TEXT("The match had goals and kickoffs to repeat"), Goals > 0);
-            TestTrue(TEXT("The match reached the end of regulation"), A.Events.ContainsByPredicate([](const FString& Event)
-            {
-                return Event.Contains(TEXT(" final ")) || Event.Contains(TEXT(" overtime"));
-            }));
+            TestTrue(TEXT("Both matches reached the end of regulation"),
+                A.Events.ContainsByPredicate(EndsRegulation) && B.Events.ContainsByPredicate(EndsRegulation));
+            TestEqual(TEXT("Every second in the comparison window"), A.Seconds.Num(), int32(CompareSteps / PaddlePhysics::StepsPerSecond));
             TestEqual(TEXT("Both runs recorded every second"), B.Seconds.Num(), A.Seconds.Num());
             for (int32 Second = 0; Second < FMath::Min(A.Seconds.Num(), B.Seconds.Num()); ++Second)
             {

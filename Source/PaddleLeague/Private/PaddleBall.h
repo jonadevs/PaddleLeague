@@ -91,6 +91,8 @@ public:
     void ResetInStep(const FVector& Location);
     bool IsSettling() const { return Pending.IsSettling(GetWorld()->GetTimeSeconds()); }
     bool HasKickoffTouch() const { return LastTouchStep >= 0.0; }
+    // Host only: hits of the lobby warm-up that a guest has not heard of yet must not show in the match.
+    void ForgetHits() { for (FPaddleHit& Hit : Hits) Hit = {}; }
     // Car contact rules for one fixed physics step: BeginStep runs before the cars step, EndStep after.
     void BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars);
     void EndStep(double DeltaSeconds);

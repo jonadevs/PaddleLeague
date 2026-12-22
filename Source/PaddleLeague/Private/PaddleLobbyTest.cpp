@@ -10,7 +10,7 @@ bool FPaddleOptionsTest::RunTest(const FString& Parameters)
 {
     using A = EPaddleLobbyAction;
     for (const A Action : {A::Format, A::Arena, A::Map, A::Duration, A::Boost, A::Replays, A::Difficulty,
-        A::SeriesLength, A::Rotation, A::BreakTime, A::TeamRotation})
+        A::SeriesLength, A::Rotation, A::BreakTime, A::TeamRotation, A::WarmUp})
     {
         FPaddleLobby Lobby;
         Lobby.Connect(0);

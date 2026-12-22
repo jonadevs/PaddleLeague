@@ -453,6 +453,9 @@ public:
     void ServerLobbyAction(EPaddleLobbyAction Action, uint32 Revision, const FString& Text);
     void ShowLobby(bool bShow);
     bool InLobby() const { return bLobbyOpen; }
+    // Ready vote and the way back to the lobby panel while driving in the warm-up (PaddleWarmup.cpp).
+    bool HandleWarmupInput(const FKey& Key);
+    FKey WarmupReadyKey(bool bPad) const;
     void ChooseLobby(int32 Row);
     bool LobbyRowEnabled(int32 Row) const;
     void FocusLobby(int32 Row);
@@ -558,6 +561,7 @@ private:
     friend class FPaddleGraphicsRestartTest;
     friend class FPaddleControllerTest;
     friend class FPaddleKeyboardTest;
+    friend class FPaddleWarmupKeysTest;
     friend class FPaddleOverlayTest;
     friend class FPaddleFreePlayTest;
     friend class FPaddleFreePlayBoostTest;

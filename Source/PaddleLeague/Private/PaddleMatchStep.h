@@ -15,7 +15,11 @@ struct FPaddleBodies
     APaddleBall* Ball;
 
     bool Ready() const;
-    void Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff) const;
+    // For the lobby warm-up, which runs with any number of cars.
+    void DropUnready();
+    // Idle has a bit for each car that stands still while the others drive.
+    void Drive(double Delta, double Time, const FPaddleCourtQuery& Court, bool bCanDrive, bool bKickoff,
+        uint8 Idle = 0) const;
     const APaddleCar* Contacts(Chaos::FCollisionContactModifier& Modifier, bool bCanDrive, bool bAuthority) const;
     void Finish(double Delta) const;
 };

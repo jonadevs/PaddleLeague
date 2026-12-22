@@ -8,6 +8,13 @@ int32 FPaddleLobby::Count() const
     return Result;
 }
 
+int32 FPaddleLobby::Driving() const
+{
+    int32 Result = 0;
+    for (int32 I = 0; I < Players.Num(); ++I) Result += Human(I) && Players[I].bDriving;
+    return Result;
+}
+
 int32 FPaddleLobby::TeamSize(bool Orange) const
 {
     int32 Size = 0;
@@ -101,6 +108,7 @@ int32 FPaddleLobby::OptionCount(EPaddleLobbyAction Action)
     case EPaddleLobbyAction::Format: return 3;
     case EPaddleLobbyAction::Difficulty: return int32(EPaddleBotLevel::Count);
     case EPaddleLobbyAction::Replays:
+    case EPaddleLobbyAction::WarmUp:
     case EPaddleLobbyAction::Boost: return 2;
     default: return 0;
     }
@@ -121,6 +129,7 @@ int32 FPaddleLobby::CurrentOption(EPaddleLobbyAction Action) const
     case EPaddleLobbyAction::Difficulty: return int32(Difficulty);
     case EPaddleLobbyAction::Boost: return bUnlimited;
     case EPaddleLobbyAction::Replays: return !bReplays;
+    case EPaddleLobbyAction::WarmUp: return !bWarmup;
     default: return INDEX_NONE;
     }
 }
@@ -140,6 +149,7 @@ FString FPaddleLobby::OptionLabel(EPaddleLobbyAction Action, int32 Option)
     case EPaddleLobbyAction::Difficulty: return PaddleBotName(EPaddleBotLevel(Option));
     case EPaddleLobbyAction::Format: return Option == 2 ? TEXT("1v2") : Option ? TEXT("2v2") : TEXT("1v1");
     case EPaddleLobbyAction::Boost: return Option ? TEXT("Unlimited") : TEXT("Standard");
+    case EPaddleLobbyAction::WarmUp:
     case EPaddleLobbyAction::Replays: return Option ? TEXT("Off") : TEXT("On");
     default: return {};
     }
@@ -154,7 +164,15 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
     if (Action == EPaddleLobbyAction::BrowseCar)
     {
         Player.bChoosingCar = true;
-        Player.bReady = false;
+        Player.bReady = Player.bDriving = false;
+        return true;
+    }
+    // So is walking between the panel and the pitch. A ready vote stays as it is.
+    if (Action == EPaddleLobbyAction::Drive || Action == EPaddleLobbyAction::Park)
+    {
+        const bool bDrive = Action == EPaddleLobbyAction::Drive;
+        if (Player.bDriving == bDrive || (bDrive && (!bWarmup || bResuming || Player.bChoosingCar))) return false;
+        Player.bDriving = bDrive;
         return true;
     }
     const bool bEquip = Action == EPaddleLobbyAction::EquipCar;
@@ -268,6 +286,10 @@ bool FPaddleLobby::Apply(int32 Seat, EPaddleLobbyAction Action, uint32 Seen, con
         break;
     case EPaddleLobbyAction::Replays:
         bReplays = Option == 0;
+        break;
+    case EPaddleLobbyAction::WarmUp:
+        bWarmup = Option == 0;
+        if (!bWarmup) ParkDrivers();
         break;
     default: return false;
     }

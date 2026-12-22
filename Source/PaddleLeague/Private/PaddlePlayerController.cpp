@@ -1200,6 +1200,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         if (BlendRemaining <= 0) HandleHomeInput(Args);
         return true;
     }
+    if (Args.Event == IE_Pressed && !bControlsMenuOpen && HandleWarmupInput(Args.Key)) return true;
     if (Args.Event == IE_Pressed && !bControlsMenuOpen && ResultsActive() && HandleResultInput(Args.Key)) return true;
     if (!bControlsMenuOpen && Args.Event == IE_Pressed &&
         (Args.Key == EKeys::Enter || Args.Key == EKeys::Gamepad_FaceButton_Bottom))

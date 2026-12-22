@@ -12,7 +12,15 @@ Start here
    or port forwarding needed.
 
 New here? Choose Learn to drive on the first screen, or Practice > Tutorial
-later.
+later. Once the first-drive card is gone, press F for Free Play or 1
+for a duel. On a controller use LB / L1 or RB / R1 respectively.
+
+After a duel
+------------
+Rematch starts selected. Press C or Y / Triangle to see Career, then
+go back to the result. A new fastest goal counts even in a loss.
+After losing to a bot, press P or RB / R1 to try the suggested drill.
+Earn a medal to launch a duel at your saved difficulty.
 
 Career
 ------
@@ -24,7 +32,8 @@ Championship
 ------------
 Choose Play, then Championship for a seven-round season against named bot
 rivals. Pick a level, then Play round. Each finished round is saved, so you
-can stop and continue later.
+can stop and continue later. Highlight Championship on Play to see the
+next opponent or return to the final standings.
 
 Host
 ----

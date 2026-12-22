@@ -1547,7 +1547,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bBusy = bOnline && Online && Online->IsBusy();
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
     const TCHAR* Lan[] = {bBusy ? TEXT("Reconnecting") : TEXT("Retry LAN"), bBusy ? TEXT("Cancel") : TEXT("Back")};
-    const auto Titles = Player->IsLanRecovery() ? Lan : Private;
+    const auto Titles = Player->IsLanRecovery() ? MakeArrayView(Lan) : MakeArrayView(Private);
     if (Player->IsLanRecovery() && Online)
     {
         TextAt(Axis+FVector2f(0,-37),TEXT("LAN   /   1v1 + 1v2 + 2v2"),16,Muted,316);
@@ -1568,7 +1568,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     }
     if (!Layout.bPage)
     {
-        for (int32 I = 0; I < Player->HomeRows(); ++I) Action(Layout.Button(I,false),{316,Layout.Step-4},I,Titles[I],27);
+        // A dismissed confirmation can be in Slate's current paint pass during
+        // travel. Only an online menu has these titles, regardless of HomeRows.
+        if (bOnline)
+            for (int32 I = 0; I < Titles.Num(); ++I) Action(Layout.Button(I,false),{316,Layout.Step-4},I,Titles[I],27);
         if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
         return Layer;
     }

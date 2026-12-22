@@ -2803,7 +2803,13 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         PendingExit = EExit::None;
         if (Choice != 1) SetMenuVisible(true);
         else if (Destination == EExit::Quit) ChooseHome(QuitRow);
-        else if (IsLan()) LeaveNetworkMatch();
+        else if (IsLan())
+        {
+            // Acknowledgement and level travel can take another frame. Remove
+            // the confirmation before it can draw as a different kind of menu.
+            SetMenuVisible(false);
+            LeaveNetworkMatch();
+        }
         else if (Destination == EExit::Home) ShowHome();
         else
         {

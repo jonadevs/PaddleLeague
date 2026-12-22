@@ -1239,7 +1239,15 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
                 return;
             }
             if (Series.Count(2) != Humans || Series.Remaining > 9) return;
-            if (Screens) FScreenshotRequest::RequestScreenshot(TEXT("SeriesVote.png"), true, false);
+            static bool VoteCaptured = false;
+            if (Screens && !VoteCaptured)
+            {
+                // Give Slate a frame to draw the votes before the solo host
+                // opens the Garage and immediately advances to the next game.
+                VoteCaptured = true;
+                FScreenshotRequest::RequestScreenshot(TEXT("SeriesVote.png"), true, false);
+                return;
+            }
             SmokeStep = 8;
             // Solo exercises an early start after the Garage. Network runs use the timer.
             if (Humans == 1)
@@ -1294,6 +1302,8 @@ void APaddleLanState::RunFlexibleTest(int32 Humans, bool Uneven)
         {
             Player->RequestHome();
             Player->ChooseHome(1);
+            if (Player->IsConfirmingLeave() || Player->bShowMouseCursor)
+                UE_LOG(LogTemp, Error, TEXT("LAN TEST stale confirmation during travel"));
         }
     }
 }

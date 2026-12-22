@@ -329,7 +329,7 @@ Run `.\Tools\TestLan.ps1 -RaisedGoals -PrivateLoopback -Reconnect -Render` to ha
 | **Garage**, **Career**, **Settings** | Your car and boost, local results and options |
 | **Quit** | Closes the game |
 
-Once the **Learn to drive** card is gone, the top right of Home shows the active [Career](#career) profile, its record and current winning streak or fastest goal. Click the player name to open Career. Two shortcuts below it use the court shown at bottom left.
+Once the **Learn to drive** card is gone, the top right of Home shows the active [Career](#career) profile, its record and current winning streak or fastest goal. Before your first timed goal you can see your saves, assists or shots, or a target to score your first goal. Click the player name to open Career. Two shortcuts below it use the court shown at bottom left.
 
 | Start from Home | Keyboard | Xbox | PlayStation |
 |---|---|---|---|

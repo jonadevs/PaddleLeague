@@ -1644,10 +1644,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             else
             {
                 TextAt(B+FVector2f(280,22),FString::Printf(TEXT("%d W   /   %d L"),All.Wins,All.Losses),15,Ink,178);
-                const FString Detail = All.Streak >= 2 ? FString::Printf(TEXT("%d wins in a row"),All.Streak) :
-                    All.Totals.FastestKmh ? FString::Printf(TEXT("Fastest  ·  %d km/h"),All.Totals.FastestKmh) :
-                    FString::Printf(TEXT("%d%% wins"),All.WinRate());
-                TextAt(B+FVector2f(280,47),Detail,12,Hover ? Pine : Muted,178);
+                TextAt(B+FVector2f(280,47),All.HomeDetail(),12,Hover ? Pine : Muted,178);
             }
         }
         const auto Shortcut = [&](int32 Id, const TCHAR* Key, const FString& Label)

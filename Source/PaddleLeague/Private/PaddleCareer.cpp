@@ -31,6 +31,27 @@ void FPaddleCareerTable::Add(const FPaddleCareerMatch& Match)
     if (Recent.Num() > 12) Recent.SetNum(12, EAllowShrinking::No);
 }
 
+namespace
+{
+    FString CountStat(int32 Count, const TCHAR* Stat)
+    {
+        return FString::Printf(TEXT("%d %s%s"), Count, Stat, Count == 1 ? TEXT("") : TEXT("s"));
+    }
+}
+
+FString FPaddleCareerTable::HomeDetail() const
+{
+    // The W/L record is already visible. Keep something personal here
+    // even for a new player who hasn't scored yet.
+    if (Streak >= 2) return FString::Printf(TEXT("%d wins in a row"), Streak);
+    if (Totals.FastestKmh) return FString::Printf(TEXT("Fastest  ·  %d km/h"), Totals.FastestKmh);
+    if (Totals.Goals) return CountStat(Totals.Goals, TEXT("goal"));
+    if (Totals.Saves) return CountStat(Totals.Saves, TEXT("save"));
+    if (Totals.Assists) return CountStat(Totals.Assists, TEXT("assist"));
+    if (Totals.Shots) return CountStat(Totals.Shots, TEXT("shot"));
+    return TEXT("Next up  ·  first goal");
+}
+
 FPaddleCareerRecap FPaddleCareerRecap::Make(const FPaddleCareerTable& Table, int32 PreviousSpeed, int32 PreviousStreak)
 {
     const auto& Match = Table.Recent[0];
@@ -57,26 +78,26 @@ FPaddleCareerRecap FPaddleCareerRecap::Make(const FPaddleCareerTable& Table, int
     else if (Stats.Goals)
     {
         // A ball that barely crosses the line can round down to 0 km/h.
-        Result.Highlight = Stats.Goals == 1 ? FString(TEXT("1 goal")) : FString::Printf(TEXT("%d goals"), Stats.Goals);
+        Result.Highlight = CountStat(Stats.Goals, TEXT("goal"));
         Result.Detail = Table.Totals.Goals == 1 ? FString(TEXT("First career goal")) :
             FString::Printf(TEXT("Career goals  ·  %d"), Table.Totals.Goals);
     }
     else if (Stats.Saves)
     {
-        Result.Highlight = Stats.Saves == 1 ? FString(TEXT("1 save")) : FString::Printf(TEXT("%d saves"), Stats.Saves);
+        Result.Highlight = CountStat(Stats.Saves, TEXT("save"));
         Result.Detail = Stats.Saves == Table.Totals.Saves ?
             FString(TEXT("First match with a save")) :
             FString::Printf(TEXT("Career saves  ·  %d"), Table.Totals.Saves);
     }
     else if (Stats.Assists)
     {
-        Result.Highlight = Stats.Assists == 1 ? FString(TEXT("1 assist")) : FString::Printf(TEXT("%d assists"), Stats.Assists);
+        Result.Highlight = CountStat(Stats.Assists, TEXT("assist"));
         Result.Detail = Stats.Assists == Table.Totals.Assists ? FString(TEXT("First match with an assist")) :
             FString::Printf(TEXT("Career assists  ·  %d"), Table.Totals.Assists);
     }
     else if (Stats.Shots)
     {
-        Result.Highlight = Stats.Shots == 1 ? FString(TEXT("1 shot")) : FString::Printf(TEXT("%d shots"), Stats.Shots);
+        Result.Highlight = CountStat(Stats.Shots, TEXT("shot"));
         Result.Detail = Stats.Shots == Table.Totals.Shots ? FString(TEXT("First shot on target")) :
             FString::Printf(TEXT("Career shots  ·  %d"), Table.Totals.Shots);
     }

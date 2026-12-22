@@ -60,6 +60,7 @@ struct FPaddleCareerTable
 
     int32 Games() const { return Wins + Losses; }
     int32 WinRate() const { return Games() ? FMath::RoundToInt(100. * Wins / Games()) : 0; }
+    FString HomeDetail() const;
     void Add(const FPaddleCareerMatch& Match);
 };
 

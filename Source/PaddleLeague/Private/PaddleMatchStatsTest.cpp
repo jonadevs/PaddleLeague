@@ -122,6 +122,7 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     const auto* Second = Save->RecapFor(Score.Stats.MatchId);
     TestTrue(TEXT("A tied speed and a new streak across modes"), Second && !Second->bFaster &&
         Second->bLongerStreak && Second->Progress == TEXT("2 wins in a row"));
+    TestEqual(TEXT("Home favours a live streak"), Tables[0].HomeDetail(), FString(TEXT("2 wins in a row")));
     TestNull(TEXT("Results cannot leak into the next match"), Save->RecapFor(FGuid::NewGuid()));
     Score.Stats.MatchId = FGuid::NewGuid();
     TestTrue(TEXT("Bot match"), Save->Record(Score, 0, nullptr, EPaddleMap::Standard));
@@ -144,6 +145,7 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     const auto* Loss = Save->RecapFor(Score.Stats.MatchId);
     TestTrue(TEXT("Improve the speed without extending the winning streak"), Loss && Loss->bFaster &&
         Loss->Highlight == TEXT("118 km/h") && Loss->Detail.Contains(TEXT("112")) && !Loss->bLongerStreak);
+    TestTrue(TEXT("Home keeps the faster goal after a loss"), Tables[0].HomeDetail().Contains(TEXT("118 km/h")));
     Save->Active = 0;
     TestNull(TEXT("Comparison belongs to the player who played"), Save->RecapFor(Score.Stats.MatchId));
     Stats = {};
@@ -152,6 +154,12 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     Score.Stats.MatchId = FGuid::NewGuid();
     TestTrue(TEXT("Scoreless first result"), Finish());
     const auto* Defence = Save->RecapFor(Score.Stats.MatchId);
+    TestEqual(TEXT("Home recognises saves before the first goal"), Save->Current().Tables[0].HomeDetail(), FString(TEXT("2 saves")));
+    FPaddleCareerTable Newcomer;
+    Newcomer.Losses = 2;
+    TestTrue(TEXT("Home offers a target after two empty games"), Newcomer.HomeDetail().Contains(TEXT("first goal")));
+    Newcomer.Totals.Shots = 1;
+    TestEqual(TEXT("One shot is progress"), Newcomer.HomeDetail(), FString(TEXT("1 shot")));
     TestTrue(TEXT("Defensive credit for a scoreless match"), Defence && Defence->Highlight == TEXT("2 saves") &&
         Defence->Progress == TEXT("First match") && !Defence->bFaster);
     Stats = {};

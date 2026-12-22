@@ -128,7 +128,6 @@ struct FPaddleChampionshipDriver
         return Player.ApplyChampionshipCourt(Map, Seed, Player.GetParkSettings(), Scenery);
     }
     static void ForceRookie(APaddlePlayerController& Player) { Player.bRookieMatch = true; }
-    static void FinishEntry(APaddlePlayerController& Player) { Player.FinishEntry(); }
     static void ShortenMatch(APaddleGameMode& Game, double Seconds) { Game.Clock = Seconds; }
 };
 
@@ -790,8 +789,16 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
             if (Frame < Pause + 4) return false;
             FDriver::SetCourt(*P, Map, Layout, Scenery);
             FDriver::UseCareer(*P, Original.Get());
-            P->ChooseHome(0);
-            FDriver::FinishEntry(*P);
+            P->ChooseHome(APaddlePlayerController::FreePlayRow);
+            return Next(12);
+        }
+        if (Stage == 12)
+        {
+            // Let the camera finish moving from Home to the car. Forcing
+            // FinishEntry leaves a pending view blend for the next test.
+            if (P->IsHome() && Frame < 240) return false;
+            TestTrue(TEXT("Free Play starts after leaving the table"),
+                !P->IsHome() && !P->IsInDuel() && !World->IsPaused());
             return true;
         }
         if (Frame == Pause) Shoot(Round == FPaddleSeason::Rounds ? TEXT("ChampionshipFinal") : TEXT("ChampionshipTable"));

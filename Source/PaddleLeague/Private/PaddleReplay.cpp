@@ -169,6 +169,7 @@ void FPaddleReplay::Update(APaddlePlayerController& Player, float Delta)
     BallActor = Ball;
     BallPosition = Pose.Ball.GetLocation();
     Ball->GetSkinRoot()->SetWorldLocationAndRotation(BallPosition, Pose.Ball.GetRotation());
+    Ball->ReplayHits(Plan.EndStep, Before);
     for (int32 I = 0; I < Count; ++I)
     {
         auto* Car = Driver(I);

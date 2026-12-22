@@ -24,6 +24,7 @@
 #include "PaddleGameMode.h"
 #include "PaddlePlayerController.h"
 #include "PaddlePhysics.h"
+#include "PaddleRumble.h"
 #include "PaddleSightFade.h"
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
@@ -251,6 +252,12 @@ void APaddleCar::PlayContact(double Speed, const FVector& Where) const
 void APaddleCar::PlayGoal() const
 {
     CourtAudio->Inputs->Goal.Store(true);
+    UPaddleRumble::Goal(*this);
+}
+
+void APaddleCar::PlayCrowd(double Level) const
+{
+    CourtAudio->Inputs->CrowdHit.Store(Level);
 }
 
 void APaddleCar::PlayBounce(double Speed, const FVector& Where) const
@@ -310,6 +317,7 @@ void APaddleCar::Tick(float DeltaSeconds)
             FActorSpawnParameters Params;
             Params.Owner = this;
             GetWorld()->SpawnActor<APaddleDemolition>(DemolitionPoint, FRotator::ZeroRotator, Params);
+            UPaddleRumble::Demolition(*this, DemolitionPoint);
         }
         if (const APlayerController* Local = GetWorld()->GetFirstPlayerController())
             if (const auto* PlayerCar = Cast<APaddleCar>(Local->GetPawn()))
@@ -674,6 +682,7 @@ APaddleCar* APaddleCar::ResolveCarContact(APaddleCar& First, APaddleCar& Second,
             const FVector HitUp = Other.bOnGround ? FQuat(Them->R()).GetUpVector() : FVector::UpVector;
             Other.VelocityCache += Direction * PaddlePhysics::Curve(Other.bOnGround ? BumpGroundCurve : BumpAirCurve, Toward)
                 + HitUp * PaddlePhysics::Curve(BumpUpCurve, Toward);
+            UPaddleRumble::Bump(Hitter, Other, Toward);
         }
         Hitter.BumpedCar = &Other;
         Hitter.BumpCooldown = BumpCooldownSeconds;

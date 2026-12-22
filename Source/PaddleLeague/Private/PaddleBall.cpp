@@ -10,12 +10,14 @@
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
 #include "PaddleArena.h"
 #include "PaddleCar.h"
 #include "PaddleLan.h"
 #include "PaddleCourtStyle.h"
 #include "PaddleGameMode.h"
 #include "PaddlePhysics.h"
+#include "PaddleRumble.h"
 #include "PaddleSkins.h"
 #include "PaddleVisuals.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -92,6 +94,10 @@ void APaddleBall::BeginPlay()
     GoalTint->SetVisibility(false);
     GoalTint->SetCollisionResponseToAllChannels(ECR_Ignore);
     GoalTint->SetCastShadow(false);
+    if (GetNetMode() != NM_DedicatedServer)
+        Bursts.Build(*this, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PaddleLeague/Styles/Match/M_HitBurst.M_HitBurst")));
+    // A guest who joins later has no use for the hits before that.
+    for (int32 Slot = 0; Slot < HitSlots; ++Slot) SeenSerials[Slot] = Hits[Slot].Serial;
     SurfaceField.Init(0.0f, MarkerAngles * MarkerRadii);
     RebuildHeightMarker(SpreadForHeight(CarryHeight()));
 
@@ -286,8 +292,9 @@ void APaddleBall::UpdateInlays()
     const FLinearColor Hue = LastTouchTime < 0.0 ? FLinearColor(0.42f, 0.58f, 0.65f)
         : bOrangeTouch ? FLinearColor(1.0f, 0.15f, 0.012f) : FLinearColor(0.008f, 0.35f, 1.0f);
     const float Flash = FlashTime < 0.0 ? 0.0f
-        : FMath::Clamp(1.0 - (GetWorld()->GetTimeSeconds() - FlashTime) / 0.25, 0.0, 1.0);
-    const FLinearColor Color = Hue * (1.0f + 2.0f * Flash * Flash);
+        : FMath::Clamp(1.0 - (GetWorld()->GetTimeSeconds() - FlashTime) / PaddleHitFeel::SeamLife(FlashStrength), 0.0, 1.0);
+    const float Peak = 2.6 * PaddleHitFeel::SeamFlash(FlashStrength);
+    const FLinearColor Color = Hue * (1.0f + Peak * Flash * Flash);
     if (!Color.Equals(InlayColor))
     {
         Material->SetVectorParameterValue(TEXT("Color"), Color);
@@ -369,6 +376,7 @@ void APaddleBall::Tick(float DeltaSeconds)
         bShowPending = false;
         SetActorHiddenInGame(false);
     }
+    UpdateHits(DeltaSeconds);
     UpdateInlays();
     UpdateGoalTint();
     FHeightCue Cue = MeasureHeightCue();
@@ -446,6 +454,9 @@ void APaddleBall::ClearTouches()
     LastTouchTime = -1.0;
     LastTouchCar.Reset();
     FlashTime = -1.0;
+    for (FPaddleHitGate& Gate : Gates) Gate.Reset();
+    PredictedHit = {};
+    Bursts.Clear();
     UpdateInlays();
     LastCarHitStep = -1.0;
     LastBounceStep = -1.0;
@@ -819,13 +830,13 @@ void APaddleBall::BeginStep(double SimTime, TArrayView<APaddleCar* const> Cars)
     LastTouchStep = SimTime;
 
     const double Change = FMath::Abs(Impulse.Dot(HitNormal));
+    NoteHit(*Hitter, Cars.IndexOfByKey(Hitter), Change, Center, HitNormal, SimTime);
     if (Change < 100.0 || SimTime - LastCarHitStep < 0.10)
     {
         return;
     }
     LastCarHitStep = SimTime;
     LastCarHit = GetWorld()->GetTimeSeconds();
-    if (Change >= 1100.0) FlashTime = LastCarHit;
     Hitter->PlayContact(Change, Center);
     LastHitVelocity = Velocity;
 }
@@ -857,4 +868,129 @@ void APaddleBall::EndStep(double DeltaSeconds)
     if (!Ball) return;
     ExpectedVelocity = FVector(Ball->V()) + FVector(0, 0, PaddlePhysics::GravityZ) * DeltaSeconds;
     bHasExpectedVelocity = true;
+}
+
+void APaddleBall::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(APaddleBall, Hits);
+}
+
+// From inside the step, and only looking: the host lists its hits for everyone, a guest predicts its own.
+void APaddleBall::NoteHit(const APaddleCar& Hitter, int32 Seat, double Change, const FVector& Center, const FVector& Normal, double SimTime)
+{
+    const double Strength = PaddleHitFeel::Strength(Change);
+    if (bMuteHits || Strength <= 0. || Seat < 0 || Seat >= HitSlots) return;
+    const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if (!HasAuthority() && (!Lan || Seat != Lan->LocalSeat())) return;
+    if (!Gates[Seat].Accept(SimTime, Strength)) return;
+
+    FPaddleHit Hit;
+    Hit.Seat = uint8(Seat);
+    Hit.bOrange = Hitter.IsOrange();
+    Hit.SetStrength(Strength);
+    Hit.Point = Center - Normal * Radius;
+    Hit.Normal = Normal;
+    if (!HasAuthority())
+    {
+        if (Ledger.Predict(Hitter.BotInput().Sequence, Strength))
+        {
+            Hit.Serial = Hitter.BotInput().Sequence;
+            PredictedHit = Hit;
+        }
+        return;
+    }
+    if (Lan) Hit.Step = Lan->LatestFrame().Step;
+    else if (const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Hit.Step = Game->ReplayStep();
+    if (++LastSerial == 0) ++LastSerial;
+    Hit.Serial = LastSerial;
+    Hits[LastSerial % HitSlots] = Hit;
+}
+
+void APaddleBall::ShowHit(const FPaddleHit& Hit)
+{
+    ++HitsShown;
+    LastShown = Hit;
+    const double Now = GetWorld()->GetTimeSeconds();
+    Bursts.Show(Hit);
+    FlashTime = Now;
+    FlashStrength = Hit.Strength();
+    const auto* Local = GetWorld()->GetFirstPlayerController();
+    const auto* Mine = Local ? Cast<APaddleCar>(Local->GetPawn()) : nullptr;
+    if (!Mine) return;
+    if (const double Crowd = PaddleHitFeel::CrowdLevel(Hit.Strength()); Crowd > 0. && Now - LastCrowd >= PaddleHitFeel::CrowdGap)
+    {
+        LastCrowd = Now;
+        Mine->PlayCrowd(Crowd);
+    }
+    const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    if (Hit.Seat == (Lan ? Lan->LocalSeat() : 0)) UPaddleRumble::BallHit(*Mine, Hit.Strength());
+}
+
+void APaddleBall::UpdateHits(float DeltaSeconds)
+{
+    // The live ball keeps moving, unseen, behind a goal replay. Its hits must not show over the replayed ones.
+    const bool bReplay = ReplayFrame == GFrameCounter && ReplayFrame != 0;
+    if (bReplay != bReplayingHits)
+    {
+        if (!bReplay) Bursts.Clear();
+        bReplayingHits = bReplay;
+    }
+    if (PredictedHit.Serial || PredictedHit.Power)
+    {
+        if (!bReplay) ShowHit(PredictedHit);
+        PredictedHit = {};
+    }
+    const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
+    const int32 Mine = HasAuthority() || !Lan ? INDEX_NONE : Lan->LocalSeat();
+    bool bNew = false;
+    // A guest's own hits go first, so another car's hit in the same packet cannot claim their prediction.
+    for (int32 Pass = 0; Pass < HitSlots * 2; ++Pass)
+    {
+        const int32 Slot = Pass % HitSlots;
+        const FPaddleHit& Hit = Hits[Slot];
+        if (!Hit.Serial || Hit.Serial == SeenSerials[Slot] || (Pass < HitSlots && Hit.Seat != Mine)) continue;
+        SeenSerials[Slot] = Hit.Serial;
+        bNew = true;
+        ++HitsSeen;
+        // A new match counts its steps from the start. Hits of the last one must not turn up in its replays.
+        const FPaddleHit& Previous = Recent[(NextRecent + UE_ARRAY_COUNT(Recent) - 1) % UE_ARRAY_COUNT(Recent)];
+        if (Previous.Serial && int32(Hit.Step - Previous.Step) < -PaddlePhysics::StepsPerSecond)
+            for (FPaddleHit& Old : Recent) Old = {};
+        Recent[NextRecent] = Hit;
+        NextRecent = (NextRecent + 1) % UE_ARRAY_COUNT(Recent);
+        bool bShow = !bReplay;
+        if (Mine >= 0)
+        {
+            const int32 Later = int32(Hit.Step - Lan->LatestFrame().Step);
+            // Which of this guest's inputs the host was using on that step. Inputs go out 60 times a second.
+            const uint16 Input = uint16(Lan->LatestFrame().Cars[Mine].Sequence + FMath::DivideAndRoundNearest(Later, 2));
+            bShow &= Hit.Seat == Mine ? Ledger.Confirm(Input, Hit.Strength()) : Ledger.ConfirmOther(Input);
+            // After a long break in the connection the moment has passed.
+            bShow &= Later > -PaddlePhysics::StepsFor(.5);
+        }
+        if (bShow) ShowHit(Hit);
+    }
+    if (bNew && HasAuthority()) ForceNetUpdate();
+    Bursts.Advance(bReplay ? ReplaySeconds : DeltaSeconds, SkinRoot->GetComponentLocation());
+}
+
+void APaddleBall::ReplayHits(uint32 End, double Before)
+{
+    const bool bContinues = ReplayFrame + 1 == GFrameCounter && Before <= ReplayBefore;
+    if (!bContinues)
+    {
+        Bursts.Clear();
+        ReplayBefore = Before;
+    }
+    for (const FPaddleHit& Hit : Recent)
+    {
+        const double Ago = int32(End - Hit.Step);
+        if (!Hit.Serial || Ago < Before || Ago >= ReplayBefore) continue;
+        ++ReplayHitsShown;
+        Bursts.Show(Hit);
+    }
+    ReplaySeconds = (ReplayBefore - Before) * PaddlePhysics::StepSeconds;
+    ReplayBefore = Before;
+    ReplayFrame = GFrameCounter;
 }

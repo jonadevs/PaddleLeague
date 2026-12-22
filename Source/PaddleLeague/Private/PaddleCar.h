@@ -172,6 +172,8 @@ public:
     // A hit on the ball at Speed (cm/s) at Where. Other cars' hits play from the local player's car.
     void PlayContact(double Speed, const FVector& Where) const;
     void PlayGoal() const;
+    // The spectators answering a big hit, 0..1, in this player's own mix.
+    void PlayCrowd(double Level) const;
     // The ball bouncing off the arena at Speed (cm/s) at Where, heard from this car if a player drives it.
     void PlayBounce(double Speed, const FVector& Where) const;
     bool IsOrange() const { return bOrange; }

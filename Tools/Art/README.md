@@ -53,6 +53,8 @@ Run `PaddleLeague.Menu.Garage` to test the tabs, wraparound, saving with Back an
 
 ### Jump and flip effects
 
+[Contact bursts](../../Source/PaddleLeague/Private/PaddleHitFeel.cpp) mark where a car hits the ball. To rebuild their material after editing [BuildHitBurst.py](BuildHitBurst.py), run `.\Tools\Art\BuildMatchAssets.ps1 -HitBurst -ToolsPort 30681` with an unused port. The mesh is a bowl built in code. The shader draws the ring and sparks on it and clears the outline of the ball along the line of sight.
+
 [Air pressure](../../Source/PaddleLeague/Private/PaddleAirPressure.cpp) draws takeoff waves, neutral second jumps, flip sweeps, flip reset pulses and hard landings in a single translucent mesh per car. To rebuild the material after editing [BuildAirPressure.py](BuildAirPressure.py), run `.\Tools\Art\BuildMatchAssets.ps1 -AirPressure -ToolsPort 30681` with an unused port. The shader shares the existing Sunburst noise texture.
 
 Run `PaddleLeague.AirPressure.Motion` to check the effect lifetime, orientation and resets. Run `PaddleLeague.AirPressure.Reset` to compare wheel contacts with and without a spent flip. Add `-ResetScreens -UseFixedTimeStep -FPS=60` with rendering enabled to capture the recovery in `Saved/ResetPulse`. For in-game captures run `PaddleLeague.AirPressure.Review` with `-Training -AirPressureScreens -UseFixedTimeStep -FPS=60` and rendering enabled. The test writes neutral, side, front, diagonal and landing shots to the profile’s `Saved/AirPressure` folder.

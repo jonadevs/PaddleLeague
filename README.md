@@ -105,7 +105,7 @@ You can drive, jump and boost during the 1.75-second celebration before the repl
 
 Press **Enter / A / Cross** to skip. Offline, one press is enough. Online, each player gets one vote. Everyone resumes together when all players vote or the replay ends. The lobby host can select **Replays → Off** before readying up to keep just the goal celebration. Replays start enabled in new rooms.
 
-Each PC keeps recent ball and car positions in memory. Online playback uses the host snapshots already sent during play. A replay never awards points or Career entries. The clip clears at the next kickoff or when you leave the match.
+Each PC keeps recent ball and car positions in memory. Online playback uses the host snapshots already sent during play. A replay never awards points or Career entries. The clip clears at the next kickoff or when you leave the match. The [contact bursts](#hit-feedback) of the clip play again at the replay's speed, without crowd noise or vibration.
 
 ### Team awareness
 
@@ -498,6 +498,18 @@ Both cars use the same boost pads. A supersonic hit demolishes the other car. Bo
 New profiles and **Restore defaults** use the layout above. Existing saved bindings take priority. Esc closes one menu level at a time. At the main menu it asks before quitting. In Play In Editor, F1 remains available if the editor intercepts Esc.
 
 On Windows the game uses XInput for Xbox pads and the [bundled SDL3 runtime](ThirdParty/SDL3/README.md) for DualShock 4 and DualSense. Connect the controller before launch or while playing. If both an Xbox device and a PlayStation pad are detected, Xbox takes priority to avoid double input from translation software. Disconnect the Xbox pad and disable any virtual Xbox device to use the native PlayStation path. Use `-NoPlayStation` to disable the SDL path for troubleshooting.
+
+### Hit feedback
+
+Every firm touch of the ball draws a burst where car and ball meet. Its size, brightness and duration grow with the hit, from a faint blink on a dribble touch to a wide ring with sparks on a full-speed shot, tinted with the hitting team's colour. The ball's seams light up on the same scale. The burst always leaves the ball's outline clear. During a carry it shows at most about twice a second.
+
+Online, the host decides each hit and sends it to everyone. You see your own hits at once and other drivers' hits as soon as the host confirms them, each exactly once. Goal replays show them again.
+
+Spectators answer big hits with a short swell on the **Crowd** slider, at most once every 2.5 seconds.
+
+The controller you used last vibrates for your own ball hits, bumps, demolitions, boost starts, landings and goals. DualShock 4 and DualSense use the SDL path, Xbox pads use XInput. Vibration stops when you pause, open a menu, watch a replay, switch to another window, unplug the pad or leave the match. There is no settings row yet. Set the strength from 0 (off) to 1 with the console command `Paddle.Vibration 0.6`, which is the default. The choice is not saved.
+
+The scales live in `PaddleHitFeel.cpp`, the vibration engine in `PaddleRumble.cpp`. Run `PaddleLeague.Feel` for strength scaling, rate limits, prediction against host confirmation, and vibration routing and stopping with a fake controller. For images of a soft, medium and hard hit in `Saved/HitFeedback/Shots`, run `PaddleLeague.Feel.Review` with `-Training -HitScreens -PaddleStyle=Classic`, rendering enabled and `-UseFixedTimeStep -FPS=120`. Use `-HitCost` without a fixed time step to measure frame time.
 
 ### Free Play ball controls
 

@@ -189,7 +189,7 @@ namespace
                     OtherCars(Fx, OtherEngineLevel, OtherLeft, OtherRight);
                 }
                 const float Cue = CueAge < 1.48f ? Fx * GoalCue() : 0.f;
-                float Left = Bed * Duck + Cue, Right = Left;
+                float Left = Bed * Duck + Cue + (SwellAge < SwellSeconds ? Fans * CrowdSwell() : 0.f), Right = Left;
                 Left += Duck * OtherLeft;
                 Right += Duck * OtherRight;
                 Roll += (SkateTarget - Roll) * Dt * 26;
@@ -370,6 +370,14 @@ namespace
                 Play(Bank.Demolition, .91f * Fade, 1, Inputs->DemolitionPan.Load());
                 Dip = FMath::Max(Dip, .5f * Fade * Fade);
             }
+            const float Swell = Inputs->CrowdHit.Exchange(0);
+            if (Swell > 0)
+            {
+                SwellAge = SwellFade = 0;
+                SwellGain = .2f + .34f * FMath::Min(Swell, 1.f);
+                // Begin where the recorded cheer is already up, at a different spot each time.
+                SwellPos = Bank.Cheer.Samples.Num() * Random.FRandRange(.18f, .3f);
+            }
             if (Inputs->Goal.Exchange(false))
             {
                 Play(Bank.Goal, .95f);
@@ -380,6 +388,8 @@ namespace
                 CueAge = PaddleStyle::HasGoalShow(CueVenue) ? 0.f : 2.f;
                 Play(Bank.Cheer, .95f);
                 Dip = .65f;
+                // The goal's own cheer takes over.
+                SwellFade = 24.f;
             }
         }
 
@@ -454,6 +464,16 @@ namespace
             return float(Out*(1.-FMath::SmoothStep(1.05,1.35,T)));
         }
 
+        // The cheer recording again, cut to a short rise and fall by its own envelope.
+        float CrowdSwell()
+        {
+            SwellAge += Dt;
+            SwellGain -= SwellGain * Dt * SwellFade;
+            const float Rise = FMath::SmoothStep(0.f, .16f, SwellAge);
+            const float Fall = 1.f - FMath::SmoothStep(.3f, SwellSeconds, SwellAge);
+            return SwellGain * Rise * Fall * Bank.Cheer.Loop(SwellPos, Step);
+        }
+
         // Leave the initial goal impact clear. All venue voices decay before kickoff.
         float GoalCue()
         {
@@ -518,6 +538,9 @@ namespace
 
         EPaddleVisualStyle CueVenue = EPaddleVisualStyle::Classic;
         float CueAge = 2.f;
+        static constexpr float SwellSeconds = 1.25f;
+        float SwellAge = SwellSeconds, SwellGain = 0.f, SwellFade = 0.f;
+        double SwellPos = 0.;
         double CuePhase = 0.;
         FRandomStream CueNoise{652};
         float Surf = 0.f, Hiss = 0.f;
@@ -737,7 +760,24 @@ bool FPaddleAudioTest::RunTest(const FString& Parameters)
     Measure();
     TestEqual(TEXT("Crowd mute holds during winner shot"), Measure(), 0.);
     Inputs->CrowdLift.Store(0.f);
+    Inputs->CrowdHit.Store(1.f);
+    Measure(10);
+    TestEqual(TEXT("Crowd mute covers the answer to a big hit"), Measure(20), 0.);
+    Measure(60);
     Inputs->Crowd.Store(1.f);
+    Measure(20);
+    const double Calm = Measure(20);
+    Inputs->CrowdHit.Store(.2f);
+    Measure(6);
+    const double Murmur = Measure(20);
+    Measure(80);
+    Inputs->CrowdHit.Store(1.f);
+    Measure(6);
+    const double Swell = Measure(20);
+    TestTrue(FString::Printf(TEXT("A bigger hit lifts the crowd further with effects muted (%.4f, %.4f, %.4f)"), Calm, Murmur, Swell),
+        Murmur > Calm * 1.1 && Swell > Murmur * 1.2);
+    Measure(80);
+    TestTrue(TEXT("The crowd settles again"), Measure(20) < Calm * 1.25);
     Inputs->Goal.Store(true);
     Measure(40);
     TestTrue(TEXT("Cheer follows crowd with effects muted"), Measure(20) > CrowdOnly * 2);

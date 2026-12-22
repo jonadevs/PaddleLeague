@@ -57,6 +57,8 @@ public:
     bool EndMatch();
     bool InMatch() const { return Stage != EStage::Idle; }
     int32 MatchRound() const { return PlayingRound; }
+    // Computed once when this round settles, using the same table as Standings.
+    const FString& RoundSummary() const { return Summary; }
     const FPaddleRival* Rival() const;
 
     // The player's own court, put back on leaving the championship.
@@ -80,6 +82,7 @@ private:
     FGuid MatchId;
     int32 PlayingRound = 0;
     int32 PlayingRival = 1;
+    FString Summary;
     bool bOpened = false;
     bool bSaveFailed = false;
 };

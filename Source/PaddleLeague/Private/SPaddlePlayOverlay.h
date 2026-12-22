@@ -38,6 +38,7 @@ struct FPaddleMatchHUD
     // Set during a championship match.
     FString RivalName;
     int32 ChampionshipRound = 0;
+    FString RoundSummary;
     struct FTag
     {
         FVector2f Position;

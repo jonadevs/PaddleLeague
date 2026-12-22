@@ -150,6 +150,10 @@ Use Left / Right to switch between All matches, Online 1v1, Online 2v2, Vs bot (
 
 Only finished games count. Each rematch counts separately. Free Play, tutorials and games abandoned before the final score leave the tables unchanged. Results start with this version and stay on this PC.
 
+At full time, the recap compares this match with **All matches** for the active local profile. A faster goal counts even in a loss. A tie matches your record. A new win streak needs at least two consecutive wins. Private matches show a shorter recap to leave room for votes and Quick Chat.
+
+After an offline duel, choose **View Career** with the mouse, **C** or **Y / Triangle**. Check any table, then use **Results** or **Esc / B / Circle** to return. Profile changes are available from the main menu. **Rematch** is still the first choice at full time.
+
 ### Match statistics
 
 Hold **Tab** or **View / Create** in a duel, 1v1, 1v2 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.
@@ -197,7 +201,7 @@ Start **Play → Online with friends → Host match**, host a LAN room or choose
 
 **Arena rotation** changes the venue between games. The map and its rules stay the same. **Fixed** keeps the starting venue. **Random** draws a different one. **Player vote** offers three new venues. Press **Q / E**, **LB / RB** or **L1 / R1** to cast or change a vote. Bots abstain. A tie goes to the first tied venue in the random draw. With no votes, the first venue wins.
 
-**Break** sets a 10, 20 or 30 second countdown. Use **Change Car** during the break. Kickoff waits until everyone closes the Garage and loads the court. If everyone chooses **Next game**, the break ends early. If everyone responds before the timer expires and someone chooses **Lobby**, the series ends. The host can choose **End match** if a court fails to load.
+**Break** sets a 10, 20 or 30 second countdown. Use **Change car** during the break. Kickoff waits until everyone closes the Garage and loads the court. If everyone chooses **Next game**, the break ends early. If everyone responds before the timer expires and someone chooses **Lobby**, the series ends. The host can choose **End match** if a court fails to load.
 
 The marks beside the clock track wins. Results show series totals, including each driver's fastest goal in km/h. Hold **Tab / View / Create** for the last game's table. The winning team's top scorer by points earns series MVP, shared on a tie. Each finished game counts once in Career. At the end everyone can choose **New series** to start again at 0–0.
 
@@ -486,7 +490,7 @@ A goal counts once the whole ball is past the goal line. While the ball is in a 
 
 The [match opening](#cinematic-match-presentation) leads into a three-second countdown. Kickoffs alternate between diagonal and straight starting positions. The five-minute clock starts on the first ball contact and waits for contact again after each goal. At 0:00, play continues until the ball touches the floor or enters a goal. A tie leads to a fresh kickoff and sudden-death overtime. The overtime clock counts up. Press **Enter** or **A / Cross** after the result for a rematch.
 
-Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for training** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Training keeps its own goal count. The practice reset is inactive during a match.
+Both cars use the same boost pads. A supersonic hit demolishes the other car. Both drivers see a burst of sparks and smoke at the point of impact. The car respawns after 3 seconds. Open **Esc / Menu** to pause and choose **Leave for Free Play** to abandon the duel. Use **M** or **X / Square** on pause or results to return to the main menu. Leaving a live duel asks for confirmation with Stay focused. Free Play keeps its own goal count. The practice reset is inactive during a match.
 
 ## Championship
 
@@ -504,7 +508,7 @@ Pick a level for the whole season. It doesn't change the **Bot level** under **A
 | Drift | Modern Rally | Powerslider. Carries speed through corners and slides into turns. | Change the ball's direction late. |
 | Juno | Kestrel | Newcomer. Careful and a beat late. | Press from kickoff. |
 
-The screen shows the table, the next rival with their style and venue, and the results of the last round. Choose **Play round** to start. A round is an ordinary [offline duel](#offline-1v1) on the Standard layout with sudden-death overtime, and the scoreboard names your rival. At the final whistle the result is saved and the other three matches of the round are decided. **Continue** returns to the updated table.
+The screen shows the table, the next rival with their style and venue, and the results of the last round. Choose **Play round** to start. A round is an ordinary [offline duel](#offline-1v1) on the Standard layout with sudden-death overtime, and the scoreboard names your rival. At the final whistle the other three matches are decided and you see your new rank and points. **Standings** returns to the updated table. To leave an unfinished round, pause and choose **Back to season**.
 
 A win earns three points and a loss none. Drivers level on points are separated by their results against each other, then goal difference, then goals scored, then an order drawn at the start of the season. The table names the deciding rule. After round seven it marks the top four.
 

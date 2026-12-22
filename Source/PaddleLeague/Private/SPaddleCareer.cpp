@@ -33,6 +33,7 @@ void SPaddleCareer::Construct(const FArguments& Args)
 {
     Player = Args._Player;
     Player->GetCareer();
+    bFromResults = !Player->IsHome();
 }
 
 int32 SPaddleCareer::Pages() const
@@ -42,6 +43,8 @@ int32 SPaddleCareer::Pages() const
 
 void SPaddleCareer::Activate(int32 Index)
 {
+    // Keep a rematch on the same profile. Switching or editing is available at Home.
+    if (bFromResults && Index >= Profile && Index < Back) return;
     auto& Save = *Player->GetCareer();
     Invalidate(EInvalidateWidgetReason::Paint);
     if (Editing != INDEX_NONE)
@@ -98,11 +101,12 @@ void SPaddleCareer::Key(FKey Input)
     if (Input == EKeys::PageDown || Input == EKeys::Gamepad_RightShoulder) return Activate(Next);
     const bool Up = Input == EKeys::Up || Input == EKeys::Gamepad_DPad_Up;
     const bool Down = Input == EKeys::Down || Input == EKeys::Gamepad_DPad_Down;
-    if (Up || Down) Focus = Focus <= Uneven ? Profile : Mode;
+    if (Up || Down) Focus = Focus <= Uneven ? (bFromResults ? Back : Profile) : Mode;
     const bool Left = Input == EKeys::Left || Input == EKeys::Gamepad_DPad_Left;
     const bool Right = Input == EKeys::Right || Input == EKeys::Gamepad_DPad_Right;
     if (Left || Right)
     {
+        if (bFromResults && Focus == Back) return;
         const int32 Start = Focus <= Uneven ? All : Profile;
         const int32 Length = Start == All ? int32(EPaddleCareerMode::Count) : 4;
         Focus = Start + (Focus - Start + (Left ? Length - 1 : 1)) % Length;
@@ -118,6 +122,7 @@ int32 SPaddleCareer::Hit(const FGeometry& G, const FPointerEvent& E) const
     for (int32 I = 0; I < Count; ++I)
     {
         if (Editing != INDEX_NONE && I != Rename && I != Back) continue;
+        if (bFromResults && I >= Profile && I < Back) continue;
         if (I >= Previous && Pages() == 1) continue;
         const auto D = Point - Buttons[I].Pos;
         if (D.X >= 0 && D.Y >= 0 && D.X <= Buttons[I].Size.X && D.Y <= Buttons[I].Size.Y) return I;
@@ -205,15 +210,24 @@ int32 SPaddleCareer::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
         Text(Center.X, Center.Y, Value, I >= Previous ? 20 : 15, Selected ? Pine : Cream, B.Size.X - 18);
     };
     for (int32 I = All; I <= Uneven; ++I) Action(I, Modes[I]);
-    const TCHAR* ProfileLabel = Save.Profiles.Num() > 1 ? TEXT("SWITCH PROFILE") : TEXT("LOCAL PROFILE");
-    Text(389,54,Edit ? Editing == Create ? TEXT("NEW PROFILE") : TEXT("RENAME") : ProfileLabel,13,Muted,200);
-    Action(Profile, Edit ? Draft + TEXT("|") : Save.Current().Name + (Save.Profiles.Num() > 1 ? TEXT("   ›") : TEXT("")));
-    Action(Rename, Edit ? TEXT("Save") : TEXT("Rename"));
-    if (!Edit) Action(Create, TEXT("+ New profile"));
-    Action(Back, Edit ? TEXT("Cancel") : TEXT("Back"));
+    if (bFromResults)
+    {
+        Text(389,54,TEXT("LOCAL PROFILE"),13,Muted,200);
+        Text(633,54,Save.Current().Name,20,Honey,254);
+        Action(Back,TEXT("‹ Results"));
+    }
+    else
+    {
+        const TCHAR* ProfileLabel = Save.Profiles.Num() > 1 ? TEXT("SWITCH PROFILE") : TEXT("LOCAL PROFILE");
+        Text(389,54,Edit ? Editing == Create ? TEXT("NEW PROFILE") : TEXT("RENAME") : ProfileLabel,13,Muted,200);
+        Action(Profile, Edit ? Draft + TEXT("|") : Save.Current().Name + (Save.Profiles.Num() > 1 ? TEXT("   ›") : TEXT("")));
+        Action(Rename, Edit ? TEXT("Save") : TEXT("Rename"));
+        if (!Edit) Action(Create, TEXT("+ New profile"));
+        Action(Back, Edit ? TEXT("Cancel") : TEXT("Back"));
+    }
     FString Hint = TEXT("Only completed matches count.");
     if (Edit) Hint = bInvalid ? TEXT("Choose a unique, non-empty name.") : TEXT("Type a name (16 characters max) and press Enter.");
-    if (Save.bSaveFailed) Hint = TEXT("Save failed. Select your profile to retry.");
+    if (Save.bSaveFailed) Hint = bFromResults ? TEXT("Save failed. Retry in Career from Home.") : TEXT("Save failed. Select your profile to retry.");
     if (Save.bReadOnly) Hint = TEXT("Career file unreadable. Saving disabled.");
     Text(1032,122,Hint,13,Edit || Save.bReadOnly || Save.bSaveFailed ? Honey : Muted,380);
 
@@ -287,6 +301,9 @@ int32 SPaddleCareer::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
             Text(1117,678,FString::Printf(TEXT("%d / %d"),Page + 1,Pages()),14,Cream,88);
         }
     }
-    Text(400,678,TEXT("Arrows / D-pad   Navigate      Enter / A   Select      Esc / B   Back"),13,Muted,688);
+    const TCHAR* Guide = !Player->UsesMenuGamepad() ? TEXT("Arrows   Navigate       Enter   Select       Esc   Back") :
+        Player->UsesPlayStation() ? TEXT("D-pad   Navigate       Cross   Select       Circle   Back") :
+            TEXT("D-pad   Navigate       A   Select       B   Back");
+    Text(400,678,Guide,13,Muted,688);
     return Layer;
 }

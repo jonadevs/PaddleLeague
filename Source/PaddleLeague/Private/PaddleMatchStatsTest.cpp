@@ -100,11 +100,16 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Unfinished games ignored"), Finish());
     Score.Phase = EDuelPhase::Finished;
     TestTrue(TEXT("Swapped team result"), Finish());
+    const auto* First = Save->RecapFor(Score.Stats.MatchId);
+    TestTrue(TEXT("Orange gets its own first win and speed, without a previous record"),
+        First && First->Progress == TEXT("First win") && First->Highlight == TEXT("112 km/h") && !First->bFaster);
     TestFalse(TEXT("Repeated results ignored"), Finish());
+    TestTrue(TEXT("Repeated results leave the comparison intact"), Save->RecapFor(Score.Stats.MatchId) == First);
     TestTrue(TEXT("Save profile"), Save->Store());
     Save = UPaddleCareerSave::Load(Slot);
     TestEqual(TEXT("Active profile restored"), Save->Current().Name, FString(TEXT("Racer")));
     TestFalse(TEXT("Returning to same result ignored"), Finish());
+    TestNull(TEXT("Reloading cannot invent a record"), Save->RecapFor(Score.Stats.MatchId));
     const auto& Tables = Save->Current().Tables;
     TestTrue(TEXT("Saved counters"), Tables[2].Wins == 1 && Tables[2].Mvps == 1 &&
         Tables[2].Totals.FastestKmh == 112 && Tables[2].Totals.Points() == 240);
@@ -114,6 +119,10 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     Lobby.Players[0].bOrange = false;
     Score.Stats.MatchId = FGuid::NewGuid();
     TestTrue(TEXT("New match with identical score counts"), Finish());
+    const auto* Second = Save->RecapFor(Score.Stats.MatchId);
+    TestTrue(TEXT("A tied speed and a new streak across modes"), Second && !Second->bFaster &&
+        Second->bLongerStreak && Second->Progress == TEXT("2 wins in a row"));
+    TestNull(TEXT("Results cannot leak into the next match"), Save->RecapFor(FGuid::NewGuid()));
     Score.Stats.MatchId = FGuid::NewGuid();
     TestTrue(TEXT("Bot match"), Save->Record(Score, 0, nullptr, EPaddleMap::Standard));
     TestTrue(TEXT("Separate modes"), Tables[1].Wins == 1 && Tables[2].Wins == 1 && Tables[3].Losses == 1);
@@ -128,6 +137,23 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
         Tables[0].Recent.Num() == 12 && Tables[0].Recent[0].Id == Score.Stats.MatchId &&
         Tables[2].Recent.Num() == 1 && Tables[0].BestStreak == 15);
     TestEqual(TEXT("Other profile unchanged"), Save->Profiles[0].Tables[0].Games(), 0);
+    Score.Orange = 1;
+    Score.Stats.MatchId = FGuid::NewGuid();
+    Stats.FastestKmh = 118;
+    TestTrue(TEXT("Loss can still set a record"), Finish());
+    const auto* Loss = Save->RecapFor(Score.Stats.MatchId);
+    TestTrue(TEXT("Improve the speed without extending the winning streak"), Loss && Loss->bFaster &&
+        Loss->Highlight == TEXT("118 km/h") && Loss->Detail.Contains(TEXT("112")) && !Loss->bLongerStreak);
+    Save->Active = 0;
+    TestNull(TEXT("Comparison belongs to the player who played"), Save->RecapFor(Score.Stats.MatchId));
+    Stats = {};
+    Stats.Saves = 2;
+    Score.Orange = 0;
+    Score.Stats.MatchId = FGuid::NewGuid();
+    TestTrue(TEXT("Scoreless first result"), Finish());
+    const auto* Defence = Save->RecapFor(Score.Stats.MatchId);
+    TestTrue(TEXT("Defensive credit for a scoreless match"), Defence && Defence->Highlight == TEXT("2 saves") &&
+        Defence->Progress == TEXT("First match") && !Defence->bFaster);
     UGameplayStatics::DeleteGameInSlot(Slot, 0);
     return true;
 }

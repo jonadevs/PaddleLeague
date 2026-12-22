@@ -720,19 +720,33 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
                 Bot->SeatModel == PaddleSkins::ModelIndex(Rival->Car));
             if (!bLeft)
             {
-                // Walk out of the first match.
+                // Walk out of the first match through the real pause menu.
                 bLeft = true;
-                P->RequestHome();
-                TestTrue(TEXT("Leaving asks first"), P->IsConfirmingLeave());
-                SeasonKey(*P, EKeys::Right);
-                SeasonKey(*P, EKeys::Enter);
-                TestTrue(TEXT("Leaving returns to the season with the round unplayed"), FDriver::Menu(*P) && !Game->IsDuel() &&
-                    !P->GetChampionship()->InMatch() && P->GetChampionship()->Season().Round() == Round);
-                return Next(4);
+                SeasonKey(*P, EKeys::Escape);
+                TestTrue(TEXT("Pause during the round"), P->IsControlsMenuOpen() && World->IsPaused());
+                return Next(9);
             }
             P->GetPawn<APaddleCar>()->SetBotDriver(true);
             if (!bFull) FDriver::ShortenMatch(*Game, 25.);
             return Next(6);
+        }
+        if (Stage == 9)
+        {
+            if (Frame == Pause) Shoot(TEXT("ChampionshipPause"));
+            if (Frame < Pause + 4) return false;
+            SeasonKey(*P, EKeys::Gamepad_Special_Left);
+            TestTrue(TEXT("Back to season asks first"), P->IsConfirmingLeave());
+            return Next(10);
+        }
+        if (Stage == 10)
+        {
+            if (Frame == Pause) Shoot(TEXT("ChampionshipLeave"));
+            if (Frame < Pause + 4) return false;
+            SeasonKey(*P, EKeys::Right);
+            SeasonKey(*P, EKeys::Enter);
+            TestTrue(TEXT("Leaving returns to the season with the round unplayed"), FDriver::Menu(*P) && !Game->IsDuel() &&
+                !P->GetChampionship()->InMatch() && P->GetChampionship()->Season().Round() == Round);
+            return Next(4);
         }
         if (Stage == 6)
         {
@@ -757,10 +771,11 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Career counts it as a bot match"), Bots.Games(), Round + 1);
             TestTrue(TEXT("The rival is still named"), P->ChampionshipRival() != nullptr);
             for (int32 I = 0; I < 3; ++I) SeasonKey(*P, EKeys::Down);
-            TestEqual(TEXT("Continue, Change Car and Settings are the choices"), P->GetResultChoice(), 0);
+            TestEqual(TEXT("Standings, Change car and Settings are the choices"), P->GetResultChoice(), 0);
+            TestTrue(TEXT("Full time shows the settled position"), !P->GetChampionship()->RoundSummary().IsEmpty());
             SeasonKey(*P, EKeys::Enter);
             Menu = FDriver::Menu(*P);
-            if (!TestTrue(TEXT("Continue leads to the updated table"), Menu && Menu->GetView() == SMenu::EView::Season && !P->GetChampionship()->InMatch())) return true;
+            if (!TestTrue(TEXT("Standings leads to the updated table"), Menu && Menu->GetView() == SMenu::EView::Season && !P->GetChampionship()->InMatch())) return true;
             int32 Settled = 0;
             for (const auto* Fixture : Season.RoundFixtures(Round)) Settled += Fixture->bPlayed;
             TestTrue(TEXT("All four fixtures are in"), Settled == 4 && Season.Round() == Round + 1);

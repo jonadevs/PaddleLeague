@@ -31,6 +31,7 @@ private:
     int32 Mode = All;
     int32 Page = 0;
     int32 Editing = INDEX_NONE;
+    bool bFromResults = false;
     FString Draft;
     bool bInvalid = false;
     int32 Pages() const;

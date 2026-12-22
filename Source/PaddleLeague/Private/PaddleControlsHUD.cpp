@@ -94,6 +94,7 @@ void APaddleControlsHUD::DrawHUD()
     }
 
     const auto* Car = Cast<APaddleCar>(Player->GetPawn());
+    Overlay->SetVisibility(Player->ShowingResults() ? EVisibility::Visible : EVisibility::HitTestInvisible);
     Overlay->UpdateBallCam(Car && Car->IsBallCameraActive(), GetWorld()->GetTimeSeconds());
     auto& Match = Overlay->Match;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
@@ -122,6 +123,8 @@ void APaddleControlsHUD::DrawHUD()
     const auto* Opponent = Player->ChampionshipRival();
     Match.RivalName = Opponent ? Opponent->Name : TEXT("");
     Match.ChampionshipRound = Opponent ? Player->GetChampionship()->MatchRound() + 1 : 0;
+    if (Opponent && Match.Score.Phase == EDuelPhase::Finished)
+        Match.RoundSummary = Player->GetChampionship()->RoundSummary();
     for (int32 I = 0; I < Match.Drivers; ++I)
     {
         // A newly opened room can have a capacity of four and just the host.
@@ -134,7 +137,8 @@ void APaddleControlsHUD::DrawHUD()
             Opponent ? Opponent->Name : PaddleBotName(Player->GetBotLevel());
         if (Lan ? Lan->Lobby.Players[I].bOrange : I == 1) Match.OrangeSeats |= 1 << I;
     }
-    if (!Lan && Player->Cinema.Active()) Match.Names[0] = Player->GetCareer()->Current().Name;
+    if (!Lan && (Player->Cinema.Active() || Match.Score.Phase == EDuelPhase::Finished))
+        Match.Names[0] = Player->GetCareer()->Current().Name;
     Match.bOnline = Lan != nullptr;
     Match.bOrange = Lan && Car && Car->IsOrange();
     Match.bVotedRematch = Lan && (Lan->RematchVotes & Seat);

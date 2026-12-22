@@ -1008,6 +1008,12 @@ bool APaddlePlayerController::Navigating() const
     return !bCapturingBinding && (bHome || bGarage || bLobbyOpen || bControlsMenuOpen || IsConfirmingLeave() || ResultsActive());
 }
 
+bool APaddlePlayerController::ShowingResults() const
+{
+    return !bHome && !bGarage && !bLobbyOpen && !bControlsMenuOpen && !CareerMenu &&
+        !IsConfirmingLeave() && ResultsActive();
+}
+
 void APaddlePlayerController::PostProcessInput(float DeltaTime, bool bGamePaused)
 {
     Super::PostProcessInput(DeltaTime, bGamePaused);
@@ -1015,6 +1021,16 @@ void APaddlePlayerController::PostProcessInput(float DeltaTime, bool bGamePaused
     {
         ResultChoice = 0;
         if (bGarage && !bHome && !bLobbyOpen) CloseGarage();
+    }
+    // Results live on the HUD, outside the normal menu widget stack. Release
+    // the cursor only while the choices are on screen, never during the film.
+    const bool bPointer = ShowingResults();
+    if (bPointer != bResultPointer)
+    {
+        bResultPointer = bPointer;
+        SetShowMouseCursor(bPointer);
+        if (bPointer) SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        else SetInputMode(FInputModeGameOnly());
     }
     if (Navigating()) ProcessMenuStick();
     else
@@ -1074,9 +1090,44 @@ void APaddlePlayerController::ProcessMenuStick()
         StickDirection, IE_Pressed, FPlatformTime::Cycles64()));
 }
 
+bool APaddlePlayerController::HasResultChoice(int32 Choice) const
+{
+    return Choice >= 0 && Choice < 5 && (!ChampionshipRival() || (Choice != 2 && Choice != 4));
+}
+
+void APaddlePlayerController::FocusResult(int32 Choice)
+{
+    if (ShowingResults() && HasResultChoice(Choice)) ResultChoice = Choice;
+}
+
+void APaddlePlayerController::ChooseResult(int32 Choice)
+{
+    if (!ShowingResults() || !HasResultChoice(Choice)) return;
+    RecordCareerResult();
+    ResultChoice = Choice;
+    auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (Choice == 0)
+    {
+        if (State) ServerLanReady(State->Score.Stats.MatchId, true);
+        else if (ChampionshipRival()) RequestHome();
+        else StartBotMatch();
+    }
+    else if (Choice == 1) OpenMatchGarage();
+    else if (Choice == 2)
+    {
+        if (State) ServerLanReady(State->Score.Stats.MatchId, false);
+        else
+        {
+            CareerMenu = SNew(SPaddleCareer).Player(this);
+            SetMenuVisible(true);
+        }
+    }
+    else if (Choice == 3) ToggleControlsMenu();
+    else if (Choice == 4) RequestHome();
+}
+
 bool APaddlePlayerController::HandleResultInput(FKey Key)
 {
-    RecordCareerResult();
     const bool Previous = Key == EKeys::Q || Key == EKeys::Gamepad_LeftShoulder;
     if (Previous || Key == EKeys::E || Key == EKeys::Gamepad_RightShoulder)
     {
@@ -1092,21 +1143,13 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     if (Up || Down)
     {
         do ResultChoice = (ResultChoice + (Up ? 4 : 1)) % 5;
-        while ((ResultChoice == 2 && !IsLan()) || (ResultChoice == 4 && ChampionshipRival()));
+        while (!HasResultChoice(ResultChoice));
         return true;
     }
-    if (Key != EKeys::Enter && Key != EKeys::Gamepad_FaceButton_Bottom) return false;
-    auto* State = GetWorld()->GetGameState<APaddleLanState>();
-    if (ResultChoice == 0)
-    {
-        if (State) ServerLanReady(State->Score.Stats.MatchId, true);
-        else if (ChampionshipRival()) RequestHome();
-        else StartBotMatch();
-    }
-    else if (ResultChoice == 1) OpenMatchGarage();
-    else if (ResultChoice == 2 && State) ServerLanReady(State->Score.Stats.MatchId, false);
-    else if (ResultChoice == 3) ToggleControlsMenu();
-    else if (ResultChoice == 4) RequestHome();
+    if (!IsLan() && !ChampionshipRival() && (Key == EKeys::C || Key == EKeys::Gamepad_FaceButton_Top))
+        ChooseResult(2);
+    else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseResult(ResultChoice);
+    else return false;
     return true;
 }
 
@@ -1201,7 +1244,7 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         if (Args.Event == IE_Pressed) LobbyInput(Args.Key);
         return true;
     }
-    if (IsConfirmingLeave() || (bHome && !bControlsMenuOpen))
+    if (IsConfirmingLeave() || CareerMenu || (bHome && !bControlsMenuOpen))
     {
         if (BlendRemaining <= 0) HandleHomeInput(Args);
         return true;
@@ -1472,6 +1515,7 @@ void APaddlePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void APaddlePlayerController::SetMenuVisible(bool bVisible)
 {
+    bResultPointer = false;
     Chat.Group = INDEX_NONE;
     EndStickTest();
     ReleaseMenuPreview();
@@ -2816,7 +2860,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
 void APaddlePlayerController::CloseCareer()
 {
     CareerMenu.Reset();
-    SetMenuVisible(true);
+    SetMenuVisible(bHome);
 }
 
 void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)

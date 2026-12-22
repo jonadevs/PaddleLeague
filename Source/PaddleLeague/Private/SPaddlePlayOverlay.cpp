@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerState.h"
 #include "PaddleCar.h"
+#include "PaddleCareer.h"
 #include "PaddleFreePlay.h"
 #include "PaddleGameMode.h"
 #include "PaddlePhysics.h"
@@ -50,6 +51,23 @@ namespace
 
     // Rows from Side on are the switches in the right column: Show while driving, then Unlimited boost.
     Vec Button(int32 I, int32 Side) { return I >= Side ? Vec(879,474+62*(I-Side)) : Vec(64,255+62*I); }
+
+    Vec ResultButton(int32 Row) { return Vec(76,312+68*Row); }
+    const Vec ResultSize(332,62);
+
+    int32 HitResult(const FGeometry& G, const FPointerEvent& E, const APaddlePlayerController& Player)
+    {
+        const FLayout L(G);
+        const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
+        int32 Row = 0;
+        for (int32 Choice = 0; Choice < 5; ++Choice)
+        {
+            if (!Player.HasResultChoice(Choice)) continue;
+            const Vec D = P-ResultButton(Row++);
+            if (D.X >= 0 && D.Y >= 0 && D.X <= ResultSize.X && D.Y <= ResultSize.Y) return Choice;
+        }
+        return INDEX_NONE;
+    }
 
     int32 Hit(const FGeometry& G, const FPointerEvent& E, bool Learning)
     {
@@ -123,6 +141,7 @@ namespace
         float Teammate(const FPaddleMatchHUD& Match, const FPaddlePreferences& Pref);
         float QuickChat(const APaddleLanState& Lan, const APaddlePlayerController& Player, float Top);
         void MatchStats(const FPaddleMatchHUD& Match, bool Finished, bool Aggregate, float SidebarTop);
+        void CareerRecap(const FPaddleMatchHUD& Match, const UPaddleCareerSave& Save);
         void MatchDetails(const FPaddleMatchHUD& Match, bool Shift, float RightBottom);
         void Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player);
         void Network(const APaddleLanState& Lan, const APaddlePlayerController& Player);
@@ -610,22 +629,24 @@ namespace
         // Keep the action column clear at full time. In play, leave room for
         // goal credits above the table and the boost meter below it.
         constexpr float TableWidth = 740;
-        constexpr float TeamHeight = 34;
-        constexpr float RowHeight = 49;
-        constexpr float Header = 68;
+        // A four-driver result fits between the vote banner and Quick Chat.
+        const bool Compact = Finished && Match.bOnline;
+        const float TeamHeight = Compact ? 28 : 34;
+        const float RowHeight = Compact ? 42 : 49;
+        const float Header = Compact ? 54 : 68;
         const float Height = Header + 2*TeamHeight + Count*RowHeight + 14;
         const float Top = (L.Size.Y - Height)*.5f;
         const Vec O(Finished ? L.Origin.X + 482 : (L.Size.X - TableWidth)*.5f,
-            Finished ? Top : FMath::Max(Top,SidebarTop));
+            Finished ? L.Origin.Y + (Compact ? 477 - Height : 257) : FMath::Max(Top,SidebarTop));
         Box(O,{TableWidth,Height},Pine.CopyWithNewOpacity(.97f),0,&Touring::Button);
-        Touring::Label(G,Out,Layer,L.Scale,O+Vec(135,33),Aggregate ? TEXT("Series totals") : TEXT("Match stats"),Touring::Title(27),Cream*Tint,238);
+        Touring::Label(G,Out,Layer,L.Scale,O+Vec(135,Header*.5f-1),Aggregate ? TEXT("Series totals") : TEXT("Match stats"),Touring::Title(27),Cream*Tint,238);
 
         const float ColumnWidth = Aggregate ? 72 : 88;
         const auto Column = [=](int32 I) { return (Aggregate ? 318.f : 331.f) + I*ColumnWidth; };
         const TCHAR* Headings[] = {TEXT("Points"),TEXT("Goals"),TEXT("Assists"),TEXT("Saves"),TEXT("Shots"),TEXT("km/h")};
         const int32 Columns = Aggregate ? 6 : 5;
         for (int32 I=0; I<Columns; ++I)
-            Label(O+Vec(Column(I),36),Headings[I],13,I ? Cream : Honey,.5f);
+            Label(O+Vec(Column(I),Header*.5f+2),Headings[I],13,I ? Cream : Honey,.5f);
 
         float Y = Header;
         for (int32 Team=0; Team<2; ++Team)
@@ -664,6 +685,48 @@ namespace
         }
     }
 
+    void FPainter::CareerRecap(const FPaddleMatchHUD& Match, const UPaddleCareerSave& Save)
+    {
+        const auto* Recap = Save.RecapFor(Match.Score.Stats.MatchId);
+        const Vec P = L.Origin + Vec(482, Match.bOnline ? 487 : 129);
+        if (Save.bReadOnly || Save.bSaveFailed)
+        {
+            Box(P,{740,48},Panel);
+            Label(P+Vec(370,24),Save.bReadOnly ? TEXT("Career unavailable. This result was not saved.") :
+                TEXT("Career save failed. Retry from Career on the main menu."),14,Orange,.5f);
+            return;
+        }
+        if (!Recap) return;
+        const auto Text = [&](Vec Center, const FString& Value, int32 Pt, FLinearColor Ink, float MaxWidth)
+        {
+            Touring::Label(G,Out,Layer,L.Scale,Center,Value,Touring::Font(Pt),Ink*Tint,MaxWidth);
+        };
+        if (Match.bOnline)
+        {
+            // Only the local player's progress. Keep votes, diagnostics and chat unobstructed.
+            Box(P,{740,48},Panel);
+            Label(P+Vec(20,24),TEXT("CAREER"),12,Honey);
+            Text(P+Vec(286,24),Recap->bFaster ? TEXT("New fastest goal  ·  ") + Recap->Highlight :
+                Recap->Highlight,15,Recap->bFaster ? Honey : Cream,330);
+            Box(P+Vec(464,12),{1,24},Rule);
+            Text(P+Vec(602,24),Recap->Progress,15,Recap->bLongerStreak ? Honey : Cream,248);
+            return;
+        }
+
+        const auto& Stats = Save.Current().Tables[0].Recent[0].Stats;
+        const FLinearColor Paper = Recap->bFaster ? Honey : Cream;
+        Box(P,{364,116},Paper,0,&Touring::Button);
+        const Vec R = P + Vec(376,0);
+        Box(R,{364,116},Recap->bLongerStreak ? Honey : Touring::Surface,0,&Touring::Button);
+        const FLinearColor Ink = Recap->bLongerStreak ? Pine : Honey;
+        Text(P+Vec(182,22),Stats.FastestKmh ? TEXT("FASTEST GOAL") : TEXT("THIS MATCH"),12,Pine,320);
+        Text(P+Vec(182,56),Recap->Highlight,26,Pine,332);
+        Text(P+Vec(182,92),Recap->Detail,13,Touring::Surface,332);
+        Text(R+Vec(182,22),TEXT("CAREER"),12,Ink,320);
+        Text(R+Vec(182,56),Recap->Progress,24,Ink,332);
+        Text(R+Vec(182,92),Recap->ProgressDetail,13,Recap->bLongerStreak ? Pine : Cream,332);
+    }
+
     void FPainter::Results(const FPaddleMatchHUD& Match, const APaddlePlayerController& Player)
     {
         const bool Win = (Match.Score.Blue > Match.Score.Orange) != Match.bOrange;
@@ -680,6 +743,18 @@ namespace
             Series ? (Win ? TEXT("Game won") : TEXT("Game lost")) :
             Win ? TEXT("You win") : Match.bOnline ? TEXT("You lose") : Match.RivalName.IsEmpty() ? FString(TEXT("Bot wins")) : Match.RivalName+TEXT(" wins"),
             Touring::Title(TallDiagnostics ? 38 : 62),(Win ? Honey : Cream)*Tint,420);
+
+        if (!Match.bOnline)
+        {
+            const bool Season = Match.ChampionshipRound > 0;
+            const auto Heading = Season ? FString::Printf(TEXT("CHAMPIONSHIP   /   ROUND %d"),Match.ChampionshipRound) :
+                FString::Printf(TEXT("1V1   /   %s"),PaddleBotName(Player.GetBotLevel())).ToUpper();
+            Label(O+Vec(242,130),Heading,13,Honey,.5f);
+            const auto Detail = Season ? Match.RoundSummary : FString::Printf(TEXT("%s   ·   %s"),
+                PaddleStyle::GetName(Player.GetActiveVisualStyle()), PaddleMap::Name(Player.GetSelectedMap()));
+            Touring::Label(G,Out,Layer,L.Scale,O+Vec(242,271),Detail,Touring::Font(15),Cream*Tint,376);
+        }
+        if (const auto* Save = Player.LoadedCareer()) CareerRecap(Match,*Save);
 
         const bool Pad = Player.UsesMenuGamepad();
         const bool Sony = Pad && Player.UsesPlayStation();
@@ -727,9 +802,9 @@ namespace
         const auto Action = [&](const TCHAR* Name, const TCHAR* Shortcut, const TCHAR* Xbox, const TCHAR* PS,
                                 bool Active, bool Face=true)
         {
-            const Vec P = O+Vec(76,312+68*Row++);
+            const Vec P = O+ResultButton(Row++);
             const auto Ink = Active ? Pine : Cream;
-            if (Active) Box(P,{332,62},Honey,0,&Touring::Button);
+            if (Active) Box(P,ResultSize,Honey,0,&Touring::Button);
             const FString Hint = Active ? (Sony ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter")) :
                 Sony ? PS : Pad ? Xbox : Shortcut;
             const bool RoundKey = Pad && (Active || Face) && !Sony;
@@ -737,13 +812,14 @@ namespace
             Touring::Label(G,Out,Layer,L.Scale,P+Vec(213,31),Name,Touring::Font(20),Ink*Tint,210);
         };
         const int32 Choice = Player.GetResultChoice();
-        Action(Final ? TEXT("New series") : Series ? TEXT("Next game") : Match.RivalName.IsEmpty() ? TEXT("Rematch") : TEXT("Continue"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
-        Action(TEXT("Change Car"),TEXT(""),TEXT(""),TEXT(""),Choice == 1);
+        Action(Final ? TEXT("New series") : Series ? TEXT("Next game") : Match.RivalName.IsEmpty() ? TEXT("Rematch") : TEXT("Standings"),TEXT(""),TEXT(""),TEXT(""),Choice == 0);
+        Action(TEXT("Change car"),TEXT(""),TEXT(""),TEXT(""),Choice == 1);
         if (Match.bOnline)
             Action(TEXT("Lobby"),TEXT("L"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
+        else if (Player.HasResultChoice(2))
+            Action(TEXT("View Career"),TEXT("C"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
         Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),Choice == 3,false);
-        // Continue already leads back to the championship.
-        if (Match.RivalName.IsEmpty()) Action(Match.bOnline ? TEXT("Leave Match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
+        if (Player.HasResultChoice(4)) Action(Match.bOnline ? TEXT("Leave match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
         const bool Choosing = State && State->Lobby.Players.ContainsByPredicate(
             [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
         if (Choosing || Match.bVotedLobby || Match.bVotedRematch)
@@ -1213,7 +1289,8 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
         Paint.Box(P,{108,30},Panel);
         Paint.Label(P+Vec(54,15),FString::Printf(TEXT("%d FPS"),FMath::RoundToInt(GAverageFPS)),13,Honey,.5f);
     }
-    if (Player->IsHome() || Player->IsGarage() || Player->InLobby() || Player->IsControlsMenuOpen() || Player->IsConfirmingLeave())
+    if (Player->IsHome() || Player->IsGarage() || Player->InLobby() || Player->IsControlsMenuOpen() ||
+        Player->IsViewingCareer() || Player->IsConfirmingLeave())
         return Paint.Layer;
     if (Player->Cinema.Active())
     {
@@ -1396,7 +1473,14 @@ int32 SPaddlePlayOverlay::OnPaint(const FPaintArgs&, const FGeometry& G, const F
 
 FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
-    if (!Player.IsValid() || Mode != EPaddleOverlay::Pause || E.GetCursorDelta().IsNearlyZero()) return FReply::Unhandled();
+    if (!Player.IsValid() || E.GetCursorDelta().IsNearlyZero()) return FReply::Unhandled();
+    if (Mode == EPaddleOverlay::Play && Player->ShowingResults())
+    {
+        Player->UseMenuPointer();
+        Player->FocusResult(HitResult(G,E,*Player));
+        return FReply::Handled();
+    }
+    if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
     Player->UseMenuPointer();
     const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     if (I!=INDEX_NONE) Player->FocusPauseChoice(I);
@@ -1405,7 +1489,15 @@ FReply SPaddlePlayOverlay::OnMouseMove(const FGeometry& G, const FPointerEvent& 
 
 FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
-    if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
+    if (!Player.IsValid() || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
+    if (Mode == EPaddleOverlay::Play && Player->ShowingResults())
+    {
+        Player->UseMenuPointer();
+        Pressed = HitResult(G,E,*Player);
+        Player->FocusResult(Pressed);
+        return FReply::Handled().CaptureMouse(SharedThis(this));
+    }
+    if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
     Pressed = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     if (Player.IsValid() && Pressed!=INDEX_NONE) Player->FocusPauseChoice(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
@@ -1413,7 +1505,16 @@ FReply SPaddlePlayOverlay::OnMouseButtonDown(const FGeometry& G, const FPointerE
 
 FReply SPaddlePlayOverlay::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
-    if (Mode != EPaddleOverlay::Pause || E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
+    if (E.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
+    if (Mode == EPaddleOverlay::Play)
+    {
+        const int32 Choice = Pressed;
+        Pressed = INDEX_NONE;
+        if (Player.IsValid() && Choice != INDEX_NONE && Player->ShowingResults() && HitResult(G,E,*Player) == Choice)
+            Player->ChooseResult(Choice);
+        return FReply::Handled().ReleaseMouseCapture();
+    }
+    if (Mode != EPaddleOverlay::Pause) return FReply::Unhandled();
     const int32 I = Hit(G,E,Player.IsValid() && Player->InGuidedPractice());
     const bool Click = I!=INDEX_NONE && I==Pressed;
     Pressed = INDEX_NONE;

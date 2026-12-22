@@ -108,6 +108,7 @@ bool UPaddleChampionship::Prepare()
     if (!Fixture) return false;
     PlayingRound = Current.Round();
     PlayingRival = Fixture->Opponent(0);
+    Summary.Reset();
     MatchId.Invalidate();
     Stage = EStage::Prepared;
     return true;
@@ -134,7 +135,10 @@ bool UPaddleChampionship::Record(const FGuid& Match, int32 For, int32 Against, b
 {
     if (Stage != EStage::Playing || Match != MatchId || !Current.Apply(PlayingRound, Match, For, Against, bOvertime)) return false;
     Stage = EStage::Recorded;
-    Store();
+    const auto Table = Current.Standings();
+    const int32 Place = Table.IndexOfByPredicate([](const FPaddleStanding& Row) { return Row.Driver == 0; });
+    Summary = FString::Printf(TEXT("Rank %d of %d   ·   %d pts"), Place + 1, Table.Num(), Table[Place].Points);
+    if (!Store()) Summary = TEXT("Season could not be saved");
     UE_LOG(LogPaddleSeason, Display, TEXT("Championship round %d recorded: %d-%d against %s"), PlayingRound + 1, For, Against, Rival()->Name);
     return true;
 }

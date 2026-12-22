@@ -345,6 +345,12 @@ public:
     bool InputKey(const FInputKeyEventArgs& Args) override;
     void PostProcessInput(float DeltaTime, bool bGamePaused) override;
     int32 GetResultChoice() const { return ResultChoice; }
+    // Continue, car and settings in a season. Other matches also offer
+    // Career (or a lobby vote) and a way out to the menu.
+    bool HasResultChoice(int32 Choice) const;
+    bool ShowingResults() const;
+    void FocusResult(int32 Choice);
+    void ChooseResult(int32 Choice);
     bool IsLeaveFocused() const { return bLeaveFocused; }
     void FlushPressedKeys() override;
     // After the camera moves, fade the wall and ceiling patches between it and the car or ball.
@@ -405,7 +411,9 @@ public:
     static constexpr int32 ChallengeBackRow = int32(EPaddleDrill::None);
     void RecordCareerResult();
     void CloseCareer();
+    bool IsViewingCareer() const { return CareerMenu.IsValid(); }
     class UPaddleCareerSave* GetCareer();
+    const class UPaddleCareerSave* LoadedCareer() const;
     // Single-player championship (PaddleChampionship.cpp). Back returns to its row
     // on the Play page.
     void ShowChampionship();
@@ -621,6 +629,7 @@ private:
     void ServerQuickChat(uint8 Id, uint32 Revision);
     bool bLeaveFocused = false;
     int32 ResultChoice = 0;
+    bool bResultPointer = false;
     bool ResultsActive() const;
     bool HandleResultInput(FKey Key);
     bool bTestingStick = false;

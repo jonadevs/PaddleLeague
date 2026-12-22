@@ -251,9 +251,11 @@ void SPaddleControlsMenu::Construct(const FArguments& Arguments)
     ];
     if (!bHome)
     {
-        if (Player->IsInDuel()) Page->AddSlot().Position(FVector2D(Player->IsLan() ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
-            Player->IsPrivateMatch() ? TEXT("Leave match") : Player->IsLan() ? TEXT("Leave LAN match") : TEXT("Leave for training"), SwitchModeAction)];
-        if (!Player->IsLan()) Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
+        const bool bSeason = Player->ChampionshipRival() != nullptr;
+        if (Player->IsInDuel()) Page->AddSlot().Position(FVector2D(Player->IsLan() || bSeason ? 860 : 630,48)).Size(FVector2D(286,42))[MakeAction(
+            bSeason ? TEXT("Back to season") : Player->IsPrivateMatch() ? TEXT("Leave match") :
+                Player->IsLan() ? TEXT("Leave LAN match") : TEXT("Leave for Free Play"), SwitchModeAction)];
+        if (!Player->IsLan() && !bSeason) Page->AddSlot().Position(FVector2D(928,48)).Size(FVector2D(218,42))[MakeAction(TEXT("Main Menu"), HomeAction)];
     }
     Page->AddSlot().Position(FVector2D(54,122)).Size(FVector2D(1172,52))
     [
@@ -981,7 +983,8 @@ FText SPaddleControlsMenu::GetStatus() const
     if (!Player->GetMenuFeedback().IsEmpty()) return FText::FromString(Player->GetMenuFeedback());
     if (Player->IsCapturingBinding()) return FText::FromString(Player->EditingGamepad()
         ? TEXT("Press a gamepad button or move a stick.") : TEXT("Press a keyboard key. Esc cancels."));
-    if (Player->IsLeaveFocused()) return FText::FromString(TEXT("Confirm to leave this match."));
+    if (Player->IsLeaveFocused()) return FText::FromString(Player->ChampionshipRival() ?
+        TEXT("Return to the championship standings.") : TEXT("Confirm to leave this match."));
     const int32 Row = Player->GetSelectedRow();
     if (Row == FPlayer::ControlCount)
     {
@@ -1279,8 +1282,10 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         Box(O,{504,200},Pine);
         const bool Quit = Player->IsConfirmingQuit();
         const bool EndMatch = Player->IsLan() && Player->HasAuthority();
-        TextAt(O+FVector2f(252,52),Quit ? TEXT("Quit Paddle League?") :
+        const bool Season = Player->ChampionshipRival() != nullptr;
+        TextAt(O+FVector2f(252,Season ? 37 : 52),Season ? TEXT("Back to season?") : Quit ? TEXT("Quit Paddle League?") :
             EndMatch ? TEXT("End match for everyone?") : TEXT("Leave this match?"),32,Cream,450,true);
+        if (Season) TextAt(O+FVector2f(252,79),TEXT("You can restart this round later."),15,Muted,450);
         Action(Layout.Button(0,true),{216,58},0,TEXT("Stay"),19);
         Action(Layout.Button(1,true),{216,58},1,Quit ? TEXT("Quit game") : EndMatch ? TEXT("End match") : TEXT("Leave match"),19);
         return Layer;

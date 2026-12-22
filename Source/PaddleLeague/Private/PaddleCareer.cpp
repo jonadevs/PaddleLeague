@@ -31,6 +31,78 @@ void FPaddleCareerTable::Add(const FPaddleCareerMatch& Match)
     if (Recent.Num() > 12) Recent.SetNum(12, EAllowShrinking::No);
 }
 
+FPaddleCareerRecap FPaddleCareerRecap::Make(const FPaddleCareerTable& Table, int32 PreviousSpeed, int32 PreviousStreak)
+{
+    const auto& Match = Table.Recent[0];
+    const auto& Stats = Match.Stats;
+    FPaddleCareerRecap Result;
+    Result.MatchId = Match.Id;
+    Result.bFaster = PreviousSpeed > 0 && Stats.FastestKmh > PreviousSpeed;
+    Result.bLongerStreak = Table.Streak >= 2 && Table.Streak > PreviousStreak;
+
+    // A personal best belongs to the driver, including in a losing match.
+    if (Stats.FastestKmh)
+    {
+        Result.Highlight = FString::Printf(TEXT("%d km/h"), Stats.FastestKmh);
+        if (Result.bFaster)
+            Result.Detail = FString::Printf(TEXT("New best  ·  up from %d km/h"), PreviousSpeed);
+        else if (!PreviousSpeed)
+            Result.Detail = Table.Totals.Goals == 1 ? FString(TEXT("First career goal")) :
+                FString::Printf(TEXT("Career goals  ·  %d"), Table.Totals.Goals);
+        else if (Stats.FastestKmh == PreviousSpeed)
+            Result.Detail = TEXT("Matched your career best");
+        else
+            Result.Detail = FString::Printf(TEXT("Career best  ·  %d km/h"), Table.Totals.FastestKmh);
+    }
+    else if (Stats.Saves)
+    {
+        Result.Highlight = Stats.Saves == 1 ? FString(TEXT("1 save")) : FString::Printf(TEXT("%d saves"), Stats.Saves);
+        Result.Detail = Stats.Saves == Table.Totals.Saves ?
+            FString(TEXT("First match with a save")) :
+            FString::Printf(TEXT("Career saves  ·  %d"), Table.Totals.Saves);
+    }
+    else if (Stats.Assists)
+    {
+        Result.Highlight = Stats.Assists == 1 ? FString(TEXT("1 assist")) : FString::Printf(TEXT("%d assists"), Stats.Assists);
+        Result.Detail = Stats.Assists == Table.Totals.Assists ? FString(TEXT("First match with an assist")) :
+            FString::Printf(TEXT("Career assists  ·  %d"), Table.Totals.Assists);
+    }
+    else if (Stats.Shots)
+    {
+        Result.Highlight = Stats.Shots == 1 ? FString(TEXT("1 shot")) : FString::Printf(TEXT("%d shots"), Stats.Shots);
+        Result.Detail = Stats.Shots == Table.Totals.Shots ? FString(TEXT("First shot on target")) :
+            FString::Printf(TEXT("Career shots  ·  %d"), Table.Totals.Shots);
+    }
+    else
+    {
+        Result.Highlight = Match.bOvertime ? TEXT("Overtime") : TEXT("Full time");
+        Result.Detail = Match.bOvertime ? TEXT("Level after regulation") :
+            Match.Won() ? TEXT("Team victory") : TEXT("Try Striker in Challenges");
+    }
+
+    if (Table.Streak >= 2)
+    {
+        Result.Progress = FString::Printf(TEXT("%d wins in a row"), Table.Streak);
+        Result.ProgressDetail = Result.bLongerStreak ? FString(TEXT("New best win streak")) :
+            FString::Printf(TEXT("Best streak  ·  %d"), Table.BestStreak);
+    }
+    else
+    {
+        if (Match.Won() && Table.Wins == 1) Result.Progress = TEXT("First win");
+        else if (Table.Games() == 1) Result.Progress = TEXT("First match");
+        else Result.Progress = FString::Printf(TEXT("%d matches"), Table.Games());
+        Result.ProgressDetail = Table.Wins == 0 ? FString(TEXT("Next up  ·  your first win")) :
+            FString::Printf(TEXT("%d W   /   %d L    ·    %d%% wins"), Table.Wins, Table.Losses, Table.WinRate());
+    }
+    return Result;
+}
+
+const FPaddleCareerRecap* UPaddleCareerSave::RecapFor(const FGuid& Match) const
+{
+    const auto& Recent = Current().Tables[0].Recent;
+    return Recap.MatchId == Match && !Recent.IsEmpty() && Recent[0].Id == Match ? &Recap : nullptr;
+}
+
 UPaddleCareerSave* UPaddleCareerSave::Load(const FString& SlotName)
 {
     const bool bExists = !SlotName.IsEmpty() && UGameplayStatics::DoesSaveGameExist(SlotName, 0);
@@ -109,9 +181,18 @@ bool UPaddleCareerSave::Record(const FPaddleScore& Score, int32 Seat, const FPad
     Match.bMvp = (Score.Stats.MvpMask(Winners) & (1 << Seat)) != 0;
     Match.Stats = Score.Stats.Players[Seat];
     auto& Profile = Profiles[Active];
-    Profile.Tables[0].Add(Match);
+    auto& Overall = Profile.Tables[0];
+    const int32 PreviousSpeed = Overall.Totals.FastestKmh;
+    const int32 PreviousStreak = Overall.BestStreak;
+    Overall.Add(Match);
     Profile.Tables[static_cast<int32>(Match.Mode)].Add(Match);
+    Recap = FPaddleCareerRecap::Make(Overall, PreviousSpeed, PreviousStreak);
     return true;
+}
+
+const UPaddleCareerSave* APaddlePlayerController::LoadedCareer() const
+{
+    return Career.Get();
 }
 
 UPaddleCareerSave* APaddlePlayerController::GetCareer()

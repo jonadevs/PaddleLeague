@@ -78,6 +78,22 @@ struct FPaddleCareerProfile
     FPaddleCareerTable Tables[6];
 };
 
+// A comparison with the all-matches table immediately before the final whistle.
+// Only this session can know what the old records were. Never infer them from
+// the 12 most recent matches on a reload or a reconnect.
+struct FPaddleCareerRecap
+{
+    FGuid MatchId;
+    FString Highlight;
+    FString Detail;
+    FString Progress;
+    FString ProgressDetail;
+    bool bFaster = false;
+    bool bLongerStreak = false;
+
+    static FPaddleCareerRecap Make(const FPaddleCareerTable& Table, int32 PreviousSpeed, int32 PreviousStreak);
+};
+
 UCLASS()
 class UPaddleCareerSave : public USaveGame
 {
@@ -91,6 +107,7 @@ public:
     bool Identify();
     bool Record(const FPaddleScore& Score, int32 Seat, const FPaddleLobby* Lobby, EPaddleMap Map);
     const FPaddleCareerProfile& Current() const { return Profiles[Active]; }
+    const FPaddleCareerRecap* RecapFor(const FGuid& Match) const;
 
     UPROPERTY()
     TArray<FPaddleCareerProfile> Profiles;
@@ -100,4 +117,7 @@ public:
     FString Slot;
     bool bReadOnly = false;
     bool bSaveFailed = false;
+
+private:
+    FPaddleCareerRecap Recap;
 };

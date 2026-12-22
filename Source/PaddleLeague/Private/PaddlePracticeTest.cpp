@@ -1688,10 +1688,11 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
 
     enum class EStep { Countdown, Go, Play, Pause, Resume, Defence, Save, Pad, Bump, Impact, Return,
         Counter, PlayerOut, Lead, Restart, Celebrate,
-        NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
+        NewKickoff, LateShot, Final, Rematch, Extra, CheckCareer, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
-            Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false, MusicOff = 0]() mutable
+            Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false, MusicOff = 0,
+            WinCaptured = false, LossCaptured = false, CareerFrames = 0]() mutable
         {
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
@@ -1887,14 +1888,47 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Extra:
                 if (Age < 0.35) return false;
+                // Win.png and GoldenGoal.png catch the opening of the victory shot. Also
+                // capture the choices and statistics once the camera has settled.
+                if (!WinCaptured && FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
+                {
+                    if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) return false;
+                    Capture(TEXT("ResultsWin.png"));
+                    WinCaptured = true;
+                    return false;
+                }
                 TestEqual(TEXT("One completed win before rematch"), Career->Current().Tables[3].Games(), PreviousBots + 1);
                 if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) TapKey(*Player, EKeys::Enter);
+                TestNotNull(TEXT("Recap belongs to the win"), Career->RecapFor(Game->GetMatchStats().MatchId));
+                TestEqual(TEXT("One confirm still rematches"), CastChecked<APaddlePlayerController>(Player)->GetResultChoice(), 0);
+                TapKey(*Player, EKeys::C);
+                break;
+            case EStep::CheckCareer:
+            {
+                auto* Controller = CastChecked<APaddlePlayerController>(Player);
+                if (++CareerFrames == 3) Capture(TEXT("ResultsCareer.png"));
+                if (CareerFrames < 6) return false;
+                TestTrue(TEXT("Career opens without ending the duel"), Controller->IsViewingCareer() &&
+                    !Controller->IsHome() && Phase == EDuelPhase::Finished);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
+                TestTrue(TEXT("Back restores the selected action"), Controller->ShowingResults() && Controller->GetResultChoice() == 2);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
+                TestTrue(TEXT("Pad shortcut opens Career"), Controller->IsViewingCareer());
+                TapKey(*Player, EKeys::Gamepad_DPad_Up);
+                TapKey(*Player, EKeys::Gamepad_FaceButton_Bottom);
+                TestTrue(TEXT("Profile controls are replaced with a return to results"), Controller->ShowingResults());
+                TapKey(*Player, EKeys::Gamepad_DPad_Up);
+                TapKey(*Player, EKeys::Up);
+                TestEqual(TEXT("Viewing Career cannot count the match twice"), Career->Current().Tables[3].Games(), PreviousBots + 1);
                 TapKey(*Player, EKeys::Enter);
                 TestTrue(TEXT("Rematch clears both scores and resets time"), Game->GetPhase() == EDuelPhase::Countdown
                     && Game->GetClock() == 300 && Game->GetBotGoals() == 0 && Game->GetPlayerGoals() == 0);
                 break;
+            }
             case EStep::Expire:
                 if (Phase != EDuelPhase::Playing) return false;
+                TestFalse(TEXT("Rematch releases the results pointer"), Player->bShowMouseCursor);
+                TestNull(TEXT("The old recap stays out of the rematch"), Career->RecapFor(Game->GetMatchStats().MatchId));
                 Game->Clock = 0.09;
                 Ball->ResetTo(FVector(0, 1067, 160));
                 break;
@@ -1919,6 +1953,14 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 break;
             case EStep::Training:
                 if (Age < 0.25) return false;
+                if (!LossCaptured && FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
+                {
+                    if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) return false;
+                    Capture(TEXT("ResultsLoss.png"));
+                    LossCaptured = true;
+                    return false;
+                }
+                TestNotNull(TEXT("Recap belongs to the loss"), Career->RecapFor(Game->GetMatchStats().MatchId));
                 TestTrue(TEXT("Rematch recorded separately including overtime"), Career->Current().Tables[3].Games() == PreviousBots + 2
                     && Career->Current().Tables[3].Recent.Num() >= 2 && Career->Current().Tables[3].Recent[0].bOvertime
                     && !Career->Current().Tables[3].Recent[0].Won() && Career->Current().Tables[3].Recent[1].Won());

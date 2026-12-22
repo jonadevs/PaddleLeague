@@ -19,6 +19,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 ### Gameplay and presentation
 
 - [ ] Refine roof carries using the native-scale playtest below. Tune only the cases where the driver cannot recover a drifting ball or release it cleanly.
+- [ ] Add a Vibration row to Settings and save it with the profile. The strength is `Paddle.Vibration`, 0 to 1, default 0.6 ([hit feedback](README.md#hit-feedback)).
 
 <a name="10-choose-a-visual-style"></a>
 
@@ -68,6 +69,7 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 - [ ] Remap primary and alternate keyboard keys and controller bindings. Check conflicts, cancellation, Free Play shortcuts, old saves, restart and restored defaults in solo play and both network roles.
 - [ ] Playtest [Touring](Planung/Concepts/README.md#pitch-side-menu) with a controller. From the lobby and match results, open Change Car, switch between Vehicle and Boost, and confirm the preview with Done or Back. Check the focus on return, the host’s end-match warning and the readability of both flip cues above each boost meter.
 - [ ] Run the [Shipping build](README.md#package-a-windows-build) with the editor closed. Check first launch and a migrated profile, Garage and menu focus, orbit, Esc/Back, leave confirmation, re-entry into both modes, fullscreen Alt+Tab, saved display and arena choices after restart, and Quit.
+- [ ] Feel the [vibration](README.md#hit-feedback) on a physical DualShock 4 and DualSense over USB and Bluetooth, and on an Xbox pad. Compare a tap, a rocket, a bump, both sides of a demolition, boost taps, landings and goals, and judge the default strength of 0.6. Check that it stops at once on pause, Alt+Tab, a replay, unplugging, leaving the match and closing the game, that only the pad used last vibrates, and that the keyboard keeps it still.
 
 ### Driving and ball control
 
@@ -93,6 +95,8 @@ The [controller playtests](#controls-and-windows-release) cover alternate and sh
 
 ### Camera and sound
 
+- [ ] With the sound off, play Free Play and a duel and tell a tap from a rocket by the [contact burst](README.md#hit-feedback) alone. Check bright and dark arenas, roof carries, wall and ceiling hits, and that the burst never hides the ball. Then turn the sound up and check the crowd's answer to big hits feels rare enough.
+- [ ] On two PCs over the Epic relay, check that host and guest see one burst per hit, with your own at once, also in 50-50s and with packet loss. Look for bursts on hits the host rejected. Check that goal replays show the same bursts on both PCs.
 - [ ] Watch the goal-line tint on every venue and ball skin, in Free Play, a replay and as a guest. Roll a ball slowly across each goal line on Standard, Raised Goals and Split Goals, and check the tint reads clearly from the field and from behind the goal. At 4K Performance, compare frame time with the ball resting half over the line against the ball at midfield.
 - [ ] On headphones, play a bot duel in car cam and ball cam. Check that the opponent's engine, boost, jumps and landings come from its side and sit under your own car, and that opponent hits, ball bounces and demolitions come from the side they happen on, that far hits stay audible, and that nothing pans so hard it sounds like one ear has dropped out.
 - [ ] Playtest the [match presentation](README.md#cinematic-match-presentation) in [all 13 venues](PlayCinematics.cmd). Check the flyover on Standard and Reshuffle, both teams’ custom cars and names, overtime visibility and crowd volume, and the winner and shared MVP shot. Skip with keyboard and controller. On separate PCs, have one player skip and confirm everyone starts together. Try a rematch and a series break.
@@ -205,7 +209,7 @@ Use the [current SHIFT-01 controls](README.md#shift-01) as a baseline. In a priv
 - [ ] Revisit [C · Electric](Planung/Concepts/C-electric.png) only if its light strips, floating roof and turbine wheels give it a distinct identity alongside Kestrel.
 - [ ] Offer opaque windows, a tinted basic cabin and a full interior in the Garage.
 - [ ] Explore original vehicle branding and decorative details.
-- [ ] Explore controller haptics, touchpad gestures and adaptive triggers.
+- [ ] Explore DualSense voice-coil haptics, touchpad gestures and adaptive triggers beyond the basic vibration.
 
 ### New arena
 

@@ -35,11 +35,20 @@ namespace
         X(SDL_InitSubSystem) X(SDL_QuitSubSystem) X(SDL_SetGamepadEventsEnabled) \
         X(SDL_GetGamepads) X(SDL_free) X(SDL_GetGamepadTypeForID) X(SDL_OpenGamepad) \
         X(SDL_CloseGamepad) X(SDL_GamepadConnected) X(SDL_UpdateGamepads) \
-        X(SDL_GetGamepadAxis) X(SDL_GetGamepadButton) X(SDL_SetJoystickEventsEnabled)
+        X(SDL_GetGamepadAxis) X(SDL_GetGamepadButton) X(SDL_SetJoystickEventsEnabled) \
+        X(SDL_RumbleGamepad)
 
 #define DECLARE_SDL(Name) decltype(&::Name) Name = nullptr;
         PADDLE_SDL_FUNCTIONS(DECLARE_SDL)
 #undef DECLARE_SDL
+
+        // Windows keeps the motors of a pad running after its handle closes.
+        void ClosePad()
+        {
+            Vibrate(0.f, 0.f);
+            SDL_CloseGamepad(Pad);
+            Pad = nullptr;
+        }
 
         void Scan(SDL_JoystickID Only = 0)
         {
@@ -57,11 +66,7 @@ namespace
             }
             SDL_free(Devices);
             // One local player. Prefer the XInput route if a mapper also exposes a virtual Xbox pad.
-            if (bXbox && Pad)
-            {
-                SDL_CloseGamepad(Pad);
-                Pad = nullptr;
-            }
+            if (bXbox && Pad) ClosePad();
             if (!Pad && Candidate && !bXbox)
             {
                 Pad = SDL_OpenGamepad(Candidate);
@@ -77,8 +82,7 @@ namespace
             SDL_UpdateGamepads();
             if (Pad && !SDL_GamepadConnected(Pad))
             {
-                SDL_CloseGamepad(Pad);
-                Pad = nullptr;
+                ClosePad();
                 NextScan = FPlatformTime::Seconds() + .25;
             }
             if (FPlatformTime::Seconds() >= NextScan)
@@ -128,6 +132,21 @@ namespace
         }
 
     public:
+        // One per open session. A settings controller can overlap the player's own.
+        static TArray<FWindowsPad*>& Sessions()
+        {
+            static TArray<FWindowsPad*> List;
+            return List;
+        }
+
+        bool Vibrate(float Low, float High)
+        {
+            const auto Motor = [](float Level) { return uint16(FMath::RoundToInt(FMath::Clamp(Level, 0.f, 1.f) * 65535.f)); };
+            return Pad && SDL_RumbleGamepad(Pad, Motor(Low), Motor(High), Low > 0.f || High > 0.f ? 200 : 0);
+        }
+
+        bool BelongsTo(const APaddlePlayerController& Owner) const { return Player.Get() == &Owner; }
+
         bool Init(APaddlePlayerController* Owner, const TSharedRef<FWindowsPad>& Self)
         {
             Player = Owner;
@@ -145,6 +164,7 @@ namespace
             SDL_SetJoystickEventsEnabled(false);
             SDL_SetGamepadEventsEnabled(false);
             Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(Self, &FWindowsPad::Tick));
+            Sessions().Add(this);
             return true;
         }
 
@@ -171,6 +191,14 @@ namespace
                 Desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
                 Desc.nbuttons = SDL_GAMEPAD_BUTTON_DPAD_RIGHT + 1;
                 Desc.name = Product == 0x05c4 ? "DualShock 4" : "DualSense";
+                struct FMotors { int32 Calls = 0; uint16 Low = 0, High = 0; } Motors;
+                Desc.userdata = &Motors;
+                Desc.Rumble = [](void* User, Uint16 Low, Uint16 High)
+                {
+                    auto& To = *static_cast<FMotors*>(User);
+                    To = {To.Calls + 1, Low, High};
+                    return true;
+                };
                 const auto Id = SDL_AttachVirtualJoystick(&Desc);
                 if (!Test.TestTrue(TEXT("Attached SDL test pad"), Id != 0)) return;
                 SDL_UpdateGamepads();
@@ -178,6 +206,20 @@ namespace
                 if (Test.TestNotNull(TEXT("Recognised virtual PlayStation controller"), Pad))
                 {
                     auto* Stick = SDL_GetGamepadJoystick(Pad);
+                    // The path the vibration engine uses, down to the driver call.
+                    Test.TestTrue(TEXT("The pad accepts vibration"), FPaddlePlayStation::Rumble(*Owner, .5f, .25f));
+                    Test.TestTrue(TEXT("Both motors receive their level"), Motors.Calls == 1
+                        && FMath::Abs(int32(Motors.Low) - 32768) <= 1 && FMath::Abs(int32(Motors.High) - 16384) <= 1);
+                    FPaddlePlayStation::Rumble(*Owner, 0.f, 0.f);
+                    Test.TestTrue(TEXT("Zero stops both motors"), Motors.Calls == 2 && !Motors.Low && !Motors.High);
+                    FPaddlePlayStation::Rumble(*Owner, 1.f, 1.f);
+                    const double Until = FPlatformTime::Seconds() + .3;
+                    while (FPlatformTime::Seconds() < Until)
+                    {
+                        SDL_UpdateGamepads();
+                        FPlatformProcess::Sleep(.01f);
+                    }
+                    Test.TestTrue(TEXT("Vibration ends by itself without further calls"), !Motors.Low && !Motors.High);
                     const auto Poll = [&]
                     {
                         SDL_UpdateGamepads();
@@ -219,7 +261,8 @@ namespace
         ~FWindowsPad() override
         {
             FTSTicker::GetCoreTicker().RemoveTicker(Handle);
-            if (Pad) SDL_CloseGamepad(Pad);
+            Sessions().Remove(this);
+            if (Pad) ClosePad();
             if (bStarted) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
             if (Library) FPlatformProcess::FreeDllHandle(Library);
         }
@@ -248,6 +291,16 @@ bool FPaddlePadTest::RunTest(const FString& Parameters)
 }
 #endif
 #endif
+
+bool FPaddlePlayStation::Rumble(const APaddlePlayerController& Owner, float Low, float High)
+{
+    bool bSent = false;
+#if PLATFORM_WINDOWS
+    for (FWindowsPad* Session : FWindowsPad::Sessions())
+        if (Session->BelongsTo(Owner)) bSent |= Session->Vibrate(Low, High);
+#endif
+    return bSent;
+}
 
 TSharedPtr<FPaddlePlayStation> FPaddlePlayStation::Start(APaddlePlayerController* Owner)
 {

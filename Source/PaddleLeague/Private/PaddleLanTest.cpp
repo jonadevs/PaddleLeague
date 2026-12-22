@@ -42,6 +42,19 @@ static void CheckTeamKickoff(const APaddleLanState& State)
     UE_LOG(LogTemp, Display, TEXT("LAN TEST team roles seat %d partner %d leads %u"), Local, Mate, Leads);
 }
 
+// Before the first goal replay, every hit the host decided shows exactly once on each side. A guest shows its own
+// hits early, so it may be ahead by those the host has not confirmed.
+static void CheckHitBursts(const APaddleBall& Ball, const TCHAR* When)
+{
+    const bool bHost = Ball.HasAuthority();
+    const int32 Open = Ball.GetHitLedger().Open();
+    UE_LOG(LogTemp, Display, TEXT("LAN TEST hit bursts %s on %s: decided %d shown %d predicted %d confirmed %d"), When,
+        bHost ? TEXT("host") : TEXT("guest"), Ball.GetHitsSeen(), Ball.GetHitsShown(), Ball.GetHitLedger().Predicted, Ball.GetHitLedger().Matched);
+    if (Ball.GetHitsShown() < 1) UE_LOG(LogTemp, Error, TEXT("LAN TEST the kickoff hit showed no burst"));
+    if (Ball.GetHitsShown() != Ball.GetHitsSeen() + Open || (bHost && Open))
+        UE_LOG(LogTemp, Error, TEXT("LAN TEST hit bursts repeated or missing"));
+}
+
 static void CheckCareerResult(APaddlePlayerController& Player, APaddleLanState& State)
 {
     const auto& Score = State.Score;
@@ -664,6 +677,7 @@ void APaddleLanState::RunSmokeTest()
         // Allow a physics step for the guest to reconcile the scripted teleport.
         if (!Game && Ball->GetActorLocation().X > -5000) return;
         if (Game && !bPark) Game->Clock = 0;
+        CheckHitBursts(*Ball, TEXT("at the goal"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST orange scored"));
         // Private loopback guarantees both players have boost left after kickoff.
         SmokeStep = bPrivate ? Celebrate : 4;
@@ -823,7 +837,8 @@ void APaddleLanState::RunSmokeTest()
         }
         ++SmokeStep;
     }
-    else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && !Game &&
+    // After the opening shots: an open menu keeps Enter, which the guest needs to skip them.
+    else if (SmokeStep == 5 && Score.Phase == EDuelPhase::Countdown && Score.PhaseTime <= FPaddleCinema::Countdown && !Game &&
         Score.Blue == 0 && Score.Orange == 0 && Score.Clock == Duration && !RematchVotes)
     {
         if (bVehicles && Cars[0]->SeatModel != PaddleSkins::ModelIndex(TEXT("ModernRally")))
@@ -906,6 +921,10 @@ void APaddleLanState::RunSmokeTest()
             if (FMath::Abs(LocalZ) > 150. || FMath::Abs(HostZ) > 150.)
                 UE_LOG(LogTemp, Error, TEXT("LAN TEST double jump failed to land"));
         }
+        UE_LOG(LogTemp, Display, TEXT("LAN TEST replayed hit bursts %d"), Ball->GetReplayHitsShown());
+        // Without screenshots both players may skip the replay before it reaches the kickoff hit.
+        if (FParse::Param(FCommandLine::Get(), TEXT("LanScreens")) && Lobby.bReplays && !Ball->GetReplayHitsShown())
+            UE_LOG(LogTemp, Error, TEXT("LAN TEST the goal replay showed no hit"));
         UE_LOG(LogTemp, Display, TEXT("LAN TEST jump local %.1f ms host reply %.1f ms settled error %.1f cm"),
             LocalJumpMs, ServerJumpMs, Error);
         int32 Rtt = 0;
@@ -1422,6 +1441,7 @@ void APaddleLanState::RunDoublesTest()
             UE_LOG(LogTemp, Error, TEXT("LAN TEST team chat routing failed for seat %d"),Seat);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST quick chat teams and global seat %d"),Seat);
         UE_LOG(LogTemp, Display, TEXT("LAN TEST four cars drove"));
+        CheckHitBursts(*Ball, TEXT("after kickoff"));
         if (Screens && !SoakSeconds) Key(EKeys::Tab, IE_Pressed);
         SmokeStep = SoakSeconds ? 20 : 4;
         SoakLastUpdate = SoakStarted = FPlatformTime::Seconds();

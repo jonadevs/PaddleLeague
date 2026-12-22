@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "PaddleHitFeel.h"
 #include "PaddleMap.h"
 #include "PaddlePhysics.h"
 #include "PaddleBall.generated.h"
@@ -104,12 +105,25 @@ public:
     static double GoalTintDepth(const FVector& Center, EPaddleMap Map);
     double GetGoalTint() const { return TintDepth; }
 
+    void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    // Hit feedback (PaddleHitFeel.h). A goal replay asks for the hits between its last frame and Before steps ahead
+    // of End; the bursts then follow the replay's clock and make no sound or vibration.
+    void ReplayHits(uint32 End, double Before);
+    const FPaddleHitBursts& GetHitBursts() const { return Bursts; }
+    // Hits the host decided, as counted on this machine, and the live bursts this machine started for them.
+    int32 GetHitsSeen() const { return HitsSeen; }
+    int32 GetHitsShown() const { return HitsShown; }
+    int32 GetReplayHitsShown() const { return ReplayHitsShown; }
+    const FPaddleHitLedger& GetHitLedger() const { return Ledger; }
+    const FPaddleHit& GetLastHit() const { return LastShown; }
+
 protected:
     void BeginPlay() override;
     void Tick(float DeltaSeconds) override;
 
 private:
     friend class APaddleLanState;
+    friend class FPaddleHitCostAccess;
     friend class APaddleGameMode;
     // Strongest actual car contact this solve, independent of sound cooldowns.
     int32 ContactSeat = INDEX_NONE;
@@ -122,7 +136,33 @@ private:
     FLinearColor InlayColor = FLinearColor::Black;
     bool bOrangeTouch = false;
     double FlashTime = -1.0;
+    double FlashStrength = 0.0;
     void UpdateInlays();
+
+    // The host's latest hits. A guest reads each one it has not seen, so a lost packet delays a hit but never drops it.
+    UPROPERTY(Replicated)
+    FPaddleHit Hits[4];
+    static constexpr int32 HitSlots = 4; // one gate for each seat as well
+    uint16 SeenSerials[HitSlots] = {};
+    uint16 LastSerial = 0;
+    FPaddleHitGate Gates[HitSlots];
+    FPaddleHitLedger Ledger;
+    // This guest's own hit from the prediction step, waiting for the next frame.
+    FPaddleHit PredictedHit;
+    FPaddleHitBursts Bursts;
+    FPaddleHit LastShown;
+    // Enough for every hit a goal replay can cover.
+    FPaddleHit Recent[48];
+    int32 NextRecent = 0;
+    int32 HitsSeen = 0, HitsShown = 0, ReplayHitsShown = 0;
+    double LastCrowd = -100.0;
+    uint64 ReplayFrame = 0;
+    double ReplayBefore = 0.0, ReplaySeconds = 0.0;
+    bool bReplayingHits = false;
+    bool bMuteHits = false; // for the test that plays the same hits with and without feedback
+    void NoteHit(const APaddleCar& Hitter, int32 Seat, double Change, const FVector& Center, const FVector& Normal, double SimTime);
+    void ShowHit(const FPaddleHit& Hit);
+    void UpdateHits(float DeltaSeconds);
     double TintDepth = 0.;
     int32 TintSide = 0;
     TWeakObjectPtr<class APaddleArena> TintArena;

@@ -51,6 +51,8 @@ struct FPaddleSoundInputs
     TAtomic<bool> Menu{false}, Home{false}, Confirm{false};
     TAtomic<bool> Goal{false};
     TAtomic<float> CrowdLift{0};
+    // A big hit on the ball: the spectators swell for a moment, 0..1.
+    TAtomic<float> CrowdHit{0};
     TAtomic<EPaddleVisualStyle> Venue{EPaddleVisualStyle::Classic};
     // The nearest other cars, bots and online players alike, each a quiet engine and boost under the local car.
     // Fade 0 silences a slot. Store Fade and Pan before the one-shots, which carry their own strength.

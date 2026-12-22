@@ -51,6 +51,8 @@
 #include "PaddlePhysics.h"
 #include "PaddleReshuffle.h"
 #include "PaddleAudio.h"
+#include "PaddleMusic.h"
+#include "PaddleRumble.h"
 #include "PaddleScript.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
@@ -1636,6 +1638,9 @@ bool FPaddleDurationTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// PaddleMusicTest.cpp
+void AddPaddleLastMinuteChecks(FAutomationTestBase& Test, UWorld* World, TFunction<void(double)> SetClock);
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleDuelTest, "PaddleLeague.Duel.MatchFlow",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -1686,11 +1691,17 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
         NewKickoff, LateShot, Final, Rematch, Extra, Expire, GoldenGoal, BotAttack, Result, Training };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
-            Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false]() mutable
+            Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false, MusicOff = 0]() mutable
         {
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
             const EDuelPhase Phase = Game->GetPhase();
+            // The quiet layer belongs to the running clock of the last minute and overtime, and to nothing else.
+            const auto* Music = World->GetGameInstance()->GetSubsystem<UPaddleMusic>();
+            const bool bLayer = Phase == EDuelPhase::Playing && !World->IsPaused() && (Game->IsOvertime() || Game->GetClock() <= 60.);
+            MusicOff = (Music->Playing() == EPaddleMusic::LastMinute) == bLayer ? 0 : MusicOff + 1;
+            if (MusicOff == 4)
+                AddError(FString::Printf(TEXT("Wrong music in step %d, phase %d, clock %.2f"), int32(Step), int32(Phase), Game->GetClock()));
             // The ball the game thread sees trails physics by a couple of steps. Read its velocity after that.
             const bool bHitSettled = Ball->GetLastCarHitTime() >= Since && Now - Ball->GetLastCarHitTime() > 0.05;
             if (Age > 14.0)
@@ -1920,6 +1931,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             Since = Now;
             return false;
         }));
+    AddPaddleLastMinuteChecks(*this, World, [Game](double Seconds) { Game->Clock = Seconds; });
     return true;
 }
 
@@ -5807,7 +5819,7 @@ bool FPaddleKeyboardTest::RunTest(const FString& Parameters)
     FPaddlePreferences Legacy;
     Legacy.Volume = {70, 82, 34, 0};
     Legacy.Clamp();
-    TestTrue(TEXT("Old mix keeps muted spectators"), Legacy.Volume == TArray<int32>({70, 82, 34, 0, 0}));
+    TestTrue(TEXT("Old mix keeps muted spectators"), Legacy.Volume == TArray<int32>({70, 82, 34, 0, 0, FPaddlePreferences::DefaultMusic}));
     P->SetVolume(FPlayer::MasterRow, 70);
     P->SetVolume(FPlayer::EffectsRow, 34);
     P->SetVolume(FPlayer::AmbienceRow, 65);
@@ -8754,6 +8766,150 @@ static bool ClickMenuWidget(const TSharedPtr<SWidget>& Menu, FName Tag, float Fr
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleSoundSettingsTest, "PaddleLeague.Settings.VibrationAndMusic",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleSoundSettingsTest::RunTest(const FString& Parameters)
+{
+    using FPlayer = APaddlePlayerController;
+    UWorld* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<FPlayer>(World->GetFirstPlayerController()) : nullptr;
+    auto* Rumble = World ? World->GetSubsystem<UPaddleRumble>() : nullptr;
+    if (!P || !Rumble || P->IsHome() || P->IsControlsMenuOpen()) return false;
+    const FString OriginalSlot = P->BindingsSlot;
+    const FPaddlePreferences Original = P->Preferences;
+    P->BindingsSlot = TEXT("PaddleSoundTest-") + FGuid::NewGuid().ToString();
+    P->Preferences.Vibration = 60;
+    P->Preferences.Volume = FPaddlePreferences{}.Volume;
+    P->ShowHome();
+    P->HighlightHome(FPlayer::SettingsRow);
+    P->ChooseHome(FPlayer::SettingsRow);
+    const auto Strength = [] { return UPaddleRumble::Master(); };
+    const auto Sampled = [Rumble]
+    {
+        // Focus is off in automation, so read the queue before the next tick clears it.
+        struct FQuiet final : IPaddleRumbleDevice { void Send(EPaddlePad, float, float) override {} } Quiet;
+        const bool bAny = !Rumble->Engine.IsIdle() && Rumble->IsSampling(true) && !Rumble->IsSampling(false);
+        // All presses of this test share one frame. Let the shortest gap between two samples pass.
+        Rumble->Engine.Update(.2, EPaddlePad::None, true, 1., Quiet);
+        return bAny;
+    };
+
+    // Keyboard: Vibration is the last row of the Controller tab, Music the last of the Audio tab.
+    P->SelectMenuSection(FPlayer::ControllerTab);
+    TapKey(*P, EKeys::Up);
+    TapKey(*P, EKeys::Up);
+    TapKey(*P, EKeys::Up);
+    TestEqual(TEXT("Vibration ends the Controller tab"), P->GetSelectedRow(), int32(FPlayer::VibrationRow));
+    TestFalse(TEXT("Vibration is no stick setting"), P->IsStickRow());
+    TestFalse(TEXT("The row explains itself"), P->GetRowDescription(FPlayer::VibrationRow).IsEmpty() || P->GetRowDescription(FPlayer::MusicRow).IsEmpty());
+    Sampled();
+    TapKey(*P, EKeys::Right);
+    TestTrue(TEXT("Right adds five and applies at once"), P->Preferences.Vibration == 65 && FMath::IsNearlyEqual(Strength(), .65f));
+    TestTrue(TEXT("A change plays a sample, in focus only"), Sampled());
+    TestTrue(TEXT("The keyboard is no pad to vibrate"), UPaddleRumble::PadOf(*P) == EPaddlePad::None);
+    for (int32 I = 0; I < 9; ++I) TapKey(*P, EKeys::Right);
+    TestTrue(TEXT("Stops at 100%"), P->Preferences.Vibration == 100 && Strength() == 1.f);
+    Sampled();
+    TapKey(*P, EKeys::Right);
+    TestFalse(TEXT("No sample without a change"), Sampled());
+
+    // Controller: D-pad and stick.
+    TapKey(*P, EKeys::Gamepad_DPad_Left);
+    TestTrue(TEXT("The D-pad lowers it"), P->Preferences.Vibration == 95 && UPaddleRumble::PadOf(*P) != EPaddlePad::None && Sampled());
+    SendAxis(*P, EKeys::Gamepad_LeftX, -1.f);
+    P->ProcessMenuStick();
+    SendAxis(*P, EKeys::Gamepad_LeftX, 0.f);
+    P->ProcessMenuStick();
+    TestTrue(TEXT("So does the stick"), P->Preferences.Vibration == 90 && Sampled());
+    TapKey(*P, EKeys::Gamepad_RightShoulder);
+    P->SelectMenuSection(FPlayer::AudioTab);
+    for (int32 I = 0; I < 5; ++I) TapKey(*P, EKeys::Gamepad_DPad_Down);
+    TestEqual(TEXT("Music follows Crowd"), P->GetSelectedRow(), int32(FPlayer::MusicRow));
+    TapKey(*P, EKeys::Gamepad_DPad_Right);
+    TestEqual(TEXT("The controller raises Music"), P->Preferences.Volume[FPaddlePreferences::MusicVolume], FPaddlePreferences::DefaultMusic + 5);
+    TapKey(*P, EKeys::Left);
+    TapKey(*P, EKeys::Left);
+    TestEqual(TEXT("The keyboard lowers it"), P->Preferences.Volume[FPaddlePreferences::MusicVolume], FPaddlePreferences::DefaultMusic - 5);
+    TestFalse(TEXT("Volume rows don't vibrate"), Sampled());
+
+    // Saved with the profile, together with everything else.
+    P->Preferences = {};
+    UPaddleRumble::SetMaster(10, true);
+    P->LoadSettings();
+    TestTrue(TEXT("Both persist"), P->Preferences.Vibration == 90 && P->Preferences.Volume[FPaddlePreferences::MusicVolume] == FPaddlePreferences::DefaultMusic - 5);
+
+    // Each tab restores only its own rows.
+    P->SelectMenuSection(FPlayer::AudioTab);
+    P->ActivateMenuRow(FPlayer::ControlCount);
+    TestTrue(TEXT("Audio defaults restore Music and leave Vibration"), P->Preferences.Volume == FPaddlePreferences{}.Volume && P->Preferences.Vibration == 90);
+    P->SetVolume(FPlayer::MusicRow, 15);
+    P->SelectMenuSection(FPlayer::ControllerTab);
+    P->ActivateMenuRow(FPlayer::ControlCount);
+    TestTrue(TEXT("Controller defaults restore Vibration and leave Music"), P->Preferences.Vibration == 60
+        && FMath::IsNearlyEqual(Strength(), .6f) && P->Preferences.Volume[FPaddlePreferences::MusicVolume] == 15);
+
+    // A profile written before both settings existed: five volumes and no vibration.
+    auto* Old = Cast<UPaddleControllerSave>(UGameplayStatics::CreateSaveGameObject(UPaddleControllerSave::StaticClass()));
+    Old->Bindings = P->Bindings;
+    Old->KeyboardBindings = P->KeyboardBindings;
+    Old->Preferences.Volume = {80, 70, 60, 50, 0};
+    Old->Preferences.SteeringSensitivity = 135;
+    TestTrue(TEXT("Old profile written"), UGameplayStatics::SaveGameToSlot(Old, P->BindingsSlot, 0));
+    P->LoadSettings();
+    TestTrue(TEXT("Five volumes stay as they were and Music starts at its default"),
+        P->Preferences.Volume == TArray<int32>({80, 70, 60, 50, 0, FPaddlePreferences::DefaultMusic}));
+    TestTrue(TEXT("The rest of the old profile is kept"), P->Preferences.SteeringSensitivity == 135 && P->Preferences.Vibration == 60);
+
+    // Mouse, on the drawn sliders. Only a rendered menu has a layout to point at.
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=, this, Frame = 0]() mutable
+    {
+        const bool bScreens = FParse::Param(FCommandLine::Get(), TEXT("MenuScreens"));
+        const int32 Hold = bScreens ? 45 : 6;
+        const auto Shot = [&](const TCHAR* Name) { if (bScreens) FScreenshotRequest::RequestScreenshot(Name, true, false); };
+        ++Frame;
+        if (Frame == 1) P->SelectMenuRow(FPlayer::VibrationRow);
+        if (Frame == Hold)
+        {
+            Shot(TEXT("VibrationSetting.png"));
+            if (bScreens) for (const int32 Percent : {0, 50, 100})
+            {
+                Sampled();
+                TestTrue(TEXT("Hit the vibration slider"), ClickMenuWidget(P->ControlsMenu, TEXT("VibrationTrack"), Percent * .01f));
+                TestTrue(TEXT("Vibration follows the pointer"), P->Preferences.Vibration == Percent && FMath::IsNearlyEqual(Strength(), .01f * Percent));
+                TestEqual(TEXT("The pointer selects the row"), P->GetSelectedRow(), int32(FPlayer::VibrationRow));
+            }
+        }
+        if (Frame == Hold + 4) P->SelectMenuRow(FPlayer::MusicRow);
+        if (Frame == 2 * Hold + 4)
+        {
+            Shot(TEXT("MusicSetting.png"));
+            if (!bScreens) P->SetVolume(FPlayer::MusicRow, 40);
+            else for (const int32 Percent : {0, 100, 40})
+            {
+                TestTrue(TEXT("Hit the music slider"), ClickMenuWidget(P->ControlsMenu, FName(TEXT("Volume"), FPlayer::MusicRow + 1), Percent * .01f));
+                TestEqual(TEXT("Music follows the pointer"), P->Preferences.Volume[FPaddlePreferences::MusicVolume], Percent);
+            }
+        }
+        if (Frame < 2 * Hold + 10) return false;
+        // The player hears the change right away.
+        const auto* Music = World->GetGameInstance()->GetSubsystem<UPaddleMusic>();
+        TestTrue(TEXT("The slider reaches the music"), Music->Playing() == EPaddleMusic::Menu && FMath::IsNearlyEqual(
+            Music->Volume(EPaddleMusic::Menu), .4f * .8f * Music->GetFade().Gain(EPaddleMusic::Menu), .001f));
+        UGameplayStatics::DeleteGameInSlot(P->BindingsSlot, 0);
+        P->BindingsSlot = OriginalSlot;
+        P->Preferences = Original;
+        UPaddleRumble::SetMaster(Original.Vibration, true);
+        P->ApplyAudio();
+        TapKey(*P, EKeys::Escape);
+        P->HighlightHome(FPlayer::FreePlayRow);
+        P->ChooseHome(FPlayer::FreePlayRow);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleWaitForPlay(World, .3));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleMenuViewsTest, "PaddleLeague.Menu.Views",
     EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
@@ -8856,7 +9012,7 @@ bool FPaddleMenuViewsTest::RunTest(const FString& Parameters)
                     P->SelectMenuRow(Player::QualityRow);
                     break;
                 case 8:
-                    P->Preferences.Volume = {100,65,85,40,0};
+                    P->Preferences.Volume = {100,65,85,40,0,55};
                     P->SelectMenuRow(Player::EffectsRow);
                     break;
                 case 9:

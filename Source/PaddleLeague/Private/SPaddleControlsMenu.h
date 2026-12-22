@@ -72,5 +72,8 @@ private:
     int32 Pressed = INDEX_NONE;
     int32 Hovered = INDEX_NONE;
     float ReturnFade = 0.f;
+    int32 PreviousPage = INDEX_NONE;
+    float PageFade = 0.f;
+    FString SeasonHint;
     void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override;
 };

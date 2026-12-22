@@ -94,9 +94,13 @@ void APaddleControlsHUD::DrawHUD()
     }
 
     const auto* Car = Cast<APaddleCar>(Player->GetPawn());
-    Overlay->SetVisibility(Player->ShowingResults() ? EVisibility::Visible : EVisibility::HitTestInvisible);
+    const bool bResults = Player->ShowingResults();
+    Overlay->SetVisibility(bResults ? EVisibility::Visible : EVisibility::HitTestInvisible);
     Overlay->UpdateBallCam(Car && Car->IsBallCameraActive(), GetWorld()->GetTimeSeconds());
     auto& Match = Overlay->Match;
+    // Let progress settle into place as the winner's shot ends. The action
+    // list and its hit targets are live from the first frame.
+    Match.RecapReveal = bResults ? FMath::Min(1.f, Match.RecapReveal + GetWorld()->GetDeltaSeconds() / .16f) : 0.f;
     const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
     const auto* Lan = GetWorld()->GetGameState<APaddleLanState>();
     if (Player->IsHome() || Player->InLobby() || (!Lan && (!Game || !Game->IsDuel())))

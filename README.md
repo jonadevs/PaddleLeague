@@ -519,7 +519,7 @@ Pick a level for the whole season. It doesn't change the **Bot level** under **A
 | Drift | Modern Rally | Powerslider. Carries speed through corners and slides into turns. | Change the ball's direction late. |
 | Juno | Kestrel | Newcomer. Careful and a beat late. | Press from kickoff. |
 
-The screen shows the table, the next rival with their style and venue, and the results of the last round. Choose **Play round** to start. A round is an ordinary [offline duel](#offline-1v1) on the Standard layout with sudden-death overtime, and the scoreboard names your rival. At the final whistle the other three matches are decided and you see your new rank and points. **Standings** returns to the updated table. To leave an unfinished round, pause and choose **Back to season**.
+The screen shows the table, the next rival with their style and venue, and the results of the last round. Choose **Play round** to start. A round is an ordinary [offline duel](#offline-1v1) on the Standard layout with sudden-death overtime, and the scoreboard names your rival. At the final whistle the other three matches are decided and you see your new rank and points. **Standings** returns to the updated table. To leave an unfinished round, pause and choose **Back to season**. When you return to **Play**, highlight **Championship** to see your next round and rival, or that the season is complete.
 
 A win earns three points and a loss none. Drivers level on points are separated by their results against each other, then goal difference, then goals scored, then an order drawn at the start of the season. The table names the deciding rule. After round seven it marks the top four.
 

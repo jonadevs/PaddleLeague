@@ -784,6 +784,16 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
             AddInfo(FString::Printf(TEXT("After round %d: "), Round) + TableText(Season));
             return Next(8);
         }
+        if (Stage == 11)
+        {
+            if (Frame == Pause) Shoot(TEXT("ChampionshipHome"));
+            if (Frame < Pause + 4) return false;
+            FDriver::SetCourt(*P, Map, Layout, Scenery);
+            FDriver::UseCareer(*P, Original.Get());
+            P->ChooseHome(0);
+            FDriver::FinishEntry(*P);
+            return true;
+        }
         if (Frame == Pause) Shoot(Round == FPaddleSeason::Rounds ? TEXT("ChampionshipFinal") : TEXT("ChampionshipTable"));
         if (Frame < Pause + 4) return false;
         if (Round == FPaddleSeason::Rounds)
@@ -798,11 +808,7 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The menu is back on Championship"), P->GetHomePage() == APaddlePlayerController::EHomePage::Play &&
             P->GetHomeChoice() == APaddlePlayerController::ChampionshipRow);
         TestTrue(TEXT("Play 1v1 keeps its own level"), P->GetBotLevel() == P->GetPreferences().BotLevel);
-        FDriver::SetCourt(*P, Map, Layout, Scenery);
-        FDriver::UseCareer(*P, Original.Get());
-        P->ChooseHome(0);
-        FDriver::FinishEntry(*P);
-        return true;
+        return Next(11);
     }));
     return true;
 }

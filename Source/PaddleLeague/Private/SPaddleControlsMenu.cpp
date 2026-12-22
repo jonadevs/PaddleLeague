@@ -13,6 +13,8 @@
 #include "Misc/App.h"
 #include "PaddlePlayerController.h"
 #include "PaddleCareer.h"
+#include "PaddleChampionship.h"
+#include "PaddleRivals.h"
 #include "PaddleSkins.h"
 #include "PaddleBoost.h"
 #include "PaddleOnline.h"
@@ -970,7 +972,9 @@ TSharedRef<SWidget> SPaddleControlsMenu::MakeAction(const TCHAR* Title, int32 Ro
                     const bool Sony = Pad && Player->UsesPlayStation();
                     if (Row == ClearAction) Key = Sony ? TEXT("Triangle    ") : Pad ? TEXT("Y    ") : TEXT("Del    ");
                     if (Row == HomeAction) Key = Sony ? TEXT("Square    ") : Pad ? TEXT("X    ") : TEXT("M    ");
-                    if (Row == SwitchModeAction && Pad) Key = Sony ? TEXT("Share    ") : TEXT("View    ");
+                    if (Row == SwitchModeAction && Pad) Key = Sony ? TEXT("Create    ") : TEXT("View    ");
+                    if (Row == FPlayer::ControlCount+1 && Player.IsValid() && Player->ResultsActive())
+                        return FText::FromString(TEXT("Results"));
                     return FText::FromString(Key + Title);
                 })
                 ])
@@ -1000,7 +1004,8 @@ FText SPaddleControlsMenu::GetStatus() const
         default: return FText::FromString(TEXT("Reset all five volumes."));
         }
     }
-    if (Row == FPlayer::ControlCount+1) return FText::FromString(Player->IsHome() ? TEXT("Return to the main menu.") : TEXT("Resume play."));
+    if (Row == FPlayer::ControlCount+1) return FText::FromString(Player->IsHome() ? TEXT("Return to the main menu.") :
+        Player->ResultsActive() ? TEXT("Return to match results.") : Player->IsInDuel() ? TEXT("Resume play.") : TEXT("Back to pause."));
     if (Row < FPlayer::ControlCount)
     {
         if (!Player->EditingGamepad())
@@ -1134,6 +1139,25 @@ namespace
 void SPaddleHome::Construct(const FArguments& Arguments)
 {
     Player = Arguments._Player;
+    if (Player.IsValid() && Player->OnHomePage() && !Player->IsPickingCourt())
+    {
+        PreviousPage = int32(Player->GetHomePage());
+        // Home is rebuilt after closing Career or the standings. Read once for
+        // this player, without opening a new season or doing I/O while painting.
+        if (const auto* Save = Player->LoadedCareer(); Save && Save->Current().Id.IsValid())
+        {
+            const auto* Championship = Player->GetChampionship();
+            if (Championship->HasSeason())
+            {
+                const auto& Season = Championship->Season();
+                const int32 Round = Season.Round();
+                if (Round == FPaddleSeason::Rounds) SeasonHint = TEXT("Season complete  ·  View standings");
+                else if (const auto* Next = Season.PlayerFixture(Round))
+                    SeasonHint = FString::Printf(TEXT("Round %d of %d  ·  vs %s"),Round+1,FPaddleSeason::Rounds,
+                        PaddleRivals::Get(Next->Opponent(0)).Name);
+            }
+        }
+    }
     if (Player.IsValid() && (Player->IsPickingCourt() ||
         (Player->IsHome() && !Player->IsGarage() && !Player->IsConfirmingLeave()))) LoadThumbnails();
     if (Player.IsValid() && Player->IsConfirmingLeave())
@@ -1149,6 +1173,14 @@ void SPaddleHome::Tick(const FGeometry& Geometry, double Time, float DeltaTime)
     if (Player.IsValid() && Player->IsPickingCourt())
         CourtPreview.SetResourceObject(Player->RefreshMenuPreview());
     ReturnFade = FMath::Max(0.f, ReturnFade - DeltaTime * 5.f);
+    // Keep the car, title, court and all hit targets still while rows change.
+    PageFade = FMath::Max(0.f, PageFade - DeltaTime * 3.f);
+    if (Player.IsValid() && Player->OnHomePage() && PreviousPage != int32(Player->GetHomePage()))
+    {
+        PreviousPage = int32(Player->GetHomePage());
+        PageFade = .32f;
+        Hovered = INDEX_NONE;
+    }
     Invalidate(EInvalidateWidgetReason::Paint);
     if (!Player.IsValid()) SetCanTick(false);
 }
@@ -1285,17 +1317,18 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bConfirm = Player->IsConfirmingLeave();
     const FHomeLayout Layout(G, *Player.Get());
     const auto O = Layout.Origin;
+    float PageOpacity = 1.f;
     const auto Geo = [&](FVector2f Pos, FVector2f Size)
     {
         return G.ToPaintGeometry(Size,FSlateLayoutTransform(Layout.Scale,Pos*Layout.Scale));
     };
     const auto Box = [&](FVector2f Pos, FVector2f Size, FLinearColor Color)
     {
-        FSlateDrawElement::MakeBox(Out,++Layer,Geo(Pos,Size),&Touring::Button,ESlateDrawEffect::None,Color);
+        FSlateDrawElement::MakeBox(Out,++Layer,Geo(Pos,Size),&Touring::Button,ESlateDrawEffect::None,Color.CopyWithNewOpacity(Color.A*PageOpacity));
     };
     const auto TextAt = [&](FVector2f Center, const FString& Text, int32 Pt, FLinearColor Color, float Width, bool Script = false)
     {
-        Touring::Label(G,Out,Layer,Layout.Scale,Center,Text,Script ? Touring::Title(Pt) : Font(Pt),Color,Width);
+        Touring::Label(G,Out,Layer,Layout.Scale,Center,Text,Script ? Touring::Title(Pt) : Font(Pt),Color.CopyWithNewOpacity(Color.A*PageOpacity),Width);
     };
     const int32 Active = Player->GetHomeChoice();
     const auto Action = [&](FVector2f P, FVector2f Size, int32 Index, const FString& Text, int32 Pt)
@@ -1587,6 +1620,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         if (bBike && Row == FPlayer::GarageRow) return {Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock")};
         return HomeText(Row);
     };
+    PageOpacity = 1.f - PageFade;
     if (Layout.bShortcuts)
     {
         const bool Pad = Player->UsesMenuGamepad();
@@ -1641,6 +1675,7 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         const auto Accent = Selected ? Pine : Honey;
         if (Row == FPlayer::MapRow)
         {
+            TGuardValue<float> KeepCourt(PageOpacity,1.f);
             Box(B,Size,Selected ? Honey : Surface);
             const auto Venue = Player->GetActiveVisualStyle();
             if (Thumbnails.IsValidIndex(int32(Venue)) && Thumbnails[int32(Venue)].GetResourceObject())
@@ -1680,8 +1715,9 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     }
     // One line under the rows: what the highlighted entry does, or why it could not.
     const FString& Feedback = Player->GetMenuFeedback();
+    const FString Hint = Active == FPlayer::ChampionshipRow && !SeasonHint.IsEmpty() ? SeasonHint : FString(TextOf(Active).Hint);
     TextAt(Axis+FVector2f(0,Player->GetHomePage() == FPlayer::EHomePage::Main ? 440.f : Layout.Bottom()+16),
-        Feedback.IsEmpty() ? FString(TextOf(Active).Hint) : Feedback,13,Feedback.IsEmpty() ? Cream : Honey,316);
+        Feedback.IsEmpty() ? Hint : Feedback,13,Feedback.IsEmpty() ? Cream : Honey,316);
     if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
     return Layer;
 }

@@ -690,7 +690,9 @@ namespace
     void FPainter::CareerRecap(const FPaddleMatchHUD& Match, const UPaddleCareerSave& Save)
     {
         const auto* Recap = Save.RecapFor(Match.Score.Stats.MatchId);
-        const Vec P = L.Origin + Vec(482, Match.bOnline ? 487 : 129);
+        const float Ease = Match.bOnline ? 1.f : FMath::SmoothStep(0.f,1.f,Match.RecapReveal);
+        const Vec P = L.Origin + Vec(482, Match.bOnline ? 487.f : 121.f + 8.f*Ease);
+        TGuardValue<FLinearColor> RestoreTint(Tint, Tint.CopyWithNewOpacity(Tint.A*(.55f + .45f*Ease)));
         if (Save.bReadOnly || Save.bSaveFailed)
         {
             Box(P,{740,48},Panel);
@@ -703,19 +705,25 @@ namespace
         {
             Touring::Label(G,Out,Layer,L.Scale,Center,Value,Touring::Font(Pt),Ink*Tint,MaxWidth);
         };
+        const auto& All = Save.Current().Tables[0];
+        const auto& Stats = All.Recent[0].Stats;
         if (Match.bOnline)
         {
-            // Only the local player's progress. Keep votes, diagnostics and chat unobstructed.
+            // The local profile can differ from the name in the room. Keep
+            // this strip below the totals and clear of votes and Quick Chat.
             Box(P,{740,48},Panel);
-            Label(P+Vec(20,24),TEXT("CAREER"),12,Honey);
-            Text(P+Vec(286,24),Recap->bFaster ? TEXT("New fastest goal  ·  ") + Recap->Highlight :
-                Recap->Highlight,15,Recap->bFaster ? Honey : Cream,330);
-            Box(P+Vec(464,12),{1,24},Rule);
-            Text(P+Vec(602,24),Recap->Progress,15,Recap->bLongerStreak ? Honey : Cream,248);
+            Text(P+Vec(92,14),TEXT("CAREER"),10,Honey,162);
+            Text(P+Vec(92,33),Save.Current().Name,13,Cream,162);
+            Box(P+Vec(184,10),{1,28},Rule);
+            const auto Stat = Recap->bFaster ? TEXT("New fastest  ·  ") + Recap->Highlight :
+                Stats.FastestKmh ? TEXT("Fastest goal  ·  ") + Recap->Highlight : Stats.Points() ? Recap->Highlight :
+                FString::Printf(TEXT("%d W   /   %d L"),All.Wins,All.Losses);
+            Text(P+Vec(350,24),Stat,15,Recap->bFaster ? Honey : Cream,304);
+            Box(P+Vec(516,10),{1,28},Rule);
+            Text(P+Vec(628,24),Recap->Progress,15,Recap->bLongerStreak ? Honey : Cream,206);
             return;
         }
 
-        const auto& Stats = Save.Current().Tables[0].Recent[0].Stats;
         const FLinearColor Paper = Recap->bFaster ? Honey : Cream;
         Box(P,{364,116},Paper,0,&Touring::Button);
         const Vec R = P + Vec(376,0);

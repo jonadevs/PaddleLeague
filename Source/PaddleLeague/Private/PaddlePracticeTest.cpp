@@ -1709,11 +1709,11 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
 
     enum class EStep { Countdown, Go, Play, Pause, Resume, Defence, Save, Pad, Bump, Impact, Return,
         Counter, PlayerOut, Lead, Restart, Celebrate,
-        NewKickoff, LateShot, Final, Rematch, Extra, CheckCareer, Expire, GoldenGoal, BotAttack, Result, Training };
+        NewKickoff, LateShot, Final, Rematch, Extra, CheckCareer, Expire, GoldenGoal, BotAttack, Result, Training, Leave };
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep(
         [=, this, Step = EStep::Countdown, Since = World->GetTimeSeconds(), SavedClock = 0., PausedFrames = 0,
             Preview = FVector::ZeroVector, SawReplay = false, SawCrossing = false, MusicOff = 0,
-            WinCaptured = false, LossCaptured = false, CareerFrames = 0]() mutable
+            WinCaptured = false, LossCaptured = false, CareerFrames = 0, ResultFrames = 0]() mutable
         {
             const double Now = World->GetTimeSeconds();
             const double Age = Now - Since;
@@ -1914,6 +1914,9 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 if (!WinCaptured && FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
                 {
                     if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) return false;
+                    if (++ResultFrames == 1) Capture(TEXT("ResultsEnter.png"));
+                    if (ResultFrames < 52) return false;
+                    ResultFrames = 0;
                     Capture(TEXT("ResultsWin.png"));
                     WinCaptured = true;
                     return false;
@@ -1977,6 +1980,8 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 if (!LossCaptured && FParse::Param(FCommandLine::Get(), TEXT("PaddleDuelScreens")))
                 {
                     if (CastChecked<APaddlePlayerController>(Player)->Cinema.Active()) return false;
+                    if (++ResultFrames < 52) return false;
+                    ResultFrames = 0;
                     Capture(TEXT("ResultsLoss.png"));
                     LossCaptured = true;
                     return false;
@@ -1996,6 +2001,13 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                     && Career->Current().Tables[3].Recent.Num() >= 2 && Career->Current().Tables[3].Recent[0].bOvertime
                     && !Career->Current().Tables[3].Recent[0].Won() && Career->Current().Tables[3].Recent[1].Won());
                 TapKey(*Player, EKeys::Escape);
+                break;
+            case EStep::Leave:
+                if (LossCaptured && ++ResultFrames < 64)
+                {
+                    if (ResultFrames == 60) Capture(TEXT("ResultsSettings.png"));
+                    return false;
+                }
                 TapKey(*Player, EKeys::Gamepad_Special_Left);
                 TestTrue(TEXT("Menu restores separate training"), !Game->IsDuel() && !Game->GetBot() && !World->IsPaused());
                 return true;
@@ -5262,16 +5274,17 @@ bool FPaddleProgressionTest::RunTest(const FString& Parameters)
             TestEqual(TEXT("Settings restores focus"), P->GetPauseChoice(), 2);
             TapKey(*P,EKeys::Gamepad_DPad_Up);
         }
-        if (Frame == 16 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("TryStriker.png"),true,false);
-        if (Frame == 20)
+        const int32 Accept = Screens ? 84 : 20;
+        if (Frame == Accept-4 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("TryStriker.png"),true,false);
+        if (Frame == Accept)
         {
             TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
             if (!TestTrue(TEXT("Start Striker on Standard"), !World->IsPaused() && !Game->InTutorial() &&
                 Run.Active == EPaddleDrill::Shot && P->GetSelectedMap() == EPaddleMap::Standard)) return true;
             Run.LoadRecords(Slot);
         }
-        if (Frame == 40) SendKey(*P,EKeys::W,IE_Pressed);
-        if (Frame <= 40 || !Run.Finished)
+        if (Frame == Accept+20) SendKey(*P,EKeys::W,IE_Pressed);
+        if (Frame <= Accept+20 || !Run.Finished)
         {
             if (Frame <= 4000) return false;
             AddError(TEXT("Timed out driving to the goal"));
@@ -5287,8 +5300,8 @@ bool FPaddleProgressionTest::RunTest(const FString& Parameters)
             TapKey(*P,EKeys::Gamepad_DPad_Down);
             TestEqual(TEXT("Then down selects 1v1"), P->GetPauseChoice(), 4);
         }
-        if (ResultFrames == 20 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("DrillMatch.png"),true,false);
-        if (ResultFrames < 25) return false;
+        if (ResultFrames == Accept-4 && Screens) FScreenshotRequest::RequestScreenshot(TEXT("DrillMatch.png"),true,false);
+        if (ResultFrames < Accept) return false;
         if (Screens) ClickOverlay(World,1040,558);
         else TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
         TestTrue(TEXT("The drill leads to a duel at the saved level"), Game->IsDuel() && !World->IsPaused() &&

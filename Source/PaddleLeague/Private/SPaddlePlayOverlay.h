@@ -39,6 +39,7 @@ struct FPaddleMatchHUD
     FString RivalName;
     int32 ChampionshipRound = 0;
     FString RoundSummary;
+    float RecapReveal = 0;
     struct FTag
     {
         FVector2f Position;

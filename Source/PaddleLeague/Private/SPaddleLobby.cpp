@@ -594,7 +594,7 @@ int32 SPaddleLobby::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
         FString::Printf(TEXT("%d minutes"),Lobby.Minutes),Lobby.bUnlimited ? TEXT("Unlimited") : TEXT("Standard"),
         Lobby.bReplays ? TEXT("On") : TEXT("Off"),
         Player->CopiedUntil > FPlatformTime::Seconds() ? TEXT("Copied") : TEXT("Copy"),TEXT("Leave"),
-        Lobby.bUneven ? TEXT("1v2") : Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change Car"),
+        Lobby.bUneven ? TEXT("1v2") : Lobby.bDoubles ? TEXT("2v2") : TEXT("1v1"), TEXT("Change car"),
         PaddleBotName(Lobby.Difficulty), TEXT("+ Add bot"), TEXT("+ Add bot"),
         Value(SeriesLength), Lobby.BestOf > 1 ? Value(Rotation) : FString(TEXT("Off")),
         Lobby.BestOf > 1 ? Value(BreakTime) : FString(TEXT("Off")), Value(TeamRotation),

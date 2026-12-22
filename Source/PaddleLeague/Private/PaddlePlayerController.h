@@ -350,6 +350,7 @@ public:
     static constexpr int32 PracticeResult = 5;
     EPaddleDrill ResultDrill() const;
     bool HasResultChoice(int32 Choice) const;
+    bool ResultsActive() const;
     bool ShowingResults() const;
     void FocusResult(int32 Choice);
     void ChooseResult(int32 Choice);
@@ -637,7 +638,6 @@ private:
     bool bLeaveFocused = false;
     int32 ResultChoice = 0;
     bool bResultPointer = false;
-    bool ResultsActive() const;
     bool HandleResultInput(FKey Key);
     bool bTestingStick = false;
     void EndStickTest();

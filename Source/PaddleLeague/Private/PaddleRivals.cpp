@@ -2,22 +2,25 @@
 
 TConstArrayView<FPaddleRival> PaddleRivals::All()
 {
+    // The number after the colour is the strength for simulated fixtures. PaddleLeague.Championship.Strength measures
+    // how they really do against a plain bot. A change that sounds like an advantage can turn out to be the opposite.
     // Each lean moves one or two habits and leaves the rest of the level alone. Where a level lacks the skill
     // altogether (Rookie and Amateur never jump at the ball, Rookie never boosts), the lean brings in a mild form of it.
     static const FPaddleRival Roster[] = {
         {TEXT("Apex"), TEXT("Kestrel"), TEXT("All-rounder"),
-            TEXT("Reads the play a touch sooner than the rest and tracks every shot to its own goal line."),
+            TEXT("Tracks every shot to its own goal line and wastes neither time nor boost."),
             TEXT("Nothing easy to exploit. Take the safe shot and get back in goal early."),
             {255,217,133}, .8, [](FPaddleBotProfile& P)
             {
-                P.FarReaction *= .8;
-                P.NearReaction *= .8;
                 P.bCoversGoal = true;
+                // Rookie and Amateur don't manage their boost, so there Apex looks at the play more often instead.
+                if (P.BoostReserve > 0.) P.BoostReserve += 15.;
+                else P.FarReaction *= .8, P.NearReaction *= .8;
             }},
         {TEXT("Nova"), TEXT("Vesper"), TEXT("High flyer"),
             TEXT("Leaves the ground for high balls that others wait for, and never flips into a low one."),
             TEXT("Keep the ball on the floor. Lofted shots play to Nova's strength."),
-            {196,168,255}, .35, [](FPaddleBotProfile& P)
+            {196,168,255}, .5, [](FPaddleBotProfile& P)
             {
                 P.bJumps = true;
                 P.StrikeWindow = 0.;
@@ -29,7 +32,7 @@ TConstArrayView<FPaddleRival> PaddleRivals::All()
         {TEXT("Blitz"), TEXT("Argent"), TEXT("Early challenger"),
             TEXT("Goes straight at the ball from far out instead of lining up, and spends boost to get there."),
             TEXT("Wait for the lunge, touch the ball past Blitz, then drive into the space left behind."),
-            {255,122,96}, .3, [](FPaddleBotProfile& P)
+            {255,122,96}, 0., [](FPaddleBotProfile& P)
             {
                 P.CommitDistance = 900.;
                 P.MaxThrottle = FMath::Min(1., P.MaxThrottle + .08);
@@ -48,7 +51,7 @@ TConstArrayView<FPaddleRival> PaddleRivals::All()
         {TEXT("Echo"), TEXT("Rampart"), TEXT("Goalkeeper"),
             TEXT("Drops back early, covers the goal line and hoards boost for the save."),
             TEXT("Echo is slow going forward. Build the attack patiently and shoot from an angle."),
-            {159,238,140}, .05, [](FPaddleBotProfile& P)
+            {159,238,140}, .5, [](FPaddleBotProfile& P)
             {
                 P.bBoosts = true;
                 P.BoostReserve = FMath::Max(P.BoostReserve, 0.) + 30.;

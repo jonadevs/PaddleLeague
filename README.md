@@ -467,7 +467,7 @@ Pick a level for the whole season. It doesn't change the **Play 1v1** difficulty
 
 | Rival | Car | Style | How to beat them |
 |---|---|---|---|
-| Apex | Kestrel | All-rounder. Reads the play sooner and covers the goal line. | Take the safe shot and get back in goal early. |
+| Apex | Kestrel | All-rounder. Covers the goal line and wastes neither time nor boost. | Take the safe shot and get back in goal early. |
 | Nova | Vesper | High flyer. Goes up for high balls and never flips into a low one. | Keep the ball on the floor. |
 | Blitz | Argent | Early challenger. Attacks the ball from far out and spends boost to get there. | Wait for the lunge, touch the ball past and use the space. |
 | Vortex | Manta | Rebound reader. Drives to where the ball will be, off the walls included. | Stop the ball or turn it back. |

@@ -777,4 +777,69 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Measures how strong the rivals really are, which the walkthrough cannot: full matches against a plain bot, each from
+// its own kickoff order. Takes minutes, so it only plays with -RivalDuels=<seeds>. -RivalDriver=<n> picks one rival,
+// 0 the level itself for comparison, and -RivalLast=<n> extends that to a range. -RivalLevel and -RivalOpponent set the two levels, Pro by default.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleRivalStrengthTest, "PaddleLeague.Championship.Strength",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FPaddleRivalStrengthTest::RunTest(const FString& Parameters)
+{
+    auto* World = AutomationCommon::GetAnyGameWorld();
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    auto* P = World ? Cast<APaddlePlayerController>(World->GetFirstPlayerController()) : nullptr;
+    const TCHAR* Args = FCommandLine::Get();
+    int32 Seeds = 0, First = 0, Last = PaddleRivals::Count, Level = int32(EPaddleBotLevel::Pro), Against = Level;
+    if (!FParse::Value(Args, TEXT("RivalDuels="), Seeds) || Seeds <= 0)
+    {
+        AddInfo(TEXT("Not measured. Add -RivalDuels=<seeds> to play the matches."));
+        return true;
+    }
+    if (FParse::Value(Args, TEXT("RivalDriver="), First)) Last = First;
+    FParse::Value(Args, TEXT("RivalLast="), Last);
+    FParse::Value(Args, TEXT("RivalLevel="), Level);
+    FParse::Value(Args, TEXT("RivalOpponent="), Against);
+    if (!TestTrue(TEXT("A local game and valid choices"), Game && P && !Game->IsLan() && P->GetPawn<APaddleCar>() && First >= 0 && First <= Last && Last <= PaddleRivals::Count &&
+        FMath::IsWithin(Level, 0, int32(EPaddleBotLevel::Count)) && FMath::IsWithin(Against, 0, int32(EPaddleBotLevel::Count)))) return false;
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddleSeasonStep([=, this, Driver = First, Seed = 0, Wins = 0, For = 0, Lost = 0,
+        bPlaying = false, Scores = FString()]() mutable
+    {
+        auto* Car = P->GetPawn<APaddleCar>();
+        if (!bPlaying)
+        {
+            Game->ReturnToTraining();
+            Game->SetMatchSeed(1000 + Seed * 97);
+            Game->StartDuel();
+            Game->SkipIntroduction();
+            auto* Bot = Game->GetBot();
+            Bot->BotLevel = EPaddleBotLevel(Level);
+            if (Driver) Bot->BotProfile = PaddleRivals::Profile(Driver, Bot->BotLevel);
+            Car->BotLevel = EPaddleBotLevel(Against);
+            Car->SetBotDriver(true);
+            bPlaying = true;
+            return false;
+        }
+        if (Game->GetPhase() != EDuelPhase::Finished) return false;
+        bPlaying = false;
+        const int32 Own = Game->GetBotGoals(), Other = Game->GetPlayerGoals();
+        Wins += Own > Other;
+        For += Own;
+        Lost += Other;
+        Scores += FString::Printf(TEXT(" %d-%d"), Own, Other);
+        if (++Seed < Seeds) return false;
+        // Logged at once, since a test's own messages only appear when it ends.
+        UE_LOG(LogTemp, Display, TEXT("Strength %s on %s against %s: %d of %d won, %d-%d,%s"), Driver ? PaddleRivals::Get(Driver).Name : TEXT("plain"),
+            PaddleBotName(EPaddleBotLevel(Level)), PaddleBotName(EPaddleBotLevel(Against)), Wins, Seeds, For, Lost, *Scores);
+        Seed = Wins = For = Lost = 0;
+        Scores.Reset();
+        if (++Driver <= Last) return false;
+        Car->BotLevel = EPaddleBotLevel::Amateur;
+        Car->SetPlayerDriver();
+        Game->SetMatchSeed(APaddleGameMode::DefaultMatchSeed);
+        Game->ReturnToTraining();
+        return true;
+    }));
+    return true;
+}
+
 #endif

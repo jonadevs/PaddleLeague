@@ -35,7 +35,7 @@ The [live backlog](../TODO.md) tracks priorities and outstanding playtests. The 
 - [PaddleRivals.cpp](../Source/PaddleLeague/Private/PaddleRivals.cpp) — names, cars, hints, strengths and how each one changes a level. The levels themselves are `FPaddleBotProfile::ForLevel` in [PaddleBot.cpp](../Source/PaddleLeague/Private/PaddleBot.cpp).
 - [PaddleChampionship.cpp](../Source/PaddleLeague/Private/PaddleChampionship.cpp) — the versioned save, the match under way and the controller functions. A result counts only for the match that was started from the championship, and only once.
 - [SPaddleChampionship.cpp](../Source/PaddleLeague/Private/SPaddleChampionship.cpp) — the screen. Open it with `APaddlePlayerController::ShowChampionship()` from the main menu or with `-Championship`.
-- [PaddleChampionshipTest.cpp](../Source/PaddleLeague/Private/PaddleChampionshipTest.cpp) — the tests.
+- [PaddleChampionshipTest.cpp](../Source/PaddleLeague/Private/PaddleChampionshipTest.cpp) — the tests. `Championship.Strength` measures the rivals against a plain bot, but only with `-RivalDuels=<seeds>`, because it plays full matches.
 
 ## Playoffs
 

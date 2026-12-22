@@ -345,8 +345,10 @@ public:
     bool InputKey(const FInputKeyEventArgs& Args) override;
     void PostProcessInput(float DeltaTime, bool bGamePaused) override;
     int32 GetResultChoice() const { return ResultChoice; }
-    // Continue, car and settings in a season. Other matches also offer
+    // Standings, car and settings in a season. Other matches also offer
     // Career (or a lobby vote) and a way out to the menu.
+    static constexpr int32 PracticeResult = 5;
+    EPaddleDrill ResultDrill() const;
     bool HasResultChoice(int32 Choice) const;
     bool ShowingResults() const;
     void FocusResult(int32 Choice);
@@ -567,6 +569,7 @@ private:
     friend class FPaddleFirstLaunchTest;
     friend class FPaddleFirstMatchTest;
     friend class FPaddleProgressionTest;
+    friend class FPaddleResultViewsTest;
     friend class FPaddleArcadeTest;
     friend class FPaddleOfflineTeamsTest;
     friend class FPaddleHomeViewsTest;

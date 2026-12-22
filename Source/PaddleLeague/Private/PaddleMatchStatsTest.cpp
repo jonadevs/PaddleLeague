@@ -154,6 +154,13 @@ bool FPaddleCareerTest::RunTest(const FString& Parameters)
     const auto* Defence = Save->RecapFor(Score.Stats.MatchId);
     TestTrue(TEXT("Defensive credit for a scoreless match"), Defence && Defence->Highlight == TEXT("2 saves") &&
         Defence->Progress == TEXT("First match") && !Defence->bFaster);
+    Stats = {};
+    Stats.Goals = Stats.Shots = 1;
+    Score.Stats.MatchId = FGuid::NewGuid();
+    Score.Orange = 1;
+    TestTrue(TEXT("A slow goal can have no rounded speed"), Finish());
+    const auto* Slow = Save->RecapFor(Score.Stats.MatchId);
+    TestTrue(TEXT("A goal takes precedence over a shot"), Slow && Slow->Highlight == TEXT("1 goal") && !Slow->bFaster);
     // The title screen can now be the first reader of the file.
     TArray<uint8> Damaged;
     Damaged.Init(0xf1, 150);

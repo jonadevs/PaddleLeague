@@ -154,6 +154,10 @@ At full time, the recap compares this match with **All matches** for the active 
 
 After an offline duel, choose **View Career** with the mouse, **C** or **Y / Triangle**. Check any table, then use **Results** or **Esc / B / Circle** to return. Profile changes are available from the main menu. **Rematch** is still the first choice at full time.
 
+After a loss against a bot, **Try Striker** practises shooting if you didn't score. If you did, **Try Goalkeeper** practises saves. Click the drill, press **P** or **RB / R1**, or move right and confirm. Left returns to Rematch. Championship rounds lead to the standings instead.
+
+Run `PaddleLeague.Duel.MatchFlow` for a played win and an overtime loss. `PaddleLeague.Duel.ResultViews` uses fixed scores in a temporary profile to check a new fastest goal and streak together, a faster goal in defeat and a direct trip to Goalkeeper. Use `-PaddleDuelScreens` with rendering for the settled results, Career and drill clicks.
+
 ### Match statistics
 
 Hold **Tab** or **View / Create** in a duel, 1v1, 1v2 or 2v2 to see both teams. The table opens automatically at the final whistle. The host awards 100 points per goal, 50 per assist or save and 10 per shot. The highest-scoring player on the winning team earns MVP. Ties share the award and zero points earn no award.

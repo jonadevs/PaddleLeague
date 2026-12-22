@@ -54,6 +54,13 @@ FPaddleCareerRecap FPaddleCareerRecap::Make(const FPaddleCareerTable& Table, int
         else
             Result.Detail = FString::Printf(TEXT("Career best  ·  %d km/h"), Table.Totals.FastestKmh);
     }
+    else if (Stats.Goals)
+    {
+        // A ball that barely crosses the line can round down to 0 km/h.
+        Result.Highlight = Stats.Goals == 1 ? FString(TEXT("1 goal")) : FString::Printf(TEXT("%d goals"), Stats.Goals);
+        Result.Detail = Table.Totals.Goals == 1 ? FString(TEXT("First career goal")) :
+            FString::Printf(TEXT("Career goals  ·  %d"), Table.Totals.Goals);
+    }
     else if (Stats.Saves)
     {
         Result.Highlight = Stats.Saves == 1 ? FString(TEXT("1 save")) : FString::Printf(TEXT("%d saves"), Stats.Saves);
@@ -75,9 +82,9 @@ FPaddleCareerRecap FPaddleCareerRecap::Make(const FPaddleCareerTable& Table, int
     }
     else
     {
-        Result.Highlight = Match.bOvertime ? TEXT("Overtime") : TEXT("Full time");
-        Result.Detail = Match.bOvertime ? TEXT("Level after regulation") :
-            Match.Won() ? TEXT("Team victory") : TEXT("Try Striker in Challenges");
+        Result.Highlight = Match.bOvertime ? TEXT("Overtime") : Match.Won() ? TEXT("Team victory") : TEXT("Full time");
+        Result.Detail = Match.bOvertime ? FString(TEXT("Decided by one goal")) :
+            FString::Printf(TEXT("%d goals for   /   %d against"),Match.ForGoals,Match.Against);
     }
 
     if (Table.Streak >= 2)

@@ -155,6 +155,7 @@ private:
     friend class APaddleLanState; // Publishes series results in all builds.
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FPaddleDuelTest;
+    friend class FPaddleResultViewsTest;
     friend class FPaddleCinemaTest;
     friend class FPaddleRepeatableMatchTest;
     friend struct FPaddleChampionshipDriver;

@@ -54,16 +54,17 @@ namespace
 
     Vec ResultButton(int32 Row) { return Vec(76,312+68*Row); }
     const Vec ResultSize(332,62);
+    const Vec PracticeButton(890,533);
 
     int32 HitResult(const FGeometry& G, const FPointerEvent& E, const APaddlePlayerController& Player)
     {
         const FLayout L(G);
         const Vec P = Vec(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / L.Scale - L.Origin;
         int32 Row = 0;
-        for (int32 Choice = 0; Choice < 5; ++Choice)
+        for (int32 Choice = 0; Choice <= APaddlePlayerController::PracticeResult; ++Choice)
         {
             if (!Player.HasResultChoice(Choice)) continue;
-            const Vec D = P-ResultButton(Row++);
+            const Vec D = P-(Choice == APaddlePlayerController::PracticeResult ? PracticeButton : ResultButton(Row++));
             if (D.X >= 0 && D.Y >= 0 && D.X <= ResultSize.X && D.Y <= ResultSize.Y) return Choice;
         }
         return INDEX_NONE;
@@ -801,11 +802,12 @@ namespace
         }
         int32 Row = 0;
         const auto Action = [&](const TCHAR* Name, const TCHAR* Shortcut, const TCHAR* Xbox, const TCHAR* PS,
-                                bool Active, bool Face=true)
+                                bool Active, bool Face=true, bool Side=false)
         {
-            const Vec P = O+ResultButton(Row++);
+            const Vec P = O+(Side ? PracticeButton : ResultButton(Row++));
             const auto Ink = Active ? Pine : Cream;
             if (Active) Box(P,ResultSize,Honey,0,&Touring::Button);
+            else if (Side) Box(P,ResultSize,Touring::Surface,0,&Touring::Button);
             const FString Hint = Active ? (Sony ? TEXT("Cross") : Pad ? TEXT("A") : TEXT("Enter")) :
                 Sony ? PS : Pad ? Xbox : Shortcut;
             const bool RoundKey = Pad && (Active || Face) && !Sony;
@@ -821,6 +823,11 @@ namespace
             Action(TEXT("View Career"),TEXT("C"),TEXT("Y"),TEXT("Triangle"),Choice == 2);
         Action(TEXT("Settings"),TEXT("Esc"),TEXT("Menu"),TEXT("Options"),Choice == 3,false);
         if (Player.HasResultChoice(4)) Action(Match.bOnline ? TEXT("Leave match") : TEXT("Main Menu"),TEXT("M"),TEXT("X"),TEXT("Square"),Choice == 4);
+        if (const auto Drill = Player.ResultDrill(); Drill != EPaddleDrill::None)
+        {
+            const auto Hint = FString::Printf(TEXT("Try %s"), FPaddleDrill::Get(Drill).Name);
+            Action(*Hint,TEXT("P"),TEXT("RB"),TEXT("R1"),Choice == APaddlePlayerController::PracticeResult,false,true);
+        }
         const bool Choosing = State && State->Lobby.Players.ContainsByPredicate(
             [](const FPaddleSeat& Seat){ return Seat.bChoosingCar; });
         if (Choosing || Match.bVotedLobby || Match.bVotedRematch)

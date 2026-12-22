@@ -1991,6 +1991,7 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                     TestTrue(TEXT("Back to the loss"), Controller->ShowingResults());
                 }
                 TestNotNull(TEXT("Recap belongs to the loss"), Career->RecapFor(Game->GetMatchStats().MatchId));
+                TestTrue(TEXT("A scoreless loss offers Striker"), CastChecked<APaddlePlayerController>(Player)->ResultDrill() == EPaddleDrill::Shot);
                 TestTrue(TEXT("Rematch recorded separately including overtime"), Career->Current().Tables[3].Games() == PreviousBots + 2
                     && Career->Current().Tables[3].Recent.Num() >= 2 && Career->Current().Tables[3].Recent[0].bOvertime
                     && !Career->Current().Tables[3].Recent[0].Won() && Career->Current().Tables[3].Recent[1].Won());
@@ -2004,6 +2005,102 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
             return false;
         }));
     AddPaddleLastMinuteChecks(*this, World, [Game](double Seconds) { Game->Clock = Seconds; });
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPaddleResultViewsTest, "PaddleLeague.Duel.ResultViews",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+// MatchFlow plays a real win and loss. Here the exact scores and speeds are
+// fixtures so we can reproduce a double record and a record in defeat.
+bool FPaddleResultViewsTest::RunTest(const FString& Parameters)
+{
+    using C = APaddlePlayerController;
+    auto* World = AutomationCommon::GetAnyGameWorld();
+    auto* P = World ? Cast<C>(World->GetFirstPlayerController()) : nullptr;
+    auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
+    if (!P || !Game || Game->IsLan() || !P->GetPawn() || !Game->GetBall()) return false;
+    const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("PaddleDuelScreens"));
+    P->ShowHome();
+    const TStrongObjectPtr<UPaddleCareerSave> Original(P->GetCareer());
+    P->Career = UPaddleCareerSave::Load(TEXT(""));
+    auto* Save = P->GetCareer();
+    Save->SetName(TEXT("Morgan"),false);
+    FPaddleScore First;
+    First.Phase = EDuelPhase::Finished;
+    First.Stats.MatchId = FGuid::NewGuid();
+    First.Blue = 1;
+    First.Stats.Players[0].Goals = First.Stats.Players[0].Shots = 1;
+    First.Stats.Players[0].FastestKmh = 86;
+    TestTrue(TEXT("Seed an earlier win"), Save->Record(First,0,nullptr,EPaddleMap::Standard));
+    P->ChooseHome(C::DuelRow);
+    P->FinishEntry();
+    const auto SetScore = [Game](bool Win)
+    {
+        Game->BlueGoals = Win ? 3 : 2;
+        Game->OrangeGoals = Win ? 2 : 3;
+        auto& Us = Game->MatchTracker.Stats.Players[0];
+        auto& Rival = Game->MatchTracker.Stats.Players[1];
+        Us.Goals = Game->BlueGoals;
+        Us.Saves = 1;
+        Us.Shots = 5;
+        Us.FastestKmh = Win ? 106 : 114;
+        Rival.Goals = Game->OrangeGoals;
+        Rival.Shots = 4;
+        Rival.Saves = 2;
+        Game->Clock = 0;
+        Game->EndRegulation();
+    };
+    SetScore(true);
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=,this,Loss=false,Frame=0,Total=0]() mutable
+    {
+        if (++Total > 1200) { AddError(TEXT("Waiting for full time")); return true; }
+        if (P->Cinema.Active()) { TapKey(*P,EKeys::Enter); return false; }
+        if (!P->ShowingResults()) return false;
+        const int32 Wait = Screens ? 45 : 4;
+        if (++Frame == Wait && Screens)
+            FScreenshotRequest::RequestScreenshot(Loss ? TEXT("ResultsRecordLoss.png") : TEXT("ResultsRecords.png"), true, false);
+        if (Frame < Wait+4) return false;
+        const auto* Recap = Save->RecapFor(Game->GetMatchStats().MatchId);
+        if (!TestNotNull(TEXT("Result belongs to the active player"), Recap)) return true;
+        TestTrue(TEXT("Rematch starts selected"), P->GetResultChoice() == 0);
+        if (!Loss)
+        {
+            TestTrue(TEXT("Fastest goal and streak at once"), Recap->bFaster && Recap->bLongerStreak &&
+                Recap->Detail.Contains(TEXT("86")) && Save->Current().Tables[0].Streak == 2);
+            TestTrue(TEXT("No drill prompt on a win"), P->ResultDrill() == EPaddleDrill::None);
+            TapKey(*P,EKeys::Gamepad_FaceButton_Bottom);
+            if (!TestTrue(TEXT("One button rematches"), Game->GetPhase() == EDuelPhase::Countdown)) return true;
+            SetScore(false);
+            Frame = 0;
+            Loss = true;
+            return false;
+        }
+        TestTrue(TEXT("A loss keeps the new speed, ending the streak"), Recap->bFaster && !Recap->bLongerStreak &&
+            Recap->Detail.Contains(TEXT("106")) && Save->Current().Tables[0].Streak == 0);
+        TestTrue(TEXT("A loss after scoring offers Goalkeeper"), P->ResultDrill() == EPaddleDrill::Save);
+        TapKey(*P,EKeys::Gamepad_DPad_Right);
+        TestEqual(TEXT("Right reaches the drill"), P->GetResultChoice(), C::PracticeResult);
+        TapKey(*P,EKeys::Gamepad_DPad_Left);
+        TestEqual(TEXT("Left returns to Rematch"), P->GetResultChoice(), 0);
+        if (Screens) ClickOverlay(World,1056,564);
+        else TapKey(*P,EKeys::Gamepad_RightShoulder);
+        if (!TestTrue(TEXT("Start practice from a result"), P->BlendRemaining > 0)) return true;
+        P->FinishEntry();
+        TestTrue(TEXT("Goalkeeper on Standard"), Game->Challenges.Active == EPaddleDrill::Save &&
+            P->GetSelectedMap() == EPaddleMap::Standard && !World->IsPaused() && !P->bShowMouseCursor);
+        TestEqual(TEXT("Exactly three results"), Save->Current().Tables[0].Games(), 3);
+        return true;
+    }));
+    ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
+    {
+        P->ShowHome();
+        if (P->IsChallengeMenu()) P->ChooseHome(C::ChallengeBackRow);
+        P->Career = Original.Get();
+        P->ChooseHome(C::FreePlayRow);
+        P->FinishEntry();
+        return true;
+    }));
     return true;
 }
 

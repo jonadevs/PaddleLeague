@@ -1090,9 +1090,18 @@ void APaddlePlayerController::ProcessMenuStick()
         StickDirection, IE_Pressed, FPlatformTime::Cycles64()));
 }
 
+EPaddleDrill APaddlePlayerController::ResultDrill() const
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game || Game->IsLan() || ChampionshipRival() || Game->GetPhase() != EDuelPhase::Finished ||
+        Game->GetPlayerGoals() >= Game->GetBotGoals()) return EPaddleDrill::None;
+    return Game->GetMatchStats().Players[0].Goals ? EPaddleDrill::Save : EPaddleDrill::Shot;
+}
+
 bool APaddlePlayerController::HasResultChoice(int32 Choice) const
 {
-    return Choice >= 0 && Choice < 5 && (!ChampionshipRival() || (Choice != 2 && Choice != 4));
+    if (Choice == PracticeResult) return ResultDrill() != EPaddleDrill::None;
+    return Choice >= 0 && Choice < PracticeResult && (!ChampionshipRival() || (Choice != 2 && Choice != 4));
 }
 
 void APaddlePlayerController::FocusResult(int32 Choice)
@@ -1104,6 +1113,7 @@ void APaddlePlayerController::ChooseResult(int32 Choice)
 {
     if (!ShowingResults() || !HasResultChoice(Choice)) return;
     RecordCareerResult();
+    PlayMenuConfirm();
     ResultChoice = Choice;
     auto* State = GetWorld()->GetGameState<APaddleLanState>();
     if (Choice == 0)
@@ -1124,10 +1134,37 @@ void APaddlePlayerController::ChooseResult(int32 Choice)
     }
     else if (Choice == 3) ToggleControlsMenu();
     else if (Choice == 4) RequestHome();
+    else if (Choice == PracticeResult)
+    {
+        const auto Drill = ResultDrill();
+        // Reuse the paused menu handoff. This also restores a borrowed arcade
+        // court and clears the first-match level before a later duel.
+        ShowHome();
+        if (OnHomePage()) ChooseHome(ChallengesRow);
+        if (IsChallengeMenu()) ChooseHome(int32(Drill));
+    }
 }
 
 bool APaddlePlayerController::HandleResultInput(FKey Key)
 {
+    if (HasResultChoice(PracticeResult))
+    {
+        if (Key == EKeys::P || Key == EKeys::Gamepad_RightShoulder)
+        {
+            ChooseResult(PracticeResult);
+            return true;
+        }
+        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
+        {
+            FocusResult(PracticeResult);
+            return true;
+        }
+        if (ResultChoice == PracticeResult && (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left))
+        {
+            FocusResult(0);
+            return true;
+        }
+    }
     const bool Previous = Key == EKeys::Q || Key == EKeys::Gamepad_LeftShoulder;
     if (Previous || Key == EKeys::E || Key == EKeys::Gamepad_RightShoulder)
     {
@@ -1142,8 +1179,14 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     const bool Down = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
     if (Up || Down)
     {
-        do ResultChoice = (ResultChoice + (Up ? 4 : 1)) % 5;
-        while (!HasResultChoice(ResultChoice));
+        // The practice button is to the right of the list. Keep the usual
+        // wrap between Rematch and Main Menu for vertical navigation.
+        if (ResultChoice == PracticeResult) ResultChoice = 0;
+        else
+        {
+            do ResultChoice = (ResultChoice + (Up ? PracticeResult-1 : 1)) % PracticeResult;
+            while (!HasResultChoice(ResultChoice));
+        }
         return true;
     }
     if (!IsLan() && !ChampionshipRival() && (Key == EKeys::C || Key == EKeys::Gamepad_FaceButton_Top))

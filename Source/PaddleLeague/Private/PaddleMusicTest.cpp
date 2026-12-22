@@ -411,6 +411,23 @@ bool FPaddleMusicTest::RunTest(const FString& Parameters)
             return FPaddleMusicScene::Read(*P);
         };
         TestTrue(TEXT("Online lobby"), Read(EDuelPhase::Training, 300.f).Wanted() == E::Menu);
+        // The warm-up: quiet for whoever drives, music for whoever stays in the panel.
+        Lan->Cars[0] = Cast<APaddleCar>(P->GetPawn());
+        Lan->Lobby.Players.SetNum(2);
+        Lan->Lobby.Players[0].Name = TEXT("Host");
+        Lan->Lobby.Players[1].Name = TEXT("Guest");
+        Lan->Lobby.Players[1].bDriving = true;
+        Lan->Warmup.State = EPaddleWarmup::Live;
+        TestTrue(TEXT("In the panel while a friend warms up"), Read(EDuelPhase::Training, 300.f).Wanted() == E::Menu);
+        Lan->Lobby.Players[0].bDriving = true;
+        TestTrue(TEXT("Driving in the warm-up"), Read(EDuelPhase::Training, 300.f).Wanted() == E::None);
+        Lan->Warmup.State = EPaddleWarmup::Goal;
+        TestTrue(TEXT("Warm-up goal"), Read(EDuelPhase::Training, 300.f).Wanted() == E::None);
+        Lan->Lobby.Players[0].bDriving = false;
+        TestTrue(TEXT("Back in the panel"), Read(EDuelPhase::Training, 300.f).Wanted() == E::Menu);
+        Lan->Lobby.Players[1].bDriving = false;
+        Lan->Warmup.State = EPaddleWarmup::Closed;
+        Lan->Cars[0] = nullptr;
         TestTrue(TEXT("Online match"), Read(EDuelPhase::Playing, 61.f).Wanted() == E::None);
         TestTrue(TEXT("Online last minute"), Read(EDuelPhase::Playing, 42.f).Wanted() == E::LastMinute);
         TestEqual(TEXT("At the host's clock"), Read(EDuelPhase::Playing, 42.f).LayerPosition(), 18.);

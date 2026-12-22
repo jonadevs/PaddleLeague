@@ -25,7 +25,8 @@ FPaddleMusicScene FPaddleMusicScene::Read(const APaddlePlayerController& Player)
     const auto* Lan = World->GetGameState<APaddleLanState>();
     const auto* Game = World->GetAuthGameMode<APaddleGameMode>();
     // The camera is already on its way to the car while the menu still counts as open.
-    Scene.bMenu = (Player.IsHome() && !Player.IsLeavingHome()) || Player.IsGarage() || Player.InLobby();
+    Scene.bMenu = (Player.IsHome() && !Player.IsLeavingHome()) || Player.IsGarage() ||
+        Player.IsViewingCareer() || Player.InLobby();
     Scene.bHeld = World->IsPaused() || Player.Replay.Active() || Player.Cinema.Active();
     Scene.bGuided = Player.InGuidedPractice();
     if (Lan)

@@ -18,7 +18,7 @@ struct FPaddleMusicScene
 {
     static constexpr double LastSeconds = 60.;
 
-    // Home with all its pages, the Garage or the lobby.
+    // Home with all its pages, the Garage, Career from results or the lobby.
     bool bMenu = false;
     // A paused match, a goal replay or a cutscene.
     bool bHeld = false;

@@ -1934,8 +1934,10 @@ bool FPaddleDuelTest::RunTest(const FString& Parameters)
                 if (CareerFrames < 6) return false;
                 TestTrue(TEXT("Career opens without ending the duel"), Controller->IsViewingCareer() &&
                     !Controller->IsHome() && Phase == EDuelPhase::Finished);
+                TestTrue(TEXT("Career uses the menu theme from either entrance"), Music->Playing() == EPaddleMusic::Menu);
                 TapKey(*Player, EKeys::Gamepad_FaceButton_Right);
                 TestTrue(TEXT("Back restores the selected action"), Controller->ShowingResults() && Controller->GetResultChoice() == 2);
+                TestTrue(TEXT("Back fades out the theme at full time"), FPaddleMusicScene::Read(*Controller).Wanted() == EPaddleMusic::None);
                 TapKey(*Player, EKeys::Gamepad_FaceButton_Top);
                 TestTrue(TEXT("Pad shortcut opens Career"), Controller->IsViewingCareer());
                 TapKey(*Player, EKeys::Gamepad_DPad_Up);
@@ -2033,6 +2035,7 @@ bool FPaddleResultViewsTest::RunTest(const FString& Parameters)
     auto* Game = World ? World->GetAuthGameMode<APaddleGameMode>() : nullptr;
     if (!P || !Game || Game->IsLan() || !P->GetPawn() || !Game->GetBall()) return false;
     const bool Screens = FParse::Param(FCommandLine::Get(),TEXT("PaddleDuelScreens"));
+    const bool OriginalPlayStation = P->UsesPlayStation();
     P->ShowHome();
     const TStrongObjectPtr<UPaddleCareerSave> Original(P->GetCareer());
     P->Career = UPaddleCareerSave::Load(TEXT(""));
@@ -2073,6 +2076,26 @@ bool FPaddleResultViewsTest::RunTest(const FString& Parameters)
         if (++Frame == Wait && Screens)
             FScreenshotRequest::RequestScreenshot(Loss ? TEXT("ResultsRecordLoss.png") : TEXT("ResultsRecords.png"), true, false);
         if (Frame < Wait+4) return false;
+        if (Screens && Loss && Frame < Wait+14)
+        {
+            // Exercise the long button labels at the same scale as the mouse
+            // capture. No physical gamepad is needed for either prompt set.
+            if (Frame == Wait+4)
+            {
+                TestEqual(TEXT("Keyboard starts on Rematch"), P->GetResultChoice(), 0);
+                P->SetPlayStation(false);
+                TapKey(*P, EKeys::Gamepad_DPad_Right);
+            }
+            if (Frame == Wait+7) FScreenshotRequest::RequestScreenshot(TEXT("ResultsXbox.png"),true,false);
+            if (Frame == Wait+9)
+            {
+                P->SetPlayStation(true);
+                TapKey(*P, EKeys::Gamepad_DPad_Left);
+            }
+            if (Frame == Wait+12) FScreenshotRequest::RequestScreenshot(TEXT("ResultsPlayStation.png"),true,false);
+            return false;
+        }
+        if (Screens && Loss) P->SetPlayStation(OriginalPlayStation);
         const auto* Recap = Save->RecapFor(Game->GetMatchStats().MatchId);
         if (!TestNotNull(TEXT("Result belongs to the active player"), Recap)) return true;
         TestTrue(TEXT("Rematch starts selected"), P->GetResultChoice() == 0);
@@ -2106,6 +2129,7 @@ bool FPaddleResultViewsTest::RunTest(const FString& Parameters)
     }));
     ADD_LATENT_AUTOMATION_COMMAND(FPaddlePracticeStep([=]
     {
+        if (Screens) P->SetPlayStation(OriginalPlayStation);
         P->ShowHome();
         if (P->IsChallengeMenu()) P->ChooseHome(C::ChallengeBackRow);
         P->Career = Original.Get();

@@ -53,6 +53,7 @@ namespace
     using Touring::Font;
     const FSlateRoundedBoxBrush PromptOutline(FLinearColor::Transparent, 7.f, Cream, 1.6f);
     const FSlateRoundedBoxBrush DarkPrompt(FLinearColor::Transparent, 7.f, Pine, 1.6f);
+    const FSlateRoundedBoxBrush CardOutline(FLinearColor::Transparent, 12.f, Honey, 2.f);
     const FSlateColorBrush Solid(Cream);
     const FSlateColorBrush Scrim(Pine.CopyWithNewOpacity(.69f));
     const FSlateColorBrush Fallback(Pine.CopyWithNewOpacity(.88f));
@@ -965,20 +966,65 @@ namespace
     constexpr int32 EasierBot = -7;
     constexpr int32 HarderBot = -8;
     constexpr float BotArrowWidth = 40.f;
+    struct FHomeBox { FVector2f Pos, Size; };
+    struct FHomeText { const TCHAR* Label; const TCHAR* Hint = TEXT(""); };
+
+    FHomeText HomeText(int32 Row)
+    {
+        switch (Row)
+        {
+        case FPlayer::PlayRow: return {TEXT("Play")};
+        case FPlayer::PracticeRow: return {TEXT("Practice")};
+        case FPlayer::GarageRow: return {TEXT("Garage")};
+        case FPlayer::CareerRow: return {TEXT("Career")};
+        case FPlayer::SettingsRow: return {TEXT("Settings")};
+        case FPlayer::QuitRow: return {TEXT("Quit")};
+        case FPlayer::ChampionshipRow: return {TEXT("Championship"), TEXT("Seven rounds against named rivals")};
+        case FPlayer::BotsRow: return {TEXT("Against bots"), TEXT("1v1 or 2v2, offline")};
+        case FPlayer::OnlineRow: return {TEXT("Online with friends"), TEXT("Host or join with a private code")};
+        case FPlayer::ArcadeRow: return {TEXT("Arcade maps"), TEXT("1v1 on unusual courts")};
+        case FPlayer::DuelRow: return {TEXT("1v1"), TEXT("Five minutes on the court below")};
+        case FPlayer::DoublesRow: return {TEXT("2v2"), TEXT("Lobby with three bots, ready to go")};
+        case FPlayer::BotLevelRow: return {TEXT("Bot level"), TEXT("Left / Right changes the level")};
+        case FPlayer::RaisedGoalsRow: return {TEXT("Raised Goals"), TEXT("Goals halfway up the wall")};
+        case FPlayer::SplitGoalsRow: return {TEXT("Split Goals"), TEXT("Two openings at each end")};
+        case FPlayer::ReshuffleRow: return {TEXT("Reshuffle"), TEXT("Obstacles move after every goal")};
+        case FPlayer::FreePlayRow: return {TEXT("Free Play"), TEXT("Drive and shoot without a clock")};
+        case FPlayer::TutorialRow: return {TEXT("Tutorial"), TEXT("Learn the controls, score twice")};
+        case FPlayer::ChallengesRow: return {TEXT("Challenges"), TEXT("Eight drills with medals")};
+        case FPlayer::BackRow: return {TEXT("‹   Back")};
+        default: return {TEXT("")};
+        }
+    }
+
+    const TCHAR* PageTitle(FPlayer::EHomePage Page)
+    {
+        using P = FPlayer::EHomePage;
+        return Page == P::Play ? TEXT("PLAY") : Page == P::Bots ? TEXT("AGAINST BOTS") :
+            Page == P::Arcade ? TEXT("ARCADE MAPS") : Page == P::Practice ? TEXT("PRACTICE") : TEXT("");
+    }
+
     struct FHomeLayout
     {
         float Scale;
         float Step;
-        bool bMain;
         bool bChallenges;
+        bool bPage;
+        // Top and spacing of the plain rows on the current home page.
+        float Top = 0;
+        FPlayer::FHomeRows Rows;
         FVector2f Size;
         FVector2f Origin;
         FHomeLayout(const FGeometry& G, const FPlayer& Owner)
         {
             const bool bConfirm = Owner.IsConfirmingLeave();
-            bMain = Owner.HomeRows() == FPlayer::MapRow + 1;
+            bPage = Owner.OnHomePage();
             bChallenges = Owner.IsChallengeMenu();
-            Step = bChallenges ? 52.f : bMain ? 41.f : Owner.IsOnlineMenu() ? 70.f : 60.f;
+            Rows = Owner.HomeItems();
+            const bool bCard = Rows.Contains(FPlayer::StartCardRow);
+            const bool bMain = bPage && Owner.GetHomePage() == FPlayer::EHomePage::Main;
+            Step = bChallenges ? 52.f : bCard ? 45.f : bMain ? 54.f : bPage ? 56.f : Owner.IsOnlineMenu() ? 70.f : 60.f;
+            Top = bCard ? 72.f : bMain ? -8.f : 0.f;
             Size = FVector2f(G.GetLocalSize());
             Scale = FMath::Max(.01f, FMath::Min(Size.X / 1280, Size.Y / 720));
             Size /= Scale;
@@ -988,10 +1034,19 @@ namespace
         FVector2f Button(int32 Index, bool bConfirm) const
         {
             if (bChallenges) return Origin + FVector2f(0, Index == FPlayer::ChallengeBackRow ? -60.f : Index * Step);
-            if (Index == APaddlePlayerController::MapRow) return Origin + FVector2f(0, 348);
-            if (bMain) return Origin + FVector2f(0, Index * Step - 30.f);
             return Origin + (bConfirm ? FVector2f(30 + Index * 228, 106) : FVector2f(0, Index * Step));
         }
+
+        // Every row of a home page, for drawing and for the pointer.
+        FHomeBox Row(int32 Id) const
+        {
+            if (Id == FPlayer::MapRow) return {Origin + FVector2f(0,348),{316,78}};
+            if (Id == FPlayer::StartCardRow) return {Origin + FVector2f(0,-36),{316,68}};
+            if (Id == FPlayer::DismissCardRow) return {Origin + FVector2f(0,35),{316,27}};
+            const int32 Card = Rows.Contains(FPlayer::StartCardRow) ? 2 : 0;
+            return {Origin + FVector2f(0,Top + (Rows.Find(Id) - Card) * Step),{316,Step - 4}};
+        }
+        float Bottom() const { return Top + (Rows.Num() - int32(Rows.Contains(FPlayer::MapRow))) * Step; }
 
         FVector2f GarageButton(int32 Index) const
         {
@@ -1007,10 +1062,11 @@ namespace
 void SPaddleHome::Construct(const FArguments& Arguments)
 {
     Player = Arguments._Player;
-    if (Player.IsValid() && (Player->IsPickingCourt() || Player->HomeRows() > FPlayer::MapRow)) LoadThumbnails();
+    if (Player.IsValid() && (Player->IsPickingCourt() ||
+        (Player->IsHome() && !Player->IsGarage() && !Player->IsConfirmingLeave()))) LoadThumbnails();
     if (Player.IsValid() && Player->IsConfirmingLeave())
         ChildSlot[SNew(SBackgroundBlur).BlurStrength(7.f).LowQualityFallbackBrush(&Fallback).Visibility(EVisibility::HitTestInvisible)];
-    else if (Player.IsValid() && Player->GetHomeChoice() == 2)
+    else if (Player.IsValid() && Player->OnHomePage() && Player->GetHomeChoice() == FPlayer::SettingsRow)
         ReturnFade = .5f;
     SetCanTick(true);
 }
@@ -1047,20 +1103,24 @@ int32 SPaddleHome::Hit(const FGeometry& Geometry, const FPointerEvent& Event) co
         const auto Point = Cursor - Layout.Origin;
         if (Point.Y >= 238 && Point.Y < 288 && Point.X >= 0 && Point.X < 415) return PasteCode;
     }
+    if (Layout.bPage)
+    {
+        for (const int32 Row : Layout.Rows)
+        {
+            const auto Box = Layout.Row(Row);
+            const auto Point = Cursor - Box.Pos;
+            if (Point.X < 0 || Point.Y < 0 || Point.X >= Box.Size.X || Point.Y >= Box.Size.Y) continue;
+            if (Row == FPlayer::BotLevelRow && Point.X < BotArrowWidth) return EasierBot;
+            if (Row == FPlayer::BotLevelRow && Point.X >= Box.Size.X - BotArrowWidth) return HarderBot;
+            return Row;
+        }
+        return INDEX_NONE;
+    }
     for (int32 I = 0; I < Player->HomeRows(); ++I)
     {
         const auto Point = Cursor - Layout.Button(I, bConfirm);
-        const float Height = Layout.bChallenges && I == FPlayer::ChallengeBackRow ? 46.f :
-            Layout.bMain && I == FPlayer::MapRow ? 78.f : bConfirm ? 58.f : Layout.Step - 4;
-        if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316))
-        {
-            if (Layout.bMain && !Layout.bChallenges && I == FPlayer::DuelRow)
-            {
-                if (Point.X < BotArrowWidth) return EasierBot;
-                if (Point.X >= 316 - BotArrowWidth) return HarderBot;
-            }
-            return I;
-        }
+        const float Height = Layout.bChallenges && I == FPlayer::ChallengeBackRow ? 46.f : bConfirm ? 58.f : Layout.Step - 4;
+        if (Point.Y >= 0 && Point.Y < Height && Point.X >= 0 && Point.X < (bConfirm ? 216 : 316)) return I;
     }
     return INDEX_NONE;
 }
@@ -1070,7 +1130,7 @@ FReply SPaddleHome::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E
     if (!Player.IsValid() || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
     Player->UseMenuPointer();
     Pressed = Hit(G, E);
-    if (Pressed == EasierBot || Pressed == HarderBot) Player->HighlightHome(FPlayer::DuelRow);
+    if (Pressed == EasierBot || Pressed == HarderBot) Player->HighlightHome(FPlayer::BotLevelRow);
     else if (Pressed >= 0 && !Player->IsPickingCourt()) Player->HighlightHome(Pressed);
     return FReply::Handled().CaptureMouse(SharedThis(this));
 }
@@ -1102,7 +1162,7 @@ FReply SPaddleHome::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
     else
     {
         Hovered = Hit(G, E);
-        if (Hovered == EasierBot || Hovered == HarderBot) Player->HighlightHome(FPlayer::DuelRow);
+        if (Hovered == EasierBot || Hovered == HarderBot) Player->HighlightHome(FPlayer::BotLevelRow);
         else if (Hovered >= 0 && Player->IsPickingCourt()) Player->FocusCourt(Hovered);
         else if (Hovered >= 0) Player->HighlightHome(Hovered);
     }
@@ -1398,21 +1458,9 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
     const bool bOnline = Player->IsOnlineMenu();
     const auto* Online = UPaddleOnline::Get(Player->GetWorld());
     const bool bBusy = bOnline && Online && Online->IsBusy();
-    const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
-    const bool bBike = Driver && Driver->IsBikePrototype();
-    const TCHAR* Main[] = {TEXT("Free Play"), TEXT("Play 1v1"), TEXT("Settings"), TEXT("Online"), TEXT("Garage"), TEXT("Tutorial"), TEXT("Challenges"), TEXT("Career"), TEXT("Quit")};
-    if (bBike)
-    {
-        Main[0] = TEXT("Bike Free Play");
-        Main[1] = TEXT("Bike vs Car");
-        Main[3] = Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off");
-        Main[4] = Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock");
-        TextAt(Axis+FVector2f(538,378),TEXT("Hold Powerslide and steer to lean"),14,Honey,360);
-    }
-    static_assert(UE_ARRAY_COUNT(Main) == FPlayer::MapRow);
     const TCHAR* Private[] = {TEXT("Host match"), TEXT("Join match"), bBusy ? TEXT("Cancel") : TEXT("Back")};
     const TCHAR* Lan[] = {bBusy ? TEXT("Reconnecting") : TEXT("Retry LAN"), bBusy ? TEXT("Cancel") : TEXT("Back")};
-    const auto Titles = Player->IsLanRecovery() ? Lan : bOnline ? Private : Main;
+    const auto Titles = Player->IsLanRecovery() ? Lan : Private;
     if (Player->IsLanRecovery() && Online)
     {
         TextAt(Axis+FVector2f(0,-37),TEXT("LAN   /   1v1 + 1v2 + 2v2"),16,Muted,316);
@@ -1431,14 +1479,34 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
         TextAt(O+FVector2f(242,324),Feedback.IsEmpty() ? TEXT("The host shares a code once the court opens.") :
             Feedback,14,Feedback.IsEmpty() ? Cream : Honey,484);
     }
-    for (int32 I = 0; I < Player->HomeRows(); ++I)
+    if (!Layout.bPage)
     {
-        const auto B = Layout.Button(I,false);
-        if (I == FPlayer::MapRow)
+        for (int32 I = 0; I < Player->HomeRows(); ++I) Action(Layout.Button(I,false),{316,Layout.Step-4},I,Titles[I],27);
+        if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
+        return Layer;
+    }
+
+    // The bike prototype replaces two rows with its own switches.
+    const auto* Driver = Cast<APaddleCar>(Player->GetPawn());
+    const bool bBike = Driver && Driver->IsBikePrototype();
+    const auto TextOf = [&](int32 Row) -> FHomeText
+    {
+        if (bBike && Row == FPlayer::FreePlayRow) return {TEXT("Bike Free Play"), TEXT("Hold Powerslide and steer to lean")};
+        if (bBike && Row == FPlayer::DuelRow) return {TEXT("Bike vs Car"), TEXT("Hold Powerslide and steer to lean")};
+        if (bBike && Row == FPlayer::OnlineRow) return {Driver->ShowsBikeOverlay() ? TEXT("Hitbox on") : TEXT("Hitbox off")};
+        if (bBike && Row == FPlayer::GarageRow) return {Driver->HasBikeAccelerationBonus() ? TEXT("Accel +10%") : TEXT("Accel stock")};
+        return HomeText(Row);
+    };
+    TextAt(Axis+FVector2f(0,-30),PageTitle(Player->GetHomePage()),14,Honey,316);
+    for (const int32 Row : Layout.Rows)
+    {
+        const auto [B,Size] = Layout.Row(Row);
+        const bool Selected = Row == Active;
+        const auto Ink = Selected ? Pine : Cream;
+        const auto Accent = Selected ? Pine : Honey;
+        if (Row == FPlayer::MapRow)
         {
-            const bool Selected = I == Active;
-            Box(B,{316,78},Selected ? Honey : Surface);
-            const auto Ink = Selected ? Pine : Cream;
+            Box(B,Size,Selected ? Honey : Surface);
             const auto Venue = Player->GetActiveVisualStyle();
             if (Thumbnails.IsValidIndex(int32(Venue)) && Thumbnails[int32(Venue)].GetResourceObject())
                 FSlateDrawElement::MakeBox(Out,++Layer,Geo(B+FVector2f(8,16),{122,46}),&Thumbnails[int32(Venue)]);
@@ -1450,24 +1518,35 @@ int32 SPaddleHome::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSl
             FSlateDrawElement::MakeBox(Out,++Layer,Geo(K,{KeyWidth,20}),Selected ? &DarkPrompt : &PromptOutline,
                 ESlateDrawEffect::None,FLinearColor::Transparent);
             TextAt(K+FVector2f(KeyWidth*.5f,10),Key,10,Ink,KeyWidth-4);
-            TextAt(K+FVector2f(KeyWidth+63,10),TEXT("Change court"),12,Selected ? Pine : Honey,115);
+            TextAt(K+FVector2f(KeyWidth+63,10),TEXT("Change court"),12,Accent,115);
         }
-        else if (Layout.bMain && I == FPlayer::DuelRow)
+        else if (Row == FPlayer::StartCardRow)
         {
-            const bool Selected = I == Active;
-            if (Selected) Box(B,{316,Layout.Step-4},Honey);
-            const auto Ink = Selected ? Pine : Cream;
-            const auto Accent = Selected ? Pine : Honey;
-            const float Y = (Layout.Step-4)*.5f;
+            if (Selected) Box(B,Size,Pressed == Row ? Cream : Honey);
+            else FSlateDrawElement::MakeBox(Out,++Layer,Geo(B,Size),&CardOutline,ESlateDrawEffect::None,Surface);
+            TextAt(B+FVector2f(158,19),TEXT("START HERE"),13,Accent,290);
+            TextAt(B+FVector2f(158,44),TEXT("Learn to drive"),23,Ink,290);
+        }
+        else if (Row == FPlayer::DismissCardRow)
+        {
+            if (Selected) Box(B,Size,Honey);
+            TextAt(B+Size*.5f,TEXT("Don’t show this again"),13,Selected ? Pine : Muted,290);
+        }
+        else if (Row == FPlayer::BotLevelRow)
+        {
+            if (Selected) Box(B,Size,Honey);
+            const float Y = Size.Y*.5f;
             TextAt(B+FVector2f(20,Y),TEXT("‹"),22,Accent,32);
-            TextAt(B+FVector2f(98,Y),Titles[I],18,Ink,116);
+            TextAt(B+FVector2f(98,Y),TextOf(Row).Label,18,Ink,116);
             TextAt(B+FVector2f(221,Y),PaddleBotName(Player->GetPreferences().BotLevel),16,Accent,112);
             TextAt(B+FVector2f(296,Y),TEXT("›"),22,Accent,32);
-            if (Selected && !Player->GetMenuFeedback().IsEmpty())
-                TextAt(O+FVector2f(566,Y),Player->GetMenuFeedback(),14,Honey,440);
         }
-        else Action(B,{316,Layout.Step-4},I,Titles[I],Layout.bMain ? 22 : 27);
+        else Action(B,Size,Row,TextOf(Row).Label,Row == FPlayer::BackRow ? 17 : Player->GetHomePage() == FPlayer::EHomePage::Main ? 24 : 22);
     }
+    // One line under the rows: what the highlighted entry does, or why it could not.
+    const FString& Feedback = Player->GetMenuFeedback();
+    TextAt(Axis+FVector2f(0,Player->GetHomePage() == FPlayer::EHomePage::Main ? 440.f : Layout.Bottom()+16),
+        Feedback.IsEmpty() ? FString(TextOf(Active).Hint) : Feedback,13,Feedback.IsEmpty() ? Cream : Honey,316);
     if (ReturnFade > 0) Box({0,0}, Layout.Size, Pine.CopyWithNewOpacity(ReturnFade));
     return Layer;
 }

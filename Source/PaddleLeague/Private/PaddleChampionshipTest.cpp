@@ -123,6 +123,11 @@ struct FPaddleChampionshipDriver
     }
     static UPaddleCareerSave* Career(APaddlePlayerController& Player) { return Player.Career.Get(); }
     static SPaddleChampionship* Menu(APaddlePlayerController& Player) { return Player.ChampionshipMenu.Get(); }
+    static bool SetCourt(APaddlePlayerController& Player, EPaddleMap Map, uint32 Seed, EPaddleVisualStyle Scenery)
+    {
+        return Player.ApplyChampionshipCourt(Map, Seed, Player.GetParkSettings(), Scenery);
+    }
+    static void ForceRookie(APaddlePlayerController& Player) { Player.bRookieMatch = true; }
     static void FinishEntry(APaddlePlayerController& Player) { Player.FinishEntry(); }
     static void ShortenMatch(APaddleGameMode& Game, double Seconds) { Game.Clock = Seconds; }
 };
@@ -597,6 +602,10 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
     P->ShowHome();
     const auto Map = P->GetSelectedMap();
     const auto Scenery = P->GetActiveVisualStyle();
+    const uint32 Layout = Game->GetArena()->GetLayoutSeed();
+    // A court of the player's own that no round uses, to see it come back.
+    constexpr uint32 OwnLayout = 4711;
+    TestTrue(TEXT("The player has a Reshuffle court"), FDriver::SetCourt(*P, EPaddleMap::Reshuffle, OwnLayout, Scenery));
     if (Restart == 2)
     {
         const auto& Season = P->GetChampionship()->Season();
@@ -623,9 +632,9 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
         if (Stage == 0)
         {
             if (Frame < Pause) return false;
-            P->ShowChampionship();
+            P->ChooseHome(APaddlePlayerController::ChampionshipRow);
             Menu = FDriver::Menu(*P);
-            if (!TestNotNull(TEXT("The championship opens over the main menu"), Menu)) return true;
+            if (!TestNotNull(TEXT("The Play page opens the championship"), Menu)) return true;
             P->ShowChampionship();
             TestTrue(TEXT("Opening twice changes nothing"), FDriver::Menu(*P) == Menu);
             SeasonKey(*P, EKeys::C);
@@ -687,6 +696,8 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
             Round = P->GetChampionship()->Season().Round();
             SeasonKey(*P, EKeys::Enter);
             TestTrue(TEXT("Play leaves the menu"), !FDriver::Menu(*P) && P->GetChampionship()->InMatch());
+            // The Rookie match after the tutorial must never soften a rival.
+            FDriver::ForceRookie(*P);
             return Next(5);
         }
         if (Stage == 5)
@@ -768,7 +779,11 @@ bool FPaddleChampionshipFlowTest::RunTest(const FString& Parameters)
         }
         SeasonKey(*P, EKeys::Gamepad_FaceButton_Right);
         TestTrue(TEXT("Back closes the championship and restores the court"), !FDriver::Menu(*P) && P->IsHome() && !P->IsConfirmingLeave() &&
-            P->GetSelectedMap() == Map && P->GetActiveVisualStyle() == Scenery);
+            P->GetSelectedMap() == EPaddleMap::Reshuffle && Game->GetArena()->GetLayoutSeed() == OwnLayout && P->GetActiveVisualStyle() == Scenery);
+        TestTrue(TEXT("The menu is back on Championship"), P->GetHomePage() == APaddlePlayerController::EHomePage::Play &&
+            P->GetHomeChoice() == APaddlePlayerController::ChampionshipRow);
+        TestTrue(TEXT("Play 1v1 keeps its own level"), P->GetBotLevel() == P->GetPreferences().BotLevel);
+        FDriver::SetCourt(*P, Map, Layout, Scenery);
         FDriver::UseCareer(*P, Original.Get());
         P->ChooseHome(0);
         FDriver::FinishEntry(*P);

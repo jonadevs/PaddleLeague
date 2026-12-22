@@ -148,6 +148,7 @@ void APaddlePlayerController::ShowLobby(bool bShow)
     Super::FlushPressedKeys();
     AxesAwaitingNeutral = DeflectedAxes;
     SetMenuVisible(bShow);
+    if (bShow) SeatBots();
 }
 
 void APaddlePlayerController::FocusLobby(int32 Row)

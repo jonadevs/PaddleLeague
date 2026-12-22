@@ -981,7 +981,8 @@ namespace
             Title = Won ? TEXT("Tutorial complete!") : TEXT("Raised Goals");
             Hint = Won ? TEXT("You scored off the wall.") :
                 FString::Printf(TEXT("Hold %s and %s together."), *KeyName(C::Accelerate), *KeyName(C::Boost));
-            Tip = Won ? TEXT("Try your own shots in Free Play.") : Game.ReboundReady() ?
+            Tip = Player.OffersFirstMatch() ? TEXT("Next, a 1v1 against a Rookie bot.") :
+                Won ? TEXT("Try your own shots in Free Play.") : Game.ReboundReady() ?
                 TEXT("Drive through the returning ball.") : TEXT("Stay straight for the wall rebound.");
             break;
         default: return;
@@ -1025,7 +1026,9 @@ namespace
         const int32 Side = Learning ? UE_ARRAY_COUNT(Lesson) : UE_ARRAY_COUNT(Practice);
         if (Drill) Actions[2] = TEXT("Challenges");
         if (Result) Actions[0] = TEXT("Retry");
-        if (Won) Actions[0] = Game->GetLesson() == EPaddleLesson::Goal ? TEXT("Raised Goals") : TEXT("Finish");
+        const bool FirstMatch = Player.OffersFirstMatch();
+        if (Won) Actions[0] = Game->GetLesson() == EPaddleLesson::Goal ? TEXT("Raised Goals") : FirstMatch ? TEXT("Play Rookie 1v1") : TEXT("Finish");
+        if (FirstMatch) Actions[2] = TEXT("Skip to menu");
         for (int32 I=0; I<Side; ++I)
         {
             const Vec B = O+Button(I,Side);
@@ -1068,7 +1071,7 @@ namespace
         Label(O+Vec(548,678),TEXT("Select"),16,Cream);
         Box(O+Vec(647,664),{1,28},Rule);
         Key(O+Vec(710,678),Sony ? TEXT("Options") : Pad ? TEXT("Menu") : TEXT("Esc"),Sony ? 80 : Pad ? 60 : 38);
-        Label(O+Vec(772,678),Actions[0],16,Cream);
+        Label(O+Vec(772,678),FirstMatch ? Actions[2] : Actions[0],16,Cream);
     }
 }
 

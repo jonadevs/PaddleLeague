@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SaveGame.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "InputCoreTypes.h"
 #include "PaddleBot.h"
 #include "PaddleGraphics.h"
@@ -171,6 +172,10 @@ struct FPaddlePreferences : public FPaddleCameraSettings
     FName CarModel;
     UPROPERTY()
     FName BoostEffect;
+    // The "Start here" card on the home menu. Only a new player gets it. A profile saved before the card existed has
+    // no value and loads without it.
+    UPROPERTY()
+    bool bStartCard = false;
     // The visual style the player chose (an EPaddleVisualStyle value), or NoStyleChosen. Saves from before graphics
     // settings load as NoStyleChosen, and so do new players: the session then uses the build's default style
     // (APaddleGameMode::DefaultVisualStyle).
@@ -217,6 +222,16 @@ public:
 
     UPROPERTY()
     FPaddlePreferences Preferences;
+};
+
+// The home row to focus after a match that opened its own level, where the controller does not survive.
+UCLASS()
+class UPaddleHomeMemory : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+
+public:
+    int32 Row = INDEX_NONE;
 };
 
 UCLASS()
@@ -345,18 +360,46 @@ public:
     bool IsOnlineMenu() const { return bOnlineMenu; }
     const FString& JoinCode() const { return MatchCode; }
     void PasteMatchCode();
+    // Home menu rows. The numbers are names, not positions: PageRows() lists the rows of each page in order.
+    // A new entry needs an id here, a place in PageRows(), its text in HomeText() (SPaddleControlsMenu.cpp) and
+    // its action in ChooseHome().
+    static constexpr int32 FreePlayRow = 0;
+    static constexpr int32 DuelRow = 1;
+    static constexpr int32 SettingsRow = 2;
+    static constexpr int32 OnlineRow = 3;
     static constexpr int32 GarageRow = 4;
     static constexpr int32 TutorialRow = 5;
     static constexpr int32 ChallengesRow = 6;
     static constexpr int32 CareerRow = 7;
     static constexpr int32 QuitRow = 8;
     static constexpr int32 MapRow = 9;
+    static constexpr int32 PlayRow = 10;
+    static constexpr int32 PracticeRow = 11;
+    static constexpr int32 BotsRow = 12;
+    static constexpr int32 ArcadeRow = 13;
+    static constexpr int32 DoublesRow = 14;
+    static constexpr int32 BotLevelRow = 15;
+    static constexpr int32 RaisedGoalsRow = 16;
+    static constexpr int32 SplitGoalsRow = 17;
+    static constexpr int32 ReshuffleRow = 18;
+    static constexpr int32 BackRow = 19;
+    static constexpr int32 StartCardRow = 20;
+    static constexpr int32 DismissCardRow = 21;
+    static constexpr int32 ChampionshipRow = 22;
+    enum class EHomePage : uint8 { Main, Play, Bots, Arcade, Practice, Count };
+    using FHomeRows = TArray<int32, TInlineAllocator<12>>;
+    FHomeRows PageRows(EHomePage Page) const;
+    // The rows on screen, in focus order. Challenges, the online menu and confirmations count from zero.
+    FHomeRows HomeItems() const;
+    EHomePage GetHomePage() const { return HomePage; }
+    // One of the home pages above, without another menu in its place.
+    bool OnHomePage() const { return bHome && !bChallengeMenu && !bOnlineMenu && !bGarage && !IsConfirmingLeave(); }
     static constexpr int32 ChallengeBackRow = int32(EPaddleDrill::None);
     void RecordCareerResult();
     void CloseCareer();
     class UPaddleCareerSave* GetCareer();
-    // Single-player championship (PaddleChampionship.cpp). The main menu opens it with ShowChampionship. Back
-    // returns to the menu with its selection unchanged.
+    // Single-player championship (PaddleChampionship.cpp). Back returns to its row
+    // on the Play page.
     void ShowChampionship();
     void CloseChampionship();
     class UPaddleChampionship* GetChampionship();
@@ -366,11 +409,7 @@ public:
     const struct FPaddleRival* ChampionshipRival() const;
     void PrepareRival(class APaddleCar& Bot, const FGuid& Match);
     bool IsChallengeMenu() const { return bChallengeMenu; }
-    int32 HomeRows() const
-    {
-        if (bChallengeMenu) return ChallengeBackRow + 1;
-        return bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : bOnlineMenu ? 3 : MapRow + 1;
-    }
+    int32 HomeRows() const { return HomeItems().Num(); }
     bool IsGarage() const { return bGarage; }
     int32 EquippedModel() const { return EquippedIndex; }
     int32 PreviewModel() const { return PreviewIndex; }
@@ -438,14 +477,18 @@ public:
 
     bool IsHome() const { return bHome; }
     bool IsConfirmingLeave() const { return PendingExit != EExit::None; }
-    int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : HomeChoice; }
+    int32 GetHomeChoice() const { return IsConfirmingLeave() ? LeaveChoice : bGarage ? 0 : HomeChoice; }
     void ShowHome();
     bool InGuidedPractice() const;
     void ShowLessonResult();
     void RequestHome();
+    // Focuses a row, opening its page if another one is showing.
     void HighlightHome(int32 Choice);
-    static constexpr int32 DuelRow = 1;
     void CycleBotLevel(int32 Direction);
+    // The offline opponent's level. The match after the tutorial is always Rookie and leaves the saved level alone.
+    EPaddleBotLevel GetBotLevel() const { return bRookieMatch ? EPaddleBotLevel::Rookie : Preferences.BotLevel; }
+    // True on the tutorial's last screen when it was started from the "Start here" card.
+    bool OffersFirstMatch() const;
     void ChooseHome(int32 Choice);
     void OrbitBy(float Degrees);
     bool SelectStyle(EPaddleVisualStyle Style);
@@ -496,6 +539,12 @@ private:
     bool bTestControllerInput = false;
     friend void CommitPracticeCourt(APaddlePlayerController& Player, int32 Choice);
     friend class FPaddleHomeTest;
+    friend class FPaddleHomePagesTest;
+    friend class FPaddleFirstLaunchTest;
+    friend class FPaddleFirstMatchTest;
+    friend class FPaddleArcadeTest;
+    friend class FPaddleOfflineTeamsTest;
+    friend class FPaddleHomeViewsTest;
     friend class FPaddleCareerMenuTest;
     friend struct FPaddleChampionshipDriver;
     friend class FPaddleBotLevelTest;
@@ -526,8 +575,27 @@ private:
     enum class EExit : uint8 { None, Training, Home, Quit };
     EExit PendingExit = EExit::None;
     bool bChallengeMenu = false;
-    int32 HomeChoice = 0;
+    EHomePage HomePage = EHomePage::Main;
+    int32 HomeChoice = INDEX_NONE;
     int32 LeaveChoice = 0;
+    void OpenHomePage(EHomePage Page);
+    void RememberHome(int32 Row);
+    // First launch: the card, the tutorial it starts and the Rookie match that follows.
+    bool bFirstDrive = false;
+    bool bRookieMatch = false;
+    TArray<FString> ProgressSlots = {TEXT("PaddleCareer"), TEXT("PaddleTraining")};
+    bool IsNewPlayer() const;
+    void RetireStartCard();
+    void StartFirstMatch();
+    void StartBotMatch();
+    // An arcade match borrows its map. The player's own court returns with the menu.
+    struct FHomeCourt { EPaddleMap Map; uint32 Seed; FPaddleParkSettings Park; };
+    TOptional<FHomeCourt> OwnCourt;
+    void StartArcadeMatch(EPaddleMap Map);
+    void RestoreOwnCourt();
+    // Offline 2v2 from the menu opens the team lobby with every seat taken.
+    bool bSeatedBots = false;
+    void SeatBots();
     bool bLobbyOpen = false;
     PaddleChat::FChat Chat;
     PaddleChat::FLimit HostChatLimit;
@@ -556,6 +624,7 @@ private:
     TObjectPtr<class UPaddleChampionship> Championship;
     TSharedPtr<class SPaddleChampionship> ChampionshipMenu;
     void FinishChampionshipMatch();
+    void ReturnChampionshipCourt();
     bool ApplyChampionshipCourt(EPaddleMap Map, uint32 Seed, const FPaddleParkSettings& Park, EPaddleVisualStyle Scenery);
     bool bGarage = false;
     int32 EquippedIndex = 0;

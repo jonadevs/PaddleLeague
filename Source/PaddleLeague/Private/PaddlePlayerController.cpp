@@ -814,8 +814,19 @@ void APaddlePlayerController::LoadSettings()
             }
         }
     }
-    else Preferences.DeadZonePercent = FPaddleCameraSettings::FreshDeadZone;
+    else
+    {
+        Preferences.DeadZonePercent = FPaddleCameraSettings::FreshDeadZone;
+        Preferences.bStartCard = IsNewPlayer();
+    }
     ValidateResolution();
+}
+
+bool APaddlePlayerController::IsNewPlayer() const
+{
+    // Someone who never changed a setting has no preferences, but played matches or drills leave a save of their own.
+    return !UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0) &&
+        !ProgressSlots.ContainsByPredicate([](const FString& Slot) { return UGameplayStatics::DoesSaveGameExist(Slot, 0); });
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -842,6 +853,8 @@ void APaddlePlayerController::BeginPlay()
     }
 #endif
     LoadSettings();
+    // Automated sessions start with predictable choices, also on an empty profile.
+    if (FCString::Stristr(FCommandLine::Get(), TEXT("Automation RunTests"))) Preferences.bStartCard = false;
     ApplyKeyboard();
     ApplyAudio();
     if (GetLocalPlayer()) PlayStation = FPaddlePlayStation::Start(this);
@@ -1082,7 +1095,7 @@ bool APaddlePlayerController::HandleResultInput(FKey Key)
     {
         if (State) ServerLanReady(State->Score.Stats.MatchId, true);
         else if (ChampionshipRival()) RequestHome();
-        else if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>()) Game->StartDuel();
+        else StartBotMatch();
     }
     else if (ResultChoice == 1) OpenMatchGarage();
     else if (ResultChoice == 2 && State) ServerLanReady(State->Score.Stats.MatchId, false);
@@ -1165,8 +1178,9 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
         if (Args.Event == IE_Pressed) HandleCourtInput(Args.Key);
         return true;
     }
-    if (Args.Event == IE_Pressed && ((bFreePlayPause && !InGuidedPractice()) || (bHome && !bControlsMenuOpen && !bGarage && !bOnlineMenu
-        && !bChallengeMenu && !CareerMenu && !ChampionshipMenu && !IsConfirmingLeave() && BlendRemaining <= 0)) && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left))
+    if (Args.Event == IE_Pressed && (Args.Key == EKeys::C || Args.Key == EKeys::Gamepad_FaceButton_Left) &&
+        ((bFreePlayPause && !InGuidedPractice()) || (OnHomePage() && !bControlsMenuOpen && !CareerMenu && !ChampionshipMenu &&
+            BlendRemaining <= 0 && HomeItems().Contains(MapRow))))
     {
         OpenCourtPicker();
         return true;
@@ -1250,10 +1264,9 @@ bool APaddlePlayerController::InputKey(const FInputKeyEventArgs& Raw)
                 bCapturingBinding = false;
                 MenuFeedback = TEXT("Binding unchanged");
             }
-            else
-            {
-                ToggleControlsMenu();
-            }
+            // Every way back skips the first match. Only its own button starts it.
+            else if (bFreePlayPause && OffersFirstMatch()) ShowHome();
+            else ToggleControlsMenu();
         }
         return true;
     }
@@ -1301,8 +1314,42 @@ bool APaddlePlayerController::InGuidedPractice() const
     return Game && Game->InGuidedPractice();
 }
 
+bool APaddlePlayerController::OffersFirstMatch() const
+{
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    return bFirstDrive && Game && Game->GetLesson() == EPaddleLesson::Rebound && Game->LessonScored();
+}
+
+void APaddlePlayerController::RetireStartCard()
+{
+    if (!Preferences.bStartCard) return;
+    Preferences.bStartCard = false;
+    SaveBindings(Bindings);
+}
+
+void APaddlePlayerController::StartBotMatch()
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game) return;
+    Game->StartDuel();
+    // A championship rival keeps the level of the season.
+    if (bRookieMatch && !ChampionshipRival() && Game->GetBot()) Game->GetBot()->BotLevel = GetBotLevel();
+}
+
+void APaddlePlayerController::StartFirstMatch()
+{
+    bFirstDrive = false;
+    // Ends the tutorial and brings back the player's court while play is still paused.
+    GetWorld()->GetAuthGameMode<APaddleGameMode>()->ReturnToTraining();
+    bRookieMatch = true;
+    StartBotMatch();
+    ToggleControlsMenu();
+}
+
 void APaddlePlayerController::ShowLessonResult()
 {
+    const auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (Game && Game->GetLesson() == EPaddleLesson::Rebound && Game->LessonScored()) RetireStartCard();
     if (!bControlsMenuOpen && InGuidedPractice()) ToggleControlsMenu();
 }
 
@@ -1380,6 +1427,7 @@ void APaddlePlayerController::ToggleControlsMenu()
         auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
         if (Game->Challenges.InProgress() && Game->Challenges.Finished)
             Game->ResetPractice(*GetPawn<APaddleCar>());
+        if (OffersFirstMatch()) return StartFirstMatch();
         if (Game->LessonScored() && !Game->AdvanceTutorial()) return ShowHome();
     }
     if (bHome || IsLan() || SetPause(bOpening))
@@ -1829,7 +1877,11 @@ void APaddlePlayerController::HandleMenuInput(const FInputKeyEventArgs& Args)
         else if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) { if (PauseChoice < FirstSwitch) PauseChoice = FirstSwitch; }
         else if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) PauseChoice = 0;
         else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChoosePause(PauseChoice);
-        else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right) ChoosePause(0);
+        else if (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right)
+        {
+            if (OffersFirstMatch()) ShowHome();
+            else ChoosePause(0);
+        }
         return;
     }
 
@@ -2053,7 +2105,6 @@ void APaddlePlayerController::SetBoostTab(bool bBoost)
     // Frame both jets from behind and keep the player's vehicle orbit for Back.
     Orbit = bBoost ? -107.f : VehicleOrbit;
     LastOrbit = FPlatformTime::Seconds();
-    HomeChoice = 0;
     BuildParkedCar();
 }
 
@@ -2063,7 +2114,6 @@ void APaddlePlayerController::BrowseGarage(int32 Direction)
     const int32 Count = bBoostTab ? PaddleBoost::Styles().Num() : PaddleSkins::Models().Num();
     int32& Index = bBoostTab ? PreviewBoostIndex : PreviewIndex;
     Index = (Index + Count + Direction) % Count;
-    HomeChoice = 0;
     MenuFeedback.Reset();
     BuildParkedCar();
 }
@@ -2076,7 +2126,6 @@ void APaddlePlayerController::OpenMatchGarage()
     bGarage = true;
     PreviewIndex = EquippedIndex;
     PreviewBoostIndex = BoostIndex;
-    HomeChoice = 0;
     Orbit = OrbitStick = 0;
     LastOrbit = 0;
     GarageZoom = 1;
@@ -2109,7 +2158,6 @@ void APaddlePlayerController::CloseGarage()
     }
     if (bBoostTab) SetBoostTab(false);
     bGarage = false;
-    HomeChoice = GarageRow;
     MenuFeedback.Reset();
     if (!bHome)
     {
@@ -2134,12 +2182,30 @@ void APaddlePlayerController::ShowHome()
     Cinema.Reset();
     const auto Drill = Game->Challenges.Active;
     Game->ReturnToTraining();
+    RestoreOwnCourt();
+    bFirstDrive = bRookieMatch = false;
     if (auto* Fade = Game->GetSightFade()) Fade->Restore();
     bHome = true;
     PendingExit = EExit::None;
     bControlsMenuOpen = bCapturingBinding = bFreePlayPause = false;
-    bChallengeMenu = Drill != EPaddleDrill::None;
-    HomeChoice = bChallengeMenu ? int32(Drill) : 0;
+    // Keep the card for the next launch, whatever the player does first. Their first match would otherwise leave a
+    // Career save that looks like an existing player.
+    if (Preferences.bStartCard && !UGameplayStatics::DoesSaveGameExist(BindingsSlot, 0)) SaveBindings(Bindings);
+    MenuFeedback.Reset();
+    bChallengeMenu = bOnlineMenu = false;
+    if (auto* Memory = GetGameInstance() ? GetGameInstance()->GetSubsystem<UPaddleHomeMemory>() : nullptr;
+        Memory && Memory->Row != INDEX_NONE)
+    {
+        HighlightHome(Memory->Row);
+        Memory->Row = INDEX_NONE;
+    }
+    // Return to the row that started the session. The first launch, and a card that has gone, start at the top.
+    if (!PageRows(HomePage).Contains(HomeChoice)) OpenHomePage(EHomePage::Main);
+    if (Drill != EPaddleDrill::None)
+    {
+        bChallengeMenu = true;
+        HomeChoice = int32(Drill);
+    }
     MatchCode.Reset();
     const auto* Online = UPaddleOnline::Get(GetWorld());
     const auto* Driver = GetPawn<APaddleCar>();
@@ -2170,6 +2236,86 @@ void APaddlePlayerController::ShowHome()
     SetMenuVisible(true);
     RefreshFrameLimit();
     FinishChampionshipMatch();
+}
+
+APaddlePlayerController::FHomeRows APaddlePlayerController::PageRows(EHomePage Page) const
+{
+    switch (Page)
+    {
+    case EHomePage::Play: return {ChampionshipRow, BotsRow, OnlineRow, ArcadeRow, BackRow, MapRow};
+    case EHomePage::Bots: return {DuelRow, DoublesRow, BotLevelRow, BackRow, MapRow};
+    // These rows choose the map themselves, so the court card stays away.
+    case EHomePage::Arcade: return {RaisedGoalsRow, SplitGoalsRow, ReshuffleRow, BotLevelRow, BackRow};
+    case EHomePage::Practice: return {FreePlayRow, TutorialRow, ChallengesRow, BackRow, MapRow};
+    default: break;
+    }
+    FHomeRows Rows;
+    if (Preferences.bStartCard) Rows = {StartCardRow, DismissCardRow};
+    Rows.Append({PlayRow, PracticeRow, GarageRow, CareerRow, SettingsRow, QuitRow, MapRow});
+    return Rows;
+}
+
+APaddlePlayerController::FHomeRows APaddlePlayerController::HomeItems() const
+{
+    if (!bGarage && !bChallengeMenu && !IsConfirmingLeave() && !bOnlineMenu) return PageRows(HomePage);
+    const int32 Count = bChallengeMenu ? ChallengeBackRow + 1 : bGarage ? 1 : IsConfirmingLeave() || bLanRecovery ? 2 : 3;
+    FHomeRows Rows;
+    for (int32 I = 0; I < Count; ++I) Rows.Add(I);
+    return Rows;
+}
+
+void APaddlePlayerController::OpenHomePage(EHomePage Page)
+{
+    HomePage = Page;
+    HomeChoice = PageRows(Page)[0];
+    MenuFeedback.Reset();
+}
+
+void APaddlePlayerController::RememberHome(int32 Row)
+{
+    if (auto* Memory = GetGameInstance() ? GetGameInstance()->GetSubsystem<UPaddleHomeMemory>() : nullptr) Memory->Row = Row;
+}
+
+void APaddlePlayerController::StartArcadeMatch(EPaddleMap Map)
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!Game || !Game->GetArena() || !Game->GetStyle()) return;
+    if (GetSelectedMap() != Map)
+    {
+        const FHomeCourt Own{GetSelectedMap(), Game->GetArena()->GetLayoutSeed(), GetParkSettings()};
+        if (!Game->SetCourt(Map, Map == EPaddleMap::Reshuffle ? FMath::Rand() : 0, Own.Park,
+            Game->GetStyle()->GetStyle(), Game->GetStyle()->GetDetail()))
+        {
+            MenuFeedback = TEXT("Could not load this court. Try another map.");
+            return;
+        }
+        OwnCourt = Own;
+    }
+    LeaveHome(true);
+}
+
+void APaddlePlayerController::RestoreOwnCourt()
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    if (!OwnCourt || !Game || !Game->GetStyle() || !Game->SetCourt(OwnCourt->Map, OwnCourt->Seed, OwnCourt->Park,
+        Game->GetStyle()->GetStyle(), Game->GetStyle()->GetDetail())) return;
+    OwnCourt.Reset();
+    // Place the car and the ball for the court they are back on.
+    Game->ReturnToTraining();
+}
+
+void APaddlePlayerController::SeatBots()
+{
+    auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>();
+    auto* State = GetWorld()->GetGameState<APaddleLanState>();
+    if (bSeatedBots || !Game || !State || !State->Lobby.Human(0) || !GetWorld()->URL.HasOption(TEXT("SeatBots"))) return;
+    bSeatedBots = true;
+    // The same actions the host's own buttons send, so the lobby stays free to change everything.
+    const auto Act = [&](EPaddleLobbyAction Action, int32 Option) { Game->LobbyAction(this, Action, State->Lobby.Revision, {}, Option); };
+    Act(EPaddleLobbyAction::Format, 1);
+    Act(EPaddleLobbyAction::Difficulty, int32(Preferences.BotLevel));
+    Act(EPaddleLobbyAction::Map, int32(Preferences.OfflineMap));
+    for (const bool bOrange : {false, true, true}) Act(EPaddleLobbyAction::AddBot, bOrange);
 }
 
 void APaddlePlayerController::StartMenuAudio()
@@ -2256,7 +2402,7 @@ void APaddlePlayerController::FinishEntry()
     GetWorld()->bIsCameraMoveableWhenPaused = bOldCameraPaused;
     Super::FlushPressedKeys();
     AxesAwaitingNeutral = DeflectedAxes;
-    if (bEnterDuel) GetWorld()->GetAuthGameMode<APaddleGameMode>()->StartDuel();
+    if (bEnterDuel) StartBotMatch();
     SetPause(false);
     RefreshFrameLimit();
 }
@@ -2430,8 +2576,8 @@ int32 APaddlePlayerController::ParkSelection() const
 bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 First)
 {
     if (!ShowParkSettings() || !HasAuthority()) return false;
-    const int32 ReshuffleRow = int32(EPaddleMap::Reshuffle);
-    const int32 ExitRow = bLobbyOpen ? 0 : ReshuffleRow;
+    const int32 ReshuffleMap = int32(EPaddleMap::Reshuffle);
+    const int32 ExitRow = bLobbyOpen ? 0 : ReshuffleMap;
     if (Choice >= First && (Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Escape || Key == EKeys::BackSpace))
     {
         Choice = ExitRow;
@@ -2446,7 +2592,7 @@ bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 Fir
     }
     if (Choice < First)
     {
-        if (bLobbyOpen || !bDown || Choice != ReshuffleRow) return false;
+        if (bLobbyOpen || !bDown || Choice != ReshuffleMap) return false;
         Choice = Start;
         return true;
     }
@@ -2459,7 +2605,7 @@ bool APaddlePlayerController::HandleParkInput(FKey Key, int32& Choice, int32 Fir
         else Choice = bLobbyOpen ? 0 : PaddlePicker::Scenery + int32(GetActiveVisualStyle());
     }
     else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
-        Choice = Choice > Start ? Choice - 1 : bLobbyOpen ? int32(PaddleLobbyUI::Map) : ReshuffleRow;
+        Choice = Choice > Start ? Choice - 1 : bLobbyOpen ? int32(PaddleLobbyUI::Map) : ReshuffleMap;
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) Choice = ExitRow;
     else return false;
     return true;
@@ -2475,13 +2621,25 @@ EPaddleMap APaddlePlayerController::GetSelectedMap() const
 void APaddlePlayerController::HighlightHome(int32 Choice)
 {
     if (IsConfirmingLeave()) LeaveChoice = FMath::Clamp(Choice, 0, 1);
-    else HomeChoice = FMath::Clamp(Choice, 0, HomeRows() - 1);
+    else if (bGarage) return;
+    else if (bChallengeMenu || bOnlineMenu) HomeChoice = FMath::Clamp(Choice, 0, HomeRows() - 1);
+    else if (Choice != HomeChoice || !PageRows(HomePage).Contains(Choice))
+    {
+        if (!PageRows(HomePage).Contains(Choice))
+        {
+            int32 Page = 0;
+            while (Page < int32(EHomePage::Count) && !PageRows(EHomePage(Page)).Contains(Choice)) ++Page;
+            if (Page == int32(EHomePage::Count)) return;
+            HomePage = EHomePage(Page);
+        }
+        HomeChoice = Choice;
+        MenuFeedback.Reset();
+    }
 }
 
 void APaddlePlayerController::CycleBotLevel(int32 Direction)
 {
-    if (!bHome || bChallengeMenu || bOnlineMenu || bPickingCourt || bGarage || CareerMenu || bControlsMenuOpen ||
-        IsConfirmingLeave() || BlendRemaining > 0) return;
+    if (!OnHomePage() || bPickingCourt || CareerMenu || bControlsMenuOpen || BlendRemaining > 0) return;
     constexpr int32 Count = int32(EPaddleBotLevel::Count);
     const auto Before = Preferences.BotLevel;
     Preferences.BotLevel = EPaddleBotLevel((int32(Before) + Count + Direction) % Count);
@@ -2522,10 +2680,14 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
             if (Online->IsPrivate() || (bLanRecovery && Online->IsBusy())) return LeaveNetworkMatch();
             Online->Leave();
             bOnlineMenu = bLanRecovery = false;
-            HomeChoice = 3;
+            HighlightHome(OnlineRow);
             MatchCode.Reset();
         }
-        else Online->Start(Choice == 0, MatchCode);
+        else
+        {
+            RememberHome(OnlineRow);
+            Online->Start(Choice == 0, MatchCode);
+        }
         return;
     }
     if (bChallengeMenu)
@@ -2533,7 +2695,7 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         if (Choice == ChallengeBackRow)
         {
             bChallengeMenu = false;
-            HomeChoice = ChallengesRow;
+            HighlightHome(ChallengesRow);
         }
         else if (Choice >= 0 && Choice < int32(EPaddleDrill::None) &&
             GetWorld()->GetAuthGameMode<APaddleGameMode>()->StartGuidedPractice(EPaddleDrill(Choice)))
@@ -2543,25 +2705,51 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         }
         return;
     }
-    if (Choice == ChallengesRow)
+    if (Choice == PlayRow) OpenHomePage(EHomePage::Play);
+    else if (Choice == PracticeRow) OpenHomePage(EHomePage::Practice);
+    else if (Choice == ChampionshipRow) ShowChampionship();
+    else if (Choice == BotsRow) OpenHomePage(EHomePage::Bots);
+    else if (Choice == ArcadeRow) OpenHomePage(EHomePage::Arcade);
+    // Back focuses the row that opened this page.
+    else if (Choice == BackRow) HighlightHome(HomePage == EHomePage::Bots ? BotsRow : HomePage == EHomePage::Arcade ? ArcadeRow :
+        HomePage == EHomePage::Practice ? PracticeRow : PlayRow);
+    else if (Choice == BotLevelRow) CycleBotLevel(1);
+    else if (Choice == RaisedGoalsRow) StartArcadeMatch(EPaddleMap::RaisedGoals);
+    else if (Choice == SplitGoalsRow) StartArcadeMatch(EPaddleMap::SplitGoals);
+    else if (Choice == ReshuffleRow) StartArcadeMatch(EPaddleMap::Reshuffle);
+    else if (Choice == DoublesRow)
+    {
+        // The lobby and match rules of PlayTeams.cmd, still without opening a connection.
+        RememberHome(DoublesRow);
+        UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"), true, TEXT("TeamPractice?SeatBots"));
+    }
+    else if (Choice == DismissCardRow)
+    {
+        RetireStartCard();
+        OpenHomePage(EHomePage::Main);
+    }
+    else if (Choice == ChallengesRow)
     {
         auto& Drills = GetWorld()->GetAuthGameMode<APaddleGameMode>()->Challenges;
         Drills.LoadRecords(TEXT("PaddleTraining"));
         bChallengeMenu = true;
         HomeChoice = 0;
     }
-    else if (Choice == 0 || Choice == 1) LeaveHome(Choice == 1);
-    else if (Choice == TutorialRow)
+    else if (Choice == FreePlayRow || Choice == DuelRow) LeaveHome(Choice == DuelRow);
+    else if (Choice == TutorialRow || Choice == StartCardRow)
     {
         if (auto* Game = GetWorld()->GetAuthGameMode<APaddleGameMode>(); Game && Game->StartGuidedPractice())
+        {
+            bFirstDrive = Choice == StartCardRow;
             LeaveHome(false);
+        }
     }
     else if (Choice == MapRow)
     {
         OpenCourtPicker();
     }
-    else if (Choice == 2) ToggleControlsMenu();
-    else if (Choice == 3)
+    else if (Choice == SettingsRow) ToggleControlsMenu();
+    else if (Choice == OnlineRow)
     {
         if (auto* Driver = GetPawn<APaddleCar>(); Driver && Driver->IsBikePrototype()) return Driver->ToggleBikeOverlay();
         bOnlineMenu = true;
@@ -2573,7 +2761,6 @@ void APaddlePlayerController::ChooseHome(int32 Choice)
         bGarage = true;
         PreviewIndex = EquippedIndex;
         PreviewBoostIndex = BoostIndex;
-        HomeChoice = 0;
         LastOrbit = 0;
         MenuFeedback.Reset();
     }
@@ -2648,22 +2835,35 @@ void APaddlePlayerController::HandleHomeInput(const FInputKeyEventArgs& Args)
     }
     if (bChallengeMenu && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
         return ChooseHome(ChallengeBackRow);
-    const int32 Count = HomeRows();
-    if (!bChallengeMenu && !bOnlineMenu && !IsConfirmingLeave() && HomeChoice == DuelRow)
+    const auto Items = HomeItems();
+    const int32 Count = Items.Num();
+    const int32 At = FMath::Max(0, Items.Find(GetHomeChoice()));
+    if (OnHomePage())
     {
-        if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) return CycleBotLevel(-1);
-        if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) return CycleBotLevel(1);
+        if (HomePage != EHomePage::Main && (Key == EKeys::Escape || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right))
+            return ChooseHome(BackRow);
+        const bool bLeft = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;
+        const bool bRight = Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right;
+        // Any row of a bot page changes the level, so it can be set with the match already highlighted.
+        if ((bLeft || bRight) && Items.Contains(BotLevelRow)) return CycleBotLevel(bRight ? 1 : -1);
+        if (bRight && HomeChoice == StartCardRow) return HighlightHome(DismissCardRow);
+        if (bLeft && HomeChoice == DismissCardRow) return HighlightHome(StartCardRow);
     }
     if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down ||
         (IsConfirmingLeave() && (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)))
-        HighlightHome((GetHomeChoice() + 1) % Count);
+        HighlightHome(Items[(At + 1) % Count]);
     else if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up ||
         (IsConfirmingLeave() && (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left)))
-        HighlightHome((GetHomeChoice() + Count - 1) % Count);
+        HighlightHome(Items[(At + Count - 1) % Count]);
     else if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) ChooseHome(GetHomeChoice());
     else if (IsConfirmingLeave() && (Key == EKeys::Escape || Key == EKeys::BackSpace ||
         Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)) ChooseHome(0);
-    else if (!bChallengeMenu && !bGarage && !bOnlineMenu && bHome && Key == EKeys::Gamepad_Special_Right) ChooseHome(2);
+    // The controller's menu button opens Settings from any page and leaves the focus where it was.
+    else if (OnHomePage() && Key == EKeys::Gamepad_Special_Right)
+    {
+        PlayMenuConfirm();
+        ToggleControlsMenu();
+    }
     else if (!bGarage && !bOnlineMenu && bHome && Key == EKeys::Escape)
     {
         PendingExit = EExit::Quit;

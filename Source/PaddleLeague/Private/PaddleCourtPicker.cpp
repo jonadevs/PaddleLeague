@@ -64,14 +64,20 @@ void APaddlePlayerController::CloseCourtPicker(bool bApply, bool bPlay)
         }
         // Only a committed layout change replaces a pending Free Play goal and its park seed.
         if (CourtResetsPlay()) GetWorld()->GetAuthGameMode<APaddleGameMode>()->ReturnToTraining();
+        // The choice replaces the court an arcade match would have brought back.
+        OwnCourt.Reset();
     }
     bPickingCourt = false;
     MenuFeedback.Reset();
     if (bHome)
     {
         if (!bApply) BuildParkedCar();
-        HomeChoice = bApply ? 0 : MapRow;
-        if (bPlay) return LeaveHome(false);
+        // Otherwise the focus stays on the row that was highlighted before.
+        if (bPlay)
+        {
+            HighlightHome(FreePlayRow);
+            return LeaveHome(false);
+        }
     }
     else if (bPlay) return ToggleControlsMenu();
     else PauseChoice = 1;

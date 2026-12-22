@@ -217,18 +217,26 @@ bool APaddlePlayerController::PlayChampionshipRound()
 void APaddlePlayerController::CloseChampionship()
 {
     if (!ChampionshipMenu) return;
-    if (auto& Own = Championship->Court; Own.bBorrowed)
-    {
-        ApplyChampionshipCourt(Own.Map, Own.Seed, Own.Park, Own.Scenery);
-        Own = {};
-    }
+    ReturnChampionshipCourt();
     ChampionshipMenu.Reset();
+    HighlightHome(ChampionshipRow);
     SetMenuVisible(true);
+}
+
+void APaddlePlayerController::ReturnChampionshipCourt()
+{
+    auto& Own = Championship->Court;
+    if (!Own.bBorrowed) return;
+    ApplyChampionshipCourt(Own.Map, Own.Seed, Own.Park, Own.Scenery);
+    Own = {};
 }
 
 void APaddlePlayerController::FinishChampionshipMatch()
 {
-    if (Championship && Championship->EndMatch()) ShowChampionship();
+    if (!Championship || !Championship->EndMatch()) return;
+    ShowChampionship();
+    // Something else may own the menu, such as a message about an online match.
+    if (!ChampionshipMenu) ReturnChampionshipCourt();
 }
 
 void APaddlePlayerController::PrepareRival(APaddleCar& Bot, const FGuid& Match)

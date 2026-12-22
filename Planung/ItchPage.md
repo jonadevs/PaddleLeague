@@ -30,7 +30,7 @@ Since 0.12 the `windows` channel carries the private **Friends** build from `.\T
 
 ### What’s new in 0.16.3
 
-- **Fill the room with bots.** Play 1v1, 1v2 or 2v2 online. The host can add bots to any empty seat and choose Rookie, Amateur, Pro or All-Star. Offline, pick the same four levels on **Play 1v1** with **Left / Right**.
+- **Fill the room with bots.** Play 1v1, 1v2 or 2v2 online. The host can add bots to any empty seat and choose Rookie, Amateur, Pro or All-Star. Offline, play 1v1 or 2v2 at the same four levels from **Play → Against bots**.
 - **Play a series.** Choose a single match or best of 3, 5 or 7. Rotate the arena between games or vote on the next venue.
 - **Watch the goal again.** An instant replay follows every goal. Press **Enter / A** to skip it. Online, everyone votes.
 - **Play as a team.** In 2v2, the HUD shows your teammate’s boost and direction and who takes the kickoff. Quick Chat adds tactical calls like “Pass here!”
